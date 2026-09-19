@@ -12,7 +12,7 @@ SSAFY 2학기 자율 프로젝트(6인, 2026.07~08). **원본은 SSAFY 교육용
 | 디렉터리 | 내용 |
 | --- | --- |
 | `ai/` | 편집·챗봇 에이전트 런타임과 도구 계층 (FastAPI, deepagents, MCP) |
-| `backend/` | 조회 API와 권한 모델 (Spring Boot, MySQL) |
+| `backend/` | 조회 API와 권한 모델 (Spring Boot, PostgreSQL) |
 | `frontend/` | 위키·일정·챗봇 화면 (React, Vite, TanStack Query) |
 | `docs/` | 설계 문서와 측정 리포트 |
 | `exec/` | 배포·시연 자료 |

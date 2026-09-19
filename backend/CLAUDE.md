@@ -5,7 +5,7 @@
 ## 스택
 
 - Java + Spring Boot, Gradle 빌드
-- MySQL 8.4 LTS (`../docs/db/erd.sql` 기준)
+- PostgreSQL 17 + `pg_bigm` (한국어 2-gram 전문검색). `../docs/db/erd.sql` 기준
 - 패키지 루트: `com.ajt`
 
 ## 명령
