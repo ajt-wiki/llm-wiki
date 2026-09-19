@@ -22,6 +22,8 @@ import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.util.Optional;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class InternalWikiQueryServiceTest {
@@ -54,6 +56,46 @@ class InternalWikiQueryServiceTest {
         InternalWikiQueryService.WikiContent response = service.content("D1-D2", 101L);
 
         assertThat(response.scopeVersion()).isEqualTo(47L);
+        assertThat(response.wikiId()).isEqualTo("101");
+        assertThat(response.contentMarkdown()).isEqualTo("# 휴가 규정");
+    }
+
+    /**
+     * 목차 링크의 숫자는 곧 {@code wikiId}이고, 그 값을 그대로 {@code content()}에 넣으면 읽힙니다.
+     *
+     * <p>즉 챗봇은 목차에서 페이지로 <b>바로</b> 들어갈 수 있습니다. 검색을 거치지 않아도 됩니다.
+     *
+     * <p>이 테스트가 막는 혼동: {@code wiki_path}는 16진수 주소일 수 있지만
+     * ({@code pages/eddb3cec8f14.md} — AI 작업 공간에서 온 주소) 목차 링크는 그것이 아니라
+     * {@code WikiIndex.render}가 박은 {@code wikiId}입니다. 둘을 같은 것으로 본 탓에 챗봇
+     * 지침(`answer_guide.py`)에 "목차 링크는 파일 이름이고 wikiId 가 아니다"라고 적혀 있었고,
+     * 그래서 챗봇이 멀쩡한 경로를 두고 전문 검색만 타고 있었습니다.
+     */
+    @Test
+    void indexLinkNumberIsTheWikiIdEvenWhenWikiPathIsNotNumeric() throws Exception {
+        // 반영 때 Spring 이 렌더한 목차. 챗봇이 프롬프트로 받는 것이 이 문자열이다.
+        String indexMarkdown = WikiIndex.render(List.of(
+                new WikiIndex.Entry(101L, "휴가 규정", "연차와 반차 사용 기준")));
+        Matcher link = Pattern.compile("\\(pages/(\\d+)\\.md\\)").matcher(indexMarkdown);
+        assertThat(link.find()).isTrue();
+        long wikiIdFromIndexLink = Long.parseLong(link.group(1));
+
+        WikiScope scope = mock(WikiScope.class);
+        Wiki wiki = mock(Wiki.class);
+        given(scope.scopeVersion()).willReturn(47L);
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(wiki.scopeKey()).willReturn("ALL");
+        given(wiki.id()).willReturn(101L);
+        given(wiki.title()).willReturn("휴가 규정");
+        given(wiki.wikiPath()).willReturn("wiki/ALL/pages/eddb3cec8f14.md");
+        given(wiki.contentHash()).willReturn("hash");
+        given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/eddb3cec8f14.md"))
+                .willReturn("# 휴가 규정");
+
+        InternalWikiQueryService.WikiContent response = service.content("ALL", wikiIdFromIndexLink);
+
+        assertThat(wikiIdFromIndexLink).isEqualTo(101L);
         assertThat(response.wikiId()).isEqualTo("101");
         assertThat(response.contentMarkdown()).isEqualTo("# 휴가 규정");
     }
