@@ -37,11 +37,11 @@ public class AiJob {
     private AiJobStatus status;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_ids", nullable = false, columnDefinition = "json")
+    @Column(name = "document_ids", nullable = false)
     private List<Long> documentIds = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_results", columnDefinition = "json")
+    @Column(name = "document_results")
     private List<DocumentParseResult> documentResults;
 
     @Column(name = "failure_reason", length = 1000)

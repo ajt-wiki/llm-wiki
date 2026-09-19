@@ -175,7 +175,7 @@ public class InternalWikiQueryService {
     @Transactional(readOnly = true)
     public WikiSearch search(String scopeKey, String query, int limit) {
         WikiScope scope = requireScope(scopeKey);
-        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, quotePhrase(query), limit).stream()
+        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, likePattern(query), query, limit).stream()
                 .map(chunk -> new WikiSearchItem(
                         String.valueOf(chunk.wikiId()), titleOf(chunk.wikiId()), chunk.breadcrumb(), chunk.content(),
                         chunk.chunkIndex(), chunk.contentHash()))
@@ -187,8 +187,19 @@ public class InternalWikiQueryService {
         return wikiRepository.findById(wikiId).map(Wiki::title).orElse("");
     }
 
-    private String quotePhrase(String query) {
-        return "\"" + query.replace("\"", "") + "\"";
+    /**
+     * pg_bigm 의 {@code LIKE '%...%'} 패턴을 만듭니다 (MySQL boolean mode 의 구문 따옴표 자리).
+     *
+     * <p>질의에 들어온 LIKE 메타문자를 먼저 이스케이프합니다. 안 하면 사용자가 보낸
+     * {@code %} 하나가 전체 일치가 되고 {@code _} 가 임의의 한 글자가 됩니다.
+     * 이스케이프 문자는 쿼리의 {@code escape '\\'} 와 같은 역슬래시입니다.
+     */
+    private String likePattern(String query) {
+        String escaped = query
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private long parseCursor(String cursor) {

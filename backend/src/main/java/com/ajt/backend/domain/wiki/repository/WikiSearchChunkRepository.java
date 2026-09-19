@@ -29,15 +29,31 @@ public interface WikiSearchChunkRepository extends JpaRepository<WikiSearchChunk
     @Query("delete from WikiSearchChunk chunk where chunk.wikiId = :wikiId")
     void deleteByWikiId(@Param("wikiId") long wikiId);
 
+    /**
+     * 한국어 2-gram 전문 검색 (PostgreSQL {@code pg_bigm}).
+     *
+     * <p>{@code ft_wiki_search_content} 이 {@code gin_bigm_ops} GIN 인덱스이고, pg_bigm 이
+     * {@code LIKE '%...%'} 를 그 인덱스로 처리한다. MySQL 의
+     * {@code match() against (... in boolean mode)} 자리이며, 질의를 통째로 따옴표로 감싸던
+     * 구문 검색과 의미가 같다 — 연속 부분문자열 일치다.
+     *
+     * <p>{@code pattern} 은 호출자가 이스케이프해 만든 {@code %...%} 이고
+     * ({@code InternalWikiQueryService.likePattern}), {@code query} 는 순위용 원문이다.
+     * 하나로 합치면 순위 계산에 {@code %} 와 이스케이프 문자가 섞인다.
+     *
+     * <p>2글자 미만 질의는 pg_bigm 이 인덱스를 타지 못하고 순차 스캔이 된다. 결과는 같고
+     * 속도만 다르다 (MySQL {@code ngram_token_size=2} 도 1글자를 색인하지 않았다).
+     */
     @Query(value = """
             select * from wiki_search_chunk
             where scope_key = :scopeKey
-              and match(content) against (:query in boolean mode)
-            order by match(content) against (:query in boolean mode) desc, wiki_id asc, chunk_index asc
+              and content like :pattern escape '\\'
+            order by bigm_similarity(content, :query) desc, wiki_id asc, chunk_index asc
             limit :limit
             """, nativeQuery = true)
     List<WikiSearchChunk> searchByScopeKey(
             @Param("scopeKey") String scopeKey,
+            @Param("pattern") String pattern,
             @Param("query") String query,
             @Param("limit") int limit
     );
