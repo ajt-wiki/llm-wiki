@@ -1,20 +1,25 @@
 # AJT 운영 배포용 docker-compose
-# Jenkins가 미리 빌드한 Git commit SHA 이미지로 backend + frontend + AI + mysql을 실행한다.
+# Jenkins가 미리 빌드한 Git commit SHA 이미지로 backend + frontend + AI + postgres를 실행한다.
 # DEPLOY_ENV_FILE은 Compose 변수 해석과 컨테이너 환경변수 주입에 같은 파일을 사용하게 한다.
 
 services:
-  mysql:
-    image: mysql:8.4
+  postgres:
+    # 한국어 2-gram 검색에 pg_bigm 이 필요하다. stock postgres 이미지에는 없어서 직접 빌드한다
+    # (docker/postgres/Dockerfile). Jenkins 가 다른 이미지와 같은 태그로 빌드해 둔다.
+    image: "${POSTGRES_IMAGE:-ajt-postgres}:${IMAGE_TAG:?IMAGE_TAG is required}"
     environment:
-      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}"
-      MYSQL_DATABASE: "${MYSQL_DATABASE:-ajt}"
-      MYSQL_USER: "${MYSQL_USER:-ajt}"
-      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}"
+      POSTGRES_DB: "${POSTGRES_DB:-ajt}"
+      POSTGRES_USER: "${POSTGRES_USER:-ajt}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+      # 한국어가 이중 인코딩되어 조용히 검색이 실패하는 것을 막는다 — MySQL 시절 측정 전체를
+      # 폐기하게 만든 함정이다 (ai/experiments/INDEX.md 「연결 charset 주의」).
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - postgres-data:/var/lib/postgresql/data
+      # erd.sql 이 스키마 SSOT다. 첫 줄의 CREATE EXTENSION pg_bigm 은 initdb 가 superuser 로 실행한다.
       - ./docs/db/erd.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent || exit 1"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -85,7 +90,7 @@ services:
       SCHEDULE_SOURCE_STORAGE_ROOT: "${SCHEDULE_SOURCE_STORAGE_ROOT:-/data/ajt/schedule-sources}"
       INQUIRY_STORAGE_ROOT: "${INQUIRY_STORAGE_ROOT:-/data/ajt/inquiries}"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
       ai:
         condition: service_healthy
@@ -119,7 +124,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  mysql-data:
-    name: "${MYSQL_VOLUME_NAME:-ajt-prod-mysql-data}"
+  postgres-data:
+    name: "${POSTGRES_VOLUME_NAME:-ajt-prod-postgres-data}"
   ajt-files:
     name: "${AJT_FILES_VOLUME_NAME:-ajt-prod-files}"

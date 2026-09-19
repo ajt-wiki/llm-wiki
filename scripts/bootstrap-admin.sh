@@ -43,12 +43,13 @@ compose_exec() {
       exec -T "$@"
 }
 
-mysql_exec() {
+psql_exec() {
   local sql="$1"
 
+  # -tA: 헤더·정렬 없이 값만. ON_ERROR_STOP: 트랜잭션 중간 실패를 조용히 넘기지 않는다.
   printf '%s\n' "$sql" |
-    compose_exec mysql \
-      sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --skip-column-names --default-character-set=utf8mb4 ajt'
+    compose_exec postgres \
+      sh -c 'exec psql -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
 configured_admin_email="$(
@@ -68,7 +69,7 @@ if [[ "${ADMIN_EMAIL,,}" != "${configured_admin_email,,}" ]]; then
   die_config "admin email does not match deployed SUPER_ADMIN_EMAIL"
 fi
 
-existing_count="$(mysql_exec "SELECT COUNT(*) FROM member WHERE email = '${ADMIN_EMAIL}';" | tr -d '[:space:]')"
+existing_count="$(psql_exec "SELECT COUNT(*) FROM member WHERE email = '${ADMIN_EMAIL}';" | tr -d '[:space:]')"
 if [[ "$existing_count" != "0" ]]; then
   printf 'ERROR: member already exists: %s\n' "$ADMIN_EMAIL" >&2
   exit 3
@@ -78,12 +79,16 @@ admin_password="$(openssl rand -hex 16)"
 password_hash="$(htpasswd -bnBC 12 "" "$admin_password" | cut -d: -f2 | tr -d '\n')"
 [[ -n "$password_hash" ]] || die_config "failed to generate BCrypt password hash"
 
-mysql_exec "
-START TRANSACTION;
-INSERT INTO department (name)
-VALUES ('최고관리자')
-ON DUPLICATE KEY UPDATE department_id = LAST_INSERT_ID(department_id);
-SET @department_id = LAST_INSERT_ID();
+psql_exec "
+BEGIN;
+-- MySQL 의 ON DUPLICATE KEY UPDATE + LAST_INSERT_ID() 자리다. PostgreSQL 은 CTE 로
+-- department_id 를 넘긴다 — DO UPDATE 로 둬야 이미 있을 때도 RETURNING 이 값을 낸다.
+WITH dept AS (
+  INSERT INTO department (name)
+  VALUES ('최고관리자')
+  ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+  RETURNING department_id
+)
 INSERT INTO member (
   department_id,
   email,
@@ -93,15 +98,15 @@ INSERT INTO member (
   signup_status,
   account_status
 )
-VALUES (
-  @department_id,
+SELECT
+  dept.department_id,
   '${ADMIN_EMAIL}',
   '최고관리자',
   '${password_hash}',
   'ADMIN',
   'APPROVED',
   'ACTIVE'
-);
+FROM dept;
 INSERT INTO wiki_scope (
   scope_key,
   visibility_type,
@@ -112,11 +117,11 @@ INSERT INTO wiki_scope (
 VALUES (
   'ALL',
   'ALL',
-  JSON_ARRAY(),
+  '[]'::jsonb,
   'wiki/ALL/index.md',
   0
 )
-ON DUPLICATE KEY UPDATE scope_key = 'ALL';
+ON CONFLICT (scope_key) DO NOTHING;
 INSERT INTO document_category (
   scope_key,
   name,
@@ -127,7 +132,7 @@ VALUES (
   '일반',
   '전체 공개 문서 기본 카테고리'
 )
-ON DUPLICATE KEY UPDATE document_category_id = LAST_INSERT_ID(document_category_id);
+ON CONFLICT (scope_key, name) DO NOTHING;
 COMMIT;
 " >/dev/null
 
