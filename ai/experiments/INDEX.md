@@ -355,23 +355,37 @@ H2 로컬 프로파일에서는 이 경로가 전부 500 이었다(`Function "ma
 > 참고로 폐기한 48개 세트에서는 현행 AND 0.62 · 2글자 OR 0.90 이었다. 같은 순서지만
 > 절대값이 훨씬 높다 — **두 세트의 수치를 나란히 두면 안 된다.**
 
-### MySQL 8.4.11 `ngram` — 질의 방식 (같은 셋)
+### PostgreSQL `pg_bigm` 1.2 — 질의 방식 (같은 셋, 질의 40건 전체)
 
-| 질의 방식 | 정확어 R@5 | 자연어 R@5 | 0건 |
-| --- | --- | --- | --- |
-| `natural` | 0.90 | 0.20 | 7 |
-| `boolean` phrase | 0.95 | 0.15 | 10 |
-| `boolean +req` (모든 어절 AND) | 0.95 | **0.00** | 20 |
+`corpus-ko/evaluate_postgres.py --split all` 로 재현한다. 2026-09-19 측정.
 
-`ngram_token_size = 2` 는 서버 변수라 DDL 로 못 정한다 — `my.cnf` 에 넣어야 한다.
-`+req` 는 쓰지 않는다. 자연어 질의가 전멸한다.
+`docs/db/erd.sql` 을 그대로 먹인 실제 `wiki_search_chunk` 에 색인하고,
+`WikiSearchChunkRepository.searchByScopeKey` 와 같은 SQL 로 조회한 값이다 — 배포되는
+경로의 수치다.
 
-**연결 charset 주의.** 클라이언트가 `utf8mb4` 가 아니면 한국어가 이중 인코딩되어 저장되고
-(`C3AC E28094` mojibake) 그 상태에서 검색이 **조용히** 실패한다. 첫 MySQL 측정 결과 전체를
-이것 때문에 폐기했다.
+| 질의 방식 | R@5 | R@20 | MRR | 정확어 R@5 | 자연어 R@5 | 0건 | 질의ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `LIKE` phrase — **현행 구현** | 0.47 | 0.50 | 0.46 | 0.95 | **0.00** | 20/40 | 4.7 |
+| `LIKE` 어절 AND | 0.47 | 0.50 | 0.46 | 0.95 | **0.00** | 20/40 | 4.7 |
+| `LIKE` 어절 OR | **0.62** | 0.70 | 0.59 | 0.95 | 0.30 | 4/40 | 17.9 |
 
-**FULLTEXT 진단.** 삽입 직후 색인이 메모리 캐시에 있어 `information_schema.innodb_ft_index_table`
-에 보이지 않는다. `innodb_optimize_fulltext_only=ON` + `OPTIMIZE TABLE` 로 flush 해야 보인다.
+정확어 0.95 는 MySQL `ngram` 의 `boolean` phrase 와 **같은 값**이다. 엔진을 바꾸면서
+정확어 검색 품질이 달라지지 않았다는 뜻이다. 자연어 0.00 도 MySQL `+req` 와 같다.
+
+**전체 R@5 는 이 표가 처음이다.** MySQL 표에는 정확어·자연어만 있었다. 그러므로 이
+0.47 을 아래 SQLite 표의 0.33·0.60 과 나란히 두지 않는다 — 색인 대상도 질의 경로도 다르다.
+
+`ngram_token_size = 2` 가 서버 변수(`my.cnf`)라 DDL 로 못 정하던 제약은 사라졌다.
+2-gram 은 pg_bigm 의 고정 동작이다.
+
+**어절 OR 이 0.47 → 0.62 로 더 낫다.** 이관 작업에서는 기능 동작을 바꾸지 않기로 해서
+현행 phrase 를 그대로 옮겼다. SQLite 쪽에서 2글자 OR 이 AND 를 이긴 것과 같은 방향이다
+(0.47 → 0.60). 질의 방식 변경은 별도 작업으로 다룬다.
+
+**인코딩 주의.** MySQL 시절 클라이언트가 `utf8mb4` 가 아니면 한국어가 이중 인코딩되어
+저장되고 검색이 **조용히** 실패했다 — 첫 MySQL 측정 결과 전체를 이것 때문에 폐기했다.
+PostgreSQL 은 DB 를 `--encoding=UTF8` 로 만들고 하네스가 `server_encoding` 을 확인해
+같은 함정을 막는다.
 
 ### 이 수치의 한계
 
