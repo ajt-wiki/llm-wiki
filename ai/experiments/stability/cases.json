@@ -282,5 +282,19 @@
       "hang": "all"
     },
     "paid": false
+  },
+  {
+    "id": "hang-parallel-scopes",
+    "group": "hang-parallel",
+    "scopeKey": "DEPT:안정성측정P,DEPT:안정성측정Q",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/05-expense-faq.md",
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "all"
+    },
+    "paid": false
   }
 ]

@@ -24,13 +24,17 @@ def _load(name: str):
     return module
 
 
-should_hang = _load("hang_proxy").should_hang
+_proxy = _load("hang_proxy")
+should_hang = _proxy.should_hang
+scope_of_request = _proxy.scope_of_request
 build_big_document = _load("make_docs").build_big_document
 _run = _load("run")
+arrival_spread_seconds = _run.arrival_spread_seconds
 case_table = _run.case_table
 compare_table = _run.compare_table
 expand_documents = _run.expand_documents
 failure_stage_of = _run.failure_stage_of
+first_call_arrivals = _run.first_call_arrivals
 judge_overlap = _run.judge_overlap
 parse_usage = _run.parse_usage
 pick_wiki = _run.pick_wiki
@@ -58,6 +62,51 @@ def test_should_hang_nth_hangs_only_that_call():
 def test_should_hang_rejects_unknown_rule(rule):
     with pytest.raises(ValueError):
         should_hang(rule, 1)
+
+
+# --- 호출을 낸 범위 ------------------------------------------------------------
+
+def _body(content) -> bytes:
+    return json.dumps({"model": "m", "system": "범위 `X` 는 시스템 프롬프트에 없다",
+                       "messages": [{"role": "user", "content": content},
+                                    {"role": "assistant", "content": "범위 `ZZ`"}]},
+                      ensure_ascii=True).encode()
+
+
+def test_scope_of_request_reads_scope_from_user_instruction():
+    assert scope_of_request(_body("그다음 범위 `D7`에서 원본문서 `a.md` 1건을")) == "D7"
+
+
+def test_scope_of_request_reads_text_blocks():
+    blocks = [{"type": "text", "text": "범위 `ALL`의 페이지"}]
+
+    assert scope_of_request(_body(blocks)) == "ALL"
+
+
+def test_scope_of_request_none_without_scope_or_json():
+    assert scope_of_request(_body("요약해 줘")) is None
+    assert scope_of_request(b"not json") is None
+    assert scope_of_request(b"[]") is None
+
+
+def test_first_call_arrivals_keeps_earliest_per_scope_and_skips_unknown():
+    entries = [
+        {"arrived_at": "2026-12-07T00:00:05.000+00:00", "scope": "D1"},
+        {"arrived_at": "2026-12-07T00:00:01.000+00:00", "scope": None},
+        {"arrived_at": "2026-12-07T00:00:02.000+00:00", "scope": "D1"},
+        {"arrived_at": "2026-12-07T00:10:02.500+00:00", "scope": "D2"},
+    ]
+
+    arrivals = first_call_arrivals(entries)
+
+    assert arrivals == {"D1": "2026-12-07T00:00:02.000+00:00",
+                        "D2": "2026-12-07T00:10:02.500+00:00"}
+    assert arrival_spread_seconds(arrivals) == 600.5
+
+
+def test_arrival_spread_needs_two_scopes():
+    assert arrival_spread_seconds({"D1": "2026-12-07T00:00:02.000+00:00"}) is None
+    assert arrival_spread_seconds({}) is None
 
 
 # --- 결과 집계 ---------------------------------------------------------------
@@ -308,7 +357,8 @@ def test_build_big_document_repeats_sources_when_target_exceeds_total():
 # --- 사례 목록 ---------------------------------------------------------------
 
 CASES = json.loads((STABILITY / "cases.json").read_text(encoding="utf-8"))
-GROUPS = {"upload", "big", "many-wikis", "edit", "edit-during-upload", "hang"}
+GROUPS = {"upload", "big", "many-wikis", "edit", "edit-during-upload", "hang",
+          "hang-parallel"}
 
 
 def test_cases_have_the_planned_shape():
@@ -332,6 +382,16 @@ def test_cases_cover_every_group_with_planned_counts():
     assert len(by_group["edit"]) == 5
     assert len(by_group["edit-during-upload"]) == 1
     assert sorted(c["proxy"]["hang"] for c in by_group["hang"]) == ["all", "nth:1"]
+    assert [c["proxy"]["hang"] for c in by_group["hang-parallel"]] == ["all"]
+
+
+def test_hang_parallel_scopes_is_free_and_uses_two_scopes():
+    case = next(c for c in CASES if c["group"] == "hang-parallel")
+
+    scopes = split_scopes(case["scopeKey"], len(case["documents"]))
+
+    assert len(set(scopes)) == 2  # 범위가 같으면 AI 가 일부러 차례로 돌린다(§8.1)
+    assert case["paid"] is False  # 모든 호출이 멈추므로 모델 비용이 없다
 
 
 def test_edit_during_upload_uses_two_different_scopes():

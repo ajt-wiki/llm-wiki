@@ -6,10 +6,11 @@ AI 컨테이너의 `ANTHROPIC_BASE_URL` 을 이 서버로 돌리면 모든 모�
 아무 바이트도 보내지 않으므로, AI 쪽 읽기 간격 제한·호출 상한·실행 마감이 실제로 끊는지 본다.
 
 요청마다 `--log` 에 JSON 한 줄을 붙인다:
-`{"index", "arrived_at", "finished_at", "hung", "status"}`. 멈춘 호출은 AI 쪽이 연결을 끊은
-시각이 `finished_at` 이고 `status` 는 null 이다.
+`{"index", "arrived_at", "finished_at", "hung", "status", "scope"}`. 멈춘 호출은 AI 쪽이 연결을
+끊은 시각이 `finished_at` 이고 `status` 는 null 이다. `scope` 는 그 호출을 낸 작업의 범위
+(`D3`·`ALL` 등)로, 다른 범위 두 작업의 첫 호출이 언제 왔는지 가르는 데 쓴다(`scope_of_request`).
 
-요청 헤더(인증 키 포함)와 본문은 로그에 남기지 않는다.
+요청 헤더(인증 키 포함)와 본문은 로그에 남기지 않는다 — 본문에서는 범위 이름만 뽑는다.
 
 실행:
     uv run python experiments/stability/hang_proxy.py --port 18080 \
@@ -21,6 +22,7 @@ import argparse
 import asyncio
 import itertools
 import json
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,6 +52,36 @@ def should_hang(rule: str, call_index: int) -> bool:
             raise ValueError(f"nth 는 1 이상이어야 한다: {rule!r}")
         return call_index == nth
     raise ValueError(f"알 수 없는 멈춤 규칙: {rule!r}")
+
+
+# 에이전트 지시문(`agent_runtime/base.py` 의 ingest·reconcile·edit 지시)이 범위를 쓰는 모양.
+_SCOPE_IN_INSTRUCTION = re.compile(r"범위 `([^`]+)`")
+
+
+def scope_of_request(body: bytes) -> str | None:
+    """모델 호출 본문(Messages API JSON)에서 그 호출을 낸 작업의 범위를 뽑는다.
+
+    사용자 메시지의 지시문에 "범위 `<scopeKey>`" 문구가 들어 있다. JSON 이 아니거나 그런
+    문구가 없으면 None 이다(요약 모델 호출 등).
+    """
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    for message in payload.get("messages") or []:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        texts = [content] if isinstance(content, str) else [
+            block.get("text") or "" for block in content or []
+            if isinstance(block, dict) and block.get("type") == "text"]
+        for text in texts:
+            match = _SCOPE_IN_INSTRUCTION.search(text)
+            if match:
+                return match.group(1)
+    return None
 
 
 def _now() -> str:
@@ -82,7 +114,9 @@ def build_app(*, upstream: str, rule: str, log_path: Path):
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"])
     async def relay(path: str, request: Request):
         entry = {"index": next(counter), "arrived_at": _now(), "finished_at": None,
-                 "hung": False, "status": None}
+                 "hung": False, "status": None, "scope": None}
+        content = await request.body()
+        entry["scope"] = scope_of_request(content)
         if should_hang(rule, entry["index"]):
             entry["hung"] = True
             try:
@@ -100,7 +134,7 @@ def build_app(*, upstream: str, rule: str, log_path: Path):
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP}
         try:
             upstream_request = client.build_request(
-                request.method, target, headers=headers, content=await request.body())
+                request.method, target, headers=headers, content=content)
             upstream_response = await client.send(upstream_request, stream=True)
         except httpx.HTTPError:
             entry.update(finished_at=_now(), status=502)

@@ -10,7 +10,7 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `cases.json` | 사례 21건 (아래 표) |
+| `cases.json` | 사례 22건 (아래 표) |
 | `make_docs.py` | `corpus-ko-wiki/sources-realistic/*.md` 를 이어 붙여 `docs/big-20k.md`·`docs/big-30k.md` 를 만든다. 결과는 커밋돼 있다 |
 | `hang_proxy.py` | AI 서버와 모델 API 사이의 중계 서버. 규칙(`none`·`all`·`nth:<k>`)에 걸린 호출에는 응답하지 않는다 |
 | `run.py` | 사례 하나를 돌려 `results/<라벨>/<id>.json` 을 쓴다. `--summarize before after` 로 비교 표를 낸다 |
@@ -83,6 +83,9 @@ stack up -d --wait
 
 `before` 측정은 `stack.env` 의 `IMAGE_TAG=before` 로 바꾸고, 볼륨을 지운 빈 DB 에서
 시작한다(`stack down -v` 후 `stack up -d --wait`). 두 측정은 같은 사례를 같은 순서로 돌린다.
+`develop` 의 `docker-compose.yml` 은 Spring `AI_READ_TIMEOUT` 기본값이 `10m` 이므로(이 브랜치는
+`35m`) `before` 스택의 `stack.env` 에는 `AI_READ_TIMEOUT=10m` 을 넣어 고치기 전 설정을 그대로 쓴다.
+나머지 compose 설정은 두 커밋이 같고, nginx 설정은 프론트 이미지에 들어 있어 태그를 따라간다.
 
 ### 최고관리자 만들기
 
@@ -126,6 +129,7 @@ uv run python experiments/stability/run.py --case hang-all \
 | 18 | `edit-during-upload` | 한 범위에서 큰 문서 변환이 도는 동안 다른 범위의 위키를 수정 | `DEPT:안정성측정Y`(수정), `DEPT:안정성측정X`(업로드) | 있음 |
 | 19–20 | `big-20k`, `big-30k` | 큰 문서 | `DEPT:안정성측정C`, `DEPT:안정성측정D` | 있음 |
 | 21 | `many-wikis` | `corpus-ko/pages` 100건을 시드로 올린 뒤 업로드 1건 | `DEPT:안정성측정W` | 있음 (시드가 큼) |
+| 22 | `hang-parallel-scopes` | 멈춤 + 다른 범위 두 곳에 연달아 업로드 — 범위마다 첫 모델 호출이 중계에 닿는 시각 | `DEPT:안정성측정P`, `DEPT:안정성측정Q` | 없음 |
 
 - 문서 경로는 `ai/` 기준이다(AI 테스트 이미지의 `/app` 과 같은 배치라 사례 목록 테스트가 CI 에서도 돈다).
 - 범위 표기: `ALL` 또는 `DEPT:<부서 이름>`. 부서와 그 범위의 문서 카테고리가 없으면
@@ -162,6 +166,12 @@ uv run python experiments/stability/run.py --case hang-all \
   `job_failed`. HTTP 오류는 Spring 오류 코드(예: `WIKI_EDIT_IN_PROGRESS`), 코드가 없으면
   `http_<상태>`. 그 밖에 `wiki_not_found`·`poll_timeout`·`client_timeout`·`upload_not_processing`. 판정 단계가 여럿인
   사례는 앞에 단계 종류를 붙인다(`edit:WIKI_EDIT_IN_PROGRESS`).
+- `firstCallArrivals`·`firstCallSpreadSeconds`: 범위가 둘 이상인 사례에만 붙는다. 중계 기록의
+  `scope`(모델 호출 본문의 지시문 `범위 D3`(백틱으로 감싼 범위) 에서 뽑은 범위, `hang_proxy.scope_of_request`)로
+  범위마다 첫 호출이 도착한 시각과, 그 가운데 가장 이른 것과 늦은 것의 간격(초). 두 작업이 동시에
+  돌면 몇 초, 하나가 끝나야 다음이 시작되면 앞 작업의 길이만큼 벌어진다. **Spring 은 업로드 작업을
+  단일 스레드 실행기(`DocumentParseExecutorConfig`)에서 하나씩 AI 로 보내므로**, 이 간격은 AI 의
+  잠금뿐 아니라 Spring 의 직렬 처리도 함께 잰다.
 - `httpStatus`: 업로드 요청(또는 실패한 시작 요청)이나 수정 요청의 HTTP 상태.
 - `elapsedSeconds`: 첫 요청부터 마지막 판정까지 클라이언트에서 잰 시간.
 - `turns`·토큰: AI 컨테이너 로그(`docker compose logs ai` 와 같은 내용)의 `_log_usage` 줄

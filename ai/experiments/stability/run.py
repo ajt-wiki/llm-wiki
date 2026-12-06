@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -136,6 +137,30 @@ def judge_overlap(edit: dict, upload_status: str | None) -> dict:
         edit["ok"] = False
         edit["failureStage"] = "upload_not_processing"
     return edit
+
+
+def first_call_arrivals(entries: list[dict]) -> dict[str, str]:
+    """중계 기록(`hang_proxy.py` 로그)에서 범위마다 첫 모델 호출이 도착한 시각.
+
+    범위를 알 수 없는 호출(`scope` 가 null)은 뺀다. 시각은 ISO 문자열 그대로 둔다.
+    """
+    arrivals: dict[str, str] = {}
+    for entry in sorted(entries, key=lambda e: e["arrived_at"]):
+        scope = entry.get("scope")
+        if scope and scope not in arrivals:
+            arrivals[scope] = entry["arrived_at"]
+    return arrivals
+
+
+def arrival_spread_seconds(arrivals: dict[str, str]) -> float | None:
+    """범위별 첫 호출 중 가장 이른 것과 가장 늦은 것의 간격(초). 범위가 둘 미만이면 None.
+
+    다른 범위 두 작업이 동시에 돌면 몇 초, 하나가 끝나야 다음이 시작되면 앞 작업의 길이만큼 벌어진다.
+    """
+    if len(arrivals) < 2:
+        return None
+    times = sorted(datetime.fromisoformat(value) for value in arrivals.values())
+    return round((times[-1] - times[0]).total_seconds(), 1)
 
 
 def pick_wiki(items: list[dict], title: str) -> dict | None:
@@ -560,6 +585,14 @@ def hang_proxy(rule: str, *, port: int | None, upstream: str, log_path: Path):
             process.kill()
 
 
+def read_proxy_log(path: Path) -> list[dict]:
+    """중계 기록(JSON 줄). 파일이 없으면(중계를 띄우지 않은 실행) 빈 목록이다."""
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
 def ai_logs(project: str, since: float, until: float) -> str:
     """compose 프로젝트의 ai 컨테이너 로그(`docker compose logs ai` 와 같은 내용)를 기간으로."""
     found = subprocess.run(
@@ -607,6 +640,11 @@ def run_one(args) -> None:
     usage = parse_usage(ai_logs(args.compose_project, started_wall, time.time()),
                         job_ids, edit_runs=any(s["kind"] == "edit" for s in measured))
     result = to_result(case, args.label, steps, usage, elapsed)
+    if len(set(split_scopes(case["scopeKey"], max(len(case["documents"]), 1)))) > 1:
+        # 다른 범위 여러 곳에 올리는 사례: 범위마다 첫 모델 호출이 중계에 닿은 시각과 그 간격.
+        result["firstCallArrivals"] = first_call_arrivals(read_proxy_log(
+            out.with_suffix(".proxy.jsonl")))
+        result["firstCallSpreadSeconds"] = arrival_spread_seconds(result["firstCallArrivals"])
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in result.items() if k != "steps"}, ensure_ascii=False))
