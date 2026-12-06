@@ -23,6 +23,7 @@ from pathlib import Path
 from agent_runtime.base import runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
+from wiki_mcp.tools.references import UNVERIFIED_MARK
 from wiki_mcp.vaultfs import (INDEX_ADDRESS, FederatedVaultFS, LocalVaultFS,
                               SpringVaultFS)
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
@@ -67,8 +68,8 @@ _INDEX_FRONTMATTER_CODES = frozenset({
 _LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
 # 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류 (`assert_lint_clean` 독스트링).
-# 각주 정의 줄 끝에 이 문구를 붙인다. 문구는 2026-12-07 사용자 결정이다.
-UNVERIFIED_MARK = "(원문 확인 필요)"
+# 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙인다. 문구의 정의는 그것을 떼고 읽는 쪽
+# (`wiki_mcp/tools/references.py.parse_citation`)에 있다.
 _MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
 
 # 세션의 순서 규칙 (설계 W3·§8.1).

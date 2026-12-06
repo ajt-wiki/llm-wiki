@@ -45,6 +45,12 @@ _PAGE_RE = re.compile(r"^(?:p\.?\s*(\d+)|(\d+)\s*(?:쪽|페이지|p))$", re.IGNO
 # quote mark does not risk merging two unrelated citations.
 _QUOTE_RE = re.compile(r"[\"“”](.{4,})[\"“”]")
 
+# 반영 게이트가 남은 근거 오류의 각주 정의 줄 끝에 붙이는 표시 (`wiki_api/session.py._mark_unverified`).
+# 문구는 2026-12-07 사용자 결정이다. 근거의 일부가 아니므로 `parse_citation` 이 떼고 읽는다 —
+# 안 떼면 위치·문서명에 섞여 `evidence` 의 위치 문자열을 오염시키고, 다음 lint 가 그 위치를
+# 또 못 찾는다. 의존 방향(`wiki_api → wiki_mcp`) 때문에 정의를 여기 둔다.
+UNVERIFIED_MARK = "(원문 확인 필요)"
+
 
 def parse_citation(raw: str) -> dict:
     """Split a footnote definition into its parts.
@@ -54,8 +60,9 @@ def parse_citation(raw: str) -> dict:
             quote: '입사일을 기준으로 산정한다'}
 
     A page marker (`p.3`, `12쪽`) becomes `page`; anything else stays `location`.
+    A trailing `UNVERIFIED_MARK` is dropped first — it is a review flag, not evidence.
     """
-    text = raw.strip().strip("*")
+    text = raw.strip().removesuffix(UNVERIFIED_MARK).rstrip().strip("*")
     link_match = re.match(r"\[([^\]]+)\]\([^)]*\)(.*)$", text)
     if link_match:
         text = f"{link_match.group(1)}{link_match.group(2)}"
