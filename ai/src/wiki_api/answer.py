@@ -49,6 +49,9 @@ TIMEOUT_SECONDS = 25
 # 실패했어도 남은 시간이 이 값보다 적으면 두 번째 시도가 끝나기 전에 마감에 걸리므로 하지 않는다.
 RETRY_MIN_REMAINING_SECONDS = 8
 
+# 시계. 테스트가 전역 `time` 모듈 대신 이것만 바꿔 끼운다(이벤트 루프도 time.monotonic 을 쓴다).
+_monotonic = time.monotonic
+
 # 이전 대화 상한. 설계 문서에 적혀 있었으나 구현되지 않았던 값이다.
 MAX_HISTORY_ITEMS = 12
 MAX_HISTORY_CHARS = 4_000
@@ -134,7 +137,7 @@ def build_response(run: RunResult, ledger: ReadLedger) -> AnswerResponse:
 def is_transient_model_error(exc: BaseException) -> bool:
     """다시 해 볼 만한 모델 쪽 일시 오류인가. `__cause__`/`__context__` 사슬까지 본다.
 
-    `TimeoutError` 는 사슬에 일시 오류가 있어도 일시 오류가 아니다 — 시간이 이미 다 쓰인 것이다.
+    `TimeoutError`·`APITimeoutError`(연결 오류의 하위 클래스) 는 사슬에 일시 오류가 있어도 일시 오류가 아니다 — 시간이 이미 다 쓰인 것이다.
     """
     import anthropic
 
@@ -142,7 +145,7 @@ def is_transient_model_error(exc: BaseException) -> bool:
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, TimeoutError):
+        if isinstance(current, (TimeoutError, anthropic.APITimeoutError)):
             return False
         if isinstance(current, (anthropic.APIConnectionError,
                                 anthropic.RateLimitError,
@@ -181,14 +184,14 @@ async def _run_once(runtime, guide: str, question: str, *, tools: list,
 
 async def _run(runtime, guide: str, question: str, *, tools: list) -> RunResult:
     """`_run_once` 를 돌리고, 일시 오류이고 시간이 남았으면 남은 시간으로 한 번 더 돈다."""
-    started = time.monotonic()
+    started = _monotonic()
     try:
         return await _run_once(runtime, guide, question, tools=tools,
                                timeout=TIMEOUT_SECONDS)
     except Exception as exc:
         if not is_transient_model_error(exc):
             raise
-        remaining = TIMEOUT_SECONDS - (time.monotonic() - started)
+        remaining = TIMEOUT_SECONDS - (_monotonic() - started)
         if remaining < RETRY_MIN_REMAINING_SECONDS:
             raise
         logger.warning("model transient error, retrying once (%.1fs left): %s",

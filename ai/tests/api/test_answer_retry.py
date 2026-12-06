@@ -93,8 +93,8 @@ async def test_retries_only_once():
 
 
 async def test_no_retry_when_less_than_eight_seconds_remain(monkeypatch):
-    clock = iter([100.0, 120.0, 120.0])
-    monkeypatch.setattr(answer.time, "monotonic", lambda: next(clock))
+    clock = iter([100.0, 120.0])
+    monkeypatch.setattr(answer, "_monotonic", lambda: next(clock, 120.0))
     rt = FlakyAsyncRuntime(fail_times=1, error=_server_error())
     with pytest.raises(anthropic.InternalServerError):
         await _run(rt, "g", "q", tools=[])
@@ -102,8 +102,8 @@ async def test_no_retry_when_less_than_eight_seconds_remain(monkeypatch):
 
 
 async def test_second_attempt_gets_the_remaining_time(monkeypatch):
-    clock = iter([100.0, 110.0, 110.0])
-    monkeypatch.setattr(answer.time, "monotonic", lambda: next(clock))
+    clock = iter([100.0, 110.0])
+    monkeypatch.setattr(answer, "_monotonic", lambda: next(clock, 110.0))
     rt = FlakyAsyncRuntime(fail_times=1, error=_server_error())
     await _run(rt, "g", "q", tools=[])
     assert rt.calls == 2
@@ -133,6 +133,7 @@ def test_transient_classification():
     assert not is_transient_model_error(_status_error(anthropic.BadRequestError, 400))
     assert not is_transient_model_error(_status_error(anthropic.AuthenticationError, 401))
     assert not is_transient_model_error(ValueError("x"))
+    assert not is_transient_model_error(anthropic.APITimeoutError(request=_REQUEST))
 
 
 def test_transient_error_is_found_in_the_cause_chain():
