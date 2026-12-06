@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -36,11 +37,17 @@ from .schemas import AnswerRequest, AnswerResponse, AnswerSource
 
 logger = logging.getLogger("llmwiki.chat")
 
-# 상한. 둘 다 근거 없는 시작점이다 (설계 §6.6). 턴 수가 주 장치, 시간은 안전장치.
-# 8턴·60초에서 내렸다 — 채팅에서 1분 침묵은 사용자가 창을 닫고, 그 값에서는 시간이 먼저
-# 걸려 턴 상한이 무의미해진다. 2026-07-31 실측(질문 1건)은 10.7초·도구 4번이었다.
-MAX_TURNS = 5
+# 상한. 턴 수가 주 장치, 시간은 안전장치다 (설계 §6.6).
+# 턴 8: Anthropic 은 단순한 사실 확인에 도구 호출 3~10번이 든다고 하고, OpenAI Agents SDK
+# 기본 상한은 10이다. 5턴은 위키 검색→읽기→일정 확인이 겹치면 답하기 전에 끊겼다.
+# 시간 25초: 채팅에서 1분 침묵은 사용자가 창을 닫는다(Nielsen 의 10초 한계를 넘어도 진행
+# 표시가 없는 구간이라 더 늘리지 않는다). 2026-07-31 실측(질문 1건)은 10.7초·도구 4번이었다.
+MAX_TURNS = 8
 TIMEOUT_SECONDS = 25
+
+# 재시도는 여기 한 곳에서만 한다 — SDK 재시도는 꺼 두었다(`retries=0`). 첫 시도가 일시 오류로
+# 실패했어도 남은 시간이 이 값보다 적으면 두 번째 시도가 끝나기 전에 마감에 걸리므로 하지 않는다.
+RETRY_MIN_REMAINING_SECONDS = 8
 
 # 이전 대화 상한. 설계 문서에 적혀 있었으나 구현되지 않았던 값이다.
 MAX_HISTORY_ITEMS = 12
@@ -124,8 +131,33 @@ def build_response(run: RunResult, ledger: ReadLedger) -> AnswerResponse:
     return AnswerResponse(answer=answer, sources=sources, questionType=kind)
 
 
-async def _run(runtime, guide: str, question: str, *, tools: list) -> RunResult:
-    """에이전트를 돌린다. **비동기 경로가 있으면 그것을 쓴다.**
+def is_transient_model_error(exc: BaseException) -> bool:
+    """다시 해 볼 만한 모델 쪽 일시 오류인가. `__cause__`/`__context__` 사슬까지 본다.
+
+    `TimeoutError` 는 사슬에 일시 오류가 있어도 일시 오류가 아니다 — 시간이 이미 다 쓰인 것이다.
+    """
+    import anthropic
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, TimeoutError):
+            return False
+        if isinstance(current, (anthropic.APIConnectionError,
+                                anthropic.RateLimitError,
+                                anthropic.InternalServerError)):
+            return True
+        if (isinstance(current, anthropic.APIStatusError)
+                and current.status_code >= 500):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+async def _run_once(runtime, guide: str, question: str, *, tools: list,
+                    timeout: float) -> RunResult:
+    """에이전트를 한 번 돌린다. **비동기 경로가 있으면 그것을 쓴다.**
 
     sync 런타임을 `asyncio.to_thread` 로 띄우면 그 안의 `asyncio.run` 이 요청마다 루프를
     새로 만들고 닫는다. 모델 클라이언트의 연결 풀은 자기를 만든 루프에 묶여 있어서, **두
@@ -140,11 +172,29 @@ async def _run(runtime, guide: str, question: str, *, tools: list) -> RunResult:
     runner = getattr(runtime, "arun_with_tools", None)
     if runner is not None:
         return await runner(guide, question, tools=tools, max_turns=MAX_TURNS,
-                            timeout=TIMEOUT_SECONDS, response_format=AnswerReport)
+                            timeout=timeout, response_format=AnswerReport)
     return await asyncio.to_thread(
         runtime.run_with_tools, guide, question, tools=tools,
-        max_turns=MAX_TURNS, timeout=TIMEOUT_SECONDS,
+        max_turns=MAX_TURNS, timeout=timeout,
         response_format=AnswerReport)
+
+
+async def _run(runtime, guide: str, question: str, *, tools: list) -> RunResult:
+    """`_run_once` 를 돌리고, 일시 오류이고 시간이 남았으면 남은 시간으로 한 번 더 돈다."""
+    started = time.monotonic()
+    try:
+        return await _run_once(runtime, guide, question, tools=tools,
+                               timeout=TIMEOUT_SECONDS)
+    except Exception as exc:
+        if not is_transient_model_error(exc):
+            raise
+        remaining = TIMEOUT_SECONDS - (time.monotonic() - started)
+        if remaining < RETRY_MIN_REMAINING_SECONDS:
+            raise
+        logger.warning("model transient error, retrying once (%.1fs left): %s",
+                       remaining, type(exc).__name__)
+        return await _run_once(runtime, guide, question, tools=tools,
+                               timeout=remaining)
 
 
 async def generate_answer(runtime, payload: AnswerRequest, *,
