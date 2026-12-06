@@ -26,6 +26,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 from collections.abc import Callable
 
 from .tools import AgentTool
@@ -55,7 +57,41 @@ def wiki_agent_tools(fs, scope_key: str, *,
 
     # `list_tools()` 는 코루틴인데 이 함수는 sync 다. 툴 목록은 등록 직후 고정이고 I/O 가
     # 없으므로 매니저에서 직접 읽는다 — 도구 조립 때문에 호출자를 async 로 만들지 않는다.
-    return [_as_agent_tool(mcp, spec) for spec in mcp._tool_manager.list_tools()]
+    tools = [_as_agent_tool(mcp, spec) for spec in mcp._tool_manager.list_tools()]
+    # 이 함수가 실행 1건마다 불리므로 고치기 횟수도 실행마다 새로 센다.
+    return [limit_lint_rounds(t) if t.name == "lint" else t for t in tools]
+
+
+def limit_lint_rounds(tool: AgentTool, max_rounds: int = 2) -> AgentTool:
+    """고칠 것이 남은 `lint` 결과가 `max_rounds` 번을 넘으면 그만 고치라고 덧붙인다.
+
+    에이전트가 각주를 `edit` 하나에 하나씩 고치다(16→8→2→1) 턴 상한에 걸려 업로드 전체가
+    실패한 일이 있었다 (설계 §4 C5). 고치기를 거듭할수록 고쳐지는 비율이 떨어지므로
+    (Debugging Decay Index, arXiv 2506.18403; Self-Refine) 2회에서 끊는다 — 2026-12-07
+    사용자 결정이고 되돌릴 수 있다. 남은 근거 오류는 반영 게이트가 표시를 붙여 통과시킨다
+    (`wiki_api/session.py.assert_lint_clean`). 구조 오류는 여전히 막으므로 이 문장이
+    게이트를 여는 것은 아니다.
+
+    「고칠 것이 남은 결과」는 `ERRORS_HEADING` 이 든 결과다. 통과한 결과는 세지도
+    덧붙이지도 않는다.
+    """
+    from wiki_mcp.tools.lint import ERRORS_HEADING
+
+    stop = (f"\n\n**고치기 횟수({max_rounds}회)를 다 썼다.** 더 고치지 말고 지금 상태로 "
+            "작업을 마친다. 남은 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 붙인다.")
+    failing_rounds = 0
+
+    async def call(**kwargs) -> str:
+        nonlocal failing_rounds
+        result = tool.call(**kwargs)
+        if inspect.isawaitable(result):
+            result = await result
+        if ERRORS_HEADING not in result:
+            return result
+        failing_rounds += 1
+        return result + stop if failing_rounds > max_rounds else result
+
+    return dataclasses.replace(tool, call=call)
 
 
 def _as_agent_tool(mcp, spec) -> AgentTool:

@@ -66,6 +66,11 @@ _INDEX_FRONTMATTER_CODES = frozenset({
 # 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
 _LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
+# 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류 (`assert_lint_clean` 독스트링).
+# 각주 정의 줄 끝에 이 문구를 붙인다. 문구는 2026-12-07 사용자 결정이다.
+UNVERIFIED_MARK = "(원문 확인 필요)"
+_MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
+
 # 세션의 순서 규칙 (설계 W3·§8.1).
 #
 #   * **임시 색인 연결은 요청마다 따로다.** `vaultfs/local.py` 가 연결을 컨텍스트 변수에
@@ -549,6 +554,19 @@ class WikiSession:
             작업이 건드린 주소일 때만 막는다
           * `uncited-source` 는 버린다 (FR-DOC-012) — 정당한 무변경 재투입이 있다.
             에이전트에게는 보이고 게이트는 통과시킨다
+          * 작업 층의 **근거 오류**(`_MARKABLE_CODES` — 위치를 못 찾은 각주, 없는 원본문서를
+            가리키는 각주)는 막지 않고 표시한다. 원래 있던 각주 예외를 먼저 거친 뒤 남은
+            것만이다. 막을 것이 하나도 없을 때만 그 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를
+            붙이고(`_mark_unverified`) 통과시킨다. 막을 것이 있으면 지금처럼 실패하고 아무것도
+            붙이지 않는다. 구조 오류(frontmatter, 각주 정의 누락·중복)는 그대로 막는다
+
+        근거 오류를 표시로 바꾼 이유: 에이전트가 각주를 하나씩 고치다(16→8→2→1) 턴 상한에
+        걸려 업로드 전체가 실패했다 (설계 §4 C5·§8.1). 고치기를 거듭할수록 고쳐지는 비율이
+        떨어지고(Debugging Decay Index, arXiv 2506.18403; Self-Refine 의 반복별 이득 감소),
+        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 에이전트 쪽 고치기를
+        2회로 끊고(`agent_runtime/wiki_tools.py.limit_lint_rounds`) 남은 것은 사람이 원문을
+        확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
+        `_MARKABLE_CODES` 를 비운다.
         """
         from wiki_mcp.tools.lint import LintHandler, LintIssue
 
@@ -569,6 +587,7 @@ class WikiSession:
                                 FailureStage.AGENT_ERROR) from exc
 
         blocking: list[LintIssue] = []
+        to_mark: dict[str, set[str]] = {}
         for issue in issues:
             if issue.severity != "error" or issue.code == "uncited-source":
                 continue
@@ -579,6 +598,10 @@ class WikiSession:
                     continue
                 if issue.code == "unresolved-citation" and \
                         await self._is_legacy_footnote(issue.address, issue.footnote):
+                    continue
+                # 라벨이 없으면 표시를 붙일 줄을 모른다 — 그때는 막는다.
+                if issue.code in _MARKABLE_CODES and issue.footnote:
+                    to_mark.setdefault(issue.address, set()).add(issue.footnote)
                     continue
                 blocking.append(issue)
                 continue
@@ -594,6 +617,39 @@ class WikiSession:
                 self.error_code,
                 f"검증에 실패했습니다 — [{first.code}] `{first.address}` — {first.message}",
                 FailureStage.LINT_FAILED)
+        await self._mark_unverified(to_mark)
+
+    async def _mark_unverified(self, to_mark: dict[str, set[str]]) -> None:
+        """남은 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙여 작업 층에 다시 쓴다.
+
+        이미 그 문구로 끝나는 줄에는 다시 붙이지 않는다 — 표시된 각주는 여전히 근거 오류라
+        같은 세션에서 게이트를 다시 돌리거나, 표시된 채 반영된 페이지를 다음 작업이 고쳐도
+        다시 여기로 온다. 바뀐 것이 없으면 쓰지 않는다.
+
+        쓰기는 `fs.write` 하나다 — 작업 층으로만 간다. 제목·카테고리·태그·날짜·메타데이터는
+        지금 행의 값을 그대로 넘긴다. 참조 그래프(`sync_references`)는 다시 만들지 않는다:
+        인용 대상은 그대로이고, 다시 만들면 표시 문구가 `evidence` 의 위치 문자열에 섞인다.
+        """
+        for address, labels in to_mark.items():
+            row = await self.fs.get(self.scope_id, address)
+            if not row:
+                continue
+            content = row.get("content") or ""
+
+            def mark(match: re.Match) -> str:
+                line = match.group(0).rstrip()
+                if match.group(1) not in labels or line.endswith(UNVERIFIED_MARK):
+                    return match.group(0)
+                return f"{line} {UNVERIFIED_MARK}"
+
+            marked = _FOOTNOTE_DEF_RE.sub(mark, content)
+            if marked == content:
+                continue
+            await self.fs.write(
+                self.scope_id, address, marked,
+                title=row.get("title"), category=row.get("category"),
+                tags=row.get("tags"), date=row.get("date"),
+                metadata=row.get("metadata") or None)
 
     async def _is_legacy_footnote(self, address: str, label: str | None) -> bool:
         """이 각주 정의가 에이전트 실행 **전부터** 그 페이지에 있었나 (F1).

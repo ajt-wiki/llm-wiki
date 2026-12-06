@@ -173,7 +173,11 @@ class BadQuoteEditingRuntime(EditingRuntime):
 
 
 class BadLocationEditingRuntime(EditingRuntime):
-    """같은 편집을 하지만 각주 위치가 원본문서에 없는 절이다 — 위치는 여전히 `error`다."""
+    """같은 편집을 하지만 각주 위치가 원본문서에 없는 절이다 — 위치는 여전히 `error`다.
+
+    2026-12-07: 반영 게이트가 남은 근거 오류를 막지 않고 각주에 `(원문 확인 필요)` 를 붙여
+    통과시킨다 (`api/session.py.assert_lint_clean`). 그래서 이 클래스는 이제 500 이 아니라
+    200 + 표시를 낸다."""
 
     async def arun(self, instruction, *, fs, scope_id, **_):
         self.instructions.append(instruction)
@@ -197,8 +201,12 @@ def test_evidence_documents_are_staged_from_the_gateway():
     스테이징이 안 되면 대조할 원문이 없어 정상 각주가 `unresolved-citation` 이 된다."""
     response = _post(EditingRuntime())
     assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
     # 원문에 실제로 있는 인용문이라 통과했다.
-    assert "회의는 최후의 수단이다" in response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert "회의는 최후의 수단이다" in content
+    # 스테이징이 빠지면 이 각주가 `unresolved-citation` 이 되고, 게이트가 막는 대신 표시를
+    # 붙여 통과시킨다 — 200 만으로는 그것을 못 가린다. 표시가 없어야 대조가 통과한 것이다.
+    assert "(원문 확인 필요)" not in content
 
 
 def test_a_quote_absent_from_the_evidence_document_only_warns():
@@ -207,14 +215,14 @@ def test_a_quote_absent_from_the_evidence_document_only_warns():
     assert response.status_code == 200, response.json()
 
 
-def test_a_location_absent_from_the_evidence_document_fails_lint():
+def test_a_location_absent_from_the_evidence_document_is_marked():
     """대조가 실제로 일어난다는 증거. 통과만 확인하면 스테이징이 빠져도 테스트가 녹색이다.
-    위치 불일치는 여전히 `error`라 요청이 실패한다."""
+    위치 불일치는 여전히 `error`다 — 게이트가 그 각주에 `(원문 확인 필요)` 를 붙여 반영한다."""
     response = _post(BadLocationEditingRuntime())
-    assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == "WIKI_EDIT_FAILED"
-    assert body["failureStage"] == "lint_failed"
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert ('[^1]: 회의운영.pdf, 9장 없는 장 — "주간 회의는 30분을 넘기지 않는다" (원문 확인 필요)'
+            in content.splitlines()), content
 
 
 def test_a_wiki_with_no_evidence_relation_stages_nothing():

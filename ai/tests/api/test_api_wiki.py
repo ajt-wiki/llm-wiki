@@ -193,10 +193,14 @@ class FakeRuntime:
                 '"주간 회의는 30분을 넘기지 않는다"\n')
         if self.behaviour == "bad_quote":
             # 2026-08-02: quote 불일치는 error 에서 warn 으로 내렸다 — 위치가 맞으면
-            # 반영을 막지 않는다. 반영을 막는 시나리오가 필요하면 "bad_location" 을 쓴다.
+            # 반영을 막지 않는다. 반영을 막는 시나리오가 필요하면 "missing_title" 을 쓴다
+            # ("bad_location" 은 2026-12-07 부터 각주에 표시를 붙이고 통과한다).
             body = body.replace("30분을 넘기지 않는다\"", "40분을 넘기지 않는다\"")
         if self.behaviour == "bad_location":
             body = body.replace("2장 정례 회의", "9장 없는 장")
+        if self.behaviour == "missing_title":
+            # 구조 오류 — 근거 오류와 달리 표시로 넘기지 않고 반영을 막는다.
+            body = body.replace("title: 커뮤니케이션 가이드\n", "")
         body = body.replace("category: 근무 정책", f"category: {self.category}")
 
         await fs.write(scope_id, PAGE_ADDRESS, body, title="커뮤니케이션 가이드",
@@ -341,12 +345,24 @@ def test_no_changes_is_a_200_with_empty_lists(make_client):
 
 
 def test_lint_error_fails_the_request_and_reports_the_stage(make_client):
-    """각주 위치가 원문에 없으면 반영하지 않는다. 부분 반영은 없다."""
-    response = _post(make_client(FakeRuntime("bad_location")))
+    """구조 오류(title 없음)가 남으면 반영하지 않는다. 부분 반영은 없다."""
+    response = _post(make_client(FakeRuntime("missing_title")))
     assert response.status_code == 500
     body = response.json()
     assert body["code"] == "WIKI_TRANSFORMATION_FAILED"
     assert body["failureStage"] == "lint_failed"
+
+
+def test_a_citation_location_absent_from_the_source_is_marked_and_applied(make_client):
+    """각주 위치가 원문에 없으면 그 각주 정의 줄에 `(원문 확인 필요)` 를 붙이고 반영한다.
+
+    2026-12-07 사용자 결정(되돌릴 수 있음, 설계 §4 C5·§8.1) — 각주를 하나씩 고치다 턴
+    상한에 걸려 업로드 전체가 실패하던 것을 막는다."""
+    response = _post(make_client(FakeRuntime("bad_location")))
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert (f'[^1]: {SOURCE_NAME}, 9장 없는 장 — "주간 회의는 30분을 넘기지 않는다" '
+            "(원문 확인 필요)") in content.splitlines(), content
 
 
 def test_the_instruction_names_the_source_document(make_client):
@@ -816,8 +832,8 @@ def test_a_live_page_citing_an_unstaged_source_does_not_block(make_client):
 
 def test_work_layer_errors_still_block_when_a_live_page_is_unverifiable(make_client):
     """완화가 work 층까지 새면 게이트가 사라진다 — 라이브에 미검증 페이지가 있어도
-    이번 요청이 쓴 페이지의 인용 오류는 그대로 500 이다."""
-    response = _post(make_client(FakeRuntime("bad_location"),
+    이번 요청이 쓴 페이지의 구조 오류는 그대로 500 이다."""
+    response = _post(make_client(FakeRuntime("missing_title"),
                                  make_gateway([LIVE_PAGE, LEGACY_PAGE])))
     assert response.status_code == 500
     assert response.json()["failureStage"] == "lint_failed"
@@ -869,14 +885,17 @@ class FabricatedCitationRuntime(FakeRuntime):
                          tool_calls={"guide": 1, "read": 1, "edit": 1, "lint": 1})
 
 
-def test_a_fabricated_citation_on_an_agent_written_page_fails_lint(make_client):
-    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 반영하지 않는다 (NFR-AI-002).
-    이 각주 정의는 라이브 본문에 없으므로 「원래 있던 각주」 예외에 걸리지 않는다."""
+def test_a_fabricated_citation_on_an_agent_written_page_is_marked(make_client):
+    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 그대로 내보내지 않는다 (NFR-AI-002).
+    이 각주 정의는 라이브 본문에 없으므로 「원래 있던 각주」 예외에 걸리지 않는다.
+
+    2026-12-07 사용자 결정(되돌릴 수 있음)으로 막는 대신 그 각주에 `(원문 확인 필요)` 를
+    붙여 반영한다 — 읽는 사람이 근거가 확인되지 않았다는 것을 본다."""
     response = _post(make_client(FabricatedCitationRuntime()))
-    assert response.status_code == 500, response.json()
-    body = response.json()
-    assert body["failureStage"] == "lint_failed"
-    assert "unresolved-citation" in body["message"]
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert ('[^1]: 없는문서.pdf, 3장 휴가 — "연차는 20일을 부여한다" (원문 확인 필요)'
+            in content.splitlines()), content
 
 
 # ----- 절단으로 게이트가 새지 않는다 (F2) ------------------------------------
@@ -903,7 +922,7 @@ def test_forty_live_only_errors_cannot_hide_a_work_layer_error(make_client):
     받고(절단 없음), 에이전트용 검사가 라이브 전용 페이지의 내용을 아예 보지 않는다. 그래도
     이 테스트는 남긴다 — 어느 쪽 변경으로도 다시 새면 안 되는 성질이다."""
     response = _post(make_client(
-        FakeRuntime("bad_location"),
+        FakeRuntime("missing_title"),
         make_gateway([LIVE_PAGE, *_noisy_live_pages(45)])))
     assert response.status_code == 500, response.json()
     assert response.json()["failureStage"] == "lint_failed"

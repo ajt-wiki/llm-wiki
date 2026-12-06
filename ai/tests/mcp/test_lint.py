@@ -182,3 +182,39 @@ async def test_index_is_never_reported_stale(vault, scope_row):
     address = await _page(fs, scope_id)
     await fs.propagate_staleness(scope_id, address)
     assert "stale-page" not in await _lint(fs, scope_row)
+
+
+async def test_report_groups_errors_by_page_and_asks_for_one_edit(vault, scope_row):
+    """오류를 페이지별로 묶어 보여 주고, 페이지마다 한 번의 `edit` 으로 고치라고 한다.
+
+    묶지 않은 보고서를 받은 에이전트가 각주 하나에 `edit` 하나씩 고치다(16→8→2→1)
+    턴 상한에 걸려 업로드 전체가 실패했다 (설계 §4 C5)."""
+    from wiki_mcp.tools.lint import ERRORS_HEADING
+
+    _, scope_id, fs = vault
+    bad = GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — ")
+    first = await _page(fs, scope_id, bad)
+    second = await _page(fs, scope_id, bad.replace("description: 입사일 기준 연차 발생과 이월",
+                                                   "description: 둘째 페이지"))
+    report = await _lint(fs, scope_row)
+
+    assert ERRORS_HEADING in report, report
+    lines = report.splitlines()
+    for address in (first, second):
+        headers = [line for line in lines if line.startswith(f"**`{address}`**")]
+        assert len(headers) == 1, report
+    assert "페이지마다 위 항목을 모두 한 번의 `edit`으로 고친다 — 각주 하나씩 고치지 않는다." \
+        in report, report
+
+
+async def test_location_error_carries_the_footnote_label(vault, scope_row):
+    """서버가 남은 근거 오류에 표시를 붙이려면 어느 각주인지 구조화된 필드로 알아야 한다."""
+    _, scope_id, fs = vault
+    content = GOOD_PAGE.replace("[^1]", "[^3]").replace("3장 휴가 — ", "7장 특별휴가 — ")
+    await _page(fs, scope_id, content)
+
+    issues = await LintHandler(fs, scope_row).collect()
+
+    located = [i for i in issues if i.code == "citation-location-not-found"]
+    assert located, issues
+    assert all(i.footnote == "3" for i in located), located

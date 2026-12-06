@@ -74,6 +74,13 @@ _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
 _FOOTNOTE_ANY_RE = re.compile(r"\[\^([^\]]+)\]")
 _MAX_PER_GROUP = 40
 
+# 보고서에서 「고칠 것」 묶음의 머리줄. `agent_runtime/wiki_tools.py.limit_lint_rounds` 가
+# 이 문자열이 든 결과를 「고칠 것이 남은 `lint`」로 센다 — 문장을 바꾸면 그쪽 셈도 같이 바뀐다.
+ERRORS_HEADING = "**반드시 고칠 것**"
+# 고칠 것을 페이지별로 묶은 뒤 붙이는 지시. 묶지 않은 보고서를 받은 에이전트가 각주 하나에
+# `edit` 하나씩 고치다(16→8→2→1) 턴 상한에 걸려 업로드 전체가 실패했다 (설계 §4 C5).
+_ONE_EDIT_PER_PAGE = "페이지마다 위 항목을 모두 한 번의 `edit`으로 고친다 — 각주 하나씩 고치지 않는다."
+
 # Below this a "location" is too short to check without false positives.
 _MIN_LOCATION_CHARS = 2
 # A quote shorter than this is a fragment, not a claim; matching it proves little
@@ -296,16 +303,20 @@ class LintHandler:
                     f"각주 `^{footnote}`에 위치가 없다 — 절 제목이나 쪽 번호를 붙인다",
                 ))
 
+            # 위치 오류에도 라벨을 싣는다 — 반영 게이트가 남은 근거 오류의 각주 정의 줄에
+            # 표시를 붙이려면 어느 각주인지 알아야 한다 (`api/session.py._mark_unverified`).
             problem = await self._check_page(target, parsed)
             if problem:
                 issues.append(LintIssue("error", "citation-location-not-found", address,
-                                        f"각주 `^{footnote}`: {problem}"))
+                                        f"각주 `^{footnote}`: {problem}",
+                                        footnote=footnote))
                 continue
             if self._location_missing(parsed["location"], source_text):
                 issues.append(LintIssue(
                     "error", "citation-location-not-found", address,
                     f"각주 `^{footnote}`: `{parsed['name']}`에서 `{parsed['location']}`을 "
                     "찾을 수 없다",
+                    footnote=footnote,
                 ))
             if self._quote_missing(parsed["quote"], source_text):
                 # warn, not error: 위치(`citation-location-not-found`)가 이미 날조를 막는
@@ -443,8 +454,9 @@ class LintHandler:
             f"(반드시 고칠 것 {len(errors)}건, 참고용 {len(warnings)}건; {len(checked)}건 검사)."
         ]
         if errors:
-            lines.append("\n**반드시 고칠 것** — 끝내기 전에 모두 고친다")
-            lines += self._lines(errors)
+            lines.append(f"\n{ERRORS_HEADING} — 끝내기 전에 모두 고친다")
+            lines += self._lines_by_page(errors)
+            lines.append(f"\n{_ONE_EDIT_PER_PAGE}")
         if warnings:
             lines.append("\n**참고용(고치지 않아도 됨)**")
             lines += self._lines(warnings)
@@ -461,6 +473,20 @@ class LintHandler:
 
     def _lines(self, issues: list[LintIssue]) -> list[str]:
         out = [f"- [{i.code}] `{i.address}` — {i.message}" for i in issues[:_MAX_PER_GROUP]]
+        if len(issues) > _MAX_PER_GROUP:
+            out.append(f"- ... {len(issues) - _MAX_PER_GROUP}건 더")
+        return out
+
+    def _lines_by_page(self, issues: list[LintIssue]) -> list[str]:
+        """주소마다 머리줄 하나, 그 아래 항목. 절단(`_MAX_PER_GROUP`)은 묶기 전에 한다."""
+        shown = issues[:_MAX_PER_GROUP]
+        by_page: dict[str, list[LintIssue]] = {}
+        for issue in shown:
+            by_page.setdefault(issue.address, []).append(issue)
+        out: list[str] = []
+        for address, page_issues in by_page.items():
+            out.append(f"**`{address}`** — {len(page_issues)}건")
+            out += [f"- [{i.code}] {i.message}" for i in page_issues]
         if len(issues) > _MAX_PER_GROUP:
             out.append(f"- ... {len(issues) - _MAX_PER_GROUP}건 더")
         return out
@@ -490,7 +516,10 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             "내용은 검사하지 않는다 — 그 페이지들이 인용하는 원본문서는 이 작업에 실려 오지 "
             "않아 확인할 수 없고, 고치는 것도 이 작업의 범위가 아니다. 단 **이번에 페이지를 "
             "지우거나 병합해서 기존 페이지의 링크를 깼으면** 그것은 보고한다.\n\n"
-            "**작업을 끝내기 전에 반드시 부르고 `error`는 전부 고친다.** `warn`은 이유가 있으면 남긴다.\n"
+            "**작업을 끝내기 전에 반드시 부르고 `error`를 고친다.** 고치기는 2회까지다 — "
+            "페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 고치고, 각주 하나씩 "
+            "고치지 않는다. 2회 뒤에도 남은 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 "
+            "붙인다. `warn`은 이유가 있으면 남긴다.\n"
             '`path`로 좁힌다: `*`, `pages/*`, `pages/a3f2c1d4.md`'
         ),
     )
