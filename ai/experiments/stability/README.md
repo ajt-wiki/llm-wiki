@@ -123,7 +123,7 @@ uv run python experiments/stability/run.py --case hang-all \
 | 3–11 | `upload-01` … `upload-08`, `upload-03-again` | 기본 업로드 8건 + 개정 문서 재업로드 | `ALL` | 있음 |
 | 12 | `upload-parallel-scopes` | 다른 범위 두 곳에 동시에 업로드 | `DEPT:안정성측정A`, `DEPT:안정성측정B` | 있음 |
 | 13–17 | `edit-value-fix`, `edit-merge`, `edit-delete-section`, `edit-add-unsourced`, `edit-ambiguous` | 관리자 수정(값 고치기·병합·절 삭제·근거 없는 사실 추가·애매한 지시) | `ALL` | 있음 |
-| 18 | `edit-during-upload` | 같은 범위에서 업로드 변환 중 수정 | `ALL` | 있음 |
+| 18 | `edit-during-upload` | 한 범위에서 큰 문서 변환이 도는 동안 다른 범위의 위키를 수정 | `DEPT:안정성측정Y`(수정), `DEPT:안정성측정X`(업로드) | 있음 |
 | 19–20 | `big-20k`, `big-30k` | 큰 문서 | `DEPT:안정성측정C`, `DEPT:안정성측정D` | 있음 |
 | 21 | `many-wikis` | `corpus-ko/pages` 100건을 시드로 올린 뒤 업로드 1건 | `DEPT:안정성측정W` | 있음 (시드가 큼) |
 
@@ -132,9 +132,17 @@ uv run python experiments/stability/run.py --case hang-all \
   `run.py` 가 공개 API 로 만든다. 쉼표로 여럿을 적으면 문서 순서대로 범위를 나눈다.
 - `many-wikis` 의 시드는 20건씩 업로드 작업으로 넣고 끝날 때까지 기다린다. 시드 결과는
   `steps` 에 남지만 판정에는 넣지 않는다. 이미 넣었으면 `--skip-seed`.
-- Spring 은 같은 범위에 끝나지 않은 작업이 있으면 수정을 바로 409(`WIKI_EDIT_IN_PROGRESS`)로
-  거절한다(`WikiChatMessageService.requireNoUnfinishedJob`, Postman 정책). `edit-during-upload`
-  는 이 거절이 그대로인지도 함께 보여 준다.
+- `edit-during-upload` 는 **범위가 다르다**. Spring 은 같은 범위에 끝나지 않은 작업이 있으면
+  수정을 바로 409(`WIKI_EDIT_IN_PROGRESS`)로 거절하므로(`WikiChatMessageService.requireNoUnfinishedJob`,
+  Postman 정책) 같은 범위로는 AI 쪽 동시 처리(W3)를 잴 수 없다. 순서:
+  1. 첫 문서(`08-infosec-policy.md`)를 Y 에 시드로 올려 수정할 위키를 만든다(판정 제외, `--skip-seed`).
+  2. 둘째 문서(`docs/big-20k.md`)를 X 에 올려 시작한다(배경 업로드, 판정 제외).
+  3. X 의 작업이 `processing` 이 되면 Y 의 `정보보안` 위키에 수정을 보낸다.
+
+  **통과 조건: 수정이 200(반영)이고, 그 응답을 받은 순간 X 의 작업이 아직 `processing` 이다.**
+  200 이어도 X 가 이미 끝나 있었으면 `upload_not_processing` 으로 실패다(수정이 업로드 뒤에
+  줄을 선 것). `develop` 에서는 AI 의 전역 잠금 뒤에서 수정이 기다리다 nginx 60초(`http_504`)
+  또는 Spring 10분 제한에 걸려 실패할 것으로 본다.
 - 비용이 드는 사례는 한 번씩만 돌린다. 비용이 없는 `hang-all` 은 여러 번 돌려도 된다(§8).
 
 ## 4. 결과 형식과 비교
@@ -149,9 +157,10 @@ uv run python experiments/stability/run.py --case hang-all \
 ```
 
 - `ok`: 업로드는 AI 작업이 `completed` 이고 실패 단계가 없을 때, 수정은 HTTP 200 일 때 참.
+  `steps` 의 `seed`·`background` 단계는 판정에 넣지 않는다.
 - `failureStage`: 업로드는 AI 작업의 문서별 `failureStage`(Spring 값 그대로), 단계가 없으면
   `job_failed`. HTTP 오류는 Spring 오류 코드(예: `WIKI_EDIT_IN_PROGRESS`), 코드가 없으면
-  `http_<상태>`. 그 밖에 `wiki_not_found`·`poll_timeout`·`client_timeout`. 단계가 여럿인
+  `http_<상태>`. 그 밖에 `wiki_not_found`·`poll_timeout`·`client_timeout`·`upload_not_processing`. 판정 단계가 여럿인
   사례는 앞에 단계 종류를 붙인다(`edit:WIKI_EDIT_IN_PROGRESS`).
 - `httpStatus`: 업로드 요청(또는 실패한 시작 요청)이나 수정 요청의 HTTP 상태.
 - `elapsedSeconds`: 첫 요청부터 마지막 판정까지 클라이언트에서 잰 시간.

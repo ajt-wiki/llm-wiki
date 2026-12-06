@@ -3,6 +3,7 @@
 측정 자체는 docker compose 로 띄운 Spring·DB·AI·nginx 에서 한다(설계 §8). 여기서는 그
 판정에 쓰이는 규칙 — 멈춤 규칙, 결과 집계, 로그 파싱, 큰 문서 만들기, 사례 목록 — 만 고정한다.
 """
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -11,20 +12,30 @@ import pytest
 
 STABILITY = Path(__file__).resolve().parents[2] / "experiments" / "stability"
 AI_ROOT = STABILITY.parents[1]
-sys.path.insert(0, str(STABILITY))
 
-from hang_proxy import should_hang  # noqa: E402
-from make_docs import build_big_document  # noqa: E402
-from run import (  # noqa: E402
-    case_table,
-    compare_table,
-    expand_documents,
-    failure_stage_of,
-    parse_usage,
-    pick_wiki,
-    split_scopes,
-    summarize,
-)
+
+def _load(name: str):
+    """측정 스크립트를 경로로 읽는다. `run` 같은 흔한 이름을 sys.path 에 올리지 않으려고
+    `stability_` 접두사를 붙인 모듈 이름으로 등록한다."""
+    spec = importlib.util.spec_from_file_location(f"stability_{name}", STABILITY / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+should_hang = _load("hang_proxy").should_hang
+build_big_document = _load("make_docs").build_big_document
+_run = _load("run")
+case_table = _run.case_table
+compare_table = _run.compare_table
+expand_documents = _run.expand_documents
+failure_stage_of = _run.failure_stage_of
+judge_overlap = _run.judge_overlap
+parse_usage = _run.parse_usage
+pick_wiki = _run.pick_wiki
+split_scopes = _run.split_scopes
+summarize = _run.summarize
 
 
 # --- 멈춤 규칙 ---------------------------------------------------------------
@@ -175,6 +186,51 @@ def test_failure_stage_of_failed_job_without_stage():
     assert failure_stage_of({"status": "cancelled", "documentResults": []}) == "job_cancelled"
 
 
+# --- 업로드 중 수정 판정 -----------------------------------------------------
+
+def _edit_step(ok, stage=None, status=200):
+    return {"kind": "edit", "ok": ok, "failureStage": stage, "httpStatus": status,
+            "elapsedSeconds": 30.0}
+
+
+def test_judge_overlap_passes_when_upload_still_processing():
+    edit = judge_overlap(_edit_step(True), "processing")
+
+    assert edit["ok"] is True
+    assert edit["uploadStatusAtEditEnd"] == "processing"
+
+
+def test_judge_overlap_fails_when_upload_already_finished():
+    edit = judge_overlap(_edit_step(True), "completed")
+
+    assert edit["ok"] is False
+    assert edit["failureStage"] == "upload_not_processing"
+
+
+def test_judge_overlap_keeps_edit_failure_stage():
+    edit = judge_overlap(_edit_step(False, "http_504", 504), "processing")
+
+    assert edit["ok"] is False
+    assert edit["failureStage"] == "http_504"
+
+
+def test_to_result_ignores_seed_and_background_steps():
+    case = {"id": "edit-during-upload", "group": "edit-during-upload"}
+    steps = [
+        {"kind": "seed", "ok": False, "failureStage": "lint_failed", "httpStatus": 202},
+        {"kind": "background", "ok": False, "failureStage": "lint_failed", "httpStatus": 202,
+         "_started": 1.0},
+        judge_overlap(_edit_step(True), "processing"),
+    ]
+
+    result = _run.to_result(case, "after", steps, {"turns": None}, 40.0)
+
+    assert result["ok"] is True
+    assert result["failureStage"] is None
+    assert result["httpStatus"] == 200
+    assert all("_started" not in step for step in result["steps"])
+
+
 # --- 수정 대상 위키 고르기 ----------------------------------------------------
 
 WIKIS = [
@@ -276,6 +332,15 @@ def test_cases_cover_every_group_with_planned_counts():
     assert len(by_group["edit"]) == 5
     assert len(by_group["edit-during-upload"]) == 1
     assert sorted(c["proxy"]["hang"] for c in by_group["hang"]) == ["all", "nth:1"]
+
+
+def test_edit_during_upload_uses_two_different_scopes():
+    case = next(c for c in CASES if c["group"] == "edit-during-upload")
+
+    edit_scope, upload_scope = split_scopes(case["scopeKey"], len(case["documents"]))
+
+    assert edit_scope != upload_scope  # 같은 범위는 Spring 이 409 로 미리 거절한다
+    assert case["edit"]["wikiTitle"]
 
 
 def test_case_documents_exist():

@@ -46,6 +46,8 @@ UPLOAD_BATCH = 20
 # nginx 2160초보다 길게 기다려야 nginx·Spring 쪽에서 끊긴 것을 우리 쪽 시간 초과와 구분한다.
 EDIT_READ_TIMEOUT_SECONDS = 2200
 POLL_INTERVAL_SECONDS = 3
+# 판정에서 빼는 단계: 상태를 만드는 시드, 업로드 중 수정 사례에서 겹침을 만드는 배경 업로드.
+NON_VERDICT_KINDS = {"seed", "background"}
 
 
 # --- 순수 함수 ---------------------------------------------------------------
@@ -120,6 +122,20 @@ def failure_stage_of(job: dict) -> str | None:
     if status == "cancelled":
         return "job_cancelled"
     return None
+
+
+def judge_overlap(edit: dict, upload_status: str | None) -> dict:
+    """업로드 중 수정 사례의 판정(설계 §2 목표, §8.1).
+
+    통과 조건: 수정 요청이 200(반영)이고, 그 응답을 받은 순간 **다른 범위의** 업로드 작업이
+    아직 `processing` 이다. 200 이어도 업로드가 이미 끝나 있었다면 수정이 업로드 뒤에 줄을 선
+    것이므로 `upload_not_processing` 으로 실패다.
+    """
+    edit = {**edit, "uploadStatusAtEditEnd": upload_status}
+    if edit["ok"] and upload_status != "processing":
+        edit["ok"] = False
+        edit["failureStage"] = "upload_not_processing"
+    return edit
 
 
 def pick_wiki(items: list[dict], title: str) -> dict | None:
@@ -349,12 +365,25 @@ def wait_jobs(api: Api, steps: list[dict], *, deadline: float) -> None:
         step["elapsedSeconds"] = round(time.monotonic() - step["_started"], 1)
 
 
+def job_status(api: Api, step: dict) -> str | None:
+    """업로드 작업의 지금 상태. 조회하지 못하면 None 이다."""
+    import httpx
+
+    if not step["jobId"]:
+        return None
+    try:
+        response = api.request("GET", f"/api/v1/ai-jobs/{step['jobId']}")
+    except httpx.HTTPError:
+        return None  # 일시적 연결 오류 — wait_jobs 와 같게 다룬다
+    return response.json().get("status") if response.status_code == 200 else None
+
+
 def wait_processing(api: Api, step: dict, *, limit_seconds: float = 120) -> None:
     """업로드 작업이 실제로 변환 중(`processing`)이 될 때까지 기다린다(업로드 중 수정 사례)."""
     end = time.monotonic() + limit_seconds
     while step["jobId"] and time.monotonic() < end:
-        response = api.request("GET", f"/api/v1/ai-jobs/{step['jobId']}")
-        if response.status_code == 200 and response.json().get("status") != "waiting":
+        status = job_status(api, step)
+        if status is not None and status != "waiting":
             return
         time.sleep(1)
 
@@ -433,7 +462,17 @@ def _seed(api: Api, paths: list[Path], scope: dict, poll_timeout: float) -> list
 
 
 def run_case(case: dict, api: Api, *, poll_timeout: float, skip_seed: bool) -> list[dict]:
-    """사례 하나를 실행하고 단계 목록을 돌려준다. 판정에 들어가는 단계는 `seed` 가 아닌 것."""
+    """사례 하나를 실행하고 단계 목록을 돌려준다. 판정에는 `NON_VERDICT_KINDS` 가 아닌 단계만 든다.
+
+    `edit-during-upload` 는 범위 둘을 쓴다(`scopeKey` 를 쉼표로 나눈 순서 = 문서 순서).
+    1. 첫 문서를 첫 범위 Y 에 시드로 올려 수정할 위키를 만든다(판정 제외, `--skip-seed` 로 생략).
+    2. 둘째 문서(큰 문서)를 둘째 범위 X 에 올려 시작한다(배경 업로드, 판정 제외).
+    3. X 의 작업이 `processing` 인 동안 Y 의 위키에 관리자 수정을 보낸다.
+    통과 조건은 `judge_overlap`: 수정이 200 이고 응답 순간 X 의 작업이 아직 `processing`.
+    같은 범위는 Spring 이 409(`WIKI_EDIT_IN_PROGRESS`)로 미리 거절하므로 쓰지 않는다.
+    `develop` 에서는 AI 의 전역 잠금 뒤에서 수정이 기다리다 nginx 60초(504) 또는
+    Spring 10분 제한에 걸려 실패할 것으로 본다.
+    """
     deadline = time.monotonic() + poll_timeout
     group = case["group"]
     paths = expand_documents(case["documents"], root=AI_ROOT) if case["documents"] else []
@@ -442,12 +481,18 @@ def run_case(case: dict, api: Api, *, poll_timeout: float, skip_seed: bool) -> l
         return [send_edit(api, case["scopeKey"], case["edit"])]
 
     if group == "edit-during-upload":
-        scope = resolve_scope(api, case["scopeKey"])
-        upload = start_upload(api, paths, scope)
+        edit_scope_name, upload_scope_name = split_scopes(case["scopeKey"], len(paths))
+        if edit_scope_name == upload_scope_name:
+            raise ValueError("edit-during-upload 는 서로 다른 두 범위가 필요하다")
+        edit_scope = resolve_scope(api, edit_scope_name)
+        seeds = [] if skip_seed else _seed(api, paths[:1], edit_scope, poll_timeout)
+        upload = start_upload(api, paths[1:], resolve_scope(api, upload_scope_name),
+                              kind="background")
         wait_processing(api, upload)
-        edit = send_edit(api, scope["scopeKey"], case["edit"])
-        wait_jobs(api, [upload], deadline=deadline)
-        return [upload, edit]
+        edit = judge_overlap(send_edit(api, edit_scope["scopeKey"], case["edit"]),
+                             job_status(api, upload))
+        wait_jobs(api, [upload], deadline=time.monotonic() + poll_timeout)
+        return seeds + [upload, edit]
 
     if group == "many-wikis":
         scope = resolve_scope(api, case["scopeKey"])
@@ -464,7 +509,7 @@ def run_case(case: dict, api: Api, *, poll_timeout: float, skip_seed: bool) -> l
 def to_result(case: dict, label: str, steps: list[dict], usage: dict,
               elapsed: float) -> dict:
     """단계 목록을 결과 파일 한 건으로. 여러 단계면 실패 단계 앞에 단계 종류를 붙인다."""
-    measured = [s for s in steps if s["kind"] != "seed"]
+    measured = [s for s in steps if s["kind"] not in NON_VERDICT_KINDS]
     failed = next((s for s in measured if not s["ok"]), None)
     stage = None
     if failed is not None:
@@ -557,7 +602,7 @@ def run_one(args) -> None:
         steps = run_case(case, api, poll_timeout=args.poll_timeout, skip_seed=args.skip_seed)
     elapsed = time.monotonic() - started
 
-    measured = [s for s in steps if s["kind"] != "seed"]
+    measured = [s for s in steps if s["kind"] not in NON_VERDICT_KINDS]
     job_ids = {s["jobId"] for s in measured if s.get("jobId")}
     usage = parse_usage(ai_logs(args.compose_project, started_wall, time.time()),
                         job_ids, edit_runs=any(s["kind"] == "edit" for s in measured))
@@ -594,7 +639,7 @@ def main() -> None:
                         help="중계 서버를 띄우지 않는다 (AI 가 모델 API 를 직접 볼 때)")
     parser.add_argument("--compose-project", default="ajt-reliability")
     parser.add_argument("--skip-seed", action="store_true",
-                        help="many-wikis 의 시드 업로드를 건너뛴다 (이미 넣었을 때)")
+                        help="many-wikis·edit-during-upload 의 시드 업로드를 건너뛴다 (이미 넣었을 때)")
     args = parser.parse_args()
 
     if args.summarize:

@@ -243,13 +243,14 @@
   {
     "id": "edit-during-upload",
     "group": "edit-during-upload",
-    "scopeKey": "ALL",
+    "scopeKey": "DEPT:안정성측정Y,DEPT:안정성측정X",
     "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md",
       "experiments/stability/docs/big-20k.md"
     ],
     "edit": {
-      "wikiTitle": "연차",
-      "instruction": "연차 페이지 첫 문단 아래에 '연차 신청은 사내 인사시스템에서 한다'는 안내를 한 줄 추가해 줘."
+      "wikiTitle": "정보보안",
+      "instruction": "정보보안 페이지의 교육 및 점검 내용에 '교육을 이수하지 못한 직원은 다음 분기 안에 보충 교육을 받는다'는 문장을 추가해 줘."
     },
     "proxy": {
       "hang": "none"
