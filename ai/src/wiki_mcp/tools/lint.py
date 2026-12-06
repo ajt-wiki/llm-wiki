@@ -61,7 +61,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from wiki_mcp.vaultfs import INDEX_ADDRESS, VaultError, VaultFS
 
 from .helpers import MATCH_ALL, glob_match, label
-from .references import parse_citation, parse_wiki_links
+from .references import UNVERIFIED_MARK, parse_citation, parse_wiki_links
 from .write import (
     extract_frontmatter_field,
     extract_frontmatter_tags,
@@ -80,6 +80,19 @@ ERRORS_HEADING = "**반드시 고칠 것**"
 # 고칠 것을 페이지별로 묶은 뒤 붙이는 지시. 묶지 않은 보고서를 받은 에이전트가 각주 하나에
 # `edit` 하나씩 고치다(16→8→2→1) 턴 상한에 걸려 업로드 전체가 실패했다 (설계 §4 C5).
 _ONE_EDIT_PER_PAGE = "페이지마다 위 항목을 모두 한 번의 `edit`으로 고친다 — 각주 하나씩 고치지 않는다."
+
+# 고치기 규칙 — 에이전트 지시문(`agent_runtime/base.py`)·`guide`·이 보고서가 **같은 문장**을
+# 쓴다. 복사본이 셋이던 때 2회 규칙만 들어가고 구조 오류 예외가 빠졌다. 의존 방향
+# (`agent_runtime → wiki_mcp`) 때문에 정의를 여기 둔다. 2회는 2026-12-07 사용자 결정이고
+# `agent_runtime/wiki_tools.py.limit_lint_rounds` 가 센다. 구조 오류는 반영 게이트
+# (`wiki_api/session.py.assert_lint_clean`)가 여전히 막으므로 횟수와 상관없이 고쳐야 한다.
+STRUCTURAL_FIX_CLAUSE = "구조 오류(frontmatter, 각주 정의 누락·중복)는 횟수와 상관없이 고친다"
+LINT_FIX_RULE = (
+    "`lint`가 `error`를 내면 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
+    "고치고 다시 부른다. `error`가 나온 `lint`는 2회까지만 고친다 — 그 뒤에 남은 각주 근거 "
+    f"오류는 더 고치지 않는다. 서버가 그 각주에 `{UNVERIFIED_MARK}`를 붙인다. 다만 "
+    f"{STRUCTURAL_FIX_CLAUSE} — 고치지 않으면 페이지가 반영되지 않는다."
+)
 
 # Below this a "location" is too short to check without false positives.
 _MIN_LOCATION_CHARS = 2
@@ -454,7 +467,8 @@ class LintHandler:
             f"(반드시 고칠 것 {len(errors)}건, 참고용 {len(warnings)}건; {len(checked)}건 검사)."
         ]
         if errors:
-            lines.append(f"\n{ERRORS_HEADING} — 끝내기 전에 모두 고친다")
+            lines.append(f"\n{ERRORS_HEADING} — 각주 근거 오류는 2회까지만 고치고, "
+                         f"{STRUCTURAL_FIX_CLAUSE}")
             lines += self._lines_by_page(errors)
             lines.append(f"\n{_ONE_EDIT_PER_PAGE}")
         if warnings:

@@ -218,3 +218,19 @@ async def test_location_error_carries_the_footnote_label(vault, scope_row):
     located = [i for i in issues if i.code == "citation-location-not-found"]
     assert located, issues
     assert all(i.footnote == "3" for i in located), located
+
+
+async def test_error_heading_carries_the_two_round_rule_and_the_structural_exception(
+        vault, scope_row):
+    """머리줄이 「모두 고친다」면 2회 규칙과 부딪힌다. 구조 오류만 횟수와 상관없이 고친다."""
+    from wiki_mcp.tools.lint import ERRORS_HEADING, STRUCTURAL_FIX_CLAUSE
+
+    _, scope_id, fs = vault
+    await _page(fs, scope_id, GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — "))
+    report = await _lint(fs, scope_row)
+
+    heading = next(line for line in report.splitlines() if ERRORS_HEADING in line)
+    assert "끝내기 전에 모두 고친다" not in heading
+    assert "2회" in heading
+    assert STRUCTURAL_FIX_CLAUSE in heading
+    assert STRUCTURAL_FIX_CLAUSE == "구조 오류(frontmatter, 각주 정의 누락·중복)는 횟수와 상관없이 고친다"

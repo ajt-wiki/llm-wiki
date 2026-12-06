@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from wiki_mcp.tools.lint import LINT_FIX_RULE
+
 
 @dataclass
 class RunResult:
@@ -158,9 +160,7 @@ def ingest_instruction(document_address: str, scope_key: str) -> str:
         f"guide의 「원본문서 1건을 위키로 만들기」 순서를 그대로 따른다 — 문서를 읽고, "
         f"겹치는 페이지를 검색해 본문까지 읽고, 기존 페이지를 고치거나 새로 만들고, "
         f"`index.md`를 갱신하고, 마지막에 `lint`를 부른다.\n\n"
-        f"`lint`가 `error`를 내면 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
-        f"고치고 다시 부른다. `error`가 나온 `lint`는 2회까지만 고친다 — 그 뒤에는 더 고치지 "
-        f"않고 마친다. 남은 각주 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 붙인다.\n\n"
+        f"{LINT_FIX_RULE}\n\n"
         f"마지막 답변으로 이 작업을 관리자에게 보고하는 문장을 쓴다. **읽는 사람은 개발자가 "
         f"아닌 비개발자 관리자다** — 만든 파일 이름이나 시스템 용어(scope·frontmatter·lint 등)를 "
         f"쓰지 않고, 이 문서로 위키에 무엇이 새로 반영되거나 바뀌었는지 2~3문장으로 쓴다. "
@@ -212,9 +212,7 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
         f"다른 문서를 근거로 한 문단은 건드리지 않는다. 문단을 지우면 남은 각주 번호가 "
         f"어긋나지 않게 정리한다. `index.md`에서 사라진 페이지 줄을 빼고, 마지막에 `lint`를 "
         f"부른다.\n\n"
-        f"`lint`가 `error`를 내면 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
-        f"고치고 다시 부른다. `error`가 나온 `lint`는 2회까지만 고친다 — 그 뒤에는 더 고치지 "
-        f"않고 마친다. 남은 각주 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 붙인다."
+        f"{LINT_FIX_RULE}"
     )
 
 
@@ -239,10 +237,7 @@ def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
         f"페이지를 읽고 요청대로 고친다. **요청과 무관한 페이지는 변경하지 않는다.** "
         f"원본문서에서 근거를 찾을 수 없는 내용은 새로 쓰지 않는다 — 근거가 없으면 그렇다고 "
         f"답한다. 각주를 유지하고, 본문이 바뀌면 `index.md`의 요약도 맞춘다.\n\n"
-        f"마지막에 `lint`를 부른다. `error`가 나면 페이지마다 그 페이지의 항목을 모두 한 번의 "
-        f"`edit`으로 묶어 고치고 다시 부른다. `error`가 나온 `lint`는 2회까지만 고친다 — 그 "
-        f"뒤에는 더 고치지 않고 마친다. 남은 각주 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 "
-        f"붙인다.\n\n"
+        f"마지막에 `lint`를 부른다. {LINT_FIX_RULE}\n\n"
         f"마지막 답변은 관리자에게 보내는 채팅 응답이다. **읽는 사람은 개발자가 아닌 비개발자 "
         f"관리자다** — 만든 파일 이름이나 시스템 용어(scope·frontmatter·lint 등)를 쓰지 않고, "
         f"요청한 내용을 어떻게 고쳤는지 2~3문장으로 쓴다. **「오류·에러·통과·검증·확인 완료」 "
