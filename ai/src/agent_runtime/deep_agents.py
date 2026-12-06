@@ -38,7 +38,8 @@ from wiki_mcp.telemetry import read_counts
 from wiki_mcp.vaultfs.query_client import ScopeChangedError
 
 from .base import DEFAULT_COMPLETE_TIMEOUT, FAST, QUALITY, CompletionResult, RunResult
-from .call_deadline import CallDeadlineMiddleware, ModelTimeouts
+from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
+                            ModelTimeouts)
 from .reply_sanitizer import sanitize_admin_reply
 
 logger = logging.getLogger("llmwiki.deepagents")
@@ -539,6 +540,12 @@ class DeepAgentsRuntime:
                 ),
                 timeout=limit,
             )
+        except ModelCallTimeout as slow:
+            # 실행 전체 한도가 아니라 모델 호출 하나의 상한이다 — 원인과 초가 다르다.
+            # 같은 시간 초과 단계로 가도록 문장에 「안에 끝나지 않았다」를 유지한다
+            # (`session.py::failure_stage_for_error`).
+            return RunResult(text="", tool_calls=counts, elapsed_seconds=elapsed(),
+                             error=f"{slow} — 모델 호출이 {slow.seconds:g}초 안에 끝나지 않았다")
         except (TimeoutError, asyncio.TimeoutError):
             # 작업 공간에 쓰인 것은 남지만 작업이 성공을 보고하지 않았으므로 백엔드가
             # 버린다 (DR-009). `run` 과 같은 규약 — 예외가 아니라 `error` 문장이다.

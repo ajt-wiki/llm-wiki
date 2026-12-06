@@ -24,6 +24,19 @@ from dataclasses import dataclass
 from langchain.agents.middleware import AgentMiddleware
 
 
+class ModelCallTimeout(TimeoutError):
+    """모델 호출 하나가 `call_seconds` 안에 답하지 않았다.
+
+    `TimeoutError` 의 서브클래스라 기존 `except TimeoutError` 경로(챗봇 `AGENT_TIMED_OUT`,
+    `arun` 의 시간 초과 단계)를 그대로 탄다. 다만 실행 전체 한도 초과와 원인·초가 달라
+    `arun` 이 문장을 구분한다.
+    """
+
+    def __init__(self, seconds: float):
+        super().__init__(f"모델 호출 하나가 {seconds:g}초 안에 답하지 않았다")
+        self.seconds = seconds
+
+
 @dataclass(frozen=True)
 class ModelTimeouts:
     """모델 호출 시간 제한. 설정은 가장자리(`wiki_api/settings.py`)가 읽어 넘긴다."""
@@ -42,5 +55,10 @@ class CallDeadlineMiddleware(AgentMiddleware):
         self.seconds = seconds
 
     async def awrap_model_call(self, request, handler):
-        async with asyncio.timeout(self.seconds):
-            return await handler(request)
+        try:
+            async with asyncio.timeout(self.seconds):
+                return await handler(request)
+        except TimeoutError as exc:
+            # 안쪽 호출이 스스로 낸 TimeoutError 와 우리 상한을 구분하려면 상한이 실제로
+            # 발동했는지 본다 — 바깥 wait_for 의 취소는 CancelledError 라 여기 오지 않는다.
+            raise ModelCallTimeout(self.seconds) from exc
