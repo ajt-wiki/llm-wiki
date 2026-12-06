@@ -74,16 +74,18 @@ SERVER_MODULE = "wiki_mcp.local_server"
 # this from a subprocess timeout; here it has to be enforced in the loop.
 CALL_TIMEOUT_SECONDS = 600
 
-# A turn cap is a runaway guard, not a quality lever. Measured ingests run 14–19
-# turns, so this is well clear of normal work while still bounded.
-MAX_TURNS = 60
+# 편집 에이전트의 모델 호출 상한. 프레임워크 기본값이 10~25 사이이고, SWE-agent 실행의 중앙값이
+# 12턴·75% 가 18턴 안에 끝난다(arXiv 2405.15793). 상한은 품질 손잡이가 아니라 폭주 방지다.
+# 2026-12-07 사용자가 25로 정했다. 이전 60은 실패한 실행이 한 시간 가까이 돌게 했다.
+MAX_TURNS = 25
 
-# GMS 게이트웨이의 요청 크기벽(~42K 토큰) 아래로 문맥을 유지하기 위한 압축 설정. 긴 병합은
-# 이력이 누적돼 벽을 넘으면 GMS 가 400 을 내고 잡이 죽는다. deepagents 기본 요약 트리거는
-# 170K/0.85 라 벽보다 훨씬 높아 안 터지므로 낮게 재설정한다. 34K = 벽까지 실측 최대 1턴
-# 증가폭(~4.6K) 여유. (spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md)
-COMPACTION_TRIGGER = ("tokens", 34000)
-COMPACTION_KEEP = ("messages", 6)
+# 문맥 요약 설정. GMS 요청 크기벽(~42K)이 없어졌으므로 그 아래로 눌러 둘 이유가 사라졌다.
+# 이전 34K 는 요약을 너무 자주 일으켜 편집 근거를 잃게 했다. 100K 는 Anthropic context
+# editing 기본(100K)에 맞춘 값이고 compaction 기본(150K)·deepagents 기본(170K)보다 낮다 —
+# 긴 문맥에서 성능이 떨어지는 연구들이 있어 한계 근처까지 끌지 않는다. 유지분은 메시지 수가
+# 아니라 토큰으로 정한다(큰 읽기 결과 몇 개가 메시지 6개를 채울 수 있다).
+COMPACTION_TRIGGER = ("tokens", 100_000)
+COMPACTION_KEEP = ("tokens", 20_000)
 
 _COMPACTION_MW_CLASS = None
 
@@ -93,7 +95,7 @@ def _compaction_middleware_class():
 
     create_deep_agent 은 기본 요약 미들웨어(같은 클래스)를 무조건 넣는다. 프로필에서 그 base
     클래스를 정확-타입으로 exclude 하면 base 는 빠지지만, 이 서브클래스는 다른 타입이라 살아
-    남는다 — 그래야 우리 낮은 트리거(34K) 요약 하나만 남고 「중복 미들웨어」 어서션을 피한다
+    남는다 — 그래야 우리 트리거(100K) 요약 하나만 남고 「중복 미들웨어」 어서션을 피한다
     (`deepagents/_excluded_middleware.py::_apply_excluded_middleware` docstring). 캐시로 타입을
     고정한다 — 호출마다 새 타입을 만들면 exclude 대상과의 정확-타입 비교가 흔들린다."""
     global _COMPACTION_MW_CLASS
@@ -355,11 +357,11 @@ class DeepAgentsRuntime:
                                **self._credential_kwargs(self.model))
 
     def _summarization_middleware(self, backend):
-        """GMS 요청 크기벽(~42K) 대응 문맥 압축 미들웨어.
+        """문맥 압축 미들웨어.
 
         create_deep_agent 은 기본으로 요약 미들웨어를 넣지만 트리거가 170K/0.85 라 GMS 벽보다
-        훨씬 높아 벽에서 죽을 때까지 안 터진다. 트리거를 34K 로 낮춰 벽 전에 압축하고, 최근
-        6메시지는 보존한다. 요약 콜은 FAST 티어(haiku)로 싸게 돈다. 이름이 기본과 같아
+        훨씬 높아 벽에서 죽을 때까지 안 터진다. 트리거를 100K 로 낮춰 압축하고, 최근
+        20K 토큰은 보존한다. 요약 콜은 FAST 티어(haiku)로 싸게 돈다. 이름이 기본과 같아
         (`SummarizationMiddleware`) create_deep_agent 이 기본을 이것으로 교체한다.
         (spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md)
         """
@@ -492,8 +494,13 @@ class DeepAgentsRuntime:
         )
 
         from deepagents.middleware.summarization import SummarizationMiddleware
+        from langchain.agents.middleware import ModelCallLimitMiddleware
+        from langchain.agents.middleware.model_call_limit import (
+            ModelCallLimitExceededError,
+        )
         from langchain.agents.structured_output import ToolStrategy
 
+        from .turn_budget import TurnBudgetMiddleware
         from .wiki_tools import wiki_agent_tools
 
         limit = timeout or CALL_TIMEOUT_SECONDS
@@ -510,13 +517,12 @@ class DeepAgentsRuntime:
             HarnessProfile(
                 excluded_tools=EXCLUDED_BUILTIN_TOOLS,
                 general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-                # 기본 요약(트리거 170K)을 정확-타입으로 뺀다 — 우리 서브클래스(34K)만 남긴다.
+                # 기본 요약(트리거 170K)을 정확-타입으로 뺀다 — 우리 서브클래스(100K)만 남긴다.
                 # frozenset 이다 — 프로필 병합이 `|` 로 합집합하므로 list 면 TypeError.
                 excluded_middleware=frozenset({SummarizationMiddleware}),
             ),
         )
-        # GMS 요청 크기벽(~42K) 아래로 문맥을 유지한다. 위 프로필이 기본 요약(170K)을 빼고,
-        # 여기서 낮은 트리거(34K) 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
+        # 위 프로필이 기본 요약(170K)을 빼고, 여기서 우리 트리거(100K) 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
         # 작업의 임시 루트에 둔다 — 텍스트 요약이라 거의 안 쓰인다.
         from deepagents.backends import FilesystemBackend
         compaction_backend = FilesystemBackend(root_dir=str(root), virtual_mode=True)
@@ -526,7 +532,10 @@ class DeepAgentsRuntime:
             subagents=[],
             system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
             middleware=[self._summarization_middleware(compaction_backend),
-                        CallDeadlineMiddleware(self._timeouts.call_seconds)],
+                        CallDeadlineMiddleware(self._timeouts.call_seconds),
+                        # 실행당 모델 호출 상한. 도달하면 예외로 끝나 「상한 도달」과 고장이 구분된다.
+                        ModelCallLimitMiddleware(run_limit=MAX_TURNS, exit_behavior="error"),
+                        TurnBudgetMiddleware(MAX_TURNS)],
             response_format=ToolStrategy(AgentReport),
         )
 
@@ -537,10 +546,16 @@ class DeepAgentsRuntime:
             result = await run_with_deadline(
                 agent.ainvoke(
                     {"messages": [{"role": "user", "content": instruction}]},
-                    {"recursion_limit": MAX_TURNS * 2},
+                    # 상한은 위 미들웨어가 건다. 이것은 그래프가 멈추지 않을 때를 위한 안전망이다.
+                    # 미들웨어 노드 때문에 모델 호출 한 번이 슈퍼스텝 5개쯤이다(실측: 20회에 100).
+                    # 그래서 *4 는 미들웨어보다 먼저 터져 상한 문장을 가린다 — 넉넉히 *10.
+                    {"recursion_limit": MAX_TURNS * 10},
                 ),
                 limit=limit,
             )
+        except ModelCallLimitExceededError:
+            return RunResult(text="", tool_calls=counts, elapsed_seconds=elapsed(),
+                             error=f"턴 상한({MAX_TURNS}회)에 도달했다")
         except ModelCallTimeout as slow:
             # 실행 전체 한도가 아니라 모델 호출 하나의 상한이다 — 원인과 초가 다르다.
             # 같은 시간 초과 단계로 가도록 문장에 「안에 끝나지 않았다」를 유지한다
