@@ -79,8 +79,12 @@ _MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation
 #   * **같은 범위(`scopeKey`)는 차례로 처리한다.** 업로드 변환이 도는 중에 같은 범위의
 #     수정이 먼저 끝나면 Spring 이 그 범위의 `scopeVersion` 을 올리고, 돌던 업로드는
 #     `scope_changed` 로 실패한다 — Spring 에는 그 단계의 재시도가 없다. 그래서 같은
-#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. 기다리는 시간은 Spring
-#     `AI_READ_TIMEOUT`(35분)·nginx(2160초) 안에 들어온다
+#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. **이 대기에는 여기서 상한을 두지
+#     않는다.** Spring 은 끝나지 않은 문서 작업이 있는 범위의 수정을 409
+#     `WIKI_EDIT_IN_PROGRESS` 로 거절하므로(`WikiChatMessageService.requireNoUnfinishedJob`)
+#     업로드 뒤에 수정이 줄 서지는 않는다. 그러나 수정→수정, 수정→업로드는 여전히 범위
+#     잠금에서 줄 설 수 있고, 그 대기가 Spring `AI_READ_TIMEOUT`(35분)·nginx(2160초) 안에
+#     든다는 보장은 없다
 #   * **다른 범위는 동시에 돈다, 전체 4건까지.** 4는 근거 없는 시작값이다 — 측정으로
 #     맞춘다
 #
