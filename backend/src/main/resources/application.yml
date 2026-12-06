@@ -36,7 +36,10 @@ ajt:
     # 로컬 기본값은 application-local.yml에만 둔다.
     internal-api-key: ${AI_INTERNAL_API_KEY:}
     connect-timeout: ${AI_CONNECT_TIMEOUT:5s}
-    read-timeout: ${AI_READ_TIMEOUT:10m}
+    # AI 작업은 최대 30분(ai/src/agent_runtime/limits.py 상한 1800초)까지 걸린다.
+    # 바깥 대기는 안쪽 상한보다 길어야 하므로 Spring 35분, nginx 36분(2160초)으로 둔다.
+    # AWS Builders' Library: 타임아웃은 하위 호출의 최악 지연 시간에서 정한다.
+    read-timeout: ${AI_READ_TIMEOUT:35m}
     # 일정 추출은 계약상 최대 180초 동기 처리다. 파싱·Wiki 변환보다 짧게 따로 건다.
     schedule-extraction-read-timeout: ${AI_SCHEDULE_EXTRACTION_READ_TIMEOUT:180s}
   document:
