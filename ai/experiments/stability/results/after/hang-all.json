@@ -3,9 +3,9 @@
   "group": "hang",
   "label": "after",
   "ok": false,
-  "failureStage": "agent_start",
+  "failureStage": "agent_timeout",
   "httpStatus": 202,
-  "elapsedSeconds": 243.3,
+  "elapsedSeconds": 121.6,
   "turns": null,
   "inputTokens": null,
   "outputTokens": null,
@@ -14,9 +14,9 @@
     {
       "kind": "upload",
       "ok": false,
-      "failureStage": "agent_start",
+      "failureStage": "agent_timeout",
       "httpStatus": 202,
-      "elapsedSeconds": 242.6,
+      "elapsedSeconds": 121.5,
       "scopeKey": "D3",
       "jobId": "1",
       "documents": [
