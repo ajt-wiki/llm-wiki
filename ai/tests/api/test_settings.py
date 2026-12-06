@@ -227,3 +227,9 @@ def test_rejects_an_unknown_schedule_provider_at_construction(tmp_path):
 
     with pytest.raises(Exception, match="SCHEDULE_EXTRACTOR_PROVIDER"):
         ServerSettings(_env_file=env)
+
+
+def test_model_timeout_settings_defaults():
+    s = ServerSettings(_env_file=None)
+    assert (s.model_streaming, s.model_idle_timeout_seconds,
+            s.model_call_timeout_seconds) == (True, 120, 600)

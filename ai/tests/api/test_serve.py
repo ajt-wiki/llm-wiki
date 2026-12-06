@@ -124,7 +124,7 @@ def test_the_deepagents_runtime_does_not_need_the_cli(monkeypatch):
     called = {}
 
     def fake_load(name, model, *, effort=None, fast_model=None, quality_model=None,
-                  credentials=None):
+                  credentials=None, timeouts=None):
         called["name"] = name
         return type("R", (), {"name": name, "model": model})()
 

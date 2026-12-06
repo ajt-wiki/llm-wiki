@@ -56,6 +56,7 @@ import sys
 from pydantic import ValidationError
 
 from agent_runtime import load_runtime
+from agent_runtime.call_deadline import ModelTimeouts
 from schedule_extractor.config import build_provider
 
 from .app import create_app
@@ -235,7 +236,11 @@ def build_app(settings: ServerSettings):
     app.state.runtime = load_runtime(
         settings.runtime, settings.model,
         fast_model=settings.model_fast, quality_model=settings.model_quality,
-        credentials=credentials)
+        credentials=credentials,
+        timeouts=ModelTimeouts(
+            call_seconds=settings.model_call_timeout_seconds,
+            idle_seconds=settings.model_idle_timeout_seconds,
+            streaming=settings.model_streaming))
     # 일정 추출 어댑터도 프로세스 하나에 하나다. 여기서 만들면 설정 오류(예:
     # provider=anthropic 인데 키 없음)가 첫 요청 500 이 아니라 기동 실패로 나온다.
     app.state.schedule_provider = build_provider(schedule_settings(settings))

@@ -38,6 +38,7 @@ from wiki_mcp.telemetry import read_counts
 from wiki_mcp.vaultfs.query_client import ScopeChangedError
 
 from .base import DEFAULT_COMPLETE_TIMEOUT, FAST, QUALITY, CompletionResult, RunResult
+from .call_deadline import CallDeadlineMiddleware, ModelTimeouts
 from .reply_sanitizer import sanitize_admin_reply
 
 logger = logging.getLogger("llmwiki.deepagents")
@@ -179,7 +180,7 @@ class DeepAgentsRuntime:
     def __init__(self, model: str = "anthropic:claude-sonnet-4-6", *,
                  fast_model: str | None = None, quality_model: str | None = None,
                  credentials: dict[str, tuple[str, str]] | None = None,
-                 chat_model=None):
+                 chat_model=None, timeouts: ModelTimeouts | None = None):
         """모델과 자격증명을 **인자로 받는다.** `os.environ` 을 읽지 않는다.
 
         읽던 시절에는 이 클래스를 테스트하려면 환경변수를 몽키패치해야 했고, 어떤
@@ -198,6 +199,25 @@ class DeepAgentsRuntime:
         # 완성된 모델 객체를 그대로 쓰는 자리. **가짜 모델을 끼우는 지점이다** — 모델 판단만
         # 가짜고 루프·도구·응답 조립은 진짜로 돈다. 배포에서는 넘기지 않는다.
         self._chat_model_override = chat_model
+        self._timeouts = timeouts or ModelTimeouts()
+
+    def _model_kwargs(self, *, retries: int | None = None) -> dict:
+        """`init_chat_model` 에 넘길 시간 제한·스트리밍·재시도.
+
+        스트리밍이면 httpx 의 float timeout 이 「청크 사이 간격」이므로 `idle_seconds` 를
+        건다. 끄면 응답 전체를 기다리므로 `call_seconds` 다. 어느 쪽이든 총량 상한은
+        `CallDeadlineMiddleware` 몫이다 (`call_deadline.py` 헤더).
+
+        재시도는 SDK 한 층에서만 한다. SDK 기본은 2회라 호출자 재시도와 겹치면 실패 1건이
+        곱으로 불어난다 (Google SRE: 시도 최대 3회, AWS Builders' Library: 재시도는 한 곳에서).
+        챗봇 답변 경로는 호출자가 직접 다루므로 `retries=0` 을 넘긴다.
+        """
+        t = self._timeouts
+        return {
+            "timeout": t.idle_seconds if t.streaming else t.call_seconds,
+            "streaming": t.streaming,
+            "max_retries": t.max_retries if retries is None else retries,
+        }
 
     def _model_for(self, tier: str) -> str:
         """tier → 모델 이름. 생성자 인자가 있으면 그것을 쓴다.
@@ -243,15 +263,16 @@ class DeepAgentsRuntime:
         풀어주지만 이미 떠난 HTTP 요청을 끊지 못한다 — 이 인자가 실제로 연결을 끊는
         유일한 지점이다 (`run` 의 subprocess timeout 과 같은 이유).
 
-        `max_retries=0` 은 예산 방어다. 기본값은 재시도이므로 실패 1건이 조용히 2~3배
-        청구된다. 재시도가 필요하면 호출자가 명시적으로 다시 부른다.
+        단발 호출은 호출자가 시간과 재시도를 직접 정한다 — `max_retries=0`(호출자가 명시적으로
+        다시 부른다)이고 스트리밍을 끈다(단일 JSON 응답, 호출자 `timeout` 이 곧 전체 한도).
+        SDK 기본 재시도 2회는 실패 1건을 조용히 2~3배 청구한다.
         """
         from langchain.chat_models import init_chat_model
 
         requested = self._model_for(tier)
-        model = init_chat_model(requested,
-                                timeout=timeout or DEFAULT_COMPLETE_TIMEOUT,
-                                max_retries=0,
+        kwargs = self._model_kwargs(retries=0)
+        kwargs.update(timeout=timeout or DEFAULT_COMPLETE_TIMEOUT, streaming=False)
+        model = init_chat_model(requested, **kwargs,
                                 **self._credential_kwargs(requested))
         started = time.monotonic()
         reply = model.invoke(messages)
@@ -314,17 +335,21 @@ class DeepAgentsRuntime:
             elapsed_seconds=round(time.monotonic() - started, 1),
         )
 
-    def _chat_model(self, timeout: int):
+    def _chat_model(self, timeout: int | None = None, *, retries: int | None = None):
         """에이전트 모델 객체. 생성자에 `chat_model=` 이 오면 그것을 그대로 쓴다.
 
         자격증명은 `_credential_kwargs` 로 **호출할 모델의 제공자** 몫만 넣는다 —
         `complete()` 와 같은 이유다 (벤더 교차 방지).
+
+        `timeout` 은 기존 호출자 호환용이고 무시한다 — 실행 한도(run limit)는 모델 클라이언트가
+        아니라 `asyncio.wait_for` 와 `CallDeadlineMiddleware` 가 맡고, 클라이언트 timeout 은
+        `_model_kwargs` 가 정한다.
         """
         if self._chat_model_override is not None:
             return self._chat_model_override
         from langchain.chat_models import init_chat_model
 
-        return init_chat_model(self.model, timeout=timeout, max_retries=0,
+        return init_chat_model(self.model, **self._model_kwargs(retries=retries),
                                **self._credential_kwargs(self.model))
 
     def _summarization_middleware(self, backend):
@@ -343,7 +368,9 @@ class DeepAgentsRuntime:
             summary_model = self._chat_model_override
         else:
             fast = self._model_for(FAST)
-            summary_model = init_chat_model(fast, max_retries=0,
+            # 요약 모델도 시간 제한을 건다 — 안 걸면 SDK 로 `None`(무제한)이 가서 조용한
+            # 게이트웨이 앞에서 실행 전체가 멈춘다.
+            summary_model = init_chat_model(fast, **self._model_kwargs(),
                                             **self._credential_kwargs(fast))
         return _compaction_middleware_class()(
             model=summary_model, backend=backend,
@@ -403,11 +430,11 @@ class DeepAgentsRuntime:
         # 없게 된다 (그 둘은 이름이 달라야 한다).
         counted: dict[str, int] = {}
         agent = create_deep_agent(
-            model=self._chat_model(timeout),
+            model=self._chat_model(retries=0),
             tools=langchain_tools(tools, counted),
             subagents=[],
             system_prompt=guide,          # 지침은 여기에만. 질문과 겹쳐 싣지 않는다.
-            middleware=[limit],
+            middleware=[limit, CallDeadlineMiddleware(self._timeouts.call_seconds)],
             response_format=response_format,
         )
         hit_limit = False
@@ -492,11 +519,12 @@ class DeepAgentsRuntime:
         from deepagents.backends import FilesystemBackend
         compaction_backend = FilesystemBackend(root_dir=str(root), virtual_mode=True)
         agent = create_deep_agent(
-            model=self._chat_model(limit),
+            model=self._chat_model(),
             tools=tools,
             subagents=[],
             system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
-            middleware=[self._summarization_middleware(compaction_backend)],
+            middleware=[self._summarization_middleware(compaction_backend),
+                        CallDeadlineMiddleware(self._timeouts.call_seconds)],
             response_format=ToolStrategy(AgentReport),
         )
 

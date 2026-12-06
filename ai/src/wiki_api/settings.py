@@ -52,6 +52,15 @@ class ServerSettings(BaseSettings):
     model_fast: str | None = Field(None, validation_alias="AI_MODEL_FAST")
     model_quality: str | None = Field(None, validation_alias="AI_MODEL_QUALITY")
 
+    # 모델 호출 시간 제한 (`agent_runtime/call_deadline.py` 헤더에 근거). 스트리밍이면
+    # idle 은 청크 사이 무응답 한도, call 은 호출 하나의 절대 상한이다. idle 120초는
+    # 추정치라 실측으로 조정한다.
+    model_streaming: bool = Field(True, validation_alias="AI_MODEL_STREAMING")
+    model_idle_timeout_seconds: float = Field(
+        120, validation_alias="AI_MODEL_IDLE_TIMEOUT_SECONDS")
+    model_call_timeout_seconds: float = Field(
+        600, validation_alias="AI_MODEL_CALL_TIMEOUT_SECONDS")
+
     anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
     anthropic_base_url: str = Field("", validation_alias="ANTHROPIC_BASE_URL")
     openai_api_key: str = Field("", validation_alias="OPENAI_API_KEY")
