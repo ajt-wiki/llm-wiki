@@ -76,10 +76,11 @@ class _Catalog:
 
 # **인스턴스가 아니라 프로세스가 상태를 가진다.** `open()` 은 `scope_id` 만 돌려주고
 # (`LocalVaultFS.open`·`SpringVaultFS.open` 과 같은 계약) 호출자는 필요할 때 어댑터를
-# 새로 만든다 — `local.py` 의 `_db`·`_root` 가 모듈 전역인 것과 같은 이유다
-# (프로세스 1개 = 스코프 1개 = 작업 1개). 카탈로그를 인스턴스 속성으로 두면
-# 하이드레이션한 인스턴스가 사라진 뒤 만든 어댑터가 빈 표를 들고 돌아
-# 본문 지연 적재와 라이브 검색 주소 복원이 조용히 죽는다.
+# 새로 만든다. 카탈로그를 인스턴스 속성으로 두면 하이드레이션한 인스턴스가 사라진 뒤
+# 만든 어댑터가 빈 표를 들고 돌아 본문 지연 적재와 라이브 검색 주소 복원이 조용히 죽는다.
+#
+# 키가 스코프인 이유: 서로 다른 스코프의 요청은 동시에 돈다 (`wiki_api/session.py` 의
+# 범위별 잠금). 같은 스코프는 그 잠금이 차례로 세우므로 한 키를 두 요청이 같이 쓰지 않는다.
 _CATALOGS: dict[str, _Catalog] = {}
 
 
@@ -135,14 +136,20 @@ class FederatedVaultFS(SpringVaultFS):
         return scope_id
 
     @staticmethod
-    async def close() -> None:
-        """색인을 닫고 카탈로그 레지스트리도 비운다.
+    async def close(scope_key: str | None = None) -> None:
+        """색인을 닫고 카탈로그 레지스트리에서 그 스코프 항목을 뺀다.
 
-        `LocalVaultFS.close` 는 `_db` 만 놓는다. 레지스트리를 남기면 여러 스코프를
-        처리하는 장수 프로세스에서 항목이 무한 누적되고, 닫힌 뒤 `open()` 없이 만든
-        어댑터가 앞 스코프의 표를 들고 돌 수 있다.
+        `LocalVaultFS.close` 는 이 태스크의 연결만 놓는다. 레지스트리를 남기면 여러
+        스코프를 처리하는 장수 프로세스에서 항목이 무한 누적되고, 닫힌 뒤 `open()` 없이
+        만든 어댑터가 앞 요청의 표를 들고 돌 수 있다.
+
+        `scope_key` 를 주면 그 항목만 뺀다 — 다른 스코프의 요청이 아직 돌고 있을 수 있고,
+        그쪽 표를 지우면 본문 지연 적재가 죽는다. `None` 이면 전부 비운다(테스트 정리용).
         """
-        _CATALOGS.clear()
+        if scope_key is None:
+            _CATALOGS.clear()
+        else:
+            _CATALOGS.pop(scope_key, None)
         await LocalVaultFS.close()
 
     async def _hydrate_catalog(self, scope_id: str) -> None:

@@ -376,7 +376,8 @@ async def test_the_query_client_is_released_even_when_hydration_fails():
 
     `_teardown` 이 `LocalVaultFS.close()` 가지를 남겨 둔 이유이기도 하다 — 클라이언트가
     만들어지기 **전에** 실패하는 경우가 따로 있다."""
-    from wiki_api.session import _SESSION_LOCK, WikiSession
+    from wiki_api import session as session_module
+    from wiki_api.session import WikiSession
 
     session = WikiSession(
         scope_key=SCOPE, job_id="job-1", runtime=InProcessRuntime(),
@@ -388,4 +389,5 @@ async def test_the_query_client_is_released_even_when_hydration_fails():
         await session.__aenter__()
 
     assert session._query_client is None
-    assert not _SESSION_LOCK.locked()
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked()
+    assert session_module._SLOTS._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS

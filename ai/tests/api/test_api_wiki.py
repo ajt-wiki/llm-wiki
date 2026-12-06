@@ -717,9 +717,11 @@ class ConcurrencyProbe(FakeRuntime):
             type(self).active -= 1
 
 
-async def test_two_requests_do_not_share_the_temporary_index():
-    """`vaultfs/local.py` 의 연결이 프로세스 전역이라, 두 요청이 겹치면 뒤 요청의 `open` 이
-    앞 요청의 연결을 덮고 `close` 가 남의 연결을 닫는다 — 임시 색인이 섞인다."""
+async def test_two_requests_in_the_same_scope_run_one_after_another():
+    """같은 범위의 두 요청은 겹치지 않는다. 먼저 끝난 쪽이 Spring 의 `scopeVersion` 을 올리면
+    돌던 쪽이 `scope_changed` 로 실패하기 때문이다 (설계 §8.1). 임시 색인이 섞이지 않는
+    것은 `tests/mcp/test_vault_isolation.py`, 다른 범위의 동시 처리는
+    `tests/api/test_session_concurrency.py` 가 본다."""
     import asyncio
 
     ConcurrencyProbe.active = ConcurrencyProbe.peak = 0
@@ -736,13 +738,13 @@ async def test_two_requests_do_not_share_the_temporary_index():
         ])
 
     assert [r.status_code for r in responses] == [200, 200]
-    assert ConcurrencyProbe.peak == 1, "세션이 겹쳤다 — 임시 색인이 섞인다"
+    assert ConcurrencyProbe.peak == 1, "같은 범위의 세션이 겹쳤다"
 
 
-async def test_a_hydration_failure_releases_the_session_lock(monkeypatch):
+async def test_a_hydration_failure_releases_the_scope_lock_and_slot(monkeypatch):
     """`__aenter__` 가 예외로 빠져나가면 `async with` 본문이 시작되지 않아 `__aexit__` 도
-    안 불린다. 잠금을 놓지 않으면 `acquire()` 에 timeout 이 없으므로 그 뒤 모든 요청이
-    영구히 매달린다 — 서버가 죽지 않고 조용히 멈춘다.
+    안 불린다. 범위 잠금과 칸을 놓지 않으면 `acquire()` 에 timeout 이 없으므로 그 범위의 뒤
+    요청이 영구히 매달리고, 칸이 4번 새면 모든 요청이 멈춘다 — 서버가 죽지 않고 조용히 멈춘다.
 
     실제 후보: 클라이언트가 하이드레이션 중 끊어져 uvicorn 이 태스크를 취소
     (`CancelledError`), 조회 API 응답이 계약과 다른 모양이라 `KeyError`, 임시 디렉터리
@@ -777,7 +779,9 @@ async def test_a_hydration_failure_releases_the_session_lock(monkeypatch):
             timeout=5)
         assert second.status_code == 500
 
-    assert not session_module._SESSION_LOCK.locked(), "세션 잠금이 남았다"
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked(), "범위 잠금이 남았다"
+    assert session_module._SLOTS._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS, \
+        "동시 처리 칸이 샜다"
 
 
 # ----- 조립 실패와 catch-all (I5) --------------------------------------------

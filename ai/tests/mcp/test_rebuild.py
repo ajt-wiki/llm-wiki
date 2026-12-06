@@ -27,6 +27,11 @@ category: 휴가 정책
 """
 
 
+# `rebuild_index` 가 여는 연결은 테스트 본문의 컨텍스트에 있다 — `vault` 픽스처의 정리는
+# 그것을 보지 못한다(`vaultfs/local.py` 의 연결은 태스크마다 따로다). 그래서 다시 연
+# 테스트는 끝에서 스스로 닫는다. 안 닫으면 루프가 닫힌 뒤 aiosqlite 스레드가 오류를 낸다.
+
+
 async def _committed_wiki(vault):
     root, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)
@@ -63,6 +68,7 @@ async def test_rebuild_restores_pages_metadata_and_edges(vault):
     cites = await fs.get_forward_references(scope_id, address)
     assert [r["footnote_label"] for r in cites if r["reference_type"] == "cites"] == ["1"]
     assert [r["address"] for r in await fs.get_backlinks(scope_id, address)] == ["index.md"]
+    await LocalVaultFS.close()
 
 
 async def test_a_rebuilt_wiki_still_passes_lint(vault):
@@ -75,6 +81,7 @@ async def test_a_rebuilt_wiki_still_passes_lint(vault):
     scope = await fs.resolve_scope(SCOPE)
     report = await LintHandler(fs, scope).run()
     assert "lint 통과" in report, report
+    await LocalVaultFS.close()
 
 
 async def test_rebuild_leaves_no_duplicate_rows(vault):
@@ -87,6 +94,7 @@ async def test_rebuild_leaves_no_duplicate_rows(vault):
     fs = LocalVaultFS(SCOPE)
     addresses = [d["address"] for d in await fs.list_documents(scope_id)]
     assert len(addresses) == len(set(addresses)) == 3
+    await LocalVaultFS.close()
 
 
 async def test_rebuild_does_not_wipe_the_work_layer(vault):
@@ -111,6 +119,7 @@ async def test_rebuild_does_not_wipe_the_work_layer(vault):
     assert page["title"] == "연차 휴가"
     cites = await fs2.get_forward_references(scope_id, address)
     assert [r["footnote_label"] for r in cites if r["reference_type"] == "cites"] == ["1"]
+    await LocalVaultFS.close()
 
 
 async def test_rebuild_reports_source_names_it_cannot_recover(vault):
@@ -124,4 +133,5 @@ async def test_rebuild_reports_source_names_it_cannot_recover(vault):
     await LocalVaultFS.close()
 
     counts = await rebuild_index(root, SCOPE)
+    await LocalVaultFS.close()
     assert counts["unknownSourceNames"] == 1

@@ -66,16 +66,29 @@ _INDEX_FRONTMATTER_CODES = frozenset({
 # 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
 _LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
-# 요청 1건씩만 세션을 연다. `vaultfs/local.py` 의 연결이 모듈 전역(`LocalVaultFS.open`/
-# `close` 가 프로세스 하나의 연결을 잡는다)이라, 두 요청이 겹치면 뒤에 들어온 요청의
-# `open` 이 앞 요청의 연결을 덮고 `close` 가 남의 연결을 닫는다 — 임시 색인이 서로 섞인다.
+# 세션의 순서 규칙 (설계 W3·§8.1).
 #
-# FR-AI-003 의 「순차 처리」와 같은 방향이지만 같은 것은 아니다: 그쪽은 업로드 묶음 안
-# 문서를 1건씩 처리하라는 도메인 규칙이고 순서를 정하는 것은 Spring 이다. 이 잠금은 그와
-# 무관하게 프로세스 안 자원이 하나뿐이라서 필요한 것이며, 결과적으로 AI 서버는 요청을
-# 전역 직렬 큐로 처리한다. 병렬이 필요해지면 잠금을 없애는 것이 아니라 `local.py` 의
-# 연결을 세션 단위로 바꾼 뒤에 없애야 한다.
-_SESSION_LOCK = asyncio.Lock()
+#   * **임시 색인 연결은 요청마다 따로다.** `vaultfs/local.py` 가 연결을 컨텍스트 변수에
+#     두므로 겹친 요청이 서로의 색인을 덮지 않는다. 그래서 전역 잠금이 필요 없어졌다
+#   * **같은 범위(`scopeKey`)는 차례로 처리한다.** 업로드 변환이 도는 중에 같은 범위의
+#     수정이 먼저 끝나면 Spring 이 그 범위의 `scopeVersion` 을 올리고, 돌던 업로드는
+#     `scope_changed` 로 실패한다 — Spring 에는 그 단계의 재시도가 없다. 그래서 같은
+#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. 기다리는 시간은 Spring
+#     `AI_READ_TIMEOUT`(35분)·nginx(2160초) 안에 들어온다
+#   * **다른 범위는 동시에 돈다, 전체 4건까지.** 4는 근거 없는 시작값이다 — 측정으로
+#     맞춘다
+#
+# 범위 잠금을 칸(`_SLOTS`)보다 **먼저** 잡는다. 바쁜 범위를 기다리는 요청이 칸을 쥐고
+# 있으면 다른 범위가 그만큼 굶는다.
+#
+# FR-AI-003 의 「순차 처리」와는 다른 것이다: 그쪽은 업로드 묶음 안 문서를 1건씩 처리하라는
+# 도메인 규칙이고 순서를 정하는 것은 Spring 이다.
+#
+# `_SCOPE_LOCKS` 는 지우지 않는다. 범위키는 부서 조합이라 수가 한정되고, 기다리는 요청이
+# 있는 잠금을 지우면 새로 온 요청이 다른 잠금을 만들어 같은 범위가 동시에 돈다.
+MAX_CONCURRENT_WIKI_SESSIONS = 4
+_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_WIKI_SESSIONS)
+_SCOPE_LOCKS: dict[str, asyncio.Lock] = {}
 
 # 런타임이 `RunResult.error` 문장에 남기는 실패의 성격. 예외가 아니라 문자열로 오므로
 # (CLI 는 오류에도 종료 코드 0 이고, DeepAgents 어댑터는 예외를 문장으로 바꾼다) 여기서
@@ -115,7 +128,7 @@ def assert_within_ceiling(text: str, error_code: str) -> None:
     36k자쯤에서 갈린다 — `runtime/limits.py` 의 회귀식이 예측하는 시간에 안전계수 1.5 를
     곱한 값이 천장을 넘는 지점이다. 넘으면 **접수 시점에 실패**한다. 30분을 기다린 뒤
     `agent_timeout` 으로 알리는 것은 같은 결과를 30분 늦게 주는 것이고, 그 30분 동안
-    전역 직렬 큐(`_SESSION_LOCK`)가 막힌다.
+    같은 범위의 요청과 동시 처리 칸 하나(`_SLOTS`)가 막힌다.
 
     그래서 세션 **밖**에서 부른다 — 실패가 확정된 요청이 잠금과 임시 루트를 먼저 잡을
     이유가 없다. 단계는 `context_load` 다: 에이전트는 시작도 하지 않았다.
@@ -167,20 +180,25 @@ class WikiSession:
         self.query_transport = query_transport
         self._query_client: WikiQueryClient | None = None
         self._root: Path | None = None
-        self._locked = False
+        self._scope_lock: asyncio.Lock | None = None
+        self._holds_slot = False
         self.scope_id: str = ""
         self.fs: SpringVaultFS | None = None
 
     async def __aenter__(self) -> "WikiSession":
-        # 모듈 주석 참고: 임시 색인 연결이 프로세스 전역이라 세션이 겹치면 서로 덮는다.
-        await _SESSION_LOCK.acquire()
-        self._locked = True
-        # `acquire()` 뒤부터는 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면 `async with`
-        # 본문이 시작되지 않아 `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면 잠금이 남고
-        # `acquire()` 에 timeout 이 없으므로 그 뒤 모든 요청이 영구히 매달린다(서버가 죽지
-        # 않고 조용히 멈춘다). `BaseException` 까지 잡는 이유는 `CancelledError` 다: 클라이언트
-        # 가 하이드레이션 중 끊으면 uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
+        # 모듈 주석 참고: 범위 잠금 → 칸 순서로 잡는다.
+        scope_lock = _SCOPE_LOCKS.setdefault(self.scope_key, asyncio.Lock())
+        await scope_lock.acquire()
+        self._scope_lock = scope_lock
+        # 범위 잠금을 잡은 뒤부터는 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면
+        # `async with` 본문이 시작되지 않아 `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면
+        # 잠금과 칸이 남고 `acquire()` 에 timeout 이 없으므로 그 범위의 뒤 요청이 영구히
+        # 매달린다(칸이 4번 새면 서버 전체가 죽지 않고 조용히 멈춘다). `BaseException` 까지
+        # 잡는 이유는 `CancelledError` 다: 클라이언트가 칸을 기다리거나 하이드레이션 중에 끊으면
+        # uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
         try:
+            await _SLOTS.acquire()
+            self._holds_slot = True
             self._assert_runtime_can_use_the_gateway()
             self._root = Path(tempfile.mkdtemp(prefix="ajt-ai-"))
             try:
@@ -301,17 +319,22 @@ class WikiSession:
                 # 소켓은 놓는다.
                 await self._query_client.aclose()
                 self._query_client = None
-                # 카탈로그 레지스트리(`federated._CATALOGS`)까지 비운다. 남기면 다음
-                # 요청이 앞 스코프의 wikiId 표를 들고 돌 수 있다.
-                await FederatedVaultFS.close()
+                # 카탈로그 레지스트리(`federated._CATALOGS`)에서 이 스코프 항목을 뺀다.
+                # 남기면 다음 요청이 앞 요청의 wikiId 표를 들고 돌 수 있다. 다른 스코프의
+                # 항목은 그쪽 요청이 아직 쓰고 있을 수 있으므로 건드리지 않는다.
+                await FederatedVaultFS.close(self.scope_key)
             else:
                 await LocalVaultFS.close()
             if self._root and self._root.exists():
                 shutil.rmtree(self._root, ignore_errors=True)
         finally:
-            if self._locked:
-                self._locked = False
-                _SESSION_LOCK.release()
+            # 잡은 역순으로, 한 번씩만 놓는다. 표시를 먼저 지워 두 번 불려도 두 번 놓지 않는다.
+            if self._holds_slot:
+                self._holds_slot = False
+                _SLOTS.release()
+            if self._scope_lock is not None:
+                scope_lock, self._scope_lock = self._scope_lock, None
+                scope_lock.release()
 
     async def original_file_name_for(self, document_id: str) -> str | None:
         """각주에 쓸 사람이 읽는 파일명. 못 얻으면 `None` — 호출부가 폴백을 쓴다.
