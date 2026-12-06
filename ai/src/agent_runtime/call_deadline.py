@@ -55,10 +55,14 @@ class CallDeadlineMiddleware(AgentMiddleware):
         self.seconds = seconds
 
     async def awrap_model_call(self, request, handler):
+        deadline = asyncio.timeout(self.seconds)
         try:
-            async with asyncio.timeout(self.seconds):
+            async with deadline:
                 return await handler(request)
         except TimeoutError as exc:
-            # 안쪽 호출이 스스로 낸 TimeoutError 와 우리 상한을 구분하려면 상한이 실제로
-            # 발동했는지 본다 — 바깥 wait_for 의 취소는 CancelledError 라 여기 오지 않는다.
+            # 안쪽 호출이 스스로 낸 TimeoutError 와 우리 상한을 구분한다 — 상한이 실제로
+            # 발동했을 때(`expired()`)만 `ModelCallTimeout` 이다. 바깥 wait_for 의 취소는
+            # CancelledError 라 여기 오지 않는다.
+            if not deadline.expired():
+                raise
             raise ModelCallTimeout(self.seconds) from exc

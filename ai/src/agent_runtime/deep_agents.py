@@ -508,6 +508,7 @@ class DeepAgentsRuntime:
         from .turn_budget import TurnBudgetMiddleware
         from .wiki_tools import wiki_agent_tools
 
+        silent_model_errors = _silent_model_errors()
         limit = timeout or CALL_TIMEOUT_SECONDS
         started = time.monotonic()
         # 도구 호출 수를 우리가 센다. MCP 경로는 서버 측 로그(`read_counts`)로 셌는데
@@ -578,7 +579,21 @@ class DeepAgentsRuntime:
             # 같은 시간 초과 단계로 가도록 문장에 「안에 끝나지 않았다」를 유지한다
             # (`session.py::failure_stage_for_error`).
             return RunResult(text="", tool_calls=counts, elapsed_seconds=elapsed(),
-                             error=f"{slow} — 모델 호출이 {slow.seconds:g}초 안에 끝나지 않았다")
+                             error=f"모델 호출 하나가 호출당 상한 {slow.seconds:g}초 안에 "
+                                   f"끝나지 않았다")
+        except silent_model_errors as silent:
+            # 모델이 클라이언트 timeout 동안 아무것도 보내지 않았다. 스트리밍이면 청크 사이
+            # 무응답 한도(`idle_seconds`), 끄면 응답 전체 한도(`call_seconds`)다 — `_model_kwargs`
+            # 가 SDK 에 건 값. 응답 머리 전에 멈추면 SDK 가 `APITimeoutError` 로 감싸고, 스트림
+            # 도중에 멈추면 `httpx.ReadTimeout` 이 그대로 온다 (`anthropic/_base_client.py` 는
+            # `send` 만 감싼다). 어느 쪽이든 시작 실패가 아니라 시간 초과 단계다.
+            t = self._timeouts
+            what, seconds = (("청크 사이 무응답 한도", t.idle_seconds) if t.streaming
+                             else ("응답 시간 한도", t.call_seconds))
+            return RunResult(
+                text="", tool_calls=counts, elapsed_seconds=elapsed(),
+                error=f"모델이 {seconds:g}초 동안 아무것도 보내지 않아 호출이 {what} 안에 "
+                      f"끝나지 않았다 ({type(silent).__name__})")
         except (TimeoutError, asyncio.TimeoutError):
             # 작업 공간에 쓰인 것은 남지만 작업이 성공을 보고하지 않았으므로 백엔드가
             # 버린다 (DR-009). `run` 과 같은 규약 — 예외가 아니라 `error` 문장이다.
@@ -745,6 +760,17 @@ def _log_usage(job_id: str, usage: dict, *, turns: int, tool_calls: int,
         usage.get("cache_read", 0), usage.get("cache_creation", 0),
         tool_calls, elapsed_seconds,
     )
+
+
+def _silent_model_errors() -> tuple[type[BaseException], ...]:
+    """모델 클라이언트의 무응답 timeout 예외들. 선택 의존성이라 늦게 임포트한다."""
+    import httpx
+
+    try:
+        import anthropic
+    except ImportError:
+        return (httpx.TimeoutException,)
+    return (anthropic.APITimeoutError, httpx.TimeoutException)
 
 
 def _turns(messages: list) -> int:

@@ -29,6 +29,28 @@ async def test_call_deadline_passes_a_normal_call_through():
     assert await mw.awrap_model_call(object(), ok) == "reply"
 
 
+async def test_an_inner_timeout_error_is_not_reported_as_our_cap():
+    """상한이 발동하지 않았는데 안쪽이 낸 `TimeoutError` 는 `ModelCallTimeout` 이 아니다."""
+    from agent_runtime.call_deadline import ModelCallTimeout
+
+    async def inner_timeout(_request):
+        raise TimeoutError("안쪽")
+
+    with pytest.raises(TimeoutError) as raised:
+        await CallDeadlineMiddleware(5.0).awrap_model_call(object(), inner_timeout)
+    assert not isinstance(raised.value, ModelCallTimeout)
+
+
+async def test_our_cap_is_reported_as_model_call_timeout():
+    from agent_runtime.call_deadline import ModelCallTimeout
+
+    async def hang(_request):
+        await asyncio.sleep(10)
+
+    with pytest.raises(ModelCallTimeout):
+        await CallDeadlineMiddleware(0.1).awrap_model_call(object(), hang)
+
+
 def _hanging_model():
     """모델 호출이 영원히 돌아오지 않는 가짜. `chat_model=` 주입 지점에 끼운다."""
     import asyncio as _asyncio
@@ -80,6 +102,7 @@ async def test_arun_reports_the_per_call_cap_with_its_own_message(tmp_path):
         assert time.monotonic() - started < 5
         assert run.error and "모델 호출" in run.error
         assert "20초" not in run.error
+        assert run.error.count("0.3초") == 1, run.error   # 초를 한 번만 말한다
         assert failure_stage_for_error(run.error) == FailureStage.AGENT_TIMEOUT
     finally:
         await LocalVaultFS.close()

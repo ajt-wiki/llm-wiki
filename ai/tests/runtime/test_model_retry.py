@@ -45,6 +45,12 @@ class _HangModel(ScriptedChatModel):
         await asyncio.sleep(30)
 
 
+def _sse_error(kind):
+    return anthropic.APIStatusError(
+        "boom", response=httpx.Response(200, request=_REQUEST),
+        body={"type": "error", "error": {"type": kind, "message": "x"}})
+
+
 def _answer():
     return AIMessage(content="", tool_calls=[{
         "name": "AgentReport", "args": {"summary": "고쳤습니다."}, "id": "c1"}])
@@ -116,6 +122,24 @@ async def test_api_timeout_error_is_not_retried(tmp_path):
     assert model.calls == 1
 
 
+@pytest.mark.parametrize("error", [
+    anthropic.APITimeoutError(request=_REQUEST),
+    # 응답 머리가 온 뒤 스트림이 멈추면 SDK 가 감싸지 않은 httpx 예외가 그대로 올라온다
+    # (`anthropic/_base_client.py` 는 `send` 만 감싼다).
+    httpx.ReadTimeout("stalled", request=_REQUEST),
+], ids=["api-timeout", "stalled-stream"])
+async def test_a_silent_model_is_reported_as_the_timeout_stage(tmp_path, error):
+    """무응답 한도에 걸린 호출은 시작 실패·일반 오류가 아니라 시간 초과 단계다."""
+    from wiki_api.errors import FailureStage
+    from wiki_api.session import failure_stage_for_error
+
+    model = _FlakyModel(messages=iter([_answer()]), error=error)
+    run = await _arun(tmp_path, model)
+    assert failure_stage_for_error(run.error) == FailureStage.AGENT_TIMEOUT, run.error
+    assert "120초" in run.error            # 무엇이 발동했는가: 청크 사이 무응답 한도
+    assert model.calls == 1
+
+
 async def test_retry_gets_a_fresh_per_call_deadline(tmp_path):
     """재시도가 마감 안쪽이면 두 시도가 한 상한을 나눠 쓴다. 바깥이어야 시도마다 새 상한이다."""
     class SlowThenFail(_FlakyModel):
@@ -144,6 +168,13 @@ async def test_retry_gets_a_fresh_per_call_deadline(tmp_path):
     (ModelCallTimeout(1), False),
     (TimeoutError(), False),
     (ValueError("x"), False),
+    # 스트리밍이 시작된 뒤 오는 SSE `error` 이벤트는 상태 200 의 `APIStatusError` 로 온다
+    # (`anthropic/_streaming.py` → `_make_status_error`). 종류로 가른다.
+    (_sse_error("overloaded_error"), True),
+    (_sse_error("api_error"), True),
+    (_sse_error("invalid_request_error"), False),
+    (anthropic.APIStatusError("boom", response=httpx.Response(200, request=_REQUEST),
+                              body="not json"), False),
 ])
 def test_transient_classifier(exc, expected):
     from agent_runtime.transient import is_transient_model_error
