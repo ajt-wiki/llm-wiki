@@ -1,50 +1,100 @@
-"""남은 모델 호출 횟수 알림 — 시스템 프롬프트(캐시 접두)와 그래프 상태는 건드리지 않는다."""
+"""남은 모델 호출 횟수 알림 — 도구 결과 꼬리말로 붙여 상태에 남기고, 요청 접두를 깨지 않는다.
+
+꼬리말이 요청 끝의 일회성 메시지면 캐시 중단점(마지막 블록)이 매번 버려지는 메시지에
+찍혀 이전 기록을 캐시에서 읽을 수 없다. 그래서 「연속한 두 요청의 접두가 같다」를 고정한다.
+"""
 
 from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from agent_runtime.call_deadline import ModelTimeouts
+from agent_runtime.deep_agents import DeepAgentsRuntime
 from agent_runtime.turn_budget import TurnBudgetMiddleware
+from tests.fake_models import ScriptedChatModel
 
 
-class _Request:
-    """`ModelRequest` 의 이 테스트에 필요한 부분만 흉내 낸 요청. `override` 는 복사본을 낸다."""
+async def _tool_result(mw, state, content="결과"):
+    request = SimpleNamespace(state=state, tool_call={"name": "read", "id": "t1"})
 
-    def __init__(self, messages, system_prompt):
-        self.messages = messages
-        self.system_prompt = system_prompt
+    async def handler(_req):
+        return ToolMessage(content, tool_call_id="t1")
 
-    def override(self, **changes):
-        return _Request(changes.get("messages", self.messages),
-                        changes.get("system_prompt", self.system_prompt))
+    return await mw.awrap_tool_call(request, handler)
 
 
-async def _send(mw, request):
-    seen = []
-
-    async def handler(req):
-        seen.append(req)
-        return "ok"
-
-    assert await mw.awrap_model_call(request, handler) == "ok"
-    return seen[0]
+async def test_note_follows_the_tool_result_with_the_remaining_calls():
+    out = await _tool_result(TurnBudgetMiddleware(25),
+                             {"messages": [], "run_model_call_count": 1})
+    assert out.content.startswith("결과")
+    assert "[남은 모델 호출 24회 / 상한 25회]" in out.content
 
 
-async def test_note_counts_down_and_leaves_system_prompt_alone():
-    req = _Request([HumanMessage("일"), AIMessage("a"), ToolMessage("t", tool_call_id="1")], "SYS")
-    sent = await _send(TurnBudgetMiddleware(25), req)
-    assert sent.system_prompt == "SYS"
-    assert "남은 모델 호출 24회 / 상한 25회" in sent.messages[-1].content
-    assert isinstance(sent.messages[-1], HumanMessage)
-    assert len(req.messages) == 3            # 원래 요청(상태)은 그대로
-
-
-async def test_first_call_reports_full_budget():
-    sent = await _send(TurnBudgetMiddleware(25), _Request([HumanMessage("일")], "SYS"))
-    assert "남은 모델 호출 25회 / 상한 25회" in sent.messages[-1].content
+async def test_count_comes_from_graph_state_not_from_ai_messages():
+    """요약(compaction)이 AIMessage 를 지워도 호출 수는 그래프 상태에 남는다."""
+    state = {"messages": [HumanMessage("요약된 앞부분"), AIMessage("a")],
+             "run_model_call_count": 7}
+    out = await _tool_result(TurnBudgetMiddleware(25), state)
+    assert "[남은 모델 호출 18회 / 상한 25회]" in out.content
 
 
 async def test_remaining_never_goes_below_zero():
-    msgs = [HumanMessage("일")] + [AIMessage("a")] * 30
-    sent = await _send(TurnBudgetMiddleware(25), _Request(msgs, "SYS"))
-    assert "남은 모델 호출 0회" in sent.messages[-1].content
+    out = await _tool_result(TurnBudgetMiddleware(25),
+                             {"messages": [], "run_model_call_count": 30})
+    assert "[남은 모델 호출 0회 / 상한 25회]" in out.content
+
+
+async def test_block_list_content_gets_a_text_block():
+    request = SimpleNamespace(state={"run_model_call_count": 2}, tool_call={})
+
+    async def handler(_req):
+        return ToolMessage([{"type": "text", "text": "본문"}], tool_call_id="t1")
+
+    out = await TurnBudgetMiddleware(25).awrap_tool_call(request, handler)
+    assert out.content[0] == {"type": "text", "text": "본문"}
+    assert "[남은 모델 호출 23회 / 상한 25회]" in out.content[-1]["text"]
+
+
+class _RecordingModel(ScriptedChatModel):
+    """받은 메시지 목록을 호출마다 적어 둔다 — 실제 요청 접두를 비교하려고."""
+
+    requests: list = []
+
+    async def _agenerate(self, messages, *args, **kwargs):
+        self.requests.append(list(messages))
+        return await super()._agenerate(messages, *args, **kwargs)
+
+
+def _shape(messages):
+    return [(type(m).__name__, m.content if isinstance(m.content, str) else repr(m.content))
+            for m in messages]
+
+
+async def test_consecutive_requests_share_the_previous_request_as_prefix(tmp_path):
+    from wiki_mcp.vaultfs import LocalVaultFS
+
+    model = _RecordingModel(requests=[], messages=iter([
+        AIMessage(content="", tool_calls=[{"name": "guide", "args": {}, "id": "g1"}]),
+        AIMessage(content="", tool_calls=[{"name": "list_scopes", "args": {}, "id": "s1"}]),
+        AIMessage(content="", tool_calls=[{
+            "name": "AgentReport", "args": {"summary": "반영했습니다."}, "id": "r1"}]),
+    ]))
+    scope_id = await LocalVaultFS.open(tmp_path, "D1", "job-1")
+    fs = LocalVaultFS("D1", "job-1")
+    rt = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model,
+                           timeouts=ModelTimeouts())
+    try:
+        run = await rt.arun("지침", fs=fs, scope_id=scope_id, root=tmp_path,
+                            scope_key="D1", job_id="job-1", timeout=20)
+    finally:
+        await LocalVaultFS.close()
+
+    assert run.error is None, run.error
+    assert len(model.requests) == 3
+    for before, after in zip(model.requests, model.requests[1:]):
+        assert _shape(after[:len(before)]) == _shape(before)
+    # 두 번째 요청의 마지막 블록은 첫 호출의 도구 결과이고, 꼬리말을 들고 있다.
+    last = model.requests[1][-1]
+    assert isinstance(last, ToolMessage)
+    assert "[남은 모델 호출 24회 / 상한 25회]" in last.content
+    assert "[남은 모델 호출 23회 / 상한 25회]" in model.requests[2][-1].content

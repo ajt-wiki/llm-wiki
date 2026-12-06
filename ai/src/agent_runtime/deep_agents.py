@@ -550,6 +550,8 @@ class DeepAgentsRuntime:
                         CallDeadlineMiddleware(self._timeouts.call_seconds),
                         # 실행당 모델 호출 상한. 도달하면 예외로 끝나 「상한 도달」과 고장이 구분된다.
                         ModelCallLimitMiddleware(run_limit=MAX_TURNS, exit_behavior="error"),
+                        # 남은 호출 수를 도구 결과 꼬리말로 붙인다 — 모델 요청은 건드리지
+                        # 않아 프롬프트 캐시 접두가 호출마다 이어진다 (`turn_budget.py` 헤더).
                         TurnBudgetMiddleware(MAX_TURNS)],
             response_format=ToolStrategy(AgentReport),
         )
