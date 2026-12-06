@@ -1,0 +1,18 @@
+# 안정성 측정용 덮어쓰기 파일. 운영 docker-compose.yml 위에 얹는다(README 참고).
+#
+# 바꾸는 것은 두 가지뿐이다 — 측정 대상(Spring·MySQL·AI·nginx 설정과 이미지)은 운영과 같다.
+# 1. AI 의 모델 API 주소를 호스트의 멈춤 중계 서버(hang_proxy.py)로 돌린다.
+#    규칙이 none 이면 중계는 GMS 로 그대로 넘긴다.
+# 2. nginx 가 읽는 Let's Encrypt 경로에 로컬 자체 서명 인증서를 붙인다.
+#    nginx.conf 의 인증서 경로(/etc/letsencrypt/live/i15b106.p.ssafy.io/)는 그대로 둔다.
+
+services:
+  ai:
+    environment:
+      ANTHROPIC_BASE_URL: "http://host.docker.internal:${STABILITY_PROXY_PORT:-18080}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  frontend:
+    volumes:
+      - "${STABILITY_CERT_DIR:?STABILITY_CERT_DIR is required}:/etc/letsencrypt:ro"

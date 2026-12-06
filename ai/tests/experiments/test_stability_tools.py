@@ -1,0 +1,286 @@
+"""실제 구성 안정성 측정 도구(`experiments/stability/`)의 순수 함수.
+
+측정 자체는 docker compose 로 띄운 Spring·DB·AI·nginx 에서 한다(설계 §8). 여기서는 그
+판정에 쓰이는 규칙 — 멈춤 규칙, 결과 집계, 로그 파싱, 큰 문서 만들기, 사례 목록 — 만 고정한다.
+"""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+STABILITY = Path(__file__).resolve().parents[2] / "experiments" / "stability"
+AI_ROOT = STABILITY.parents[1]
+sys.path.insert(0, str(STABILITY))
+
+from hang_proxy import should_hang  # noqa: E402
+from make_docs import build_big_document  # noqa: E402
+from run import (  # noqa: E402
+    case_table,
+    compare_table,
+    expand_documents,
+    failure_stage_of,
+    parse_usage,
+    pick_wiki,
+    split_scopes,
+    summarize,
+)
+
+
+# --- 멈춤 규칙 ---------------------------------------------------------------
+
+def test_should_hang_none_never_hangs():
+    assert should_hang("none", 1) is False
+
+
+def test_should_hang_all_always_hangs():
+    assert should_hang("all", 5) is True
+
+
+def test_should_hang_nth_hangs_only_that_call():
+    assert should_hang("nth:2", 2) is True
+    assert should_hang("nth:2", 3) is False
+    assert should_hang("nth:2", 1) is False
+
+
+@pytest.mark.parametrize("rule", ["", "nth:", "nth:0", "nth:x", "some"])
+def test_should_hang_rejects_unknown_rule(rule):
+    with pytest.raises(ValueError):
+        should_hang(rule, 1)
+
+
+# --- 결과 집계 ---------------------------------------------------------------
+
+def _result(case, group, ok, stage=None, elapsed=10.0):
+    return {"case": case, "group": group, "label": "after", "ok": ok,
+            "failureStage": stage, "httpStatus": 202, "elapsedSeconds": elapsed,
+            "turns": None, "inputTokens": None, "outputTokens": None,
+            "cacheReadTokens": None}
+
+
+def test_summarize_counts_ok_fail_and_stages_per_group():
+    results = [
+        _result("upload-01", "upload", True, elapsed=10.0),
+        _result("upload-02", "upload", True, elapsed=30.0),
+        _result("upload-03", "upload", False, "lint_failed", elapsed=20.0),
+    ]
+
+    summary = summarize(results)
+
+    assert summary["upload"]["ok"] == 2
+    assert summary["upload"]["fail"] == 1
+    assert summary["upload"]["stages"] == {"lint_failed": 1}
+    assert summary["upload"]["medianElapsedSeconds"] == 20.0
+
+
+def test_summarize_keeps_groups_apart_and_handles_missing_elapsed():
+    results = [
+        _result("hang-all", "hang", False, "agent_failed", elapsed=None),
+        _result("edit-merge", "edit", True, elapsed=5.0),
+    ]
+
+    summary = summarize(results)
+
+    assert summary["hang"] == {"ok": 0, "fail": 1, "stages": {"agent_failed": 1},
+                               "medianElapsedSeconds": None}
+    assert summary["edit"]["ok"] == 1
+
+
+def test_compare_table_lists_both_labels_per_group():
+    before = summarize([_result("upload-01", "upload", False, "lint_failed")])
+    after = summarize([_result("upload-01", "upload", True)])
+
+    table = compare_table({"before": before, "after": after})
+
+    lines = table.splitlines()
+    assert lines[0].startswith("| 묶음 |")
+    assert "before" in lines[0] and "after" in lines[0]
+    row = next(line for line in lines if line.startswith("| upload |"))
+    assert "0/1" in row and "1/1" in row
+    assert "lint_failed 1" in row
+
+
+def test_case_table_shows_each_label_per_case():
+    before = [_result("hang-all", "hang", False, "agent_failed", elapsed=600.0)]
+    after = [dict(_result("hang-all", "hang", False, "agent_failed", elapsed=170.0), turns=1)]
+
+    table = case_table({"before": before, "after": after})
+
+    row = next(line for line in table.splitlines() if line.startswith("| hang-all |"))
+    assert "실패(agent_failed)" in row
+    assert "600s" in row and "170s" in row
+
+
+# --- AI 컨테이너 로그에서 사용량 읽기 -----------------------------------------
+
+LOG = """\
+ai-1  | INFO:     172.18.0.4:51234 - "POST /internal/v1/wiki-transformations HTTP/1.1" 200 OK
+ai-1  | INFO agent_runtime.deep_agents: deepagents usage job=7 turns=12 input=258825 output=11442 cache_read=1000 cache_creation=0 tool_calls=14 elapsed=231.9s
+ai-1  | INFO agent_runtime.deep_agents: deepagents usage job=8 turns=3 input=100 output=10 cache_read=0 cache_creation=0 tool_calls=2 elapsed=9.0s
+ai-1  | INFO agent_runtime.deep_agents: deepagents usage job=7 turns=4 input=1000 output=100 cache_read=50 cache_creation=0 tool_calls=3 elapsed=20.0s
+ai-1  | INFO agent_runtime.deep_agents: deepagents usage job=req-abc turns=6 input=500 output=40 cache_read=0 cache_creation=0 tool_calls=5 elapsed=30.0s
+"""
+
+
+def test_parse_usage_sums_lines_of_the_given_jobs():
+    usage = parse_usage(LOG, job_ids={"7"})
+
+    assert usage == {"turns": 16, "inputTokens": 259825, "outputTokens": 11542,
+                     "cacheReadTokens": 1050}
+
+
+def test_parse_usage_edit_runs_match_request_ids():
+    usage = parse_usage(LOG, job_ids=None, edit_runs=True)
+
+    assert usage["turns"] == 6
+    assert usage["inputTokens"] == 500
+
+
+def test_parse_usage_without_line_is_all_null():
+    usage = parse_usage("ai-1  | nothing here\n", job_ids={"7"})
+
+    assert usage == {"turns": None, "inputTokens": None, "outputTokens": None,
+                     "cacheReadTokens": None}
+
+
+def test_parse_usage_missing_field_is_null():
+    log = "deepagents usage job=7 turns=2 input=10 output=3 tool_calls=1 elapsed=1.0s\n"
+
+    usage = parse_usage(log, job_ids={"7"})
+
+    assert usage["turns"] == 2
+    assert usage["cacheReadTokens"] is None
+
+
+# --- AI 작업 상태에서 실패 단계 고르기 ----------------------------------------
+
+def test_failure_stage_of_completed_job_is_none():
+    job = {"status": "completed",
+           "documentResults": [{"status": "completed", "failureStage": None}]}
+
+    assert failure_stage_of(job) is None
+
+
+def test_failure_stage_of_failed_job_uses_first_document_stage():
+    job = {"status": "failed", "documentResults": [
+        {"status": "completed", "failureStage": None},
+        {"status": "failed", "failureStage": "lint_failed"},
+    ]}
+
+    assert failure_stage_of(job) == "lint_failed"
+
+
+def test_failure_stage_of_failed_job_without_stage():
+    assert failure_stage_of({"status": "failed", "documentResults": []}) == "job_failed"
+    assert failure_stage_of({"status": "cancelled", "documentResults": []}) == "job_cancelled"
+
+
+# --- 수정 대상 위키 고르기 ----------------------------------------------------
+
+WIKIS = [
+    {"wikiId": "3", "title": "출장비 정산 규정"},
+    {"wikiId": "4", "title": "연차"},
+    {"wikiId": "5", "title": "연차 및 반차 사용 기준"},
+]
+
+
+def test_pick_wiki_prefers_exact_title():
+    assert pick_wiki(WIKIS, "연차")["wikiId"] == "4"
+
+
+def test_pick_wiki_falls_back_to_substring():
+    assert pick_wiki(WIKIS, "출장비")["wikiId"] == "3"
+
+
+def test_pick_wiki_none_when_absent():
+    assert pick_wiki(WIKIS, "정보보안") is None
+
+
+# --- 범위와 문서 목록 ---------------------------------------------------------
+
+def test_split_scopes_single_scope_applies_to_every_document():
+    assert split_scopes("ALL", 2) == ["ALL", "ALL"]
+
+
+def test_split_scopes_one_scope_per_document():
+    assert split_scopes("ALL,DEPT:측정B", 2) == ["ALL", "DEPT:측정B"]
+
+
+def test_split_scopes_rejects_count_mismatch():
+    with pytest.raises(ValueError):
+        split_scopes("ALL,DEPT:측정B", 3)
+
+
+def test_expand_documents_expands_globs_in_order(tmp_path):
+    (tmp_path / "b.md").write_text("b")
+    (tmp_path / "a.md").write_text("a")
+    (tmp_path / "z.md").write_text("z")
+
+    paths = expand_documents(["*.md", "z.md"], root=tmp_path)
+
+    assert [p.name for p in paths] == ["a.md", "b.md", "z.md", "z.md"]
+
+
+def test_expand_documents_missing_file_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        expand_documents(["nope.md"], root=tmp_path)
+
+
+# --- 큰 문서 -----------------------------------------------------------------
+
+def test_build_big_document_stops_at_paragraph_boundary_under_target():
+    texts = ["# A\n\n" + "가" * 100, "# B\n\n" + "나" * 100, "# C\n\n" + "다" * 100]
+
+    doc = build_big_document(texts, target_bytes=700)
+
+    size = len(doc.encode("utf-8"))
+    assert size <= 700
+    assert doc.startswith("# A")
+    assert doc.endswith("\n")
+    assert "다" * 100 not in doc
+
+
+def test_build_big_document_repeats_sources_when_target_exceeds_total():
+    texts = ["# A\n\n" + "가" * 10]
+
+    doc = build_big_document(texts, target_bytes=200)
+
+    assert doc.count("# A") > 1
+    assert len(doc.encode("utf-8")) <= 200
+
+
+# --- 사례 목록 ---------------------------------------------------------------
+
+CASES = json.loads((STABILITY / "cases.json").read_text(encoding="utf-8"))
+GROUPS = {"upload", "big", "many-wikis", "edit", "edit-during-upload", "hang"}
+
+
+def test_cases_have_the_planned_shape():
+    keys = {"id", "group", "scopeKey", "documents", "edit", "proxy", "paid"}
+    for case in CASES:
+        assert set(case) == keys, case["id"]
+        assert case["group"] in GROUPS
+        should_hang(case["proxy"]["hang"], 1)  # 규칙이 유효해야 한다
+    ids = [case["id"] for case in CASES]
+    assert len(ids) == len(set(ids))
+
+
+def test_cases_cover_every_group_with_planned_counts():
+    by_group = {}
+    for case in CASES:
+        by_group.setdefault(case["group"], []).append(case)
+
+    assert len(by_group["upload"]) == 10  # 8건 + 개정 문서 재업로드 + 다른 범위 동시 업로드
+    assert len(by_group["big"]) == 2
+    assert len(by_group["many-wikis"]) == 1
+    assert len(by_group["edit"]) == 5
+    assert len(by_group["edit-during-upload"]) == 1
+    assert sorted(c["proxy"]["hang"] for c in by_group["hang"]) == ["all", "nth:1"]
+
+
+def test_case_documents_exist():
+    for case in CASES:
+        paths = expand_documents(case["documents"], root=AI_ROOT)
+        assert paths or case["group"] == "edit", case["id"]
+        if case["group"] == "edit":
+            assert case["edit"]["wikiTitle"] and case["edit"]["instruction"]
