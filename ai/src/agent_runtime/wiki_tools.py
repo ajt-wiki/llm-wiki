@@ -77,8 +77,13 @@ def limit_lint_rounds(tool: AgentTool, max_rounds: int = 2) -> AgentTool:
     """
     from wiki_mcp.tools.lint import ERRORS_HEADING
 
-    stop = (f"\n\n**고치기 횟수({max_rounds}회)를 다 썼다.** 더 고치지 말고 지금 상태로 "
-            "작업을 마친다. 남은 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 붙인다.")
+    # 서버가 표시하는 코드는 `wiki_api/session.py._MARKABLE_CODES` 와 같아야 한다. 의존
+    # 방향(`wiki_api → agent_runtime`) 때문에 임포트하지 않고 여기 적는다.
+    stop = (f"\n\n**고치기 횟수({max_rounds}회)를 다 썼다.** 각주 근거 오류"
+            "(`citation-location-not-found`·`unresolved-citation`)는 더 고치지 않는다 — 서버가 "
+            "그 각주에 `(원문 확인 필요)`를 붙인다. 구조 오류(frontmatter, 각주 정의 누락·중복)가 "
+            "남았으면 그것만 고친다 — 고치지 않으면 페이지가 반영되지 않는다. 그 밖에는 지금 "
+            "상태로 작업을 마친다.")
     failing_rounds = 0
 
     async def call(**kwargs) -> str:

@@ -130,7 +130,11 @@ async def test_third_failing_lint_round_tells_the_agent_to_stop():
 
     assert "고치기 횟수(2회)를 다 썼다" not in first + second
     assert "고치기 횟수(2회)를 다 썼다" in third
+    # 서버가 표시하는 것은 각주 근거 오류뿐이다 — 구조 오류는 여전히 고쳐야 반영된다.
+    assert "`citation-location-not-found`·`unresolved-citation`" in third
     assert "`(원문 확인 필요)`" in third
+    assert "구조 오류(frontmatter, 각주 정의 누락·중복)" in third
+    assert "고치지 않으면 페이지가 반영되지 않는다" in third
 
 
 async def test_passing_lint_is_untouched():
