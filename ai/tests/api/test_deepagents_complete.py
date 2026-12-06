@@ -376,7 +376,7 @@ def test_summary_model_has_a_timeout(tmp_path):
     model = mw.model
     assert model.default_request_timeout == 120
     assert model.streaming is True
-    assert model.max_retries == 1
+    assert model.max_retries == 0
 
 
 def test_non_streaming_model_uses_call_timeout():
@@ -393,4 +393,4 @@ def test_non_streaming_model_uses_call_timeout():
 def test_chat_answer_model_does_not_retry_in_the_sdk():
     rt = DeepAgentsRuntime(model="anthropic:claude-sonnet-4-6",
                            credentials={"anthropic": ("k", "http://x")})
-    assert rt._chat_model(retries=0).max_retries == 0
+    assert rt._chat_model().max_retries == 0

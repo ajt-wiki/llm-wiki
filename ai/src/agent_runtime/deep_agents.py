@@ -42,6 +42,7 @@ from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
                             ModelTimeouts)
 from .deadline import run_with_deadline
 from .reply_sanitizer import sanitize_admin_reply
+from .transient import is_transient_model_error
 
 logger = logging.getLogger("llmwiki.deepagents")
 
@@ -205,22 +206,23 @@ class DeepAgentsRuntime:
         self._chat_model_override = chat_model
         self._timeouts = timeouts or ModelTimeouts()
 
-    def _model_kwargs(self, *, retries: int | None = None) -> dict:
+    def _model_kwargs(self) -> dict:
         """`init_chat_model` 에 넘길 시간 제한·스트리밍·재시도.
 
         스트리밍이면 httpx 의 float timeout 이 「청크 사이 간격」이므로 `idle_seconds` 를
         건다. 끄면 응답 전체를 기다리므로 `call_seconds` 다. 어느 쪽이든 총량 상한은
         `CallDeadlineMiddleware` 몫이다 (`call_deadline.py` 헤더).
 
-        재시도는 SDK 한 층에서만 한다. SDK 기본은 2회라 호출자 재시도와 겹치면 실패 1건이
-        곱으로 불어난다 (Google SRE: 시도 최대 3회, AWS Builders' Library: 재시도는 한 곳에서).
-        챗봇 답변 경로는 호출자가 직접 다루므로 `retries=0` 을 넘긴다.
+        SDK 재시도는 항상 0이다. SDK 는 `APITimeoutError`(연결 오류의 하위 클래스)도 재시도해
+        시간 초과 한 번이 두 배로 불어난다(`hang-all` 실측 243초). 에이전트 경로는
+        `ModelRetryMiddleware`(일시 오류만, 한 번)가, 챗봇 경로는 `answer.py` 가 재시도한다 —
+        재시도는 한 층에서만 한다 (AWS Builders' Library: 재시도는 한 곳에서).
         """
         t = self._timeouts
         return {
             "timeout": t.idle_seconds if t.streaming else t.call_seconds,
             "streaming": t.streaming,
-            "max_retries": t.max_retries if retries is None else retries,
+            "max_retries": 0,
         }
 
     def _model_for(self, tier: str) -> str:
@@ -274,7 +276,7 @@ class DeepAgentsRuntime:
         from langchain.chat_models import init_chat_model
 
         requested = self._model_for(tier)
-        kwargs = self._model_kwargs(retries=0)
+        kwargs = self._model_kwargs()
         kwargs.update(timeout=timeout or DEFAULT_COMPLETE_TIMEOUT, streaming=False)
         model = init_chat_model(requested, **kwargs,
                                 **self._credential_kwargs(requested))
@@ -339,7 +341,7 @@ class DeepAgentsRuntime:
             elapsed_seconds=round(time.monotonic() - started, 1),
         )
 
-    def _chat_model(self, timeout: int | None = None, *, retries: int | None = None):
+    def _chat_model(self, timeout: int | None = None):
         """에이전트 모델 객체. 생성자에 `chat_model=` 이 오면 그것을 그대로 쓴다.
 
         자격증명은 `_credential_kwargs` 로 **호출할 모델의 제공자** 몫만 넣는다 —
@@ -353,7 +355,7 @@ class DeepAgentsRuntime:
             return self._chat_model_override
         from langchain.chat_models import init_chat_model
 
-        return init_chat_model(self.model, **self._model_kwargs(retries=retries),
+        return init_chat_model(self.model, **self._model_kwargs(),
                                **self._credential_kwargs(self.model))
 
     def _summarization_middleware(self, backend):
@@ -373,7 +375,9 @@ class DeepAgentsRuntime:
         else:
             fast = self._model_for(FAST)
             # 요약 모델도 시간 제한을 건다 — 안 걸면 SDK 로 `None`(무제한)이 가서 조용한
-            # 게이트웨이 앞에서 실행 전체가 멈춘다.
+            # 게이트웨이 앞에서 실행 전체가 멈춘다. 재시도는 0이다: 요약 모델은 미들웨어
+            # 안쪽에 있어 에이전트 미들웨어(`ModelRetryMiddleware`)를 못 쓰므로, 요약이
+            # 실패하면 그 호출이 실패한다.
             summary_model = init_chat_model(fast, **self._model_kwargs(),
                                             **self._credential_kwargs(fast))
         return _compaction_middleware_class()(
@@ -434,7 +438,7 @@ class DeepAgentsRuntime:
         # 없게 된다 (그 둘은 이름이 달라야 한다).
         counted: dict[str, int] = {}
         agent = create_deep_agent(
-            model=self._chat_model(retries=0),
+            model=self._chat_model(),
             tools=langchain_tools(tools, counted),
             subagents=[],
             system_prompt=guide,          # 지침은 여기에만. 질문과 겹쳐 싣지 않는다.
@@ -494,7 +498,8 @@ class DeepAgentsRuntime:
         )
 
         from deepagents.middleware.summarization import SummarizationMiddleware
-        from langchain.agents.middleware import ModelCallLimitMiddleware
+        from langchain.agents.middleware import (ModelCallLimitMiddleware,
+                                                 ModelRetryMiddleware)
         from langchain.agents.middleware.model_call_limit import (
             ModelCallLimitExceededError,
         )
@@ -532,6 +537,16 @@ class DeepAgentsRuntime:
             subagents=[],
             system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
             middleware=[self._summarization_middleware(compaction_backend),
+                        # 일시 오류(연결·429·5xx)만 한 번 다시 한다. 시간 초과는 재시도하지
+                        # 않는다. **마감 미들웨어보다 바깥**이어야 한다(목록 앞 = 바깥) —
+                        # 그래야 시도마다 새 상한을 받고, 마감이 던진 `ModelCallTimeout` 이
+                        # 재시도 판정에서 걸러진다. 재시도는 모델 호출 하나 안에서 일어나
+                        # 호출 수(턴 상한)를 더 쓰지 않는다. 끝내 실패하면 그대로 올려
+                        # 아래 예외 매핑을 탄다.
+                        ModelRetryMiddleware(
+                            max_retries=self._timeouts.max_retries,
+                            retry_on=is_transient_model_error,
+                            on_failure="error"),
                         CallDeadlineMiddleware(self._timeouts.call_seconds),
                         # 실행당 모델 호출 상한. 도달하면 예외로 끝나 「상한 도달」과 고장이 구분된다.
                         ModelCallLimitMiddleware(run_limit=MAX_TURNS, exit_behavior="error"),

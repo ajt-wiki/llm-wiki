@@ -44,7 +44,7 @@ class ModelTimeouts:
     call_seconds: float = 600.0   # 호출 하나의 절대 상한 (스트리밍 끔일 때는 SDK timeout 도)
     idle_seconds: float = 120.0   # 스트리밍 청크 사이 무응답 한도 (추정치, 실측으로 조정)
     streaming: bool = True
-    max_retries: int = 1          # SDK 재시도 한 층만 — 기본 2 에서 낮춘다
+    max_retries: int = 1          # `ModelRetryMiddleware` 재시도 횟수 (SDK 재시도는 0 — 시간 초과를 재시도하므로)
 
 
 class CallDeadlineMiddleware(AgentMiddleware):

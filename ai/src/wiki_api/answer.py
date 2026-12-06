@@ -23,6 +23,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from agent_runtime.base import RunResult
+from agent_runtime.transient import is_transient_model_error  # noqa: F401 — 테스트·호출자가 이 이름으로 가져온다
 
 from .answer_guide import AnswerReport, chat_guide
 from .answer_tools import (
@@ -132,30 +133,6 @@ def build_response(run: RunResult, ledger: ReadLedger) -> AnswerResponse:
         kind = ("mixed" if ledger.wikis and ledger.schedules
                 else "schedule" if ledger.schedules else "wiki")
     return AnswerResponse(answer=answer, sources=sources, questionType=kind)
-
-
-def is_transient_model_error(exc: BaseException) -> bool:
-    """다시 해 볼 만한 모델 쪽 일시 오류인가. `__cause__`/`__context__` 사슬까지 본다.
-
-    `TimeoutError`·`APITimeoutError`(연결 오류의 하위 클래스) 는 사슬에 일시 오류가 있어도 일시 오류가 아니다 — 시간이 이미 다 쓰인 것이다.
-    """
-    import anthropic
-
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if isinstance(current, (TimeoutError, anthropic.APITimeoutError)):
-            return False
-        if isinstance(current, (anthropic.APIConnectionError,
-                                anthropic.RateLimitError,
-                                anthropic.InternalServerError)):
-            return True
-        if (isinstance(current, anthropic.APIStatusError)
-                and current.status_code >= 500):
-            return True
-        current = current.__cause__ or current.__context__
-    return False
 
 
 async def _run_once(runtime, guide: str, question: str, *, tools: list,
