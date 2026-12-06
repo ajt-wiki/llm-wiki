@@ -40,6 +40,7 @@ from wiki_mcp.vaultfs.query_client import ScopeChangedError
 from .base import DEFAULT_COMPLETE_TIMEOUT, FAST, QUALITY, CompletionResult, RunResult
 from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
                             ModelTimeouts)
+from .deadline import run_with_deadline
 from .reply_sanitizer import sanitize_admin_reply
 
 logger = logging.getLogger("llmwiki.deepagents")
@@ -343,7 +344,7 @@ class DeepAgentsRuntime:
         `complete()` 와 같은 이유다 (벤더 교차 방지).
 
         `timeout` 은 기존 호출자 호환용이고 무시한다 — 실행 한도(run limit)는 모델 클라이언트가
-        아니라 `asyncio.wait_for` 와 `CallDeadlineMiddleware` 가 맡고, 클라이언트 timeout 은
+        아니라 `run_with_deadline` 와 `CallDeadlineMiddleware` 가 맡고, 클라이언트 timeout 은
         `_model_kwargs` 가 정한다.
         """
         if self._chat_model_override is not None:
@@ -440,9 +441,9 @@ class DeepAgentsRuntime:
         )
         hit_limit = False
         try:
-            result = await asyncio.wait_for(
+            result = await run_with_deadline(
                 agent.ainvoke({"messages": [{"role": "user", "content": question}]}),
-                timeout=timeout,
+                limit=timeout,
             )
         except ModelCallLimitExceededError:
             # 상한 도달은 고장이 아니라 상한 도달이다. 호출자가 자기 오류 이름으로 바꾼다.
@@ -533,12 +534,12 @@ class DeepAgentsRuntime:
             return round(time.monotonic() - started, 1)
 
         try:
-            result = await asyncio.wait_for(
+            result = await run_with_deadline(
                 agent.ainvoke(
                     {"messages": [{"role": "user", "content": instruction}]},
                     {"recursion_limit": MAX_TURNS * 2},
                 ),
-                timeout=limit,
+                limit=limit,
             )
         except ModelCallTimeout as slow:
             # 실행 전체 한도가 아니라 모델 호출 하나의 상한이다 — 원인과 초가 다르다.
@@ -621,13 +622,13 @@ class DeepAgentsRuntime:
 
         verify_mcp_tools({getattr(t, "name", "") for t in tools})
 
-        result = await asyncio.wait_for(
+        result = await run_with_deadline(
             agent.ainvoke(
                 {"messages": [{"role": "user", "content": instruction}]},
                 # Two turns per step in langgraph terms (model, then tools).
                 {"recursion_limit": MAX_TURNS * 2},
             ),
-            timeout=limit,
+            limit=limit,
         )
 
         messages = result.get("messages") or []
