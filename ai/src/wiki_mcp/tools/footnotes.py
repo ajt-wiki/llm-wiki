@@ -46,6 +46,23 @@ async def _absorbed_into(fs, scope_id: str, address: str) -> list[str]:
             if c.get("type") == "merge" and c.get("mergedInto") == address]
 
 
+async def live_origin_contents(fs, scope_id: str, address: str) -> list[str]:
+    """이 페이지의 실행 전 본문들 — 그 페이지 자신과 이번 병합으로 흡수된 페이지들의 라이브 본문.
+
+    `is_legacy_footnote` 와 `lint` 의 `stale-citation` 이 같은 대조 범위를 쓴다. 라이브 층을
+    따로 읽을 수 없는 저장소(`live_content` 없음)면 빈 목록이다.
+    """
+    live_content = getattr(fs, "live_content", None)
+    if live_content is None:
+        return []
+    contents = []
+    for origin in (address, *await _absorbed_into(fs, scope_id, address)):
+        text = await live_content(scope_id, origin)
+        if text:
+            contents.append(text)
+    return contents
+
+
 async def is_legacy_footnote(fs, scope_id: str, address: str, label: str | None) -> bool:
     """이 각주가 에이전트 실행 **전부터** 있던 근거인가.
 
@@ -62,14 +79,11 @@ async def is_legacy_footnote(fs, scope_id: str, address: str, label: str | None)
     새로 쓰거나 고친 근거는 라이브에 없으므로 legacy 가 아니다. 라이브 층을 따로 읽을 수
     없는 저장소(`live_content` 없음)에서는 판정할 근거가 없으므로 False 다.
     """
-    live_content = getattr(fs, "live_content", None)
-    if not label or live_content is None:
+    if not label or getattr(fs, "live_content", None) is None:
         return False
     current = (await fs.get(scope_id, address) or {}).get("content") or ""
     body = footnote_body_for(current, label)
     if not body:
         return False
-    for origin in (address, *await _absorbed_into(fs, scope_id, address)):
-        if body in footnote_bodies(await live_content(scope_id, origin) or ""):
-            return True
-    return False
+    return any(body in footnote_bodies(text)
+               for text in await live_origin_contents(fs, scope_id, address))

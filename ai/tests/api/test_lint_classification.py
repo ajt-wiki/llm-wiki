@@ -62,6 +62,9 @@ ROWS = [
     (_issue("citation-location-not-found", footnote="3"), "server"),
     (_issue("citation-location-not-found"), "block"),
     (_issue("unresolved-citation", footnote="4"), "server"),
+    # 값이 바뀐 문장에 남은 옛 각주 — 근거 오류처럼 2회 고치고 남으면 표시한다. 옛 각주라도
+    # `unresolved-citation` 과 달리 참고로 내리지 않는다: 바뀐 것은 각주가 아니라 문장이다.
+    (_issue("stale-citation", LEGACY, footnote="1"), "server"),
     # 실행 전부터 있던 각주 — 고칠 대상이 아니다.
     (_issue("unresolved-citation", LEGACY, footnote="1"), "info"),
     # 작업 층의 깨진 링크 — 서버가 고친다. 목차도 같다.

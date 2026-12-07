@@ -62,7 +62,13 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from wiki_mcp.vaultfs import INDEX_ADDRESS, VaultError, VaultFS
 
-from .footnotes import FOOTNOTE_DEF_RE, is_legacy_footnote
+from .footnotes import (
+    FOOTNOTE_DEF_RE,
+    footnote_bodies,
+    footnote_body_for,
+    is_legacy_footnote,
+    live_origin_contents,
+)
 from .helpers import MATCH_ALL, glob_match, label
 from .references import UNVERIFIED_MARK, parse_citation, parse_wiki_links
 from .write import (
@@ -122,7 +128,8 @@ Verdict = Literal["block", "server", "info"]
 # 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류. 게이트가 각주 정의 줄 끝에
 # `UNVERIFIED_MARK` 를 붙인다 (`wiki_api/session.py._mark_unverified`). 문구의 정의는 그것을
 # 떼고 읽는 쪽(`references.py.parse_citation`)에 있다. 되돌리려면 이 집합을 비운다.
-MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
+MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation",
+                            "stale-citation"})
 
 # 라이브 전용(= 이번 요청이 건드리지 않은) 페이지에서 **막는** 코드. 하나뿐이다.
 #
@@ -216,6 +223,59 @@ _LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 def _fold_quote_marks(text: str) -> str:
     return _EMPHASIS_RE.sub("", _LINK_RE.sub(r"\1", text).translate(_QUOTE_FOLD))
+
+
+# ----- 값이 바뀐 문장에 남은 옛 각주 (`stale-citation`) ---------------------------------
+#
+# 2026-12-07 실제 구성 재측정에서 「휴가 제도」의 「연간 **20일**의 연차유급휴가를 부여한다[^1]」
+# 의 `[^1]` 이 01 문서의 「연간 15일」 문장을 인용했다. 회의록 업로드가 문장의 값만 바꾸고 옛
+# 각주를 남겼다. 옛 각주는 실행 전부터 있던 근거라 원문이 하이드레이션되지 않아 대조하지
+# 않는다(`is_legacy_footnote`). 그래서 **각주 본문은 맞고 문장이 틀린** 이 경우는 어떤 검사에도
+# 걸리지 않고 표시 없이 반영됐다 — 설계가 「실패로 볼 것」으로 정한 경우다.
+#
+# 판정은 결정적이고 좁다. 옛 각주가 붙은 **바뀐** 문장에서, 그 문장에 붙은 각주들의 인용문
+# 어디에도 없는 숫자가 있을 때만 잡는다. 숫자로 한정한 이유: 개정·후속 문서가 바꾸는 것은 대개
+# 일수·금액·날짜이고, 표현 비교는 정당한 바꿔쓰기를 오탐해 에이전트가 같은 문장을 되풀이해
+# 고치게 만든다(`citation-quote-not-found` 를 「참고」로 내린 이유와 같다).
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+# 문장 끝(마침표·물음표·느낌표 뒤 공백)과 표 칸 경계에서 주장을 자른다.
+_CLAIM_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\|")
+_FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+
+
+def claim_numbers(text: str) -> set[str]:
+    """문장 속 숫자들. 천 단위 쉼표는 떼고(`110,000` → `110000`), 줄 앞 목록 번호와 링크
+    주소(`[글자](pages/4e7b….md)` 의 괄호 안)는 뺀다 — 둘 다 주장이 아니다."""
+    text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", text))
+    return {m.group().replace(",", "") for m in _NUMBER_RE.finditer(text)}
+
+
+def claim_groups(content: str) -> list[tuple[str, list[str]]]:
+    """본문의 (주장 문장, 그 문장에 붙은 각주 라벨들). 붙어 있는 각주(`[^1][^2]`)는 한 묶음이다.
+
+    주장은 각주 바로 앞의 문장이다 — 앞 각주나 문장 끝·표 칸 경계부터 이 각주까지.
+    frontmatter 와 각주 정의 줄은 보지 않는다.
+    """
+    groups: list[tuple[str, list[str]]] = []
+    body = _FRONTMATTER_RE.sub("", content, count=1)
+    for line in body.splitlines():
+        if _FOOTNOTE_DEF_RE.match(line):
+            continue
+        position, claim, labels = 0, "", []
+        for ref in _FOOTNOTE_ANY_RE.finditer(line):
+            between = line[position:ref.start()]
+            if labels and not between.strip():
+                labels.append(ref.group(1))
+            else:
+                if labels:
+                    groups.append((claim, labels))
+                claim = _CLAIM_SPLIT_RE.split(between)[-1].strip()
+                labels = [ref.group(1)]
+            position = ref.end()
+        if labels:
+            groups.append((claim, labels))
+    return groups
 
 CheckScope = Literal["all", "wiki", "sources"]
 
@@ -347,6 +407,7 @@ class LintHandler:
         issues = [] if address == INDEX_ADDRESS else self._lint_frontmatter(address, meta)
         issues += self._lint_footnotes(address, content)
         issues += await self._lint_citations(address, content)
+        issues += await self._lint_stale_citations(address, content)
         issues += self._lint_links(address, content, wiki_docs)
         if include_graph and address != INDEX_ADDRESS:
             issues += await self._lint_orphan(doc, len(wiki_docs))
@@ -466,6 +527,41 @@ class LintHandler:
             issues.append(LintIssue(
                 "info", "legacy-footnotes", address,
                 f"기존 각주 {legacy}개 — 고치지 않는다"))
+        return issues
+
+    async def _lint_stale_citations(self, address: str, content: str) -> list[LintIssue]:
+        """옛 각주가 붙은 문장이 이번 작업에서 바뀌었고, 인용문에 없는 숫자가 생겼는가.
+
+        모듈의 「값이 바뀐 문장에 남은 옛 각주」 주석이 이유다. 옛 각주·실행 전 본문은
+        `is_legacy_footnote` 와 같은 대조 범위(`live_origin_contents`)로 가린다. 실행 전 본문이
+        없으면(새 페이지, 라이브를 읽을 수 없는 저장소) 옛 각주도 없으므로 보지 않는다.
+        인용문이 없는 각주가 묶음에 있으면 숫자를 대조할 수 없으므로 판정하지 않는다.
+        """
+        if not self._editing:
+            return []
+        origins = await live_origin_contents(self.fs, self.scope_id, address)
+        if not origins:
+            return []
+        old_bodies = set().union(*(footnote_bodies(text) for text in origins))
+        issues: list[LintIssue] = []
+        for claim, labels in claim_groups(content):
+            bodies = {label: footnote_body_for(content, label) for label in labels}
+            legacy = [label for label in labels if bodies[label] in old_bodies]
+            if not legacy or not claim or any(claim in text for text in origins):
+                continue
+            quotes = [parse_citation(bodies[label])["quote"] if bodies[label] else None
+                      for label in labels]
+            if any(quote is None for quote in quotes):
+                continue
+            missing = claim_numbers(claim) - set().union(*(claim_numbers(q) for q in quotes))
+            if missing:
+                issues.append(LintIssue(
+                    "error", "stale-citation", address,
+                    f"각주 `^{legacy[0]}`는 실행 전부터 있던 근거인데 이 각주가 붙은 문장이 "
+                    f"바뀌었다. 인용문에 없는 숫자: {', '.join(sorted(missing))} — 바뀐 값의 근거가 "
+                    "되는 원본문서를 인용한 각주를 그 문장에 새로 단다. 옛 각주의 인용문은 고치지 않는다",
+                    footnote=legacy[0],
+                ))
         return issues
 
     async def _check_page(self, target: dict, parsed: dict) -> str | None:

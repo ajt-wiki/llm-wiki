@@ -435,3 +435,90 @@ async def test_a_new_footnote_whose_body_differs_is_not_legacy(vault):
                                       body="휴게는 1시간이다[^1]."),
                    title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
     assert not await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "1")
+
+
+# ---- 값이 바뀐 문장에 옛 각주만 남은 것 (2026-12-07 재측정) ----------------------------
+#
+# 「휴가 제도」의 「연간 **20일**의 연차유급휴가를 부여한다[^1]」에서 `[^1]` 이 01 문서의
+# 「연간 15일」 문장을 인용했다. 회의록 업로드가 문장의 값만 바꾸고 옛 각주를 남겼다. 옛 각주는
+# 실행 전부터 있던 근거라 원문 대조를 하지 않으므로(위 I3) 지금까지 아무 검사에도 걸리지 않았다.
+
+
+async def _rewrite_foreign_sentence(fs, scope_id, sentence: str, extra_definitions: str = ""):
+    """라이브 페이지의 `[^1]` 문장을 바꾸고 옛 각주 정의는 그대로 둔다."""
+    head = FOREIGN_CITATION_LIVE["contentMarkdown"].split("\n\n")[0]
+    definitions = f"[^1]: {FOREIGN_BODY}\n{extra_definitions}"
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS, f"{head}\n\n{sentence}\n\n{definitions}",
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+
+
+async def test_a_changed_value_under_an_old_footnote_is_a_citation_error(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "소정근로시간은 주 38시간이다[^1].")
+
+    report = await _for_agent(fs, scope_row)
+
+    assert "[stale-citation]" in report, report
+    assert "`^1`" in report and "38" in report, report
+    # 근거 오류 묶음(2회까지 고치고 남으면 서버가 표시)에 든다 — 막지는 않는다.
+    from wiki_mcp.tools.lint import CITATION_HEADING, ERRORS_HEADING
+    assert CITATION_HEADING in report and ERRORS_HEADING not in report, report
+
+
+async def test_the_gate_marks_a_stale_citation_instead_of_blocking(vault, scope_row):
+    from wiki_mcp.tools.lint import MARKABLE_CODES, classify
+
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "소정근로시간은 주 38시간이다[^1].")
+    issues = [i for i in await LintHandler(fs, scope_row).collect()
+              if i.code == "stale-citation"]
+
+    assert [i.footnote for i in issues] == ["1"]
+    assert "stale-citation" in MARKABLE_CODES
+    work = {c["address"] for c in await fs.pending_changes(scope_id)}
+    assert await classify(issues[0], work_addresses=work, fs=fs, scope_id=scope_id) == "server"
+
+
+async def test_rewording_without_changing_a_number_is_not_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "주당 소정근로시간은 40시간으로 정한다[^1].")
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_an_unchanged_sentence_with_its_old_footnote_is_not_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이다[^1].\n\n주간 회의는 30분을 넘기지 않는다[^2].",
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"\n')
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_a_new_footnote_next_to_the_old_one_can_carry_the_new_number(vault, scope_row):
+    """바꾼 문장에 이번 문서를 인용한 새 각주를 함께 달면 숫자가 그쪽 인용문에 있다."""
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이고 주간 회의는 30분을 넘기지 않는다[^1][^2].",
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"\n')
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_without_the_new_footnote_the_added_number_is_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이고 주간 회의는 30분을 넘기지 않는다[^1].")
+
+    report = await _for_agent(fs, scope_row)
+    assert "[stale-citation]" in report and "30" in report, report
+
+
+def test_claim_numbers_ignore_thousands_separators_and_list_markers():
+    from wiki_mcp.tools.lint import claim_numbers
+
+    assert claim_numbers("광역시 1박 한도는 110,000원이다") == {"1", "110000"}
+    assert claim_numbers("1. 연차는 **20일**이다") == {"20"}
+    assert claim_numbers("- 연차는 20일이다") == {"20"}
+    # 링크 주소의 숫자는 주장이 아니다 — 무작위 키(`pages/4e7b2b687c3a.md`)에서 687 을 셌다.
+    assert claim_numbers("세부 조건은 [휴가 제도](pages/4e7b2b687c3a.md)를 참고한다") == set()
