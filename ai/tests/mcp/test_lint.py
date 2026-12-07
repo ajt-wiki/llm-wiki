@@ -221,22 +221,40 @@ async def test_location_error_carries_the_footnote_label(vault, scope_row):
     assert all(i.footnote == "3" for i in located), located
 
 
-async def test_a_citation_error_is_listed_for_the_server_not_as_must_fix(vault, scope_row):
-    """위치를 못 찾은 각주는 게이트가 막지 않고 표시한다 — 보고서도 「막는 것」에 넣지 않는다.
+async def test_a_citation_error_alone_gets_the_two_round_group_not_block(vault, scope_row):
+    """위치를 못 찾은 각주는 게이트가 막지 않고 표시한다 — 「막는 것」이라고 쓰지 않는다.
 
-    「막는 것」 머리줄이 없으면 고치기 횟수(`limit_lint_rounds`)도 세지 않는다."""
-    from wiki_mcp.tools.lint import ERRORS_HEADING, SERVER_HANDLES_CLAUSE, SERVER_HEADING
+    그래도 에이전트가 2회까지 고친다(2026-12-07 사용자 결정). 그래서 따로 묶고, 그 머리줄도
+    고치기 횟수(`limit_lint_rounds`)가 센다."""
+    from wiki_mcp.tools.lint import CITATION_HEADING
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
 
     _, scope_id, fs = vault
     await _page(fs, scope_id, GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — "))
     report = await _lint(fs, scope_row)
 
-    assert ERRORS_HEADING not in report, report
-    heading = next(line for line in report.splitlines() if SERVER_HEADING in line)
-    assert SERVER_HANDLES_CLAUSE in heading
-    after = report.split(SERVER_HEADING, 1)[1]
-    assert "[citation-location-not-found]" in after, report
-    assert "이걸로 끝이다" in report, report
+    assert CITATION_HEADING == f"**2회까지 고친다 — 못 고치면 서버가 `{UNVERIFIED_MARK}`를 붙인다**"
+    assert CITATION_HEADING in report, report
+    assert "막는 것" not in report, report
+    assert "[citation-location-not-found]" in report.split(CITATION_HEADING, 1)[1], report
+    assert "이걸로 끝이다" not in report, report
+
+
+async def test_a_block_issue_and_a_citation_error_show_both_groups(vault, scope_row):
+    """구조 오류와 근거 오류가 같이 있으면 두 묶음이 따로 나오고, 각 이슈는 제 묶음에 있다."""
+    from wiki_mcp.tools.lint import CITATION_HEADING, ERRORS_HEADING
+
+    _, scope_id, fs = vault
+    bad = (GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — ")
+           .replace("산정한다[^1].", "산정한다[^1][^9]."))
+    await _page(fs, scope_id, bad)
+    report = await _lint(fs, scope_row)
+
+    assert ERRORS_HEADING in report and CITATION_HEADING in report, report
+    block_part, citation_part = report.split(ERRORS_HEADING, 1)[1].split(CITATION_HEADING, 1)
+    assert "[footnote-without-definition]" in block_part, report
+    assert "[citation-location-not-found]" not in block_part, report
+    assert "[citation-location-not-found]" in citation_part, report
 
 
 async def test_index_md_gets_no_frontmatter_checks(vault, scope_row):

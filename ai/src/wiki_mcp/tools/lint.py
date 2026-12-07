@@ -81,8 +81,12 @@ _MAX_PER_GROUP = 40
 # (`wiki_api/session.py.assert_lint_clean`)도 같은 함수를 쓴다 — 게이트가 막지 않는 이슈는
 # 「막는 것」에 나오지 않는다.
 #
-# 「막는 것」 머리줄. `agent_runtime/wiki_tools.py.limit_lint_rounds` 가 이 문자열이 든 결과를
-# 「고칠 것이 남은 `lint`」로 센다 — 막는 이슈가 하나라도 있을 때만 나온다.
+# 묶음은 넷이다 — 「막는 것」, 각주 근거 오류(2회까지 고친다), 「서버가 처리하는 것」, 「참고」.
+# 근거 오류는 게이트가 막지 않으므로(`classify` 는 `server`) 「막는 것」에 넣지 않는다. 그래도
+# 에이전트가 2회까지 고친다는 것이 2026-12-07 사용자 결정이므로 따로 묶는다.
+#
+# `agent_runtime/wiki_tools.py.limit_lint_rounds` 는 `ROUND_HEADINGS` 중 하나라도 든 결과를
+# 「고칠 것이 남은 `lint`」로 센다. 「막는 것」 머리줄은 막는 이슈가 하나라도 있을 때만 나온다.
 ERRORS_HEADING = "**막는 것**"
 SERVER_HEADING = "**서버가 처리하는 것**"
 NOTES_HEADING = "**참고**"
@@ -95,20 +99,23 @@ _ONE_EDIT_PER_PAGE = "페이지마다 위 항목을 모두 한 번의 `edit`으�
 # 들어가고 구조 오류 예외가 빠졌다. 의존 방향(`agent_runtime → wiki_mcp`) 때문에 정의를 여기
 # 둔다. 묶음마다 한 문장이고, 보고서는 머리줄 뒤에, 규칙은 「묶음 이름」 뒤에 붙여 쓴다.
 #
-# 근거 오류는 2026-12-07 사용자 결정(되돌릴 수 있음)으로 게이트가 막지 않고 표시한다. 그래서
-# 「서버가 처리하는 것」에 들어가고 에이전트가 고치지 않는다 — 고치기를 거듭할수록 고쳐지는
-# 비율이 떨어지고(설계 §4 C5) 그 고치기를 셀 수단이 「막는 것」 머리줄뿐이다.
+# 근거 오류는 2026-12-07 사용자 결정(되돌릴 수 있음)으로 에이전트가 2회까지 고치고, 남으면
+# 게이트가 막지 않고 표시한다. 2회는 `limit_lint_rounds` 가 센다.
 BLOCKING_FIX_CLAUSE = "횟수와 상관없이 고친다 — 고치지 않으면 페이지가 반영되지 않는다"
+CITATION_FIX_CLAUSE = f"2회까지 고친다 — 못 고치면 서버가 `{UNVERIFIED_MARK}`를 붙인다"
+CITATION_HEADING = f"**{CITATION_FIX_CLAUSE}**"
 SERVER_HANDLES_CLAUSE = (
-    "고치지 않는다 — 반영할 때 서버가 깨진 링크를 제목이 같은 페이지로 바꾸거나 풀고, "
-    f"근거를 찾지 못한 각주에 `{UNVERIFIED_MARK}`를 붙인다"
+    "고치지 않는다 — 반영할 때 서버가 깨진 링크를 제목이 같은 페이지로 바꾸거나 푼다"
 )
 NOTES_CLAUSE = "고치지 않아도 된다"
 LINT_FIX_RULE = (
-    "`lint` 보고서의 「막는 것」은 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
-    f"고치고 다시 부른다. 「막는 것」은 {BLOCKING_FIX_CLAUSE}. "
-    f"「서버가 처리하는 것」은 {SERVER_HANDLES_CLAUSE}. 「참고」는 {NOTES_CLAUSE}."
+    "`lint` 보고서의 「막는 것」과 각주 근거 오류는 페이지마다 그 페이지의 항목을 모두 한 번의 "
+    f"`edit`으로 묶어 고치고 다시 부른다. 「막는 것」은 {BLOCKING_FIX_CLAUSE}. "
+    f"각주 근거 오류는 {CITATION_FIX_CLAUSE}. 「서버가 처리하는 것」은 {SERVER_HANDLES_CLAUSE}. "
+    f"「참고」는 {NOTES_CLAUSE}."
 )
+# 고치기 횟수(`limit_lint_rounds`)를 세는 묶음 머리줄 — 에이전트가 고칠 것이 든 결과다.
+ROUND_HEADINGS = (ERRORS_HEADING, CITATION_HEADING)
 
 Verdict = Literal["block", "server", "info"]
 
@@ -576,22 +583,33 @@ class LintHandler:
         # 옮겨지는 사고가 있었으므로(관리자에게 "error 0건, warn 통과" 식으로 노출) 일부러
         # "error"·"warn" 같은 개발 용어를 쓰지 않는다. 의미는 severity 필드가 그대로 갖고 있다.
         block = [i for i, verdict in classified if verdict == "block"]
-        server = [i for i, verdict in classified if verdict == "server"]
+        # 서버가 표시할 근거 오류는 에이전트가 먼저 2회까지 고친다 — 따로 묶는다.
+        citations = [i for i, verdict in classified
+                     if verdict == "server" and i.code in MARKABLE_CODES]
+        server = [i for i, verdict in classified
+                  if verdict == "server" and i.code not in MARKABLE_CODES]
         # 안내(severity `info` — 기존 각주 등)는 건수에 넣지 않고 「참고」 맨 끝에 둔다.
         notes = [i for i, verdict in classified if verdict == "info" and i.severity != "info"]
         guidance = [i for i, verdict in classified if verdict == "info" and i.severity == "info"]
 
-        if not (block or server or notes):
+        if not (block or citations or server or notes):
             passed = f"**lint 통과** — {self.scope_key} 범위, {len(checked)}건 검사."
             return "\n".join([passed, "", *self._lines(guidance)]) if guidance else passed
+        # 0건인 묶음은 이름도 쓰지 않는다 — 막는 것이 없는데 「막는 것」이 보이지 않게.
+        counts = ", ".join(f"{name} {len(group)}건" for name, group in (
+            ("막는 것", block), ("각주 근거 오류", citations),
+            ("서버가 처리하는 것", server), ("참고", notes)) if group)
         lines = [(
-            f"**lint {len(block) + len(server) + len(notes)}건** — {self.scope_key} 범위 "
-            f"(막는 것 {len(block)}건, 서버가 처리하는 것 {len(server)}건, 참고 {len(notes)}건; "
-            f"{len(checked)}건 검사)."
+            f"**lint {len(block) + len(citations) + len(server) + len(notes)}건** — "
+            f"{self.scope_key} 범위 ({counts}; {len(checked)}건 검사)."
         )]
         if block:
             lines.append(f"\n{ERRORS_HEADING} — {BLOCKING_FIX_CLAUSE}")
             lines += self._lines_by_page(block)
+        if citations:
+            lines.append(f"\n{CITATION_HEADING}")
+            lines += self._lines_by_page(citations)
+        if block or citations:
             lines.append(f"\n{_ONE_EDIT_PER_PAGE}")
         if server:
             lines.append(f"\n{SERVER_HEADING} — {SERVER_HANDLES_CLAUSE}")
@@ -599,8 +617,8 @@ class LintHandler:
         if notes or guidance:
             lines.append(f"\n{NOTES_HEADING} — {NOTES_CLAUSE}")
             lines += self._lines(notes) + self._lines(guidance)
-        if not block:
-            # 막는 것이 없으면 여기서 끝이다 — 이 문장이 없으면 모델이 참고 목록도 "고칠 것"으로
+        if not (block or citations):
+            # 고칠 것이 없으면 여기서 끝이다 — 이 문장이 없으면 모델이 참고 목록도 "고칠 것"으로
             # 읽고 같은 각주를 표현만 바꿔가며 반복 편집하다 턴 상한(GraphRecursionError)에
             # 걸린다 (2026-08-02 job 21 실측, 4번째 재현: 반드시 고칠 것 0건인 채로 40턴·$2.76
             # 소진).

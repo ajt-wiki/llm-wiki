@@ -595,9 +595,9 @@ class WikiSession:
         근거 오류를 표시로 바꾼 이유: 에이전트가 각주를 하나씩 고치다(16→8→2→1) 턴 상한에
         걸려 업로드 전체가 실패했다 (설계 §4 C5·§8.1). 고치기를 거듭할수록 고쳐지는 비율이
         떨어지고(Debugging Decay Index, arXiv 2506.18403; Self-Refine 의 반복별 이득 감소),
-        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 근거 오류 고치기를
-        에이전트에게서 빼고(`classify` 가 「서버가 처리하는 것」으로 보고한다) 남은 것은 사람이
-        원문을 확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
+        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 에이전트 쪽 고치기를
+        2회로 끊고(`agent_runtime/wiki_tools.py.limit_lint_rounds`) 남은 것은 사람이 원문을
+        확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
         `wiki_mcp/tools/lint.MARKABLE_CODES` 를 비운다.
         """
         from wiki_mcp.tools.lint import LintIssue, classify

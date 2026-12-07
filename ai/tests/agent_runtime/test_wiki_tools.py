@@ -114,10 +114,11 @@ def _fake_async(fn):
 
 
 async def test_third_failing_lint_round_tells_the_agent_to_stop():
-    """「막는 것」이 남은 `lint` 결과가 세 번째로 오면 그것만 고치고 마치라고 덧붙인다.
+    """고칠 것이 남은 `lint` 결과가 세 번째로 오면 근거 오류는 그만 고치라고 덧붙인다.
 
-    근거 오류와 깨진 링크는 보고서에서 「서버가 처리하는 것」이라 세지 않는다
-    (`wiki_mcp/tools/lint.classify`). 남은 「막는 것」은 고치지 않으면 반영되지 않는다."""
+    고치기를 거듭할수록 고쳐지는 비율이 떨어진다 — 2회 뒤에 남은 근거 오류는 서버가
+    표시를 붙여 반영한다 (`api/session.py.assert_lint_clean`). 남은 「막는 것」은 고치지 않으면
+    반영되지 않는다."""
     from agent_runtime.tools import AgentTool
     from agent_runtime.wiki_tools import limit_lint_rounds
     from wiki_mcp.tools.lint import BLOCKING_FIX_CLAUSE, ERRORS_HEADING
@@ -130,8 +131,30 @@ async def test_third_failing_lint_round_tells_the_agent_to_stop():
 
     assert "고치기 횟수(2회)를 다 썼다" not in first + second
     assert "고치기 횟수(2회)를 다 썼다" in third
+    assert "각주 근거 오류는 더 고치지 않는다" in third
     assert "「막는 것」" in third
     assert BLOCKING_FIX_CLAUSE in third
+
+
+async def test_a_citation_only_report_counts_as_a_round():
+    """근거 오류만 남은 보고서에는 「막는 것」이 없지만 에이전트가 고칠 것이 있다 — 횟수에
+    들어가고, 세 번째에 그만 고치라는 안내가 붙는다."""
+    from agent_runtime.tools import AgentTool
+    from agent_runtime.wiki_tools import limit_lint_rounds
+    from wiki_mcp.tools.lint import CITATION_HEADING, LintHandler, LintIssue
+
+    issue = LintIssue("error", "citation-location-not-found", "pages/a.md",
+                      "각주 `^1`: 위치를 찾을 수 없다", footnote="1")
+    report = LintHandler(object(), {"id": "1", "scope_key": "D1"})._report(
+        [(issue, "server")], checked=[{}])
+    assert CITATION_HEADING in report and "막는 것" not in report, report
+    tool = limit_lint_rounds(AgentTool("lint", "", {}, call=_fake_async(lambda **k: report)), 2)
+
+    first, second, third = [await tool.call() for _ in range(3)]
+
+    assert "고치기 횟수(2회)를 다 썼다" not in first + second
+    assert "고치기 횟수(2회)를 다 썼다" in third
+    assert "각주 근거 오류는 더 고치지 않는다" in third
 
 
 async def test_passing_lint_is_untouched():
