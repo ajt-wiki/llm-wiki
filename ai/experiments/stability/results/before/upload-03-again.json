@@ -1,0 +1,28 @@
+{
+  "case": "upload-03-again",
+  "group": "upload",
+  "label": "before",
+  "ok": false,
+  "failureStage": "agent_error",
+  "httpStatus": 202,
+  "elapsedSeconds": 73.3,
+  "turns": null,
+  "inputTokens": null,
+  "outputTokens": null,
+  "cacheReadTokens": null,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "agent_error",
+      "httpStatus": 202,
+      "elapsedSeconds": 72.7,
+      "scopeKey": "ALL",
+      "jobId": "9",
+      "documents": [
+        "03-service-rules-amendment.md"
+      ],
+      "status": "failed"
+    }
+  ]
+}

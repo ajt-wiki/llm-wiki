@@ -1,0 +1,28 @@
+{
+  "case": "upload-07",
+  "group": "upload",
+  "label": "before",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 88.4,
+  "turns": 15,
+  "inputTokens": 322543,
+  "outputTokens": 5081,
+  "cacheReadTokens": 136701,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 87.8,
+      "scopeKey": "ALL",
+      "jobId": "7",
+      "documents": [
+        "07-onboarding-guide.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}
