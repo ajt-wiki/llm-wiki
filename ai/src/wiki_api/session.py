@@ -24,6 +24,7 @@ from pathlib import Path
 from agent_runtime.base import runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
+from wiki_mcp.tools.footnotes import is_legacy_footnote
 from wiki_mcp.tools.references import UNVERIFIED_MARK, rewrite_wiki_links, sync_references
 from wiki_mcp.vaultfs import (INDEX_ADDRESS, FederatedVaultFS, LocalVaultFS,
                               SpringVaultFS)
@@ -746,40 +747,11 @@ class WikiSession:
     async def _is_legacy_footnote(self, address: str, label: str | None) -> bool:
         """이 각주 정의가 에이전트 실행 **전부터** 그 페이지에 있었나 (F1).
 
-        미해결 인용을 파일명으로 가려내려던 앞 판본은 죽은 분기였다 — `find_source` 가
-        파일명·확장자 없는 이름·`source_id`·주소를 모두 매칭하므로, 이번 요청이 올린
-        문서를 가리키는 각주는 애초에 `unresolved-citation` 까지 오지 않는다. 그 규칙은
-        결과적으로 **모든** 미해결 인용을 버렸고, 지어낸 인용이 게이트를 통과했다
-        (NFR-AI-002 상실).
-
-        그래서 이름이 아니라 **나이**로 판정한다. 에이전트 쓰기는 작업 층으로만 가므로
-        라이브 층 행은 실행 전 상태 그대로다. 같은 각주 정의 줄이 라이브 본문에 그대로
-        있으면 그 각주는 처음 쓰일 때 검증된 것이고 지금 원문이 없을 뿐이다 — 통과시킨다.
-        새로 쓰거나 고친 각주 정의는 라이브에 없으므로 그대로 막는다.
-
-        라벨은 `LintIssue.footnote` 로 받는다. 앞 판본은 메시지 문장을 정규식으로 뜯었고,
-        `tools/lint.py` 의 한국어 문장이 바뀌면 라벨을 못 찾아 **모든** 미해결 인용을
-        막는 쪽으로 조용히 넘어갔다.
+        판정 규칙은 검사 보고서와 같은 함수다 (`wiki_mcp.tools.footnotes`) — 따로 판정하면
+        에이전트가 보는 것과 게이트가 통과시키는 것이 어긋난다. 라벨은 `LintIssue.footnote`
+        로 받는다 (메시지 문장을 정규식으로 뜯지 않는다).
         """
-        if not label:
-            return False
-        current = (await self.fs.get(self.scope_id, address) or {}).get("content") or ""
-        definition = self._definition_line(current, label)
-        if not definition:
-            return False
-        live = await self.fs.live_content(self.scope_id, address)
-        return definition in self._definitions(live or "")
-
-    @staticmethod
-    def _definitions(content: str) -> set[str]:
-        return {f"[^{fid}]: {raw.strip()}" for fid, raw in _FOOTNOTE_DEF_RE.findall(content)}
-
-    @staticmethod
-    def _definition_line(content: str, label: str) -> str | None:
-        for fid, raw in _FOOTNOTE_DEF_RE.findall(content):
-            if fid == label:
-                return f"[^{fid}]: {raw.strip()}"
-        return None
+        return await is_legacy_footnote(self.fs, self.scope_id, address, label)
 
     async def address_for_wiki_id(self, wiki_id: str) -> str:
         """`wikiId` → 주소. 하이드레이션이 받은 카탈로그에 없으면 400.

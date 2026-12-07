@@ -320,3 +320,39 @@ async def test_removing_a_page_at_scale_still_names_every_broken_inbound_link(tm
             assert f"pages/ref{i:04d}.md" in report, report
     finally:
         await LocalVaultFS.close()
+
+
+# ---- 기존 각주는 고칠 대상이 아니다 (F1) ----------------------------------------
+
+async def _edit_foreign_page(fs, scope_id, new_footnote):
+    """라이브 페이지(각주가 `취업규칙.pdf`)를 이번 작업이 고친다 — 기존 각주는 그대로 두고
+    각주 하나를 더한다."""
+    live = FOREIGN_CITATION_LIVE["contentMarkdown"]
+    body, definition = live.rstrip("\n").rsplit("\n\n", 1)
+    edited = (f"{body}\n\n주간 회의는 30분이다[^2].\n\n{definition}\n{new_footnote}\n")
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS, edited, title="취업규칙 요약",
+                   category="근무 정책", tags=["취업규칙", "근로시간"])
+
+
+async def test_legacy_footnotes_of_an_edited_page_are_not_listed_as_errors(
+        vault, scope_row):
+    """이번 작업이 고친 라이브 페이지의 기존 각주는 원문이 지금 없을 뿐 처음엔 검증된 것이다.
+    "반드시 고칠 것"으로 보이면 에이전트가 그것을 이번 문서로 다시 가리켜 출처를 거짓으로
+    만든다 (실측 25/25). 게이트는 같은 규칙으로 통과시킨다 — 보고서도 같아야 한다."""
+    scope_id, fs = vault
+    await _edit_foreign_page(
+        fs, scope_id,
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"')
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" not in report, report
+    assert "기존 각주 1개 — 고치지 않는다" in report, report
+
+
+async def test_a_new_footnote_that_does_not_resolve_is_still_an_error(vault, scope_row):
+    """기존 각주만 빼 준다. 이번 작업이 새로 쓴 각주가 없는 문서를 가리키면 그대로 오류다."""
+    scope_id, fs = vault
+    await _edit_foreign_page(fs, scope_id, "[^2]: 없는문서.pdf, 1장")
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" in report, report
+    assert "`^2`" in report, report
+    assert "`^1`" not in report, report

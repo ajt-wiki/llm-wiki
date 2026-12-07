@@ -60,6 +60,7 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from wiki_mcp.vaultfs import INDEX_ADDRESS, VaultError, VaultFS
 
+from .footnotes import FOOTNOTE_DEF_RE, is_legacy_footnote
 from .helpers import MATCH_ALL, glob_match, label
 from .references import UNVERIFIED_MARK, parse_citation, parse_wiki_links
 from .write import (
@@ -70,7 +71,7 @@ from .write import (
     parse_frontmatter,
 )
 
-_FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
+_FOOTNOTE_DEF_RE = FOOTNOTE_DEF_RE
 _FOOTNOTE_ANY_RE = re.compile(r"\[\^([^\]]+)\]")
 _MAX_PER_GROUP = 40
 
@@ -130,7 +131,7 @@ CheckScope = Literal["all", "wiki", "sources"]
 
 @dataclass(frozen=True)
 class LintIssue:
-    severity: Literal["error", "warn"]
+    severity: Literal["error", "warn", "info"]
     code: str
     address: str
     message: str
@@ -298,10 +299,17 @@ class LintHandler:
         """Every footnote resolves to a source, a location in it, and — when the
         footnote quotes the source — to that exact text."""
         issues: list[LintIssue] = []
+        legacy = 0
         for footnote, raw in _FOOTNOTE_DEF_RE.findall(content):
             parsed = parse_citation(raw)
             target = await self.fs.find_source(self.scope_id, parsed["name"])
             if not target:
+                # 라이브에 그대로 있던 각주는 원문이 지금 없을 뿐 처음엔 검증된 것이다. 오류로
+                # 보이면 에이전트가 이번 문서로 다시 가리켜 출처를 거짓으로 만든다 — 게이트가
+                # 같은 함수로 통과시키는 것과 같은 규칙이다 (`tools/footnotes.py`).
+                if await is_legacy_footnote(self.fs, self.scope_id, address, footnote):
+                    legacy += 1
+                    continue
                 issues.append(LintIssue(
                     "error", "unresolved-citation", address,
                     f"각주 `^{footnote}`가 `{parsed['name']}`을 가리키는데 그런 원본문서가 없다",
@@ -342,6 +350,10 @@ class LintHandler:
                     f"각주 `^{footnote}`: 인용문 \"{parsed['quote'][:40]}\"이 "
                     f"`{parsed['name']}` 원문에 없다",
                 ))
+        if legacy:
+            issues.append(LintIssue(
+                "info", "legacy-footnotes", address,
+                f"기존 각주 {legacy}개 — 고치지 않는다"))
         return issues
 
     async def _check_page(self, target: dict, parsed: dict) -> str | None:
@@ -455,6 +467,14 @@ class LintHandler:
     # ----- report -----------------------------------------------------------
 
     def _report(self, issues: list[LintIssue], checked: list[dict]) -> str:
+        # 안내(info)는 건수에도 "고칠 것" 판정에도 넣지 않고 맨 끝에 한 줄씩만 보인다.
+        notes = [i for i in issues if i.severity == "info"]
+        report = self._report_findings([i for i in issues if i.severity != "info"], checked)
+        if not notes:
+            return report
+        return "\n".join([report, "", *(f"- {i.address} — {i.message}" for i in notes)])
+
+    def _report_findings(self, issues: list[LintIssue], checked: list[dict]) -> str:
         # 여기 문장은 에이전트가 다음 행동을 정하려고 읽는 내부 신호다 — 최종 답변에 그대로
         # 옮겨지는 사고가 있었으므로(관리자에게 "error 0건, warn 통과" 식으로 노출) 일부러
         # "error"·"warn" 같은 개발 용어를 쓰지 않는다. 의미는 severity 필드가 그대로 갖고 있다.
