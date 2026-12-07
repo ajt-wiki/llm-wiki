@@ -250,10 +250,23 @@ _DIVERGENCE_CONTEXT = 30
 _COPY_RULE = "old_text는 본문에서 그대로 복사해 붙인다 — 다시 쳐 넣지 않는다"
 
 
+_VISIBLE_ESCAPES = {"\r": "\\r", "\n": "\\n", "\t": "\\t"}
+
+
 def _visible(text: str) -> str:
-    """줄바꿈·탭·눈에 안 보이는 공백을 드러내 보여 준다 — 무엇이 다른지 볼 수 있게."""
-    return (text.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
-            .replace("\u00a0", "⍽").replace("\u3000", "⍽"))
+    """줄바꿈·탭·눈에 안 보이는 문자를 드러내 보여 준다 — 무엇이 다른지 볼 수 있게.
+
+    보통 공백(U+0020)이 아닌 공백 문자(NBSP·전각·얇은 공백 등, 범주 Zs)와 폭 없는 문자
+    (U+200B·BOM 등, 범주 Cf)는 `⍽` 로 보인다.
+    """
+    return "".join(
+        _VISIBLE_ESCAPES.get(ch)
+        or ("⍽" if ch != " " and unicodedata.category(ch) in ("Zs", "Cf") else ch)
+        for ch in text)
+
+
+def _first_difference(a: str, b: str) -> int:
+    return next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
 
 
 def _longest_prefix_in(content: str, old_text: str) -> int:
@@ -286,8 +299,23 @@ def _mismatch_hint(content: str, old_text: str) -> str:
     """
     if unicodedata.normalize("NFC", old_text) in unicodedata.normalize("NFC", content):
         kind = "한글 자모가 분리돼 있는 등 유니코드 정규화만 다르다(눈으로는 같아 보인다). "
-    elif " ".join(old_text.split()) in " ".join(content.split()):
-        kind = "공백·줄바꿈만 다르다(눈에 안 보이는 공백일 수 있다 — 아래에서 ⍽ 로 보인다). "
+    elif old_text.split():
+        # 낱말은 같고 사이 공백만 다른 곳을 본문에서 찾는다. 찾으면 그 자리와 old_text 를 맞대어
+        # 처음 다른 글자를 보여 준다 — 앞부분 길이와 상관없이(짧은 한 줄 편집에서도) 자리가 나온다.
+        # 폭 없는 문자(U+200B 등, 범주 Cf)는 `split()` 이 공백으로 보지 않으므로 먼저 뗀다.
+        words = "".join(ch for ch in old_text if unicodedata.category(ch) != "Cf").split()
+        found = re.search(r"\s+".join(map(re.escape, words)), content) if words else None
+        if found:
+            span = found.group(0)
+            text = old_text.strip()
+            at = _first_difference(text, span)
+            ours = _visible(text[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT])
+            theirs = _visible(span[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT])
+            return ("공백·줄바꿈만 다르다(눈에 안 보이는 공백은 ⍽, 줄바꿈은 \\n 으로 보인다). "
+                    f"앞 {at}자까지는 본문과 같고 그 뒤가 다르다.\n"
+                    f"- old_text: «{ours}»\n- 본문:     «{theirs}»\n"
+                    f"본문 쪽대로 고쳐 다시 보낸다(페이지를 다시 읽지 않아도 된다). {_COPY_RULE}.")
+        kind = ""
     else:
         kind = ""
     low = _longest_prefix_in(content, old_text)

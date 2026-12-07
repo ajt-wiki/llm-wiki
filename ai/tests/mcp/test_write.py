@@ -161,6 +161,20 @@ async def test_an_invisible_space_is_shown_where_it_differs(vault, scope_row):
     assert "2024년⍽4월" in response and "\\n" in response   # 안 보이는 공백·줄바꿈을 기호로
 
 
+async def test_a_short_old_text_with_an_invisible_space_still_shows_where(vault, scope_row):
+    """짧은 한 줄 편집이 흔하다. 앞부분이 20자보다 짧아도 공백만 다르면 자리를 보여 준다 —
+    재검토 지적: 자리 없이 「⍽ 로 보인다」만 쓰면 같은 글을 되풀이해 보낸다."""
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+    handler = WriteHandler(fs, scope_row)
+
+    nbsp = await handler.edit(address, "2024년 4월 1일", "x")
+    zero_width = await handler.edit(address, "2024년 ​4월 1일", "x")
+
+    assert "앞 5자" in nbsp and "2024년⍽4월" in nbsp
+    assert "2024년 ⍽4월" in zero_width
+
+
 async def test_a_unicode_normalisation_mismatch_is_named(vault, scope_row):
     import unicodedata
 
