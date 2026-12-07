@@ -204,7 +204,7 @@ def test_compaction_settings():
 
 
 async def test_editor_stops_at_25_model_calls(tmp_path):
-    """끝없이 `guide` 만 부르는 모델 — 25번째 호출까지만 가고 상한 문장으로 끝난다."""
+    """끝없이 목록 `search` 만 부르는 모델 — 25번째 호출까지만 가고 상한 문장으로 끝난다."""
     from itertools import count
 
     from langchain_core.messages import AIMessage
@@ -221,7 +221,7 @@ async def test_editor_stops_at_25_model_calls(tmp_path):
         for i in count():
             calls.append(i)
             yield AIMessage(content="", tool_calls=[
-                {"name": "guide", "args": {}, "id": f"c{i}"}])
+                {"name": "search", "args": {"mode": "list"}, "id": f"c{i}"}])
 
     runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini",
                                 chat_model=ScriptedChatModel(messages=script()))
@@ -234,5 +234,5 @@ async def test_editor_stops_at_25_model_calls(tmp_path):
         await LocalVaultFS.close()
     assert run.error == "턴 상한(25회)에 도달했다"
     assert len(calls) == 25
-    assert run.tool_calls.get("guide") == 25
+    assert run.tool_calls.get("search") == 25
     assert failure_stage_for_error(run.error) == FailureStage.AGENT_ERROR

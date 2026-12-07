@@ -225,10 +225,12 @@ mermaid 파서는 엄격하다. 틀리면 코드 덩어리로 그대로 보인�
 - 근거 없는 내용을 쓰지 않는다
 - 범위를 넘는 본문 링크를 쓰지 않는다
 - 낡았을 뿐인 페이지를 `delete`하지 않는다 — `edit`으로 고친다. 되돌릴 수단이 없다
-
-## 이 서버의 범위
-
 """
+
+# 범위 목록은 사람용 `guide` 도구만 붙인다 — 편집 에이전트는 범위가 작업마다 고정이라
+# `GUIDE_TEXT` 를 시스템 프롬프트로 그대로 받는다 (`agent_runtime/deep_agents.py::arun`).
+# 지침 본문은 이 상수 하나이고 두 소비자가 같은 사본을 읽는다.
+SCOPE_SECTION = "\n## 이 서버의 범위\n\n"
 
 
 def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
@@ -244,8 +246,8 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
         fs = fs_factory(get_scope_key(ctx))
         scopes = await fs.list_scopes()
         if not scopes:
-            return GUIDE_TEXT + "범위가 없다. 백엔드가 먼저 범위를 만들어야 한다."
-        return GUIDE_TEXT + "\n".join(
+            return GUIDE_TEXT + SCOPE_SECTION + "범위가 없다. 백엔드가 먼저 범위를 만들어야 한다."
+        return GUIDE_TEXT + SCOPE_SECTION + "\n".join(
             f"- **{s['scope_key']}** — 원본문서 {s.get('source_count', 0)}건, "
             f"위키 {s.get('page_count', 0)}페이지"
             for s in scopes

@@ -44,6 +44,7 @@ from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
 from .deadline import run_with_deadline
 from .reply_sanitizer import sanitize_admin_reply
 from .transient import is_transient_model_error
+from .wiki_tools import HUMAN_ONLY_TOOLS
 
 logger = logging.getLogger("llmwiki.deepagents")
 
@@ -95,11 +96,10 @@ _COMPACTION_MW_CLASS = None
 def _compaction_middleware_class():
     """`SummarizationMiddleware` 의 서브클래스(다른 정확-타입)를 캐시해 돌려준다.
 
-    create_deep_agent 은 기본 요약 미들웨어(같은 클래스)를 무조건 넣는다. 프로필에서 그 base
-    클래스를 정확-타입으로 exclude 하면 base 는 빠지지만, 이 서브클래스는 다른 타입이라 살아
-    남는다 — 그래야 우리 트리거(100K) 요약 하나만 남고 「중복 미들웨어」 어서션을 피한다
-    (`deepagents/_excluded_middleware.py::_apply_excluded_middleware` docstring). 캐시로 타입을
-    고정한다 — 호출마다 새 타입을 만들면 exclude 대상과의 정확-타입 비교가 흔들린다."""
+    편집 에이전트(`arun`)는 deepagents 를 거치지 않아 기본 요약이 애초에 없다. 서브클래스가
+    남은 이유는 deepagents 로 만들던 시절 기본 요약(같은 클래스)을 정확-타입으로 빼고 이것만
+    살리려던 것이고, 지금은 이 요약 하나가 우리 설정(100K)이라는 표지다. 캐시로 타입을
+    고정한다 — 호출마다 새 타입을 만들면 타입 비교가 흔들린다."""
     global _COMPACTION_MW_CLASS
     if _COMPACTION_MW_CLASS is None:
         from deepagents.middleware.summarization import SummarizationMiddleware
@@ -137,8 +137,9 @@ EXPECTED_TOOLS = frozenset({
     "merge", "read", "search",
 })
 
-# 에이전트의 in-process 도구는 `list_scopes` 가 없다 — 범위가 작업마다 고정이다.
-IN_PROCESS_TOOLS = EXPECTED_TOOLS - {"list_scopes"}
+# 에이전트의 in-process 도구는 사람용 도구가 없다 — `list_scopes`(범위가 작업마다 고정)와
+# `guide`(지침이 시스템 프롬프트다). `wiki_tools.py::HUMAN_ONLY_TOOLS` 가 정본이다.
+IN_PROCESS_TOOLS = EXPECTED_TOOLS - HUMAN_ONLY_TOOLS
 
 
 def verify_mcp_tools(tool_names: set[str], expected: frozenset[str] = EXPECTED_TOOLS) -> None:
@@ -365,10 +366,10 @@ class DeepAgentsRuntime:
     def _summarization_middleware(self, backend):
         """문맥 압축 미들웨어.
 
-        create_deep_agent 은 기본으로 요약 미들웨어를 넣지만 트리거가 170K/0.85 라 GMS 벽보다
-        훨씬 높아 벽에서 죽을 때까지 안 터진다. 트리거를 100K 로 낮춰 압축하고, 최근
-        20K 토큰은 보존한다. 요약 콜은 FAST 티어(haiku)로 싸게 돈다. 이름이 기본과 같아
-        (`SummarizationMiddleware`) create_deep_agent 이 기본을 이것으로 교체한다.
+        deepagents 기본 요약은 트리거가 170K/0.85 라 너무 늦게 터진다. 트리거를 100K 로 낮춰
+        압축하고, 최근 20K 토큰은 보존한다. 요약 콜은 FAST 티어(haiku)로 싸게 돈다.
+        deepagents 의 `SummarizationMiddleware` 를 그대로 쓴다 — 요약한 앞부분을 `backend` 에
+        내려 두는 동작이 거기 있다. `backend` 는 그래서 필요하다.
         (spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md)
         """
         from langchain.chat_models import init_chat_model
@@ -491,23 +492,27 @@ class DeepAgentsRuntime:
         `asyncio.run` 을 돌리면 모델 클라이언트의 연결 풀이 닫힌 루프에 묶여 두 번째
         요청부터 전부 죽는다 (2026-07-31 Spring 실연동에서 확인).
 
-        `scope_id` 는 받아 두고 쓰지 않는다 — 도구가 `scope` 인자로 자기 것을 해석한다.
+        `scope_id` 는 받아 두고 쓰지 않는다 — 도구는 `scope_key` 에 묶여 만들어진다.
         세션이 넘기는 인자 모양(`session.py::run_agent`)을 그대로 받는다.
-        """
-        from deepagents import (
-            GeneralPurposeSubagentProfile,
-            HarnessProfile,
-            create_deep_agent,
-            register_harness_profile,
-        )
 
-        from deepagents.middleware.summarization import SummarizationMiddleware
+        **deepagents 가 아니라 langchain `create_agent` 로 직접 만든다** (점검 2026-12-07
+        항목 5). deepagents 는 시스템 프롬프트에 영어 기본 문구와 쓸 수 없는 도구(`write_todos`·
+        `read_file`·…)의 안내를 붙이고, 그 파일 미들웨어는 뺄 수 없다 — 큰 도구 결과를
+        「`read_file` 로 읽어라」로 바꿔 버리는데 그 도구가 없어 막다른 길이다. 지침(`GUIDE_TEXT`)은
+        시스템 프롬프트에 그대로 둔다 — `guide` 도구를 부르는 첫 호출이 없어지고, 지침이 캐시되는
+        접두에 들어간다.
+        """
+        from deepagents.backends import FilesystemBackend
+        from langchain.agents import create_agent
         from langchain.agents.middleware import (ModelCallLimitMiddleware,
                                                  ModelRetryMiddleware)
         from langchain.agents.middleware.model_call_limit import (
             ModelCallLimitExceededError,
         )
         from langchain.agents.structured_output import ToolStrategy
+        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
+
+        from wiki_mcp.tools.guide import GUIDE_TEXT
 
         from .turn_budget import TurnBudgetMiddleware
         from .wiki_tools import wiki_agent_tools
@@ -522,25 +527,14 @@ class DeepAgentsRuntime:
         verify_mcp_tools({spec.name for spec in specs}, IN_PROCESS_TOOLS)
         tools = langchain_tools(specs, counts)
 
-        register_harness_profile(
-            self.model,
-            HarnessProfile(
-                excluded_tools=EXCLUDED_BUILTIN_TOOLS,
-                general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-                # 기본 요약(트리거 170K)을 정확-타입으로 뺀다 — 우리 서브클래스(100K)만 남긴다.
-                # frozenset 이다 — 프로필 병합이 `|` 로 합집합하므로 list 면 TypeError.
-                excluded_middleware=frozenset({SummarizationMiddleware}),
-            ),
-        )
-        # 위 프로필이 기본 요약(170K)을 빼고, 여기서 우리 트리거(100K) 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
-        # 작업의 임시 루트에 둔다 — 텍스트 요약이라 거의 안 쓰인다.
-        from deepagents.backends import FilesystemBackend
+        # 요약 오프로드용 backend 는 이 작업의 임시 루트에 둔다 — 텍스트 요약이라 거의 안 쓰인다.
         compaction_backend = FilesystemBackend(root_dir=str(root), virtual_mode=True)
-        agent = create_deep_agent(
-            model=self._chat_model(),
+        agent = create_agent(
+            self._chat_model(),
             tools=tools,
-            subagents=[],
-            system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
+            # 지침은 정적이다 — 호출마다 같은 바이트라 캐시 접두가 된다. 작업마다 다른 것
+            # (문서 주소·페이지 목록)은 지시문(첫 사용자 메시지)에 있다.
+            system_prompt=GUIDE_TEXT,
             middleware=[self._summarization_middleware(compaction_backend),
                         # 일시 오류(연결·429·5xx)만 한 번 다시 한다. 시간 초과는 재시도하지
                         # 않는다. **마감 미들웨어보다 바깥**이어야 한다(목록 앞 = 바깥) —
@@ -557,7 +551,11 @@ class DeepAgentsRuntime:
                         ModelCallLimitMiddleware(run_limit=MAX_TURNS, exit_behavior="error"),
                         # 남은 호출 수를 도구 결과 꼬리말로 붙인다 — 모델 요청은 건드리지
                         # 않아 프롬프트 캐시 접두가 호출마다 이어진다 (`turn_budget.py` 헤더).
-                        TurnBudgetMiddleware(MAX_TURNS)],
+                        TurnBudgetMiddleware(MAX_TURNS),
+                        # 가장 안쪽 — deepagents 가 붙이던 것과 같은 설정이다
+                        # (`deepagents/graph.py::_append_prompt_caching_middleware`). Anthropic
+                        # 모델이 아니면 아무것도 하지 않는다.
+                        AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")],
             response_format=ToolStrategy(AgentReport),
         )
 

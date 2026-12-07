@@ -195,15 +195,16 @@ def ingest_instruction(document_address: str, scope_key: str, *,
                        source_names: list[str] | None = None) -> str:
     """The single unit of work: one source document becomes wiki pages.
 
-    This is deliberately short. The workflow lives in the `guide` tool, so both
-    runtimes issue the same instruction and neither carries a private copy of the
-    standards that would drift from the other. The page catalog is data, not a
-    rule: the server already holds it after hydration (`_catalog_block`).
+    This is deliberately short. The workflow lives in the guide text
+    (`wiki_mcp/tools/guide.py::GUIDE_TEXT`) — the editor agent gets it as its system
+    prompt, the human/CLI MCP serves it as the `guide` tool — so neither carries a
+    private copy of the standards that would drift from the other. The page catalog
+    is data, not a rule: the server already holds it after hydration
+    (`_catalog_block`).
     """
     return (
-        f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
-        f"그다음 범위 `{scope_key}`에서 원본문서 `{document_address}` 1건을 위키로 반영한다. "
-        f"guide의 「원본문서 1건을 위키로 만들기」 순서를 그대로 따른다 — 문서를 읽고, "
+        f"범위 `{scope_key}`에서 원본문서 `{document_address}` 1건을 위키로 반영한다. "
+        f"지침의 「원본문서 1건을 위키로 만들기」 순서를 그대로 따른다 — 문서를 읽고, "
         f"겹치는 페이지를 검색해 본문까지 읽고, 기존 페이지를 고치거나 새로 만들고, "
         f"마지막에 `lint`를 부른다. {DESCRIPTION_RULE}\n\n"
         f"{_catalog_block(catalog, source_names)}"
@@ -255,7 +256,6 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
                 f"각주를 걷어낸다. 근거가 전부 사라진 페이지는 `delete` 한다.")
 
     return (
-        f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
         f"범위 `{scope_key}`에서 {what}\n\n"
         f"고칠 곳은 다음과 같다:\n{listing}\n\n"
         f"{_catalog_block(catalog, source_names)}"
@@ -282,7 +282,6 @@ def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
     context = f"\n\n지금까지의 대화:\n{history}" if history else ""
 
     return (
-        f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
         f"범위 `{scope_key}`의 페이지 `{wiki_address}`에 대해 관리자가 다음을 요청했다:\n\n"
         f"  {instruction}{context}\n\n"
         f"{_catalog_block(catalog, source_names)}"

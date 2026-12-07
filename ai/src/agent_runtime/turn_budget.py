@@ -4,9 +4,9 @@
 횟수를 보여 주면 마무리(보고 호출)를 미리 계획한다 — 예산 인식이 있는 에이전트가 같은 상한
 에서 더 적은 호출로 같은 결과를 낸다는 보고가 있다 (BATS, arXiv 2511.17006).
 
-**왜 도구 결과 꼬리말인가 — 프롬프트 캐시.** deepagents 는 사용자 미들웨어 뒤에
-`AnthropicPromptCachingMiddleware` 를 붙이고(`deepagents/graph.py::_append_prompt_caching_middleware`),
-그 미들웨어는 시스템 메시지·마지막 도구 정의에 더해 요청의 **마지막 블록**에 캐시 중단점을
+**왜 도구 결과 꼬리말인가 — 프롬프트 캐시.** 편집 에이전트는 이 미들웨어 안쪽(목록 맨 끝)에
+`AnthropicPromptCachingMiddleware` 를 둔다(`deep_agents.py::arun`, deepagents 가 붙이던 것과 같은
+설정). 그 미들웨어는 시스템 메시지·마지막 도구 정의에 더해 요청의 **마지막 블록**에 캐시 중단점을
 건다(`model_settings["cache_control"]` → 직접 API 는 최상위 `cache_control`, 그 밖의 전송은
 `_apply_cache_control_to_last_eligible_block`). 예전처럼 요청 끝에 일회성 `HumanMessage` 를
 덧붙이면 중단점이 상태에 남지 않는 그 메시지에 찍힌다 — 다음 요청에는 그 메시지가 없으므로

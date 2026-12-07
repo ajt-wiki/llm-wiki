@@ -30,8 +30,13 @@ async def test_every_mcp_tool_comes_across(fs):
     """
     names = {tool.name for tool in wiki_agent_tools(fs, "D1")}
 
-    assert names == {"guide", "search", "read",
+    assert names == {"search", "read",
                      "create", "edit", "append", "merge", "delete", "lint"}
+
+
+async def test_guide_is_not_an_agent_tool(fs):
+    """지침은 편집 에이전트의 시스템 프롬프트다 — 도구로 다시 부를 이유가 없다. 사람용 MCP 에는 남는다."""
+    assert "guide" not in {t.name for t in wiki_agent_tools(fs, "D1")}
 
 
 async def test_list_scopes_is_not_an_agent_tool(fs):

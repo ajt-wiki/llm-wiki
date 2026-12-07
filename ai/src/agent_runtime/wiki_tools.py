@@ -32,6 +32,9 @@ from collections.abc import Callable
 
 from .tools import AgentTool
 
+# 사람용 stdio MCP 에만 있는 도구.
+HUMAN_ONLY_TOOLS = frozenset({"list_scopes", "guide"})
+
 
 def wiki_agent_tools(fs, scope_key: str, *,
                      on_scope: Callable[[str], None] | None = None) -> list[AgentTool]:
@@ -57,9 +60,11 @@ def wiki_agent_tools(fs, scope_key: str, *,
 
     # `list_tools()` 는 코루틴인데 이 함수는 sync 다. 툴 목록은 등록 직후 고정이고 I/O 가
     # 없으므로 매니저에서 직접 읽는다 — 도구 조립 때문에 호출자를 async 로 만들지 않는다.
-    # `list_scopes` 는 사람용이다 — 범위가 작업마다 고정이라 에이전트가 볼 이유가 없다.
+    # 사람용 도구는 뺀다. `list_scopes` — 범위가 작업마다 고정이라 에이전트가 볼 이유가 없다.
+    # `guide` — 지침은 편집 에이전트의 시스템 프롬프트다(`deep_agents.py::arun`). 도구로 두면
+    # 실행마다 첫 모델 호출을 그것을 부르는 데 쓴다 (점검 2026-12-07 항목 5).
     tools = [_as_agent_tool(mcp, spec, scope_key) for spec in mcp._tool_manager.list_tools()
-             if spec.name != "list_scopes"]
+             if spec.name not in HUMAN_ONLY_TOOLS]
     # 이 함수가 실행 1건마다 불리므로 고치기 횟수도 실행마다 새로 센다.
     return [limit_lint_rounds(t) if t.name == "lint" else t for t in tools]
 
