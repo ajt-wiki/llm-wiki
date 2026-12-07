@@ -193,8 +193,11 @@ async def test_chatbot_binds_only_its_own_tools_without_any_editor_run():
             prompts.append(messages[0].text)
             return await super()._agenerate(messages, *args, **kwargs)
 
-    model = Recording(messages=iter([AIMessage(content="", tool_calls=[
-        {"name": "Report", "args": {"answer": "답"}, "id": "r1", "type": "tool_call"}])]))
+    model = Recording(messages=iter([
+        AIMessage(content="", tool_calls=[
+            {"name": "echo", "args": {"text": "x"}, "id": "e1", "type": "tool_call"}]),
+        AIMessage(content="", tool_calls=[
+            {"name": "Report", "args": {"answer": "답"}, "id": "r1", "type": "tool_call"}])]))
     runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model)
 
     run = await runtime.arun_with_tools("챗봇 지침", "질문", tools=[_tool()], max_turns=3,
@@ -202,7 +205,9 @@ async def test_chatbot_binds_only_its_own_tools_without_any_editor_run():
 
     assert run.error is None, run.error
     assert run.structured == {"answer": "답"}
-    assert set(bound[0]) == {"echo", "Report"}
-    assert not DEEPAGENTS_BUILTINS & set(bound[0])
+    # 첫 호출은 조회 도구만 고를 수 있다(신고 도구는 그 뒤부터) — `_read_first_middleware`.
+    assert set(bound[0]) == {"echo"}
+    assert set(bound[-1]) == {"echo", "Report"}
+    assert not DEEPAGENTS_BUILTINS & set(bound[-1])
     # 지침만 시스템 자리에 있다 — deepagents 기본 문구(쓸 수 없는 도구의 안내)가 붙지 않는다.
     assert prompts[0] == "챗봇 지침"

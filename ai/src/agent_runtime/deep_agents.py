@@ -465,7 +465,8 @@ class DeepAgentsRuntime:
             self._chat_model(),
             tools=langchain_tools(tools, counted),
             system_prompt=guide,          # 지침은 여기에만. 질문과 겹쳐 싣지 않는다.
-            middleware=[limit, CallDeadlineMiddleware(self._timeouts.call_seconds),
+            middleware=[_read_first_middleware(), limit,
+                        CallDeadlineMiddleware(self._timeouts.call_seconds),
                         # 가장 안쪽 — deepagents 가 붙이던 것과 같은 설정이다 (`arun` 참고).
                         AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")],
             response_format=response_format,
@@ -717,6 +718,32 @@ class DeepAgentsRuntime:
         text = sanitize_admin_reply(
             str(getattr(messages[-1], "content", "")) if messages else "")
         return text, _usage(messages), _turns(messages)
+
+
+def _read_first_middleware():
+    """챗봇의 첫 모델 호출은 조회 도구 중 하나를 반드시 부르게 한다.
+
+    구조 응답(`ToolStrategy`)이 있으면 LangChain 은 `tool_choice="any"` 로 묶는데, 그 「아무 도구」에
+    신고 도구(`AnswerReport`)도 들어간다. 그래서 모델이 첫 호출에서 신고 도구를 골라 아무것도 읽지
+    않고 끝낼 수 있었다 — 2026-12-07 실제 구성에서 혼합 질문 8회 중 3회, 그중 1회는 다시 돌려도 같아
+    사용자에게 503 이 나갔다(`NO_WIKI_OR_SCHEDULE_WAS_READ`). 첫 호출(아직 도구 결과가 없을 때)에만
+    구조 응답을 빼고 `tool_choice="any"` 를 걸어 조회 도구만 고르게 한다. 그 뒤로는 그대로다.
+    """
+    from langchain.agents.middleware import AgentMiddleware
+    from langchain_core.messages import ToolMessage
+
+    class ReadFirstMiddleware(AgentMiddleware):
+        async def awrap_model_call(self, request, handler):
+            if not any(isinstance(m, ToolMessage) for m in request.messages):
+                request = request.override(response_format=None, tool_choice="any")
+            return await handler(request)
+
+        def wrap_model_call(self, request, handler):
+            if not any(isinstance(m, ToolMessage) for m in request.messages):
+                request = request.override(response_format=None, tool_choice="any")
+            return handler(request)
+
+    return ReadFirstMiddleware()
 
 
 def langchain_tools(tools: list, counter: dict | None = None) -> list:
