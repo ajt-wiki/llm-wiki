@@ -187,7 +187,10 @@ class LintHandler:
                 continue
             if self._is_this_jobs_work(doc):
                 issues.extend(await self._lint_page(doc, wiki_docs, include_graph))
-            else:
+            elif doc["address"] != INDEX_ADDRESS:
+                # 라이브 목차가 지운 페이지를 가리키는 것은 깨진 링크가 아니다 — 목차는 서버가
+                # 남은 페이지로 다시 만들고(`wiki_api/changes.py`) 에이전트는 목차를 고칠 수
+                # 없다(`tools/write.py`). 반영 게이트도 이 결과를 읽으므로 여기서 뺀다.
                 issues.extend(self._lint_links_we_broke(doc, removed))
 
         if include_graph:
@@ -442,7 +445,7 @@ class LintHandler:
         if await self.fs.get_backlinks(self.scope_id, doc["address"]):
             return []
         return [LintIssue("warn", "orphan-page", doc["address"],
-                          "들어오는 링크도 인용도 없다 — 목차에서 닿을 수 없다")]
+                          "들어오는 링크도 인용도 없다")]
 
     # ----- graph-wide -------------------------------------------------------
 

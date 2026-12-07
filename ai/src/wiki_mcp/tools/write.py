@@ -27,7 +27,7 @@ from datetime import date
 import yaml
 from mcp.server.fastmcp import Context, FastMCP
 
-from wiki_mcp.vaultfs import INDEX_ADDRESS, VaultError, VaultFS
+from wiki_mcp.vaultfs import INDEX_ADDRESS, INDEX_IS_SERVER_OWNED, VaultError, VaultFS
 
 from .helpers import deep_link, is_page, normalize_address
 from .references import sync_references
@@ -35,6 +35,15 @@ from .references import sync_references
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.+?\n)---[ \t]*\n", re.DOTALL)
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:", re.MULTILINE)
 _CONTEXT_LINES = 5
+
+# 목차 요약 규칙 — guide 와 페이지를 쓰는 지시문(`agent_runtime/base.py`)이 **같은 문장**을
+# 쓴다. 목차는 서버가 페이지 제목과 이 값으로 만든다 (`wiki_api/changes.py`); 없으면 본문
+# 첫 줄로 대신하지만(`default_description`) 그 줄은 대개 요약이 아니다.
+DESCRIPTION_RULE = (
+    "페이지 frontmatter에 `description`을 꼭 쓴다 — 서버가 목차를 페이지 제목과 이 한 줄 "
+    "요약으로 만든다. `description`에는 각주 표시를 넣지 않는다 — 목차와 검색 결과에 `[^1]`이 "
+    "그대로 찍힌다."
+)
 
 
 def parse_frontmatter(content: str) -> dict:
@@ -189,7 +198,7 @@ def build_frontmatter(content: str, title: str, category: str, tags: list[str],
         return content
     meta = {
         "title": title,
-        "description": _default_description(content, title),
+        "description": default_description(content, title),
         "date": date_str.strip() or date.today().isoformat(),
         "tags": [str(t).strip() for t in tags if str(t).strip()],
         "category": category,
@@ -200,7 +209,10 @@ def build_frontmatter(content: str, title: str, category: str, tags: list[str],
     return f"---\n{frontmatter}\n---\n\n{content.lstrip(chr(10))}"
 
 
-def _default_description(content: str, title: str) -> str:
+def default_description(content: str, title: str) -> str:
+    # frontmatter 를 먼저 뗀다 — 목차 요약(`wiki_api/changes.py`)은 frontmatter 가 있는 본문으로
+    # 부른다. 안 떼면 `---` 줄이 요약이 된다.
+    content = _FRONTMATTER_RE.sub("", content, count=1)
     for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("[^"):
@@ -239,9 +251,11 @@ class WriteHandler:
                                 category=category, tags=effective_tags)
 
     async def edit(self, address: str, old_text: str, new_text: str) -> str:
+        address = normalize_address(address)
+        if address == INDEX_ADDRESS:
+            return f"오류: {INDEX_IS_SERVER_OWNED}."
         if not old_text:
             return "오류: old_text는 필수다."
-        address = normalize_address(address)
         doc = await self.fs.get(self.scope_id, address)
         if not doc:
             return f"`{address}`를 찾을 수 없다."
@@ -265,6 +279,8 @@ class WriteHandler:
 
     async def append(self, address: str, content: str) -> str:
         address = normalize_address(address)
+        if address == INDEX_ADDRESS:
+            return f"오류: {INDEX_IS_SERVER_OWNED}."
         doc = await self.fs.get(self.scope_id, address)
         if not doc:
             return f"`{address}`를 찾을 수 없다."
@@ -274,13 +290,16 @@ class WriteHandler:
     async def merge(self, into: str, absorbed: list[str], content: str) -> str:
         """Fold pages into one. `into` keeps the merged body; the rest go away."""
         into = normalize_address(into)
+        addresses = [normalize_address(a) for a in absorbed]
+        # 흡수 쪽도 먼저 본다. 남길 페이지를 쓴 뒤에 목차 제거가 실패하면 반쯤 된 병합이 남는다.
+        if INDEX_ADDRESS in (into, *addresses):
+            return f"오류: {INDEX_IS_SERVER_OWNED}."
         target = await self.fs.get(self.scope_id, into)
         if not target:
             return f"남길 페이지 `{into}`를 찾을 수 없다."
         if not absorbed:
             return "오류: 흡수할 페이지를 1건 이상 지정한다."
 
-        addresses = [normalize_address(a) for a in absorbed]
         if into in addresses:
             return "오류: 남길 페이지를 흡수 목록에 넣을 수 없다."
 
@@ -329,7 +348,9 @@ class WriteHandler:
     async def _impact(self, address: str) -> str:
         """The feedback loop. Without it a single-turn ingest writes blind."""
         rows = await self.fs.get_backlinks(self.scope_id, address)
-        pages = [r for r in rows if r["kind"] in ("page", "index")]
+        # 목차는 뺀다. 서버가 다시 만들고 에이전트는 고칠 수 없다 — 보여 주면 고치러 갔다가
+        # 거절당해 턴만 쓴다.
+        pages = [r for r in rows if r["kind"] == "page"]
         if not pages:
             return ""
         lines = [f"\n**이 페이지를 참조하는 페이지 {len(pages)}건** — 같이 손볼지 확인:"]
@@ -396,7 +417,7 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
         name="edit",
         description=(
             "위키 페이지의 정확한 문자열을 교체한다.\n\n"
-            "`path`는 `pages/{키}.md` 또는 `index.md`다. `old_text`는 문서 안에서 **딱 한 번** "
+            "`path`는 `pages/{키}.md`다. `old_text`는 문서 안에서 **딱 한 번** "
             "일치해야 하며, 여러 곳이면 앞뒤 문맥을 더 붙인다.\n"
             "수정 전에 `read`로 현재 본문을 본다."
         ),
@@ -409,7 +430,7 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
         name="append",
         description=(
             "위키 페이지 끝에 내용을 덧붙인다.\n\n"
-            "절을 추가하거나 `index.md`를 갱신할 때 쓴다. 전체를 다시 쓰지 않아도 된다.\n"
+            "절을 추가할 때 쓴다. 전체를 다시 쓰지 않아도 된다.\n"
             "각주 정의 블록은 문서 끝에 유지되고, 번호가 겹치면 자동으로 다시 매긴다."
         ),
     )

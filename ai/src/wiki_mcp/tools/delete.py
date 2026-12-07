@@ -1,7 +1,7 @@
 """Remove wiki pages. From lucas-llmwiki `mcp/tools/delete.py`.
 
 Sources are not deletable — the backend owns uploads and the store refuses a
-source address outright. `index.md` is structural and refuses too.
+source address outright. `index.md` is built by the server and refuses too.
 
 Removal is hard to undo (FR-WIKI-006 provides no restore, and the only repair
 channel is the review chat), so this asks the agent to check the reference graph
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import Context, FastMCP
 
-from wiki_mcp.vaultfs import VaultError, VaultFS
+from wiki_mcp.vaultfs import INDEX_IS_SERVER_OWNED, VaultError, VaultFS
 
 from .helpers import MATCH_ALL, glob_match, label, normalize_address
 
@@ -66,7 +66,7 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             '주소 하나 또는 glob: `path="pages/a3f2c1d4.md"`, `path="pages/*"`\n\n'
             "제약:\n"
             "- 원본문서는 지울 수 없다 — 백엔드 소유다\n"
-            "- `index.md`는 구조 페이지라 지울 수 없다 (`edit`으로 내용을 고친다)\n\n"
+            f"- `index.md`는 지울 수 없다 — {INDEX_IS_SERVER_OWNED}\n\n"
             "**되돌릴 수단이 없다.** 내용이 낡았을 뿐이면 `edit`으로 고치고, 같은 주제가 흩어져 "
             "있으면 `merge`를 쓴다. 지우기 전에 `search(mode=\"references\")`로 이 페이지를 "
             "참조하는 곳이 있는지 확인한다."

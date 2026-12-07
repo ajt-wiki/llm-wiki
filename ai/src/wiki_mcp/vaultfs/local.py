@@ -42,6 +42,7 @@ from wiki_mcp.services.chunker import Chunk, chunk_text, search_query, store_chu
 
 from .base import (
     INDEX_ADDRESS,
+    INDEX_IS_SERVER_OWNED,
     PAGES_PREFIX,
     SOURCES_PREFIX,
     ReadOnlyLayerError,
@@ -464,7 +465,7 @@ class LocalVaultFS(VaultFS):
         kind = kind_for(address)
         if kind != "page":
             raise ReadOnlyLayerError(
-                "`index.md`와 원본문서는 지울 수 없다. 목차 내용은 `edit`으로 고친다."
+                f"`index.md`와 원본문서는 지울 수 없다. {INDEX_IS_SERVER_OWNED}."
             )
         db = self._conn()
         live = await self._row(scope_id, address, "live")

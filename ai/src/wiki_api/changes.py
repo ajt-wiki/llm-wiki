@@ -6,25 +6,29 @@
 `pageKey` ↔ `tempWikiId`: 둘 다 "DB 행이 생기기 전에 이름을 발급한다"는 같은 발상이고,
 계약은 그것을 파일명이 아니라 응답 안 참조로 표현한다. 그래서 매핑이 1:1 이고 커밋 시
 파일명을 바꿀 일이 없다.
+
+`indexEntries` 는 서버가 만든다 (점검 2026-12-07 항목 2). 예전에는 에이전트가 쓴 자유 형식
+`index.md` 를 정규식으로 읽었고, 요약 없는 줄 하나가 빈 `summary` 가 돼 Spring 이 응답 전체를
+`INVALID_RESPONSE` 로 버렸다 (실제 구성 11건 중 2건). 목차에서 빠진 페이지는 Spring 목차에서도
+조용히 사라졌다 — Spring 은 항목 목록으로 목차를 통째로 바꾼다
+(`WikiTransformationApplier.writeIndex`).
 """
 
 from __future__ import annotations
 
 import re
 
+from wiki_mcp.tools.write import (default_description, extract_frontmatter_field,
+                                  parse_frontmatter)
+from wiki_mcp.vaultfs import INDEX_ADDRESS
+
 from .schemas import (CategoryChange, Evidence, IndexEntry, RelationChange,
                       TransformResponse, WikiChange)
 
-# 목록 줄. 링크 앞뒤에 강조(`**`)나 날짜 같은 군더더기가 붙어도 읽는다 — 실제 목차에
-# `- **[제목](주소)** — 요약` 과 `- 2026-07-27: [제목](주소) 신규 생성` 이 둘 다 나온다.
-_BULLET = re.compile(r"^\s*[-*]\s+(?P<rest>.*\[[^\]]+\]\([^)]+?\.md\).*)$")
-# 요약은 구분선(—) 뒤에만 있다. 「최근 변경」 서술을 요약으로 착각하지 않기 위한 조건이다.
-_BULLET_SUMMARY = re.compile(r"\)\s*\**\s*[-–—]\s*(?P<summary>.+)$")
-# 링크 하나. 표 칸과 목록 줄에서 같이 쓴다 — 목차를 표로 쓴 경우가 훨씬 많다
-# (저장된 측정 8건 중 7건이 표였다).
-_CELL_LINK = re.compile(r"\[([^\]]+)\]\(([^)]+?\.md)\)")
-# 표 구분선(`|---|:--:|`). 링크가 없으니 어차피 걸리지 않지만 의도를 적어 둔다.
-_TABLE_RULE = re.compile(r"^[\s|:-]+$")
+# 기존 목차의 항목 줄. Spring 이 렌더링한 꼴(`WikiIndex.java`: `- [제목](pages/{id}.md) — 요약`)
+# 이고, 하이드레이션이 링크를 페이지 주소로 바꿔 둔다 (`spring.py.rewrite_index_links`).
+_INDEX_LINE = re.compile(
+    r"^\s*-\s*\[(?P<title>[^\]]+)\]\((?P<target>[^)\s]+?\.md)\)(?:\s+—\s+(?P<summary>.*?))?\s*$")
 
 # 내부 변경 종류(`vaultfs.pending_changes` 의 `type`) → `WikiChange.action` 전송값.
 # Spring `WikiTransformationApplier` 의 Wiki 변경 switch(ACTION_CREATE/UPDATE/DELETE)에
@@ -64,68 +68,74 @@ class TempRefs:
         return self._existing.get(page_key) or self._new.get(page_key)
 
 
-def _parse_bullet(line: str) -> tuple[str, str, str | None] | None:
-    """목록 줄에서 `(제목, 주소, 요약)`. 링크가 없으면 `None`."""
-    bullet = _BULLET.match(line)
-    if not bullet:
-        return None
-    rest = bullet.group("rest")
-    link = _CELL_LINK.search(rest)
-    if not link:
-        return None
-    title, target = link.groups()
-    tail = rest[link.end():]
-    summary = _BULLET_SUMMARY.match(f"){tail}")
-    return title, target, summary.group("summary") if summary else None
+def _first_present(*values: str | None) -> str | None:
+    """앞에서부터 공백이 아닌 첫 값. Spring 은 공백뿐인 값도 비었다고 본다 (`isBlank`)."""
+    return next((value.strip() for value in values if value and value.strip()), None)
 
 
-def _parse_table_row(line: str) -> tuple[str, str, str | None] | None:
-    """표 행에서 `(제목, 주소, 요약)`. 링크가 없으면 `None`.
-
-    링크는 첫 칸에 없다 — 실제 목차는 `| 주제 | [제목](주소) | 요약 |` 모양이다. 제목은
-    링크 글자를 쓰고(목록 형식과 같은 규칙) 요약은 링크 뒤의 링크 없는 칸이다.
-    """
-    if not line.lstrip().startswith("|") or _TABLE_RULE.match(line):
-        return None
-    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-    for position, cell in enumerate(cells):
-        match = _CELL_LINK.search(cell)
+def _previous_index(index_markdown: str) -> dict[str, tuple[str, str | None]]:
+    """기존 목차의 페이지 주소 → `(제목, 요약)`, 목차 순서대로. 같은 주소는 처음 것만."""
+    entries: dict[str, tuple[str, str | None]] = {}
+    for line in index_markdown.splitlines():
+        match = _INDEX_LINE.match(line)
         if not match:
             continue
-        title, target = match.groups()
-        summary = next((later for later in cells[position + 1:]
-                        if later and not _CELL_LINK.search(later)), None)
-        return title, target, summary
-    return None
-
-
-def parse_index_entries(index_markdown: str, refs: TempRefs) -> list[IndexEntry]:
-    """에이전트가 쓴 목차 마크다운에서 구조를 뽑는다.
-
-    목록 줄과 표 행을 모두 읽는다. **형식을 지침이 못 박지 않아 실행마다 갈린다** —
-    표만 읽거나 목록만 읽으면 목차가 통째로 사라진다 (S15P11B106-165).
-
-    계약이 `indexEntries` 배열을 요구한다. 없는 페이지를 가리키는 줄은 버린다 — Spring 에
-    매달린 참조를 넘기면 반영 시점에 깨진다. 같은 페이지가 「핵심 내용」과 「최근 변경」에
-    함께 나오므로 먼저 나온 것만 남긴다.
-    """
-    entries: list[IndexEntry] = []
-    seen: set[str] = set()
-    for line in index_markdown.splitlines():
-        parsed = _parse_bullet(line) or _parse_table_row(line)
-        if parsed is None:
-            continue
-        title, target, summary = parsed
-        target_address = f"pages/{target.split('/')[-1]}"
-        key = _page_key(target_address)
-        ref = refs.ref_for(key) if key else None
-        if not ref or ref in seen:
-            continue
-        seen.add(ref)
-        entries.append(IndexEntry(wikiRef=ref, order=len(entries) + 1,
-                                  title=title.strip(),
-                                  summary=(summary or "").strip() or None))
+        address = f"pages/{match.group('target').split('/')[-1]}"
+        entries.setdefault(address, (match.group("title").strip(),
+                                     (match.group("summary") or "").strip() or None))
     return entries
+
+
+async def build_index_entries(fs, scope_id: str, refs: TempRefs,
+                              changed: set[str]) -> list[IndexEntry]:
+    """보이는 페이지 전부의 목차 항목. 지워지거나 병합된 페이지는 `list_documents` 에 없다.
+
+    * `title` — 페이지 제목. `WikiChange.title` 과 같은 값이다
+    * `summary` — frontmatter `description`. 없으면 이번 작업이 건드리지 않은 페이지는 기존
+      목차의 요약을, 목차에 없으면 조회 API 목록의 요약(Spring `wiki.summary`)을 물려받는다 —
+      조회 API 경로에서 안 읽은 페이지는 본문이 비어 있어 본문 첫 줄을 만들 수 없고, 그 자리에
+      「제목 관련 내용.」을 내면 멀쩡한 요약을 덮는다. 예전 목차 버그로 Spring 목차에서 빠진
+      페이지가 이 경로로 다시 실린다. 그것도 없으면 본문 첫 줄(`default_description`), 그것도
+      비면 제목이다. **비는 경로가 없다** — Spring 은 빈 요약 하나로 응답 전체를 버린다
+      (`RestClientAiClient.validateResponse`)
+    * 순서 — 기존 목차 순서, 그 뒤에 목차에 없던 기존 페이지, 그 뒤에 새 페이지. 뒤의 둘은
+      제목순이다
+
+    참조를 못 얻는 페이지(라이브인데 `wikiId` 가 없는 행)는 Spring 이 가리킬 수 없으므로 뺀다.
+    """
+    index_row = await fs.get(scope_id, INDEX_ADDRESS)
+    previous = _previous_index((index_row or {}).get("content") or "")
+    rank = {address: position for position, address in enumerate(previous)}
+    # 조회 API 경로(`FederatedVaultFS`)에만 있다. 로컬 경로는 라이브 본문이 다 있어 필요 없다.
+    catalog = getattr(fs, "page_catalog", None)
+    catalog_summary = ({entry["address"]: entry.get("description") for entry in catalog()}
+                       if catalog else {})
+
+    rows: list[tuple[tuple, IndexEntry]] = []
+    for doc in await fs.list_documents(scope_id, with_content=True):
+        key = _page_key(doc["address"])
+        ref = refs.ref_for(key) if key else None
+        if ref is None:
+            continue
+        address = doc["address"]
+        content = doc.get("content") or ""
+        meta = parse_frontmatter(content)
+        old_title, old_summary = previous.get(address, (None, None))
+        title = _first_present(doc.get("title"), extract_frontmatter_field(meta, "title"),
+                               old_title, key)
+        inherited = (None, None) if address in changed else (old_summary,
+                                                             catalog_summary.get(address))
+        summary = _first_present(extract_frontmatter_field(meta, "description"), *inherited,
+                                 default_description(content, title), title)
+        if address in rank:
+            sort_key = (0, rank[address], "", "")
+        else:
+            sort_key = (1 if doc.get("wiki_id") else 2, 0, title, address)
+        rows.append((sort_key, IndexEntry(wikiRef=ref, order=0, title=title, summary=summary)))
+
+    rows.sort(key=lambda row: row[0])
+    return [entry.model_copy(update={"order": order})
+            for order, (_, entry) in enumerate(rows, start=1)]
 
 
 class CategoryRefs:
@@ -182,7 +192,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
             refs.bind_existing(key, str(change["wikiId"]))
         else:
             refs.for_new_page(key)
-    # 라이브에만 있는 페이지도 목차가 가리킬 수 있다.
+    # 라이브에만 있는 페이지도 목차에 싣는다.
     for row in await fs.list_documents(scope_id):
         key = _page_key(row["address"])
         if key and row.get("wiki_id") and not refs.ref_for(key):
@@ -195,7 +205,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
     for change in changes:
         key = _page_key(change["address"])
         if key is None:
-            continue                      # index.md 는 indexEntries 로 나간다
+            continue                      # index.md 는 서버가 만든 indexEntries 로 대신한다
         ref = refs.ref_for(key)
         is_new = not change.get("wikiId")
         evidence = [Evidence(**e) for e in change.get("evidence") or []]
@@ -238,13 +248,18 @@ async def build_response(fs, scope_id: str, *, summary: str,
                 relations.append(RelationChange(action=action, type="wiki_wiki",
                                                 sourceWikiRef=ref, targetWikiRef=target))
 
-    index_row = await fs.get(scope_id, "index.md")
+    # 페이지 변경이 없으면 목차를 보내지 않는다. Spring 은 빈 목록이면 기존 목차를 그대로
+    # 두고(`survivingPreviousEntries`) 범위 버전도 올리지 않는다 — 무변경 재투입(FR-DOC-012)이
+    # 같은 범위의 다른 작업을 `scope_changed` 로 떨어뜨리지 않는다.
+    changed = {change["address"] for change in changes if _page_key(change["address"])}
+    index_entries = (await build_index_entries(fs, scope_id, refs, changed)
+                     if changed else [])
     return TransformResponse(
         summary=summary,
         categoryChanges=categories.changes(),
         wikiChanges=wiki_changes,
         relationChanges=_dedupe(relations),
-        indexEntries=parse_index_entries((index_row or {}).get("content") or "", refs),
+        indexEntries=index_entries,
     )
 
 

@@ -9,7 +9,8 @@ project's model:
     metadata and never a path (DR-019). The concept/entity distinction survives
     as naming guidance, because that is what makes a page boundary decidable by
     kind rather than by length.
-  * `overview.md` -> `index.md` (FR-WIKI-013, DR-015).
+  * `overview.md` -> `index.md` (FR-WIKI-013, DR-015). The server builds it from
+    page titles and descriptions; the agent never edits it.
   * Sources are read-only: the backend owns uploads.
   * Cross-page links are allowed only inside one scope.
   * Three size rules added, from measured failures in `spikes/wiki-convert-loop`:
@@ -19,7 +20,10 @@ project's model:
 
 from mcp.server.fastmcp import Context, FastMCP
 
+from wiki_mcp.vaultfs import INDEX_IS_SERVER_OWNED
+
 from .lint import LINT_FIX_RULE, STRUCTURAL_FIX_CLAUSE
+from .write import DESCRIPTION_RULE
 
 GUIDE_TEXT = """# 사내 위키 편집 에이전트
 
@@ -32,7 +36,7 @@ GUIDE_TEXT = """# 사내 위키 편집 에이전트
    주소: `sources/{문서ID}/parsed/content.md`
 2. **위키 페이지** — 네가 만들고 유지한다. 주소: `pages/{키}.md`
    키는 `create`가 발급한다. 제목이나 카테고리를 바꿔도 주소는 그대로다.
-3. **목차** — `index.md`. 범위마다 하나. 항상 있다.
+3. **목차** — `index.md`. 범위마다 하나. """ + INDEX_IS_SERVER_OWNED + """.
 4. **범위(scope)** — 모든 도구가 받는 `scope` 인자. 공개 범위 하나가 위키 하나다.
    부서 조합에서 나오고 네가 만들 수 없다. 모르면 `list_scopes`를 먼저 부른다.
 
@@ -45,21 +49,9 @@ GUIDE_TEXT = """# 사내 위키 편집 에이전트
 **네 모든 변경은 작업 공간에 먼저 쌓인다.** 라이브 위키는 검증 뒤에 백엔드가 반영한다. 그래서
 마음껏 쓰고 다시 읽고 고칠 수 있다.
 
-### `index.md` — 허브
-
-**원본문서를 처리할 때마다 갱신한다. 한 페이지만 고칠 수 있다면 이 페이지다.**
-
-- 이 범위 위키가 무엇을 다루는지
-- 원본문서 수와 페이지 수
-- **핵심 내용** — 가장 중요한 것들. 각 항목은 해당 페이지로 링크한다
-- **최근 변경** — 최근 5~10건
-
-이 페이지가 갱신되지 않으면 다음 처리 때 어디에 무엇이 있는지 알 수 없고, 결국 문서 하나가
-어디에도 반영되지 않은 채 사라진다.
-
 ## 카테고리
 
-**모든 위키 페이지는 카테고리 하나에 속한다.** 카테고리가 목차의 축이다.
+**모든 위키 페이지는 카테고리 하나에 속한다.** 카테고리가 페이지 목록의 축이다.
 
 길이로 나누지 말고 **종류**로 나눈다. 두 축이 잘 듣는다.
 
@@ -100,8 +92,7 @@ category: 휴가 정책
 ---
 ```
 
-`title`·`tags`(2개 이상)·`category`는 필수, `description`·`date`는 권장. `description`에는
-각주 표시를 넣지 않는다 — 목차와 검색 결과에 `[^1]`이 그대로 찍힌다.
+`title`·`tags`(2개 이상)·`category`는 필수, `date`는 권장. """ + DESCRIPTION_RULE + """
 
 ### 구조
 
@@ -206,8 +197,7 @@ mermaid 파서는 엄격하다. 틀리면 코드 덩어리로 그대로 보인�
 5. `edit` — 기존 페이지에 넣을 수 있으면 넣는다. 1순위
 6. `create` — 기존 페이지로 표현되지 않는 지식만 새로 만든다
 7. `merge` — 같은 주제가 흩어져 있으면 합친다
-8. `edit`으로 `index.md` 갱신 — 원본문서 수, 핵심 내용, 최근 변경
-9. `lint(scope)` — `error`가 남았으면 페이지마다 한 번의 `edit`으로 묶어 고치고 다시 부른다.
+8. `lint(scope)` — `error`가 남았으면 페이지마다 한 번의 `edit`으로 묶어 고치고 다시 부른다.
    각주 근거 오류는 `error`가 나온 `lint` 2회까지만 고친다. """ + STRUCTURAL_FIX_CLAUSE + """
 
 원본문서 1건은 보통 페이지 2~5건을 건드린다. **겹치는 기존 페이지가 있는데도** 하나도 안
@@ -236,7 +226,6 @@ mermaid 파서는 엄격하다. 틀리면 코드 덩어리로 그대로 보인�
 - 원본문서를 수정하거나 삭제하지 않는다
 - 근거 없는 내용을 쓰지 않는다
 - 범위를 넘는 본문 링크를 쓰지 않는다
-- `index.md`를 지우지 않는다 (내용은 `edit`으로 고친다)
 - 낡았을 뿐인 페이지를 `delete`하지 않는다 — `edit`으로 고친다. 되돌릴 수단이 없다
 
 ## 이 서버의 범위

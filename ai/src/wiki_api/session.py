@@ -54,6 +54,10 @@ _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
 # 이미 그렇게 저장돼 있어서다. dangling-link·citation 류는 여기 포함하지 않는다 —
 # 이번 요청이 목차를 고쳤다면 그 안의 깨진 링크·인용은 페이지와 같은 규칙을 받는다
 # (깨진 링크는 게이트가 먼저 고치고, 그래도 남으면 막는다).
+#
+# 2026-12-07 부터 목차는 서버가 만들고(`changes.py.build_index_entries`) 쓰기 도구가 목차
+# 편집을 거절한다 — 작업 층에 목차가 생기는 경로가 도구에는 없다. 이 예외와
+# `_repair_dangling_links` 의 목차 처리는 도구 밖에서 목차를 쓴 경우에만 닿고, 남겨도 해가 없다.
 _INDEX_FRONTMATTER_CODES = frozenset({
     "missing-frontmatter", "missing-title", "missing-tags",
     "missing-category", "footnote-in-frontmatter",

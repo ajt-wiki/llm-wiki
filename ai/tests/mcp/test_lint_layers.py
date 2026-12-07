@@ -23,7 +23,7 @@ import pytest
 
 from wiki_mcp.tools.lint import LintHandler
 from wiki_mcp.tools.references import sync_references
-from wiki_mcp.vaultfs import LocalVaultFS
+from wiki_mcp.vaultfs import INDEX_ADDRESS, LocalVaultFS
 from wiki_mcp.vaultfs.spring import SpringVaultFS
 
 from .hydration import open_with_pages
@@ -201,6 +201,17 @@ async def test_the_agent_sees_the_inbound_link_it_broke_by_removing_a_page(
     report = await _for_agent(fs, scope_row)
     assert "dangling-link" in report, report
     assert LINKS_TO_CLEAN_ADDRESS in report, report
+
+
+async def test_the_live_index_link_to_a_removed_page_is_not_reported(vault, scope_row):
+    """목차는 서버가 페이지 목록으로 다시 만든다 (`wiki_api/changes.py`). 라이브 목차가 지운
+    페이지를 가리켜도 에이전트가 고칠 일이 아니고 고칠 수도 없다 — `edit` 이 목차를
+    거절한다. 반영 게이트도 같은 `collect()` 를 읽으므로 여기서 빠지면 게이트도 막지 않는다."""
+    scope_id, fs = vault
+    await _write_page(fs, scope_id)
+    await fs.remove(scope_id, CLEAN_ADDRESS)
+    issues = await LintHandler(fs, scope_row).collect()
+    assert [i for i in issues if i.address == INDEX_ADDRESS] == []
 
 
 async def test_the_agent_does_not_see_links_that_were_already_broken(

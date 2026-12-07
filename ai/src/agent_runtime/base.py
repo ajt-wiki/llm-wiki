@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 
 from wiki_mcp.tools.lint import LINT_FIX_RULE
+from wiki_mcp.tools.write import DESCRIPTION_RULE
 
 
 @dataclass
@@ -199,7 +200,7 @@ def ingest_instruction(document_address: str, scope_key: str, *,
         f"그다음 범위 `{scope_key}`에서 원본문서 `{document_address}` 1건을 위키로 반영한다. "
         f"guide의 「원본문서 1건을 위키로 만들기」 순서를 그대로 따른다 — 문서를 읽고, "
         f"겹치는 페이지를 검색해 본문까지 읽고, 기존 페이지를 고치거나 새로 만들고, "
-        f"`index.md`를 갱신하고, 마지막에 `lint`를 부른다.\n\n"
+        f"마지막에 `lint`를 부른다. {DESCRIPTION_RULE}\n\n"
         f"{_catalog_block(catalog, source_names)}"
         f"{LINT_FIX_RULE}\n\n"
         f"마지막 답변으로 이 작업을 관리자에게 보고하는 문장을 쓴다. **읽는 사람은 개발자가 "
@@ -211,7 +212,7 @@ def ingest_instruction(document_address: str, scope_key: str, *,
         f"말로 시작하거나 끝맺지 않는다.\n\n"
         f"좋은 예: \"연차 신청 규정 문서를 반영해 '연차 휴가 산정' 페이지에 이월 규칙을 "
         f"추가하고, 같은 내용을 다루던 '휴가 정책 개요' 페이지도 최신 규정에 맞게 정리했습니다.\"\n"
-        f"나쁜 예: \"pages/a3f2.md edit, index.md 갱신, lint 0 errors.\"\n"
+        f"나쁜 예: \"pages/a3f2.md edit, lint 0 errors.\"\n"
         f"나쁜 예: \"작업을 완료했습니다.\"\n"
         f"나쁜 예: \"error 0건, lint 통과 확인 완료. 연차 신청 규정을 반영했습니다.\"\n"
         f"나쁜 예: \"오류 없이 통과했습니다. 연차 신청 규정을 반영했습니다.\""
@@ -254,8 +255,7 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
         f"고칠 곳은 다음과 같다:\n{listing}\n\n"
         f"{_catalog_block(catalog, source_names)}"
         f"다른 문서를 근거로 한 문단은 건드리지 않는다. 문단을 지우면 남은 각주 번호가 "
-        f"어긋나지 않게 정리한다. `index.md`에서 사라진 페이지 줄을 빼고, 마지막에 `lint`를 "
-        f"부른다.\n\n"
+        f"어긋나지 않게 정리한다. 마지막에 `lint`를 부른다.\n\n"
         f"{LINT_FIX_RULE}"
     )
 
@@ -283,7 +283,7 @@ def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
         f"{_catalog_block(catalog, source_names)}"
         f"페이지를 읽고 요청대로 고친다. **요청과 무관한 페이지는 변경하지 않는다.** "
         f"원본문서에서 근거를 찾을 수 없는 내용은 새로 쓰지 않는다 — 근거가 없으면 그렇다고 "
-        f"답한다. 각주를 유지하고, 본문이 바뀌면 `index.md`의 요약도 맞춘다.\n\n"
+        f"답한다. 각주를 유지한다. {DESCRIPTION_RULE}\n\n"
         f"마지막에 `lint`를 부른다. {LINT_FIX_RULE}\n\n"
         f"마지막 답변은 관리자에게 보내는 채팅 응답이다. **읽는 사람은 개발자가 아닌 비개발자 "
         f"관리자다** — 만든 파일 이름이나 시스템 용어(scope·frontmatter·lint 등)를 쓰지 않고, "

@@ -18,6 +18,10 @@ Spring replaces the implementation, not this interface.
 from abc import ABC, abstractmethod
 
 INDEX_ADDRESS = "index.md"
+# 목차는 서버가 페이지 제목과 frontmatter `description` 으로 만든다 (`wiki_api/changes.py`).
+# 에이전트가 고친 목차 본문은 Spring 에 가지 않는다 — 쓰기 도구가 이 문장으로 거절하고
+# guide 도 같은 문장을 싣는다 (점검 2026-12-07 항목 2).
+INDEX_IS_SERVER_OWNED = "목차는 서버가 만든다 — 고치지 않는다"
 PAGES_PREFIX = "pages/"
 SOURCES_PREFIX = "sources/"
 

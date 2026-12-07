@@ -109,11 +109,70 @@ async def test_write_reports_the_impact_surface(vault, scope_row):
     address = await fs.allocate_page(scope_id)
     await fs.write(scope_id, address, "## 산정\n\n입사일 기준으로 센다.",
                    title="연차", category="휴가", tags=["휴가"])
-    await handler.append("index.md", f"- [연차]({address})")
+    linking = await fs.allocate_page(scope_id)
+    await handler._save(linking, f"자세한 것은 [연차]({address})를 본다.", "생성",
+                        title="휴가 안내", category="휴가", tags=["휴가"])
 
     response = await handler.edit(address, "입사일 기준으로 센다.", "회계연도 기준으로 센다.")
     assert "이 페이지를 참조하는 페이지 1건" in response
-    assert "index.md" in response
+    assert linking in response
+
+
+# ----- 목차는 서버가 만든다 (점검 2026-12-07 항목 2) ----------------------------
+
+async def _index_untouched(fs, scope_id) -> bool:
+    return all(c["address"] != "index.md" for c in await fs.pending_changes(scope_id))
+
+
+async def test_edit_on_the_index_is_refused_and_writes_nothing(vault, scope_row):
+    """Spring 은 목차를 `indexEntries` 로만 받고, 그것을 서버가 페이지 제목과 설명으로
+    만든다. 에이전트가 고친 목차 본문은 어디에도 쓰이지 않는다 — 턴만 쓴다."""
+    from wiki_mcp.vaultfs import INDEX_IS_SERVER_OWNED
+
+    _, scope_id, fs = vault
+    handler = WriteHandler(fs, scope_row)
+    index = (await fs.get(scope_id, "index.md"))["content"]
+    first_line = index.splitlines()[0]
+
+    assert INDEX_IS_SERVER_OWNED in await handler.edit("index.md", first_line, "# 다른 목차")
+    assert INDEX_IS_SERVER_OWNED in await handler.append("index.md", "- [연차](pages/x.md)")
+    assert await _index_untouched(fs, scope_id)
+    assert (await fs.get(scope_id, "index.md"))["content"] == index
+
+
+async def test_the_impact_surface_does_not_list_the_index(vault, scope_row):
+    """「이 페이지를 참조하는 페이지 — 같이 손볼지 확인」에 목차가 나오면 에이전트가 목차를
+    고치러 갔다가 거절당한다. 목차는 서버가 다시 만든다."""
+    from wiki_mcp.tools.references import sync_references
+
+    _, scope_id, fs = vault
+    handler = WriteHandler(fs, scope_row)
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address, "## 산정\n\n입사일 기준으로 센다.",
+                   title="연차", category="휴가", tags=["휴가"])
+    index = (await fs.get(scope_id, "index.md"))["content"] + f"\n- [연차]({address})\n"
+    await fs.write(scope_id, "index.md", index)
+    await sync_references(fs, scope_id, "index.md", index)
+
+    response = await handler.edit(address, "입사일 기준으로 센다.", "회계연도 기준으로 센다.")
+    assert "참조하는 페이지" not in response
+    assert "index.md" not in response
+
+
+async def test_merge_never_touches_the_index(vault, scope_row):
+    """`merge` 도 목차를 남길 쪽이나 흡수할 쪽으로 받지 않는다. 흡수 쪽은 예전에 남길
+    페이지를 먼저 쓰고 나서 목차 제거에서 실패해 반쯤 된 병합을 남겼다."""
+    from wiki_mcp.vaultfs import INDEX_IS_SERVER_OWNED
+
+    _, scope_id, fs = vault
+    handler = WriteHandler(fs, scope_row)
+    keep = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, keep, "본문", title="A", category="휴가", tags=["휴가"])
+
+    assert INDEX_IS_SERVER_OWNED in await handler.merge("index.md", [keep], "본문")
+    assert INDEX_IS_SERVER_OWNED in await handler.merge(keep, ["index.md"], "합친 본문")
+    assert await _index_untouched(fs, scope_id)
+    assert (await fs.get(scope_id, keep))["content"] == "본문"
 
 
 async def test_merge_folds_pages_and_records_why(vault, scope_row):
