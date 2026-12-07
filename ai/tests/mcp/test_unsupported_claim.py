@@ -88,3 +88,24 @@ async def test_read_finds_a_source_by_a_file_name_path(vault):
     for guessed in ("sources/08-infosec-policy.md", "08-infosec-policy.md"):
         text = await handler.read(guessed, "", None)
         assert "08-infosec-policy.md" in text and "사내 무선망" in text, (guessed, text[:200])
+
+
+@pytest.mark.parametrize("claim,source", [
+    ("2024.4.1부터 시행한다", "2024년 4월 1일부터 시행한다"),       # 점 표기 날짜
+    ("2024-04-01부터", "2024년 4월 1일부터"),                       # 앞자리 0
+    ("09:00 에 출근한다", "오전 9시 출근"),                          # 24시간 표기의 분 00
+    ("식비는 5천원이다", "식비는 5,000원이다"),                      # 한국어 단위
+    ("숙박비는 11만 원이다", "숙박비는 110,000원이다"),
+    ("Wi-Fi 는 등록 기기만", "Wi-Fi 접속은 등록 기기만"),
+], ids=["dotted-date", "leading-zero", "hh-mm", "cheon", "man", "hyphen"])
+def test_number_formats_that_mean_the_same_are_not_flagged(claim, source):
+    """검토 지적(abdd880): 같은 값을 다르게 쓴 것은 원본에 있는 것이다."""
+    assert unsupported_terms(claim, source) == set()
+
+
+async def test_a_missing_page_name_is_not_answered_with_a_source(vault):
+    """검토 지적: 파일 이름 대체 찾기는 `sources/` 경로에만 한다 — 없는 페이지를 물었는데 원본을
+    돌려주면 에이전트가 페이지로 착각한다."""
+    scope_id, fs = vault
+    text = await ReadHandler(fs, _row(scope_id)).read("pages/10", "", None)
+    assert "찾을 수 없다" in text

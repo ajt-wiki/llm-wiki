@@ -237,7 +237,10 @@ def _fold_quote_marks(text: str) -> str:
 # 어디에도 없는 숫자가 있을 때만 잡는다. 숫자로 한정한 이유: 개정·후속 문서가 바꾸는 것은 대개
 # 일수·금액·날짜이고, 표현 비교는 정당한 바꿔쓰기를 오탐해 에이전트가 같은 문장을 되풀이해
 # 고치게 만든다(`citation-quote-not-found` 를 「참고」로 내린 이유와 같다).
-_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(\s*[천만억])?")
+# `2024.4.1`·`2024-04-01`·`2024/4/1` 은 날짜다 — 소수 `2024.4` 로 읽지 않게 세 수로 나눈다.
+_DOTTED_DATE_RE = re.compile(r"(\d{2,4})[.\-/](\d{1,2})[.\-/](\d{1,2})")
+_KOREAN_UNITS = {"천": 1_000, "만": 10_000, "억": 100_000_000}
 _LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 # 문장 끝(마침표·물음표·느낌표 뒤 공백)과 표 칸 경계에서 주장을 자른다.
 _CLAIM_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\|")
@@ -245,10 +248,27 @@ _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 
 
 def claim_numbers(text: str) -> set[str]:
-    """문장 속 숫자들. 천 단위 쉼표는 떼고(`110,000` → `110000`), 줄 앞 목록 번호와 링크
-    주소(`[글자](pages/4e7b….md)` 의 괄호 안)는 뺀다 — 둘 다 주장이 아니다."""
+    """문장 속 숫자들을 표기와 상관없이 같은 값으로 맞춘 것.
+
+    천 단위 쉼표는 떼고(`110,000` → `110000`), 한국어 단위는 곱하고(`11만` → `110000`, `5천` → `5000`),
+    앞자리 0 은 떼고(`04` → `4`, `09:00` → `9`), 점·하이픈 날짜는 세 수로 나눈다(`2024.4.1` → 2024·4·1).
+    0 은 세지 않는다(`09:00` 의 `00`). 줄 앞 목록 번호와 링크 주소(`[글자](pages/4e7b….md)` 의 괄호 안)는
+    주장이 아니므로 뺀다. 검토 지적(abdd880): 같은 값을 다르게 쓴 것이 「원본에 없는 숫자」로 잡혔다.
+    """
     text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", text))
-    return {m.group().replace(",", "") for m in _NUMBER_RE.finditer(text)}
+    text = _DOTTED_DATE_RE.sub(r"\1 \2 \3", text)
+    numbers: set[str] = set()
+    for match in _NUMBER_RE.finditer(text):
+        unit = (match.group(1) or "").strip()
+        digits = match.group(0)[:len(match.group(0)) - len(match.group(1) or "")].replace(",", "")
+        if unit:
+            value = float(digits) * _KOREAN_UNITS[unit]
+            digits = str(int(value)) if value.is_integer() else str(value)
+        elif "." not in digits:
+            digits = digits.lstrip("0") or "0"
+        if digits != "0":
+            numbers.add(digits)
+    return numbers
 
 
 # 원본 어디에도 없는 낱말로 된 주장 (`unsupported-claim`). 2026-12-07 최종 측정: 관리자가 「USB 저장장치는

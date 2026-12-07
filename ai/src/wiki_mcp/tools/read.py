@@ -54,19 +54,24 @@ class ReadHandler:
     async def read(self, path: str, pages: str, sections: list[str] | None) -> str:
         if "*" in path or "?" in path:
             return await self._batch(path)
-        return await self._single(normalize_address(path), pages, sections)
+        # 원본을 파일 이름으로 짐작한 경로(`sources/{이름}` 또는 이름만)일 때만 이름으로 다시 찾는다.
+        # 없는 `pages/…` 에 원본을 돌려주면 에이전트가 페이지로 착각한다(검토 지적).
+        raw = path.strip()
+        source_name = (raw.rsplit("/", 1)[-1]
+                       if raw.startswith("sources/") or "/" not in raw else None)
+        return await self._single(normalize_address(path), pages, sections, source_name)
 
-    async def _single(self, address: str, pages: str, sections: list[str] | None) -> str:
+    async def _single(self, address: str, pages: str, sections: list[str] | None,
+                      source_name: str | None = None) -> str:
         doc = await self.fs.get(self.scope_id, address)
         if not doc:
             # A citation names a filename, so a lookup by name has to work too.
             doc = await self.fs.find_source(self.scope_id, address)
-        if not doc and "/" in address:
+        if not doc and source_name:
             # 에이전트가 원본 주소를 `sources/{파일 이름}` 으로 짐작한다 — 실제 주소는
-            # `sources/{문서 ID}/parsed/content.md` 다. 파일 이름만 주면 `normalize_address` 가
-            # `pages/` 를 붙인다. 어느 쪽이든 경로의 파일 이름으로 원본을 다시 찾는다
+            # `sources/{문서 ID}/parsed/content.md` 다. 짐작한 경로의 파일 이름으로 다시 찾는다
             # (2026-12-07 최종 측정: 수정 작업마다 이 실패 뒤 목록을 보느라 1~2턴을 썼다).
-            doc = await self.fs.find_source(self.scope_id, address.rsplit("/", 1)[-1])
+            doc = await self.fs.find_source(self.scope_id, source_name)
         if not doc:
             return f"`{address}`를 {self.scope_key} 범위에서 찾을 수 없다."
 
