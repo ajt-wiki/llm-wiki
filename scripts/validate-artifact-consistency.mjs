@@ -44,7 +44,10 @@ const findRequest = (requests, method, suffix) =>
       item.method === method && item.path.split("?")[0].endsWith(suffix),
   );
 
-expect(requirements.includes("MySQL 8.4 LTS"), "요구사항에 MySQL 8.4 LTS가 없음");
+expect(
+  requirements.includes("PostgreSQL 17") && requirements.includes("pg_bigm"),
+  "요구사항 DR-022에 PostgreSQL 17·pg_bigm이 없음",
+);
 expect(requirements.includes("총 파일 크기는 최대 100MB"), "요구사항에 요청당 총 100MB 제한이 없음");
 expect(requirements.includes("`MIXED`"), "요구사항에 MIXED 질문 유형이 없음");
 expect(requirements.includes("답변 자료 자율 조회"), "요구사항에 답변 자료 자율 조회가 없음");
@@ -99,15 +102,15 @@ expect(
   "현재 요구사항 표에 중복 ID가 있음",
 );
 
+// PostgreSQL(DR-022). DB 는 컨테이너가 만들고(POSTGRES_DB) erd.sql 은 initdb 가 그 DB 안에서
+// 실행하므로 CREATE DATABASE·USE 가 없다. 한국어 검색 색인이 pg_bigm 을 쓰므로 확장 생성이 있어야 한다.
 expect(
-  /CREATE\s+DATABASE\s+IF\s+NOT\s+EXISTS\s+`ajt`\s+CHARACTER\s+SET\s+utf8mb4\s+COLLATE\s+utf8mb4_0900_ai_ci\s*;/i.test(
-    executableSql,
-  ),
-  "SQL에 MySQL 8.4용 ajt 데이터베이스 생성 구문이 없음",
+  /^CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pg_bigm\s*;/im.test(executableSql),
+  "SQL에 pg_bigm 확장 생성 구문이 없음",
 );
 expect(
-  /\bUSE\s+`ajt`\s*;/i.test(executableSql),
-  "SQL에 USE ajt 구문이 없음",
+  !/\b(?:CREATE\s+DATABASE|USE\s+\w+\s*;|ENGINE\s*=)/i.test(executableSql),
+  "SQL에 MySQL 전용 구문(CREATE DATABASE·USE·ENGINE)이 남아 있음",
 );
 expect(
   !/\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|INSERT\s+INTO)\b/i.test(
@@ -119,24 +122,27 @@ expect(
   !/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS/i.test(executableSql),
   "SQL 테이블 생성이 기존 테이블을 무시하도록 작성됨",
 );
-expect(sql.includes("DATETIME(6)"), "SQL 시간이 DATETIME(6)이 아님");
-expect(!sql.includes("\t`status`\tENUM"), "SQL 상태 컬럼에 ENUM이 남아 있음");
-expect(sql.includes("`password_hash`"), "SQL에 password_hash가 없음");
-expect(sql.includes("`signup_status` VARCHAR(30) NOT NULL"), "SQL에 signup_status가 없음");
-expect(sql.includes("`assignee_id` BIGINT UNSIGNED NOT NULL"), "SQL에 inquiry.assignee_id가 없음");
 expect(
-  sql.includes("`conversation_key` VARCHAR(100) NOT NULL"),
+  executableSql.includes("TIMESTAMP(6)") && !executableSql.includes("DATETIME"),
+  "SQL 시간이 TIMESTAMP(6)이 아님",
+);
+expect(!/\bENUM\s*\(/i.test(executableSql), "SQL 상태 컬럼에 ENUM이 남아 있음");
+expect(/^\s+password_hash\s/m.test(sql), "SQL에 password_hash가 없음");
+expect(sql.includes("signup_status VARCHAR(30) NOT NULL"), "SQL에 signup_status가 없음");
+expect(sql.includes("assignee_id BIGINT NOT NULL"), "SQL에 inquiry.assignee_id가 없음");
+expect(
+  sql.includes("conversation_key VARCHAR(100) NOT NULL"),
   "SQL에 ai_question.conversation_key가 없음",
 );
 expect(
   sql.includes(
-    "KEY `idx_ai_question_member_conversation_created` (`member_id`, `conversation_key`, `created_at`)",
+    "CREATE INDEX idx_ai_question_member_conversation_created ON ai_question (member_id, conversation_key, created_at)",
   ),
   "SQL에 멀티턴 질문 조회 인덱스가 없음",
 );
-expect(!sql.includes("`target_department_id`"), "SQL에 이전 target_department_id가 남아 있음");
+expect(!/\btarget_department_id\b/.test(sql), "SQL에 이전 target_department_id가 남아 있음");
 expect(
-  /`question_type`\s+VARCHAR\(30\)\s+NULL/.test(sql),
+  /\bquestion_type\s+VARCHAR\(30\)\s+NULL/.test(sql),
   "SQL question_type이 nullable VARCHAR(30)이 아님",
 );
 
@@ -169,17 +175,23 @@ for (const entity of erd.entityData) {
   }
 }
 
+// ERD 스냅샷(`docs/db/erd-snapshot.json`)은 ERD 도구에서 MySQL 표기로 내보낸 그대로다 — 팀 합의 없이
+// 고치지 않는다. 비교할 때 PostgreSQL 타입을 스냅샷 표기로 옮긴다(DR-022 의 대응).
+const PG_TO_SNAPSHOT_TYPE = {
+  BIGINT: "BIGINT UNSIGNED",
+  "TIMESTAMP(6)": "DATETIME(6)",
+  JSONB: "JSON",
+};
 const sqlTables = new Map();
-for (const match of sql.matchAll(
-  /CREATE TABLE `([^`]+)` \(([\s\S]*?)\n\) ENGINE=InnoDB[^;]*;/g,
-)) {
+const createTableRe = /^CREATE TABLE (\w+) \(([\s\S]*?)\n\);/gm;
+for (const match of sql.matchAll(createTableRe)) {
   const [, tableName, body] = match;
   const columns = new Map();
   for (const line of body.split("\n")) {
     const column = line.match(
-      /^\s+`([^`]+)`\s+(BIGINT UNSIGNED|DATETIME\(6\)|VARCHAR\(\d+\)|JSON|TEXT|BOOLEAN)(?=\s)/,
+      /^\s+(\w+)\s+(BIGINT|TIMESTAMP\(6\)|VARCHAR\(\d+\)|JSONB|TEXT|BOOLEAN)(?=[\s,])/,
     );
-    if (column) columns.set(column[1], column[2]);
+    if (column) columns.set(column[1], PG_TO_SNAPSHOT_TYPE[column[2]] ?? column[2]);
   }
   sqlTables.set(tableName, columns);
 }
@@ -202,7 +214,7 @@ expect(
 // 감춰서 상태·범위·FK 를 한참 뒤졌다. 그 왕복을 여기서 끊는다.
 const checkConstraintValues = (constraintName) => {
   const match = sql.match(
-    new RegExp(`CONSTRAINT \`${constraintName}\`[\\s\\S]*?CHECK \\(\`[^\`]+\` IN \\(([\\s\\S]*?)\\)\\)`),
+    new RegExp(`CONSTRAINT ${constraintName}\\s+CHECK \\(\\w+ IN \\(([\\s\\S]*?)\\)\\)`),
   );
   if (!match) return null;
   return [...match[1].matchAll(/'([^']+)'/g)].map(([, value]) => value).sort();
@@ -248,7 +260,7 @@ for (const [tableName, columns] of sqlTables) {
 }
 
 for (const match of sql.matchAll(
-  /REFERENCES `([^`]+)` \(`([^`]+)`\)/g,
+  /REFERENCES (\w+) \((\w+)\)/g,
 )) {
   const [, targetTable, targetColumn] = match;
   expect(
@@ -257,7 +269,7 @@ for (const match of sql.matchAll(
   );
 }
 
-const constraintNames = [...sql.matchAll(/CONSTRAINT `([^`]+)`/g)].map(
+const constraintNames = [...executableSql.matchAll(/CONSTRAINT (\w+)/g)].map(
   ([, name]) => name,
 );
 expect(
@@ -265,13 +277,12 @@ expect(
   "SQL 제약조건 이름이 중복됨",
 );
 expect(
-  constraintNames.every((name) => name.length <= 64),
-  "SQL 제약조건 이름이 MySQL 64자 제한을 초과함",
+  constraintNames.every((name) => Buffer.byteLength(name) <= 63),
+  "SQL 제약조건 이름이 PostgreSQL 63바이트 제한을 초과함",
 );
 expect(
-  (sql.match(/CREATE TABLE /g) ?? []).length ===
-    (sql.match(/\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;/g) ?? [])
-      .length,
+  (executableSql.match(/^CREATE TABLE /gm) ?? []).length ===
+    (executableSql.match(createTableRe) ?? []).length,
   "SQL CREATE TABLE 문장의 종료 구문이 맞지 않음",
 );
 
