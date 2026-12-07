@@ -247,3 +247,36 @@ async def test_no_rerun_when_too_little_time_is_left(monkeypatch):
 
     assert len(asked) == 1
     assert isinstance(result, InternalError) and result.code == NO_SOURCE_CODE
+
+
+# ----- 목차가 주 경로, 검색은 보조 (2026-12-08) ------------------------------------
+#
+# 7월에는 목차 링크가 무작위 파일 이름(`pages/eddb3cec8f14.md`)이라 지침이 「목차 링크는 wikiId 가
+# 아니다 — 검색으로 wikiId 를 찾아라」고 했다. 지금은 Spring 이 목차를 wikiId 로 렌더한다
+# (`pages/7.md`, InternalWikiQueryServiceTest.indexLinkNumberIsTheWikiId…). 지침이 옛 사실 그대로라
+# 챗봇이 목차 → 검색 → (가끔) 본문을 돌았고, 검색 발췌만 보고 답해 위키 출처가 빠졌다(혼합 질문
+# 8회 중 6회).
+
+
+def test_the_guide_sends_the_model_from_the_index_straight_to_read_wiki():
+    from wiki_api.answer_guide import INDEX_LINK_RULE
+
+    text = chat_guide([], [{"scopeKey": "ALL",
+                            "indexMarkdown": "- [휴가 제도](pages/7.md) — 연차 기준"}],
+                      today=date(2026, 12, 8))
+
+    assert INDEX_LINK_RULE in text
+    assert "wikiId 가 아니다" not in text
+    assert "발췌만 보고 답하지 않는다" in text
+
+
+def test_tool_descriptions_use_the_same_sentences_as_the_guide():
+    """지침과 도구 설명이 따로 쓰이면 한쪽만 고쳐진다 — 「목차에서 못 찾을 때 검색」(도구)과 「어떤
+    질문이든 먼저 검색」(지침)이 실제로 어긋나 있었다."""
+    from wiki_api.answer_guide import GUIDE, INDEX_LINK_RULE, SEARCH_WHEN_RULE
+    from wiki_api.answer_tools import ReadLedger, build_wiki_tools
+
+    tools = {t.name: t.description for t in build_wiki_tools(object(), ReadLedger())}
+
+    assert SEARCH_WHEN_RULE in tools["search_wiki"] and SEARCH_WHEN_RULE in GUIDE
+    assert INDEX_LINK_RULE in tools["read_wiki"] and INDEX_LINK_RULE in GUIDE

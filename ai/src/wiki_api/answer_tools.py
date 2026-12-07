@@ -16,6 +16,8 @@ import httpx
 
 from agent_runtime.tools import AgentTool
 
+from .answer_guide import INDEX_LINK_RULE, SEARCH_WHEN_RULE
+
 # 조회 실패는 **모델에게 문장으로** 돌려준다 — 그래야 다른 범위를 볼 수 있다. 그런데 그러면
 # 사람 쪽에는 아무 기록이 남지 않아, 실연동에서 「턴 상한에 걸렸다」만 보이고 왜인지 알 수
 # 없었다 (2026-07-31). 실패는 여기서 로그로도 남긴다. **허가값은 절대 찍지 않는다.**
@@ -24,6 +26,7 @@ logger = logging.getLogger("llmwiki.chat")
 # 위키 검색 상한. 에이전트가 실제로 보는 것은 이 행들이므로 문맥이 여기서 부푼다.
 MAX_WIKI_SEARCH_ROWS = 20
 QUERY_TIMEOUT_SECONDS = 15
+
 
 
 class QueryFailed(RuntimeError):
@@ -134,8 +137,8 @@ def build_wiki_tools(client: ChatQueryClient, ledger: ReadLedger) -> list[AgentT
             # 실측에서 모델이 목차 링크의 파일 이름(`pages/eddb3cec8f14.md`)을 wikiId 로
             # 넣었다 (2026-07-31). 그때 「조회 실패」만 돌려주면 같은 값으로 다시 부르며
             # 턴을 태운다 — 무엇을 넣어야 하는지 문장으로 알려 준다.
-            return (f"읽지 못했습니다: {failed}. wikiId 가 목차 링크의 파일 이름일 수 "
-                    f"있습니다 — search_wiki 로 wikiId 를 확인해 다시 부르십시오.")
+            return (f"읽지 못했습니다: {failed}. {INDEX_LINK_RULE} — 그 범위 목차에 있는 "
+                    f"번호인지 확인하고, 모르면 search_wiki 로 wikiId 를 찾아 다시 부르십시오.")
         title = str(body.get("title") or wikiId)
         ledger.note_wiki(wikiId, title)
         return f"# {title}\n\n{body.get('contentMarkdown') or ''}"
@@ -152,9 +155,8 @@ def build_wiki_tools(client: ChatQueryClient, ledger: ReadLedger) -> list[AgentT
     return [
         AgentTool(
             name="search_wiki",
-            description="위키 본문을 검색한다. 목차에서 찾지 못했을 때 쓴다. "
-                        "결과는 제목과 일부 문장뿐이므로 답하기 전에 read_wiki 로 본문을 "
-                        "읽어야 한다.",
+            description=f"{SEARCH_WHEN_RULE} 본문 낱말로 위키를 찾는다. 결과는 제목과 일부 "
+                        "문장뿐이다 — 답하기 전에 찾은 wikiId 로 read_wiki 를 불러 본문을 연다.",
             input_schema={"type": "object",
                           "properties": {"scopeKey": scope_schema,
                                          "query": {"type": "string",
@@ -164,7 +166,8 @@ def build_wiki_tools(client: ChatQueryClient, ledger: ReadLedger) -> list[AgentT
         ),
         AgentTool(
             name="read_wiki",
-            description="위키 한 장의 본문을 읽는다. 답변의 근거가 되는 유일한 방법이다.",
+            description=(f"위키 한 장의 본문을 읽는다. {INDEX_LINK_RULE} — 목차에서 고른 페이지는 "
+                         "그 번호로 바로 연다. 답변의 근거가 되는 유일한 방법이다."),
             input_schema={"type": "object",
                           "properties": {"scopeKey": scope_schema,
                                          "wikiId": {"type": "string"}},
