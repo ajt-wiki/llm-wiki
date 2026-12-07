@@ -6,12 +6,22 @@ been verified with it** — the tool names, the `scope` argument and the
 `pages/{pageKey}.md` addressing are all ours, so the first run against it is a
 smoke test, not a measurement.
 
-The load-bearing detail is `EXCLUDED_BUILTIN_TOOLS`. DeepAgents ships its own
-filesystem and shell tools; left enabled, the agent writes pages with `write_file`
-and bypasses the MCP server entirely — and with it the permission boundary, the
-reference graph, and the chunk index. The MCP tools have to be the only way to
-touch anything, and `verify_tool_surface` checks that at startup rather than
-trusting the profile to have been applied.
+실행 경로는 셋이고 만드는 방법이 둘이다 (점검 2026-12-07 항목 5·7).
+
+  * `arun`(편집 에이전트)·`arun_with_tools`(챗봇) — deepagents 가 아니라 langchain
+    `create_agent` 로 직접 만든다. 도구는 프로세스 안의 `wiki_agent_tools`·호출자가 준 목록뿐이고
+    미들웨어(호출 상한·호출 마감·Anthropic 프롬프트 캐싱, 편집 에이전트는 요약·재시도까지)를
+    명시적으로 붙인다 — 구성이 프로세스 이력(어떤 하네스 프로필이 먼저 등록됐나)에 기대지
+    않는다
+  * `run`(sync, MCP 서버를 하위 프로세스로 띄우는 경로) — 여기만 `create_deep_agent` 이고,
+    하네스 프로필과 `EXCLUDED_BUILTIN_TOOLS` 는 이 경로에만 적용된다. DeepAgents 는 자체
+    파일·셸 도구를 싣는다; 켜 두면 에이전트가 `write_file` 로 페이지를 써 MCP 서버를 —
+    그리고 권한 경계·참조 그래프·청크 색인을 — 통째로 우회한다. `verify_mcp_tools` 는 MCP
+    도구가 다 왔는지만 볼 수 있고 내장 도구가 빠졌는지는 확인하지 못한다
+
+deepagents 가 붙이던 Bedrock 프롬프트 캐싱 미들웨어는 `create_agent` 경로에 넣지 않았다 —
+`langchain_aws` 의존성이 없다. Anthropic 캐싱은 `unsupported_model_behavior="ignore"` 라
+다른 제공자 모델에서는 아무 일도 하지 않는다.
 
 This is the runtime that ships. The CLI runtime exists because there is no API
 budget yet, but `claude -p` as a subprocess is not a deployment: API convention
