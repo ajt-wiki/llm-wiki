@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import re
 
-from wiki_mcp.tools.write import (default_description, extract_frontmatter_field,
-                                  parse_frontmatter)
+from wiki_mcp.tools.write import (SUMMARY_MAX_CHARS, default_description,
+                                  extract_frontmatter_field, one_line, parse_frontmatter)
 from wiki_mcp.vaultfs import INDEX_ADDRESS
 
 from .schemas import (CategoryChange, Evidence, IndexEntry, RelationChange,
                       TransformResponse, WikiChange)
+
+# Spring `Wiki.TITLE_MAX_LENGTH`. 넘으면 `requireTitle` 이 예외를 던져 반영 전체가 되돌아간다.
+_TITLE_MAX_CHARS = 200
 
 # 기존 목차의 항목 줄. Spring 이 렌더링한 꼴(`WikiIndex.java`: `- [제목](pages/{id}.md) — 요약`)
 # 이고, 하이드레이션이 링크를 페이지 주소로 바꿔 둔다 (`spring.py.rewrite_index_links`).
@@ -68,9 +71,19 @@ class TempRefs:
         return self._existing.get(page_key) or self._new.get(page_key)
 
 
-def _first_present(*values: str | None) -> str | None:
-    """앞에서부터 공백이 아닌 첫 값. Spring 은 공백뿐인 값도 비었다고 본다 (`isBlank`)."""
-    return next((value.strip() for value in values if value and value.strip()), None)
+def _first_present(*values: str | None, limit: int) -> str | None:
+    """앞에서부터 한 줄로 접어(`one_line`) 비지 않는 첫 값. 모두 비면 `None`.
+
+    Spring 은 공백뿐인 값도 비었다고 보고(`isBlank`), 요약이 500자를 넘거나 제목이 200자를
+    넘으면 예외로 반영 전체를 되돌린다(`Wiki.changeSummary`·`requireTitle`). 줄바꿈은 렌더링된
+    목차 줄을 깨 다음 실행의 `WikiIndex.parse` 가 그 항목을 못 읽는다. YAML `|` 블록
+    description 이 실제로 줄바꿈을 싣는다.
+    """
+    for value in values:
+        normalized = one_line(value or "", limit)
+        if normalized:
+            return normalized
+    return None
 
 
 def _previous_index(index_markdown: str) -> dict[str, tuple[str, str | None]]:
@@ -122,11 +135,12 @@ async def build_index_entries(fs, scope_id: str, refs: TempRefs,
         meta = parse_frontmatter(content)
         old_title, old_summary = previous.get(address, (None, None))
         title = _first_present(doc.get("title"), extract_frontmatter_field(meta, "title"),
-                               old_title, key)
+                               old_title, key, limit=_TITLE_MAX_CHARS)
         inherited = (None, None) if address in changed else (old_summary,
                                                              catalog_summary.get(address))
         summary = _first_present(extract_frontmatter_field(meta, "description"), *inherited,
-                                 default_description(content, title), title)
+                                 default_description(content, title), title,
+                                 limit=SUMMARY_MAX_CHARS)
         if address in rank:
             sort_key = (0, rank[address], "", "")
         else:

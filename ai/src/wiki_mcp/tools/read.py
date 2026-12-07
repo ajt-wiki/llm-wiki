@@ -147,7 +147,6 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             "주소 하나 또는 glob:\n"
             '- `path="sources/101/parsed/content.md"` — 원본문서 (문서명으로도 찾는다)\n'
             '- `path="pages/a3f2c1d4.md"` — 위키 페이지\n'
-            '- `path="index.md"` — 목차\n'
             '- `path="pages/*"` — 위키 페이지 전부\n\n'
             "**glob 읽기를 아끼지 말 것.** 위키 전체를 한 번에 보는 게 목록만 여러 번 보는 것보다 낫다 "
             f"({MAX_BATCH_CHARS:,}자 예산 안에서 자동으로 자른다).\n\n"

@@ -10,7 +10,7 @@
 
 import pytest
 
-from wiki_api.changes import TempRefs, build_response
+from wiki_api.changes import TempRefs, _first_present, build_response
 
 PAGE = """\
 ---
@@ -90,6 +90,39 @@ async def test_every_index_entry_of_a_first_upload_has_a_title_and_a_summary(vau
         (temp_ids["다 보상"], 3, "다 보상", "다 보상 관련 내용."),
     ]
     assert all(e.title.strip() and e.summary.strip() for e in response.indexEntries)
+
+
+async def test_a_long_multi_line_description_becomes_one_short_line(vault, scope_row):
+    """Spring `Wiki.changeSummary` 는 500자를 넘으면 예외를 던져 반영 전체를 되돌리고, 줄바꿈은
+    렌더링된 목차 줄을 깨 다음 실행의 `WikiIndex.parse` 가 그 항목을 못 읽는다. 각주 표시는
+    목차에 `[^1]` 로 그대로 찍힌다. 서버가 한 줄·180자로 접고 각주 표시를 뗀다."""
+    _, scope_id, fs = vault
+    long_line = "연차는 입사일을 기준으로 산정한다[^1]. " * 25
+    content = ("---\ntitle: \"가 회의[^2]\"\ndescription: |\n"
+               f"  {long_line}\n  둘째 줄[^3]\n\n  셋째 줄\n"
+               "tags: [회의, 운영]\ncategory: 근무 정책\n---\n\n본문.\n")
+    assert len(parse_description(content)) > 600
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address, content, category="근무 정책", tags=["회의", "운영"])
+
+    entry = (await build_response(fs, scope_id, summary="x")).indexEntries[0]
+
+    assert "\n" not in entry.summary and "[^" not in entry.summary
+    assert 0 < len(entry.summary) <= 180
+    assert entry.summary.startswith("연차는 입사일을 기준으로 산정한다. 연차는")
+    assert entry.title == "가 회의"
+
+
+def parse_description(content: str) -> str:
+    from wiki_mcp.tools.write import parse_frontmatter
+
+    return parse_frontmatter(content)["description"]
+
+
+def test_first_present_skips_blank_candidates_and_normalizes_the_winner():
+    assert _first_present(None, "", "   ", "\n\t ", "[^1]", limit=180) is None
+    assert _first_present(None, "  \n", "  첫째\n  줄[^1]  ", "둘째", limit=180) == "첫째 줄"
+    assert _first_present("가" * 300, limit=200) == "가" * 200
 
 
 async def test_existing_index_order_is_kept_and_new_pages_follow(vault, scope_row):

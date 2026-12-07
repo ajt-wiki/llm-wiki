@@ -35,14 +35,19 @@ from .references import sync_references
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.+?\n)---[ \t]*\n", re.DOTALL)
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:", re.MULTILINE)
 _CONTEXT_LINES = 5
+# 각주 표시(`[^1]`). 목차·검색 결과처럼 frontmatter 가 한 줄로 찍히는 곳에서는 글자 그대로 보인다.
+_FOOTNOTE_MARK_RE = re.compile(r"\[\^[^\]]+\]")
+# 요약 한 줄의 상한. Spring `wiki.summary` 상한(500자)보다 넉넉히 짧다.
+SUMMARY_MAX_CHARS = 180
 
 # 목차 요약 규칙 — guide 와 페이지를 쓰는 지시문(`agent_runtime/base.py`)이 **같은 문장**을
 # 쓴다. 목차는 서버가 페이지 제목과 이 값으로 만든다 (`wiki_api/changes.py`); 없으면 본문
-# 첫 줄로 대신하지만(`default_description`) 그 줄은 대개 요약이 아니다.
+# 첫 줄로 대신하지만(`default_description`) 그 줄은 대개 요약이 아니다. 목차에 실을 때 서버가
+# 각주 표시를 떼고 한 줄로 접지만, 각주 문장은 남긴다 — `lint` 의 `footnote-in-frontmatter`
+# 가 여전히 error 이고(검색 결과·frontmatter 원문에는 표시가 그대로 남는다) 반영 게이트가 막는다.
 DESCRIPTION_RULE = (
     "페이지 frontmatter에 `description`을 꼭 쓴다 — 서버가 목차를 페이지 제목과 이 한 줄 "
-    "요약으로 만든다. `description`에는 각주 표시를 넣지 않는다 — 목차와 검색 결과에 `[^1]`이 "
-    "그대로 찍힌다."
+    "요약으로 만든다. 각주 표시는 넣지 않는다 — `lint`가 `footnote-in-frontmatter` 오류로 막는다."
 )
 
 
@@ -209,6 +214,11 @@ def build_frontmatter(content: str, title: str, category: str, tags: list[str],
     return f"---\n{frontmatter}\n---\n\n{content.lstrip(chr(10))}"
 
 
+def one_line(text: str, limit: int) -> str:
+    """각주 표시를 떼고 공백·줄바꿈을 한 칸으로 접어 `limit` 자로 자른다."""
+    return " ".join(_FOOTNOTE_MARK_RE.sub("", text).split())[:limit].strip()
+
+
 def default_description(content: str, title: str) -> str:
     # frontmatter 를 먼저 뗀다 — 목차 요약(`wiki_api/changes.py`)은 frontmatter 가 있는 본문으로
     # 부른다. 안 떼면 `---` 줄이 요약이 된다.
@@ -221,7 +231,7 @@ def default_description(content: str, title: str) -> str:
         if line:
             # Strip footnote markers: frontmatter is metadata, and a marker there
             # renders as a literal `[^1]` in search results and the index.
-            return re.sub(r"\[\^[^\]]+\]", "", line)[:180].strip()
+            return one_line(line, SUMMARY_MAX_CHARS)
     return f"{title} 관련 내용."
 
 
@@ -239,7 +249,7 @@ class WriteHandler:
         meta = parse_frontmatter(content)
         category = extract_frontmatter_field(meta, "category") or category.strip()
         if not category:
-            return "오류: category는 필수다. Wiki 카테고리 없이는 목차에 나오지 않는다."
+            return "오류: category는 필수다. 모든 Wiki 페이지는 카테고리 하나에 속한다."
 
         effective_tags = extract_frontmatter_tags(meta) or tags or []
         if not effective_tags:

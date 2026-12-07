@@ -230,7 +230,7 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             '- `search(mode="references", path="pages/a3f2c1d4.md")` — 각주별 인용과 역참조\n'
             '- `search(mode="references", query="uncited")` — 어느 위키에도 반영 안 된 원본문서\n'
             '- `search(mode="references", query="stale")` — 오래됐을 수 있는 페이지\n\n'
-            "`path`로 좁힌다: `pages/*`, `index.md`.\n\n"
+            "`path`로 좁힌다: `pages/*`.\n\n"
             "**새 원본문서를 반영하기 전에 이 도구로 겹치는 페이지를 먼저 찾는다.** "
             "목록만 보고 판단하지 말고 후보는 `read`로 본문을 읽는다."
         ),

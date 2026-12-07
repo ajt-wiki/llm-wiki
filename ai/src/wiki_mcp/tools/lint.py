@@ -9,8 +9,8 @@ undefined, unused, not-at-tail), citation resolution, dangling links, orphan
 pages, uncited sources, stale pages.
 
 Added here, each from a measured failure:
-  * `missing-category` — `wiki.wiki_category_id` is NOT NULL, and a page with no
-    category never appears in the table of contents.
+  * `missing-category` — `wiki.wiki_category_id` is NOT NULL, so Spring cannot
+    store a page with no category.
   * `footnote-in-frontmatter` — a model copied its opening sentence, marker and
     all, into `description`, which then renders as a literal `[^1]`.
   * `citation-location-not-found` / `citation-quote-not-found` — **the check
@@ -269,7 +269,7 @@ class LintHandler:
             issues.append(LintIssue("warn", "too-few-tags", address, "tags를 2개 이상 단다"))
         if not category:
             issues.append(LintIssue("error", "missing-category", address,
-                                    "category가 없다 — 목차에 나오지 않는다"))
+                                    "category가 없다 — 모든 페이지는 카테고리 하나에 속한다"))
         return issues
 
     def _lint_footnotes(self, address: str, content: str) -> list[LintIssue]:
