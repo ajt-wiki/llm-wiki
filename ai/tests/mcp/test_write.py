@@ -131,6 +131,9 @@ async def test_a_mismatch_says_where_the_old_text_diverged(vault, scope_row):
     assert "시행 — 출장" in response                 # old_text 쪽 갈라진 곳
     assert "식비 신설은" in response                  # 본문 쪽 같은 자리
     assert "다시 읽지 않아도" in response
+    # 원인은 길이가 아니라 다시 쳐 넣다 생긴 실수다 — 「짧게 잡아라」는 lint 의 「페이지마다 한 번의
+    # edit」과 부딪히므로 쓰지 않는다.
+    assert "복사해 붙인다" in response and "짧게" not in response
     assert (await fs.get(scope_id, address))["content"].count("바뀐 내용") == 0
 
 
@@ -142,6 +145,42 @@ async def test_a_whitespace_only_mismatch_is_named(vault, scope_row):
         address, "숙박비는  실비로\n정산한다.", "숙박비는 정액이다.")
 
     assert "공백·줄바꿈만 다르다" in response
+
+
+async def test_an_invisible_space_is_shown_where_it_differs(vault, scope_row):
+    """NBSP 는 `read` 결과에서 보이지 않는다. 자리 없이 「공백이 다르다」만 주면 같은 글을
+    되풀이해 보낸다 — 갈라진 자리를 함께, 보이는 기호로 보여 준다."""
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+
+    response = await WriteHandler(fs, scope_row).edit(
+        address, "## 시행\n\n출장 식비 신설은 2024년 4월 1일", "x")
+
+    assert "공백·줄바꿈만 다르다" in response
+    assert "앞 22자" in response                     # `## 시행\n\n출장 식비 신설은 2024년`
+    assert "2024년⍽4월" in response and "\\n" in response   # 안 보이는 공백·줄바꿈을 기호로
+
+
+async def test_a_unicode_normalisation_mismatch_is_named(vault, scope_row):
+    import unicodedata
+
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+
+    response = await WriteHandler(fs, scope_row).edit(
+        address, unicodedata.normalize("NFD", "출장 식비 신설은"), "x")
+
+    assert "유니코드 정규화만 다르다" in response
+
+
+async def test_a_short_accidental_prefix_is_not_shown_as_a_divergence(vault, scope_row):
+    """20자보다 짧게 맞는 앞부분은 우연이다(표 머리줄 같은 반복 문구)."""
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+    handler = WriteHandler(fs, scope_row)
+
+    assert "첫 부분부터 본문에 없다" in await handler.edit(address, LONG_PAGE[:19] + "없는말", "x")
+    assert "앞 20자" in await handler.edit(address, LONG_PAGE[:20] + "없는말", "x")
 
 
 async def test_an_old_text_absent_from_the_start_asks_to_read_again(vault, scope_row):

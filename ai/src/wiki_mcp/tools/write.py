@@ -22,6 +22,7 @@ Changed here:
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 
 import yaml
@@ -238,10 +239,36 @@ def default_description(content: str, title: str) -> str:
     return f"{title} 관련 내용."
 
 
-# 이보다 짧게 맞는 앞부분은 우연이다 — 「첫 부분부터 다르다」로 본다.
-_MIN_MATCHED_PREFIX = 10
+# 이보다 짧게 맞는 앞부분은 우연이다 — 표 머리줄 같은 반복 문구에 걸리기 쉽다.
+_MIN_MATCHED_PREFIX = 20
 # 갈라진 곳 앞뒤로 보여 줄 글자 수.
 _DIVERGENCE_CONTEXT = 30
+# old_text 를 어떻게 다시 보내라고 할지. 원인은 길이가 아니라 **다시 쳐 넣다 생긴 베끼기 실수**다
+# (트레이스: 앞 1,693자는 맞고 끝에서 문구를 한 번 더 썼다). 「짧게 잡아라」로 쓰면 lint 의
+# 「페이지마다 한 번의 edit」(`lint._ONE_EDIT_PER_PAGE`)과 부딪힌다 — 흩어진 항목을 한 번에
+# 고치려면 old_text 가 길 수밖에 없다.
+_COPY_RULE = "old_text는 본문에서 그대로 복사해 붙인다 — 다시 쳐 넣지 않는다"
+
+
+def _visible(text: str) -> str:
+    """줄바꿈·탭·눈에 안 보이는 공백을 드러내 보여 준다 — 무엇이 다른지 볼 수 있게."""
+    return (text.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+            .replace("\u00a0", "⍽").replace("\u3000", "⍽"))
+
+
+def _longest_prefix_in(content: str, old_text: str) -> int:
+    """`old_text` 의 앞부분 중 본문에 들어 있는 가장 긴 것의 길이.
+
+    부분 문자열의 앞부분도 부분 문자열이므로 「들어 있다」는 길이에 대해 단조다 — 이분 탐색한다.
+    """
+    low, high = 0, len(old_text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if old_text[:mid] in content:
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
 def _mismatch_hint(content: str, old_text: str) -> str:
@@ -251,28 +278,28 @@ def _mismatch_hint(content: str, old_text: str) -> str:
     문구를 한 번 더 베꼈다. 「일치하는 곳이 없다」만 받은 에이전트는 페이지를 다시 읽고 두 번에
     나눠 고쳐 2턴을 더 썼다. 갈라진 자리를 양쪽 다 보여 주면 다시 읽지 않고 고친다.
 
+    갈라진 자리는 언제나 함께 보여 준다 — 공백만 다를 때도 그렇다. NBSP·전각 공백·CRLF 는
+    `read` 결과에서 눈에 보이지 않아, 자리 없이 「공백이 다르다」만 주면 같은 글을 되풀이해 보낸다.
+    가장 긴 앞부분이 본문 여러 곳에 있으면 첫 곳을 보여 준다(어느 곳이든 그 길이까지만 맞는다).
+
     바꾸기 자체는 여전히 정확히 일치할 때만 한다 — 비슷한 곳을 골라 바꾸면 틀린 곳을 고칠 수 있다.
     """
-    if " ".join(old_text.split()) in " ".join(content.split()):
-        return ("공백·줄바꿈만 다르다 — 본문의 줄바꿈과 띄어쓰기를 그대로 옮겨 다시 보낸다 "
-                "(페이지를 다시 읽지 않아도 된다).")
-    # 본문에 들어 있는 가장 긴 앞부분. 포함 여부는 길이에 대해 단조이므로 이분 탐색한다.
-    low, high = 0, len(old_text)
-    while low < high:
-        mid = (low + high + 1) // 2
-        if old_text[:mid] in content:
-            low = mid
-        else:
-            high = mid - 1
+    if unicodedata.normalize("NFC", old_text) in unicodedata.normalize("NFC", content):
+        kind = "한글 자모가 분리돼 있는 등 유니코드 정규화만 다르다(눈으로는 같아 보인다). "
+    elif " ".join(old_text.split()) in " ".join(content.split()):
+        kind = "공백·줄바꿈만 다르다(눈에 안 보이는 공백일 수 있다 — 아래에서 ⍽ 로 보인다). "
+    else:
+        kind = ""
+    low = _longest_prefix_in(content, old_text)
     if low < _MIN_MATCHED_PREFIX:
-        return "old_text의 첫 부분부터 본문에 없다 — `read`로 현재 본문을 확인하고 바꿀 줄만 짧게 보낸다."
+        return (f"{kind}old_text의 첫 부분부터 본문에 없다 — `read`로 현재 본문을 확인하고 "
+                f"{_COPY_RULE}.")
     at = content.find(old_text[:low]) + low
-    ours = old_text[max(0, low - _DIVERGENCE_CONTEXT):low + _DIVERGENCE_CONTEXT]
-    theirs = content[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT]
-    return (f"앞 {low}자까지는 본문과 같고 그 뒤가 다르다.\n"
+    ours = _visible(old_text[max(0, low - _DIVERGENCE_CONTEXT):low + _DIVERGENCE_CONTEXT])
+    theirs = _visible(content[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT])
+    return (f"{kind}앞 {low}자까지는 본문과 같고 그 뒤가 다르다.\n"
             f"- old_text: «{ours}»\n- 본문:     «{theirs}»\n"
-            "본문 쪽대로 고쳐 다시 보낸다(페이지를 다시 읽지 않아도 된다). old_text는 바꿀 줄만 "
-            "짧게 잡는다 — 길게 옮겨 적을수록 이렇게 어긋난다.")
+            f"본문 쪽대로 고쳐 다시 보낸다(페이지를 다시 읽지 않아도 된다). {_COPY_RULE}.")
 
 
 class WriteHandler:
@@ -468,8 +495,8 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
         description=(
             "위키 페이지의 정확한 문자열을 교체한다.\n\n"
             "`path`는 `pages/{키}.md`다. `old_text`는 문서 안에서 **딱 한 번** "
-            "일치해야 하며, 여러 곳이면 앞뒤 문맥을 더 붙인다. `old_text`는 **바꿀 줄만** 짧게 "
-            "잡는다 — 절 전체를 옮겨 적으면 한 글자만 어긋나도 실패한다.\n"
+            "일치해야 하며, 여러 곳이면 앞뒤 문맥을 더 붙인다. `old_text`는 **본문에서 그대로 "
+            "복사해 붙인다** — 다시 쳐 넣으면 한 글자만 어긋나도 실패한다.\n"
             "수정 전에 `read`로 현재 본문을 본다."
         ),
     )
