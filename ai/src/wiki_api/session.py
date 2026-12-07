@@ -25,6 +25,7 @@ from pathlib import Path
 from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
+from wiki_mcp.tools.footnotes import FOOTNOTE_DEF_RE
 from wiki_mcp.tools.references import UNVERIFIED_MARK, rewrite_wiki_links, sync_references
 from wiki_mcp.vaultfs import FederatedVaultFS, LocalVaultFS, SpringVaultFS
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
@@ -44,9 +45,6 @@ logger = logging.getLogger("llmwiki.api")
 #     그러면 막아야 할 것을 막지 않는다. 테스트가 그것을 잡지 못한다
 #
 # 이제 코드·주소·각주 라벨·링크 대상을 구조화된 필드로 받는다.
-
-# 본문에서 각주 정의 줄을 찾는다 — `tools/lint.py` 의 `_FOOTNOTE_DEF_RE` 와 같은 모양이다.
-_FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
 
 # 무엇이 막고 무엇을 서버가 고치거나 표시하는지는 검사 보고서와 같은 함수가 정한다
 # (`wiki_mcp/tools/lint.classify` — 판정 기준과 그 이유가 거기 있다). 여기는 그 판정대로
@@ -133,8 +131,16 @@ def summarize_changes_for_admin(changes: list[dict]) -> str:
                   for c in changes if c.get("type") == kind]
         if titles:
             parts.append(f"{label}: {', '.join(titles)}")
-    return "작업은 끝났지만 보고 문장을 만들기 전에 처리 한도에 도달해 서버가 대신 "\
-           f"정리했습니다. {' / '.join(parts)}"
+    # 「작업은 끝났다」고 말하지 않는다 — 상한 도달은 끝냈다는 증거가 아니다. 게이트가 통과시킨
+    # 것은 지금까지 반영한 내용이다.
+    return "처리 한도에 도달해 지금까지 반영한 내용을 서버가 정리했습니다. "\
+           f"{' / '.join(parts)}"
+
+
+def _cites_document(changes: list[dict], document_id: str) -> bool:
+    """작업 층에 쓴 페이지 중 하나라도 이 원본문서를 각주로 인용하나 (`evidence`)."""
+    return any(str(e.get("documentId")) == str(document_id)
+               for c in changes for e in c.get("evidence") or [])
 
 
 def assert_within_ceiling(text: str, error_code: str) -> None:
@@ -408,8 +414,13 @@ class WikiSession:
         return {"catalog": self.fs.page_catalog(),
                 "source_names": [doc["original_file_name"] for doc in sources]}
 
-    async def run_agent(self, instruction: str, limit_seconds: int):
+    async def run_agent(self, instruction: str, limit_seconds: int, *,
+                        cited_document_id: str | None = None):
         """에이전트를 돌리고 결과를 검사한다.
+
+        `cited_document_id` 는 쓰기 뒤 턴 상한에서만 본다: 그 원본문서를 인용한 작업 층
+        페이지가 없으면 문서가 위키에 들어가기 전에 멈춘 실행이므로 상한 실패로 둔다. 변환
+        (추가·교체)만 넘긴다 — 수정은 원본문서가 없고, 삭제는 그 문서의 인용을 걷어내는 일이다.
 
         시간 상한이 두 곳에 있으면 안 된다. `asyncio.to_thread` 로 띄운 sync 런타임은
         **취소할 수 없다** — `wait_for` 가 풀려도 스레드는 계속 돌고 하위 프로세스도 살아
@@ -464,9 +475,18 @@ class WikiSession:
                 raise InternalError(self.error_code,
                                     f"에이전트 실행에 실패했습니다 — {error}",
                                     failure_stage_for_error(str(error)))
-            # 쓰기를 마친 뒤 마지막 보고 호출이 상한에 걸렸다. 작업은 끝났으므로 실패시키지
-            # 않고 게이트(lint)를 그대로 돌린다. 보고 문장만 서버가 만든다 — `error` 는
-            # 그대로 남겨 상한 도달을 기록에서 알 수 있게 한다.
+            if cited_document_id is not None and \
+                    not _cites_document(changes, cited_document_id):
+                # 쓰기는 했지만 이번 원본문서가 어느 페이지에도 들어가지 않았다. 반영하면 그
+                # 문서는 위키에 없는데 Spring 은 성공으로 기록한다 (`uncited-source` 는 정당한
+                # 무변경 재투입 때문에 게이트가 막지 않는다 — FR-DOC-012).
+                raise InternalError(self.error_code,
+                                    f"에이전트 실행에 실패했습니다 — {error} "
+                                    "(이번 원본문서를 인용한 페이지가 없습니다)",
+                                    failure_stage_for_error(str(error)))
+            # 쓰기를 마친 뒤 마지막 보고 호출이 상한에 걸렸다. 실패시키지 않고 게이트(lint)를
+            # 그대로 돌린다. 보고 문장만 서버가 만든다 — `error` 는 그대로 남겨 상한 도달을
+            # 기록에서 알 수 있게 한다.
             return dataclasses.replace(
                 result, text=summarize_changes_for_admin(changes))
         return result
@@ -732,7 +752,7 @@ class WikiSession:
                     return match.group(0)
                 return f"{line} {UNVERIFIED_MARK}"
 
-            marked = _FOOTNOTE_DEF_RE.sub(mark, content)
+            marked = FOOTNOTE_DEF_RE.sub(mark, content)
             if marked == content:
                 continue
             await self._rewrite_keeping_metadata(address, row, marked)

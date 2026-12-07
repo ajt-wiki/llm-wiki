@@ -1192,3 +1192,36 @@ def test_the_push_hydration_path_is_gone():
     assert "pages" not in parameters and "index_markdown" not in parameters
     assert set(inspect.signature(SpringVaultFS.open).parameters) == {
         "root", "scope_key", "job_id"}
+
+
+# ----- 쓰기 뒤 턴 상한 — 이번 원본문서를 인용했어야 마친 실행이다 (최종 검토 R1) ----------
+
+
+class CappedAfterWritesRuntime(FakeRuntime):
+    """쓰기를 마친 뒤 마지막 보고 호출이 턴 상한에 걸린 실행."""
+
+    async def arun(self, instruction, *, fs, scope_id, **kwargs) -> RunResult:
+        run = await super().arun(instruction, fs=fs, scope_id=scope_id, **kwargs)
+        return RunResult(text="", tool_calls=run.tool_calls,
+                         error="턴 상한(25회)에 도달했다")
+
+
+def test_a_turn_cap_after_writes_that_cite_the_document_reaches_the_gate(make_client):
+    response = _post(make_client(CappedAfterWritesRuntime()))
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert "커뮤니케이션 가이드" in summary
+    # 상한 도달이 「작업을 마쳤다」는 뜻은 아니다 — 보고 문장이 그렇게 말하지 않는다.
+    assert "작업은 끝났지만" not in summary
+    assert "처리 한도에 도달해" in summary
+
+
+def test_a_turn_cap_after_writes_that_never_cite_the_document_fails(make_client):
+    """쓰기는 했지만 이번 원본문서를 인용한 작업 층 페이지가 없다 — 문서가 위키에 들어가기
+    전에 멈춘 실행이다. 반영하면 그 문서는 어디에도 반영되지 않은 채 「성공」으로 기록된다."""
+    runtime = CappedAfterWritesRuntime(source_name="다른문서.pdf")
+    response = _post(make_client(runtime))
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert body["failureStage"] == "agent_error"
+    assert body["message"].startswith("에이전트 실행에 실패했습니다 — 턴 상한(25회)에 도달했다")

@@ -131,7 +131,12 @@ def build_router(app: FastAPI) -> APIRouter:
                                                     **await session.instruction_context())
                 limit = time_limit_seconds(len(payload.parsedMarkdown or removed))
 
-            result = await session.run_agent(instruction, limit)
+            # 쓰기 뒤 턴 상한이면 이번 문서를 인용한 페이지가 있어야 마친 실행으로 본다.
+            # 삭제는 그 문서의 인용을 걷어내는 일이라 넘기지 않는다.
+            result = await session.run_agent(
+                instruction, limit,
+                cited_document_id=(None if payload.changeType == "document_removed"
+                                   else payload.documentId))
             session.assert_the_agent_looked_at_the_wiki(result)
             await session.assert_lint_clean()
             response = await _assemble(

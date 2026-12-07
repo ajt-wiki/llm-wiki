@@ -120,8 +120,9 @@ class SpringVaultFS(LocalVaultFS):
     async def live_content(self, scope_id: str, address: str) -> str | None:
         """라이브 층 본문만. 겹쳐 읽기(`get`)와 달리 작업 층을 보지 않는다.
 
-        에이전트 쓰기는 작업 층으로만 가므로, 이 값은 **에이전트 실행 전 상태**다. 게이트가
-        "이 각주가 원래 있던 것인가"를 판정하는 데 쓴다 (`api/session.py._is_legacy_footnote`).
+        에이전트 쓰기는 작업 층으로만 가므로, 이 값은 **에이전트 실행 전 상태**다. 검사 보고서와
+        게이트가 "이 각주가 원래 있던 것인가"를 판정하는 데 쓴다
+        (`wiki_mcp/tools/footnotes.is_legacy_footnote`).
         """
         row = await self._row(scope_id, address, "live")
         return (row or {}).get("content")
