@@ -102,6 +102,58 @@ async def test_edit_refuses_an_ambiguous_match(vault, scope_row):
     assert "2곳에서 일치" in await handler.edit(address, "같은 문장.", "다른 문장.")
 
 
+# ----- 일치하지 않는 old_text 는 어디서 갈라졌는지 알려 준다 (2026-12-07 트레이스) --------
+#
+# upload-04 가 1,743자 old_text 를 보내 「일치하는 곳이 없다」로 실패했다. 앞 1,693자는 본문과
+# 같았고 끝에서 `시행 일정 — "출장` 을 한 번 더 베꼈다. 실패 문장만 받은 에이전트는 페이지를
+# 다시 읽고 두 번에 나눠 고쳐 2턴을 더 썼다.
+
+LONG_PAGE = ("## 출장비\n\n숙박비는 실비로 정산한다.\n\n"
+             "## 시행\n\n출장 식비 신설은 2024년 4월 1일 이후 출발하는 출장부터 적용한다.\n")
+
+
+async def _page(fs, scope_id, content=LONG_PAGE):
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address, content, title="출장", category="c", tags=["a"])
+    return address
+
+
+async def test_a_mismatch_says_where_the_old_text_diverged(vault, scope_row):
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+    stuttered = ("숙박비는 실비로 정산한다.\n\n## 시행\n\n출장 시행 — 출장 식비 신설은 "
+                 "2024년 4월 1일 이후 출발하는 출장부터 적용한다.")
+
+    response = await WriteHandler(fs, scope_row).edit(address, stuttered, "바뀐 내용")
+
+    assert response.startswith("오류: old_text와 일치하는 곳이 없다")
+    assert "앞 26자" in response                    # `숙박비는 … ## 시행\n\n출장 ` 까지 같다
+    assert "시행 — 출장" in response                 # old_text 쪽 갈라진 곳
+    assert "식비 신설은" in response                  # 본문 쪽 같은 자리
+    assert "다시 읽지 않아도" in response
+    assert (await fs.get(scope_id, address))["content"].count("바뀐 내용") == 0
+
+
+async def test_a_whitespace_only_mismatch_is_named(vault, scope_row):
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+
+    response = await WriteHandler(fs, scope_row).edit(
+        address, "숙박비는  실비로\n정산한다.", "숙박비는 정액이다.")
+
+    assert "공백·줄바꿈만 다르다" in response
+
+
+async def test_an_old_text_absent_from_the_start_asks_to_read_again(vault, scope_row):
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+
+    response = await WriteHandler(fs, scope_row).edit(address, "전혀 없는 문장이다.", "x")
+
+    assert "첫 부분부터 본문에 없다" in response
+    assert "`read`" in response
+
+
 async def test_write_reports_the_impact_surface(vault, scope_row):
     """The feedback loop. Without it a single-turn ingest writes blind."""
     _, scope_id, fs = vault
