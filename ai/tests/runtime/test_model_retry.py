@@ -1,4 +1,5 @@
-"""에이전트 모델 재시도 — 일시 오류만 한 번, 시간 초과는 재시도하지 않는다.
+"""에이전트 모델 재시도 — 일시 오류는 한 번, 응답 없이 멈춘 호출은 실행당 한 번(시간이 남을 때),
+호출 상한(600초)을 넘긴 호출은 재시도하지 않는다.
 
 SDK 는 `APITimeoutError` 도 재시도한다(연결 오류의 하위 클래스). 그래서 SDK 재시도는 끄고
 `ModelRetryMiddleware` 가 일시 오류 판정으로 한 번만 다시 한다.
@@ -56,13 +57,14 @@ def _answer():
         "name": "AgentReport", "args": {"summary": "고쳤습니다."}, "id": "c1"}])
 
 
-async def _arun(tmp_path, model, call_seconds=600.0):
+async def _arun(tmp_path, model, call_seconds=600.0, idle_seconds=1.0):
     from wiki_mcp.vaultfs import LocalVaultFS
 
     scope_id = await LocalVaultFS.open(tmp_path, "D1", "job-1")
     fs = LocalVaultFS("D1", "job-1")
     rt = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model,
-                           timeouts=ModelTimeouts(call_seconds=call_seconds))
+                           timeouts=ModelTimeouts(call_seconds=call_seconds,
+                                                  idle_seconds=idle_seconds))
     try:
         return await rt.arun("지침", fs=fs, scope_id=scope_id, root=tmp_path,
                              scope_key="D1", job_id="job-1", timeout=20)
@@ -114,30 +116,54 @@ async def test_timeout_is_not_retried(tmp_path):
     assert model.calls == 1
 
 
-async def test_api_timeout_error_is_not_retried(tmp_path):
-    model = _FlakyModel(messages=iter([_answer()]),
+_STALLS = [
+    anthropic.APITimeoutError(request=_REQUEST),
+    # 응답 머리가 온 뒤 스트림이 멈추면 SDK 가 감싸지 않은 httpx 예외가 그대로 올라온다.
+    httpx.ReadTimeout("stalled", request=_REQUEST),
+]
+
+
+@pytest.mark.parametrize("error", _STALLS, ids=["api-timeout", "stalled-stream"])
+async def test_a_stalled_call_is_retried_once(tmp_path, error):
+    """응답 없이 멈춘 호출 하나 때문에 작업 전체가 실패하지 않는다 (`hang-nth1` 실측: 첫 호출만 멈추고
+    뒤는 정상인데 2분 만에 실패했다). 시간이 남으면 한 번 다시 보낸다."""
+    model = _FlakyModel(messages=iter([_answer()]), error=error)
+    run = await _arun(tmp_path, model)
+    assert run.error is None, run.error
+    assert model.calls == 2
+
+
+async def test_a_second_stall_in_the_same_run_is_not_retried(tmp_path):
+    """멈춘 호출 재시도는 실행당 한 번이다 — 계속 멈추는 게이트웨이(`hang-all`)에서 시간을 두 배로 쓰지
+    않게. 일시 오류 재시도(호출마다 한 번)와 따로 센다."""
+    model = _FlakyModel(messages=iter([_answer()]), fail_times=5,
                         error=anthropic.APITimeoutError(request=_REQUEST))
     run = await _arun(tmp_path, model)
+    assert run.error and "APITimeoutError" in run.error
+    assert model.calls == 2
+
+
+async def test_a_stall_is_not_retried_without_time_for_another_wait(tmp_path):
+    """다시 보낸 호출도 무응답 한도만큼 기다릴 수 있고 그 뒤 작업도 남아야 한다 — 남은 시간이 무응답 한도의
+    두 배보다 적으면 다시 보내지 않는다(실행 한도 20초, 무응답 한도 120초)."""
+    model = _FlakyModel(messages=iter([_answer()]),
+                        error=anthropic.APITimeoutError(request=_REQUEST))
+    run = await _arun(tmp_path, model, idle_seconds=120.0)
     assert run.error and "APITimeoutError" in run.error
     assert model.calls == 1
 
 
-@pytest.mark.parametrize("error", [
-    anthropic.APITimeoutError(request=_REQUEST),
-    # 응답 머리가 온 뒤 스트림이 멈추면 SDK 가 감싸지 않은 httpx 예외가 그대로 올라온다
-    # (`anthropic/_base_client.py` 는 `send` 만 감싼다).
-    httpx.ReadTimeout("stalled", request=_REQUEST),
-], ids=["api-timeout", "stalled-stream"])
+@pytest.mark.parametrize("error", _STALLS, ids=["api-timeout", "stalled-stream"])
 async def test_a_silent_model_is_reported_as_the_timeout_stage(tmp_path, error):
-    """무응답 한도에 걸린 호출은 시작 실패·일반 오류가 아니라 시간 초과 단계다."""
+    """무응답 한도에 걸린 호출은 시작 실패·일반 오류가 아니라 시간 초과 단계다 — 다시 보낸 호출까지 멈춘 경우."""
     from wiki_api.errors import FailureStage
     from wiki_api.session import failure_stage_for_error
 
-    model = _FlakyModel(messages=iter([_answer()]), error=error)
-    run = await _arun(tmp_path, model)
+    model = _FlakyModel(messages=iter([_answer()]), error=error, fail_times=2)
+    run = await _arun(tmp_path, model, idle_seconds=120.0 / 120)
     assert failure_stage_for_error(run.error) == FailureStage.AGENT_TIMEOUT, run.error
-    assert "120초" in run.error            # 무엇이 발동했는가: 청크 사이 무응답 한도
-    assert model.calls == 1
+    assert "1초" in run.error              # 무엇이 발동했는가: 청크 사이 무응답 한도
+    assert model.calls == 2
 
 
 async def test_retry_gets_a_fresh_per_call_deadline(tmp_path):

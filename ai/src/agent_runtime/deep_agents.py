@@ -53,7 +53,7 @@ from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
                             ModelTimeouts)
 from .deadline import run_with_deadline
 from .reply_sanitizer import sanitize_admin_reply
-from .transient import is_transient_model_error
+from .transient import model_retry_policy
 from .wiki_tools import HUMAN_ONLY_TOOLS
 
 logger = logging.getLogger("llmwiki.deepagents")
@@ -569,7 +569,10 @@ class DeepAgentsRuntime:
                         # 아래 예외 매핑을 탄다.
                         ModelRetryMiddleware(
                             max_retries=self._timeouts.max_retries,
-                            retry_on=is_transient_model_error,
+                            # 멈춘 호출은 실행당 한 번, 시간이 남을 때만 (`transient.model_retry_policy`).
+                            retry_on=model_retry_policy(
+                                deadline=started + limit,
+                                idle_seconds=self._timeouts.idle_seconds),
                             on_failure="error"),
                         CallDeadlineMiddleware(self._timeouts.call_seconds),
                         # 실행당 모델 호출 상한. 도달하면 예외로 끝나 「상한 도달」과 고장이 구분된다.
