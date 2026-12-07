@@ -114,7 +114,7 @@ async def test_arun_edits_the_vault_without_spawning_a_server(tmp_path):
     try:
         writing = AIMessage(content="", tool_calls=[{
             "name": "create", "id": "1", "type": "tool_call",
-            "args": {"scope": "D1", "title": "재택근무 규정", "category": "근무",
+            "args": {"title": "재택근무 규정", "category": "근무",
                      "tags": ["근태"], "content": "재택근무는 주 2일까지 가능하다.\n"}}])
         model = ScriptedChatModel(messages=iter([writing, AIMessage(content="끝")]))
         runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model)

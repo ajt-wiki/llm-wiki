@@ -137,8 +137,11 @@ EXPECTED_TOOLS = frozenset({
     "merge", "read", "search",
 })
 
+# 에이전트의 in-process 도구는 `list_scopes` 가 없다 — 범위가 작업마다 고정이다.
+IN_PROCESS_TOOLS = EXPECTED_TOOLS - {"list_scopes"}
 
-def verify_mcp_tools(tool_names: set[str]) -> None:
+
+def verify_mcp_tools(tool_names: set[str], expected: frozenset[str] = EXPECTED_TOOLS) -> None:
     """Fail loudly if the MCP server did not serve every tool.
 
     Worth checking because the failure is silent: a server that registers nothing
@@ -151,7 +154,7 @@ def verify_mcp_tools(tool_names: set[str]) -> None:
     `backend_sim`: pages appeared but no write tool was logged means something
     wrote around the server.
     """
-    missing = EXPECTED_TOOLS - tool_names
+    missing = expected - tool_names
     if missing:
         raise RuntimeError(f"MCP 툴이 빠졌다: {sorted(missing)}")
 
@@ -516,7 +519,7 @@ class DeepAgentsRuntime:
         # 여기는 서버가 없다. 그리고 상한 예외로 끝난 실행도 수는 남아야 한다.
         counts: dict = {}
         specs = wiki_agent_tools(fs, scope_key)
-        verify_mcp_tools({spec.name for spec in specs})
+        verify_mcp_tools({spec.name for spec in specs}, IN_PROCESS_TOOLS)
         tools = langchain_tools(specs, counts)
 
         register_harness_profile(

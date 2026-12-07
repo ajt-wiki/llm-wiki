@@ -57,7 +57,9 @@ def wiki_agent_tools(fs, scope_key: str, *,
 
     # `list_tools()` 는 코루틴인데 이 함수는 sync 다. 툴 목록은 등록 직후 고정이고 I/O 가
     # 없으므로 매니저에서 직접 읽는다 — 도구 조립 때문에 호출자를 async 로 만들지 않는다.
-    tools = [_as_agent_tool(mcp, spec) for spec in mcp._tool_manager.list_tools()]
+    # `list_scopes` 는 사람용이다 — 범위가 작업마다 고정이라 에이전트가 볼 이유가 없다.
+    tools = [_as_agent_tool(mcp, spec, scope_key) for spec in mcp._tool_manager.list_tools()
+             if spec.name != "list_scopes"]
     # 이 함수가 실행 1건마다 불리므로 고치기 횟수도 실행마다 새로 센다.
     return [limit_lint_rounds(t) if t.name == "lint" else t for t in tools]
 
@@ -94,8 +96,15 @@ def limit_lint_rounds(tool: AgentTool, max_rounds: int = 2) -> AgentTool:
     return dataclasses.replace(tool, call=call)
 
 
-def _as_agent_tool(mcp, spec) -> AgentTool:
+def _as_agent_tool(mcp, spec, scope_key: str) -> AgentTool:
+    """MCP 도구 하나를 에이전트 도구로 감싼다. `scope` 는 스키마에서 빼고 서버가 넣는다.
+
+    도구마다 필수였던 `scope` 인자는 작업마다 고정된 값을 모델에게 되묻는 것이었다. 틀리면
+    「범위를 찾을 수 없다」로 턴만 날렸다. 예전 모델이 습관대로 `scope` 를 넘겨도 여기서
+    `scope_key` 로 덮어쓴다 — 오류도 없고 다른 범위에 닿지도 않는다.
+    """
     async def call(**kwargs) -> str:
+        kwargs["scope"] = scope_key
         # **`call_tool` 의 반환 모양이 두 가지다.** 보통은 (콘텐츠 블록, 구조화 결과)
         # 튜플인데 `structured_output=False` 인 도구(`read`)는 블록 목록만 준다.
         # 튜플로 단정하고 풀면 그 도구에서 `ValueError: not enough values to unpack`
@@ -110,4 +119,14 @@ def _as_agent_tool(mcp, spec) -> AgentTool:
         return "\n".join(str(getattr(b, "text", "")) for b in blocks)
 
     return AgentTool(name=spec.name, description=spec.description or "",
-                     input_schema=spec.parameters, call=call)
+                     input_schema=_without_scope(spec.parameters), call=call)
+
+
+def _without_scope(schema: dict) -> dict:
+    """입력 스키마에서 `scope` 를 properties 와 required 양쪽에서 뺀 사본."""
+    schema = dict(schema)
+    schema["properties"] = {k: v for k, v in schema.get("properties", {}).items()
+                            if k != "scope"}
+    if "required" in schema:
+        schema["required"] = [k for k in schema["required"] if k != "scope"]
+    return schema

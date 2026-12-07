@@ -75,7 +75,7 @@ async def test_consecutive_requests_share_the_previous_request_as_prefix(tmp_pat
 
     model = _RecordingModel(requests=[], messages=iter([
         AIMessage(content="", tool_calls=[{"name": "guide", "args": {}, "id": "g1"}]),
-        AIMessage(content="", tool_calls=[{"name": "list_scopes", "args": {}, "id": "s1"}]),
+        AIMessage(content="", tool_calls=[{"name": "search", "args": {"mode": "list"}, "id": "s1"}]),
         AIMessage(content="", tool_calls=[{
             "name": "AgentReport", "args": {"summary": "반영했습니다."}, "id": "r1"}]),
     ]))

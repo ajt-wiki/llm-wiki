@@ -30,16 +30,29 @@ async def test_every_mcp_tool_comes_across(fs):
     """
     names = {tool.name for tool in wiki_agent_tools(fs, "D1")}
 
-    assert names == {"guide", "list_scopes", "search", "read",
+    assert names == {"guide", "search", "read",
                      "create", "edit", "append", "merge", "delete", "lint"}
+
+
+async def test_list_scopes_is_not_an_agent_tool(fs):
+    """범위는 작업마다 고정이다 — 에이전트가 목록을 볼 이유가 없다. 사람용 MCP 에는 남는다."""
+    assert "list_scopes" not in {t.name for t in wiki_agent_tools(fs, "D1")}
+
+
+async def test_no_agent_tool_schema_asks_for_a_scope(fs):
+    """서버가 이미 아는 값을 모델에게 묻지 않는다 — 스키마에도 필수 목록에도 없어야 한다."""
+    for tool in wiki_agent_tools(fs, "D1"):
+        assert "scope" not in tool.input_schema.get("properties", {}), tool.name
+        assert "scope" not in tool.input_schema.get("required", []), tool.name
 
 
 async def test_a_tool_returns_the_text_the_model_reads(fs):
     tools = {tool.name: tool for tool in wiki_agent_tools(fs, "D1")}
 
-    text = await tools["list_scopes"].call()
+    text = await tools["search"].call(mode="list")
 
-    assert "D1" in text
+    assert isinstance(text, str)
+    assert text
 
 
 async def test_the_schema_does_not_leak_the_mcp_context_argument(fs):
@@ -58,8 +71,20 @@ async def test_the_scope_comes_from_the_caller_not_the_model(fs):
     """
     seen: list[str] = []
     tools = {t.name: t for t in wiki_agent_tools(fs, "D1", on_scope=seen.append)}
-    await tools["list_scopes"].call()
+    await tools["search"].call(mode="list")
 
+    assert seen == ["D1"]
+
+
+async def test_a_wrong_scope_from_the_model_is_overridden(fs):
+    """예전 모델이 `scope` 를 습관대로 넣어도 오류 없이, 다른 범위에 닿지 않고 처리된다."""
+    seen: list[str] = []
+    tools = {t.name: t for t in wiki_agent_tools(fs, "D1", on_scope=seen.append)}
+
+    text = await tools["read"].call(scope="D9", path="index.md")
+
+    assert "D9" not in text
+    assert text
     assert seen == ["D1"]
 
 
@@ -67,7 +92,7 @@ async def test_a_write_lands_in_the_work_layer(fs):
     """쓰기가 있는 경로다 — 도구가 실제로 저장소에 닿는지 확인한다."""
     tools = {tool.name: tool for tool in wiki_agent_tools(fs, "D1")}
 
-    await tools["create"].call(scope="D1", title="재택근무 규정",
+    await tools["create"].call(title="재택근무 규정",
                                content="재택근무는 주 2일까지 가능하다.\n",
                                category="근무", tags=["근태"])
 
@@ -85,7 +110,7 @@ async def test_a_tool_that_declares_no_structured_output_still_returns_text(fs):
     """
     tools = {tool.name: tool for tool in wiki_agent_tools(fs, "D1")}
 
-    text = await tools["read"].call(scope="D1", path="index.md")
+    text = await tools["read"].call(path="index.md")
 
     assert isinstance(text, str)
     assert text
@@ -94,9 +119,9 @@ async def test_a_tool_that_declares_no_structured_output_still_returns_text(fs):
 async def test_every_tool_returns_a_string(fs):
     """반환 모양이 도구마다 다르다는 것을 한 번 더, 전수로 고정한다."""
     tools = wiki_agent_tools(fs, "D1")
-    args = {"guide": {}, "list_scopes": {},
-            "search": {"scope": "D1", "query": "연차"},
-            "read": {"scope": "D1", "path": "index.md"}}
+    args = {"guide": {},
+            "search": {"query": "연차"},
+            "read": {"path": "index.md"}}
 
     for tool in tools:
         if tool.name not in args:
@@ -177,8 +202,8 @@ async def test_the_lint_tool_from_the_factory_counts_rounds_per_run(fs):
     await fs.write(scope_id, await fs.allocate_page(scope_id), "frontmatter 없는 본문\n")
     tools = {t.name: t for t in wiki_agent_tools(fs, "D1")}
 
-    results = [await tools["lint"].call(scope="D1") for _ in range(3)]
+    results = [await tools["lint"].call() for _ in range(3)]
     fresh = {t.name: t for t in wiki_agent_tools(fs, "D1")}["lint"]
 
     assert "고치기 횟수(2회)를 다 썼다" in results[2], results[2]
-    assert "고치기 횟수(2회)를 다 썼다" not in await fresh.call(scope="D1")
+    assert "고치기 횟수(2회)를 다 썼다" not in await fresh.call()
