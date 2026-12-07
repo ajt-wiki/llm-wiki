@@ -159,3 +159,50 @@ async def test_arun_reports_the_time_limit_as_its_own_failure(tmp_path):
         assert run.error and "1초" in run.error
     finally:
         await LocalVaultFS.close()
+
+
+DEEPAGENTS_BUILTINS = {"ls", "read_file", "write_file", "edit_file", "glob", "grep",
+                       "write_todos", "task", "execute"}
+
+
+async def test_chatbot_binds_only_its_own_tools_without_any_editor_run():
+    """챗봇 구성이 프로세스 이력에 기대지 않는다.
+
+    deepagents 시절에는 전역 하네스 프로필이 내장 도구를 뺐는데, 그 프로필을 편집 실행만
+    등록했다 — 서버가 막 떠 편집이 없으면 챗봇에 `ls`·`read_file`·`task` 가 붙었다. 이제
+    편집 실행 없이도 붙는 도구는 챗봇 도구와 구조 응답 도구뿐이다.
+    """
+    from langchain_core.messages import AIMessage
+    from pydantic import BaseModel
+
+    from agent_runtime.deep_agents import DeepAgentsRuntime
+    from tests.fake_models import ScriptedChatModel
+
+    class Report(BaseModel):
+        answer: str
+
+    bound: list[list[str]] = []
+    prompts: list[str] = []
+
+    class Recording(ScriptedChatModel):
+        def bind_tools(self, tools, **kwargs):  # noqa: ARG002
+            bound.append([t.get("name") if isinstance(t, dict) else t.name for t in tools])
+            return self
+
+        async def _agenerate(self, messages, *args, **kwargs):
+            prompts.append(messages[0].text)
+            return await super()._agenerate(messages, *args, **kwargs)
+
+    model = Recording(messages=iter([AIMessage(content="", tool_calls=[
+        {"name": "Report", "args": {"answer": "답"}, "id": "r1", "type": "tool_call"}])]))
+    runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model)
+
+    run = await runtime.arun_with_tools("챗봇 지침", "질문", tools=[_tool()], max_turns=3,
+                                        timeout=25, response_format=Report)
+
+    assert run.error is None, run.error
+    assert run.structured == {"answer": "답"}
+    assert set(bound[0]) == {"echo", "Report"}
+    assert not DEEPAGENTS_BUILTINS & set(bound[0])
+    # 지침만 시스템 자리에 있다 — deepagents 기본 문구(쓸 수 없는 도구의 안내)가 붙지 않는다.
+    assert prompts[0] == "챗봇 지침"

@@ -423,11 +423,20 @@ class DeepAgentsRuntime:
 
     async def _run_with_tools(self, guide: str, question: str, tools: list,
                               max_turns: int, timeout: int, response_format):
-        from deepagents import create_deep_agent
+        """챗봇 에이전트를 langchain `create_agent` 로 직접 만든다 — 편집 에이전트(`arun`)와 같다.
+
+        deepagents 로 만들 때는 내장 도구(`ls`·`read_file`·`task`…)를 빼는 일이 전역 하네스
+        프로필에 달려 있었고, 그 프로필은 편집 실행만 등록했다. 그래서 서버가 막 떠 편집이
+        없으면 챗봇에 내장 도구·범용 서브에이전트·기본 요약이 붙고, 편집이 한 번 돌고 나면
+        빠졌다 — 같은 질문의 구성이 프로세스 이력에 따라 달랐다. 여기서는 붙는 것이 전부
+        목록에 보인다: 챗봇 도구, 아래 미들웨어, 구조 응답.
+        """
+        from langchain.agents import create_agent
         from langchain.agents.middleware import ModelCallLimitMiddleware
         from langchain.agents.middleware.model_call_limit import (
             ModelCallLimitExceededError,
         )
+        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 
         # 턴 상한을 미들웨어로 건다. `recursion_limit` 만 쓰면 GraphRecursionError 가 나고
         # 그것이 일반 예외로 잡혀 「모델 호출 실패」로 뭉개진다 — 상한 도달과 고장을
@@ -442,18 +451,24 @@ class DeepAgentsRuntime:
         # 읽었나」가 사라지고, 호출자는 상한 도달과 「모델 호출이 매번 실패했다」를 구분할 수
         # 없게 된다 (그 둘은 이름이 달라야 한다).
         counted: dict[str, int] = {}
-        agent = create_deep_agent(
-            model=self._chat_model(),
+        agent = create_agent(
+            self._chat_model(),
             tools=langchain_tools(tools, counted),
-            subagents=[],
             system_prompt=guide,          # 지침은 여기에만. 질문과 겹쳐 싣지 않는다.
-            middleware=[limit, CallDeadlineMiddleware(self._timeouts.call_seconds)],
+            middleware=[limit, CallDeadlineMiddleware(self._timeouts.call_seconds),
+                        # 가장 안쪽 — deepagents 가 붙이던 것과 같은 설정이다 (`arun` 참고).
+                        AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")],
             response_format=response_format,
         )
         hit_limit = False
         try:
             result = await run_with_deadline(
-                agent.ainvoke({"messages": [{"role": "user", "content": question}]}),
+                agent.ainvoke(
+                    {"messages": [{"role": "user", "content": question}]},
+                    # 상한은 위 미들웨어가 건다. 이것은 그래프가 멈추지 않을 때의 안전망이다 —
+                    # langgraph 기본(25)은 미들웨어 노드 때문에 상한보다 먼저 터진다(`arun` 참고).
+                    {"recursion_limit": max_turns * 10},
+                ),
                 limit=timeout,
             )
         except ModelCallLimitExceededError:
