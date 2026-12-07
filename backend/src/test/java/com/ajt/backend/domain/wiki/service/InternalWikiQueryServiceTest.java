@@ -202,21 +202,21 @@ class InternalWikiQueryServiceTest {
     }
 
     @Test
-    void searchesOnlyTheRequestedScopeWithBooleanPhrase() {
+    void searchesOnlyTheRequestedScopeByWords() {
         WikiScope scope = mock(WikiScope.class);
         Wiki wiki = mock(Wiki.class);
         WikiSearchChunk chunk = WikiSearchChunk.create(
                 101L, "D1-D2", 0L, "휴가 > 연차", "연차는 15일입니다.", "hash");
         given(scope.scopeVersion()).willReturn(47L);
         given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(scope));
-        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "\"연차 규정\"", 10))
+        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "연차 규정", 10))
                 .willReturn(List.of(chunk));
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wiki.title()).willReturn("휴가 규정");
 
         InternalWikiQueryService.WikiSearch response = service.search("D1-D2", "연차 규정", 10);
 
-        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "\"연차 규정\"", 10);
+        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "연차 규정", 10);
         assertThat(response.scopeVersion()).isEqualTo(47L);
         assertThat(response.items()).singleElement().satisfies(item -> {
             assertThat(item.wikiId()).isEqualTo("101");
@@ -224,6 +224,29 @@ class InternalWikiQueryServiceTest {
             assertThat(item.breadcrumb()).isEqualTo("휴가 > 연차");
             assertThat(item.snippet()).isEqualTo("연차는 15일입니다.");
         });
+    }
+
+    /**
+     * 여러 낱말 질의는 구절 일치가 아니라 낱말 단위로 찾는다. 따옴표로 전체를 감싸면
+     * "복무규정 제5조 연차일수" 가 "복무규정" 만 든 청크를 못 찾았다(MySQL FULLTEXT 는
+     * 단위 테스트에서 돌릴 수 없어 저장소에 넘기는 질의 문자열을 검증한다).
+     */
+    @Test
+    void passesMultiWordQueryAsSeparateWordsNotOnePhrase() {
+        given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(mock(WikiScope.class)));
+
+        service.search("D1-D2", "복무규정 제5조 연차일수", 10);
+
+        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "복무규정 제5조 연차일수", 10);
+    }
+
+    @Test
+    void stripsBooleanModeOperatorsFromSearchWords() {
+        given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(mock(WikiScope.class)));
+
+        service.search("D1-D2", "+연차 -\"규정\" (휴가*) ~병가 <경조> @3 a@b", 10);
+
+        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "연차 규정 휴가 병가 경조 3 a b", 10);
     }
 
     @Test

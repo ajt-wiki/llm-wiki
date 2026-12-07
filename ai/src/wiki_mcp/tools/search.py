@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 
 _CONTEXT_CHARS = 120
 
+# 검색이 0건일 때 다음 행동. 막다른 문구(「범위에 없다」)만 주면 에이전트가 낱말을 바꿔
+# 검색을 되풀이하다 턴을 다 쓴다 — 실제 구성에서 개정 문서 한 건이 검색 40번으로 끝났다
+# (점검 2026-12-07 §0 실패 2, 항목 3).
+EMPTY_SEARCH_HINT = ("검색은 낱말 단위다. 한 낱말로 다시 찾는다. 두 번 찾아도 없으면 "
+                     "그 내용은 위키에 없다 — 새로 만든다.")
+
 
 def _snippet(content: str, query: str) -> str:
     if not content:
@@ -96,7 +102,7 @@ class SearchHandler:
         record_search(query, len(matches), scope_key=self.scope_key)
 
         if not matches:
-            return f"`{query}`에 해당하는 것이 {self.scope_key} 범위에 없다."
+            return f"`{query}`에 해당하는 것이 {self.scope_key} 범위에 없다. {EMPTY_SEARCH_HINT}"
 
         lines = [f"**{len(matches)}건** — `{query}`:\n"]
         # `origin` 이 없으면 과도기 push 경로다 — 지금까지처럼 한 덩어리로 보여준다.
@@ -214,16 +220,17 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
     @mcp.tool(
         name="search",
         description=(
-            "범위 안의 원본문서와 위키를 훑거나 검색한다.\n\n"
+            "범위 안의 위키를 훑거나 검색한다. **위키 페이지 본문만 검색한다** — 원본문서는 "
+            "이번 작업의 문서 하나뿐이고 `read`로 읽는다.\n\n"
             "모드:\n"
-            "- list: 원본문서·위키 목록 (위키는 카테고리별로 묶어 보여준다)\n"
-            "- search: 본문 전문 검색 (청크 단위라 어느 절에서 나왔는지까지 나온다)\n"
+            "- list: 위키 목록 (카테고리별로 묶어 보여준다)\n"
+            "- search: 위키 본문 전문 검색 (낱말 단위, 청크 단위라 어느 절에서 나왔는지까지 나온다)\n"
             "- references: 인용·연결 그래프 조회\n\n"
             "references 예:\n"
             '- `search(mode="references", path="pages/a3f2c1d4.md")` — 각주별 인용과 역참조\n'
             '- `search(mode="references", query="uncited")` — 어느 위키에도 반영 안 된 원본문서\n'
             '- `search(mode="references", query="stale")` — 오래됐을 수 있는 페이지\n\n'
-            "`path`로 좁힌다: `pages/*`, `sources/*`, `index.md`.\n\n"
+            "`path`로 좁힌다: `pages/*`, `index.md`.\n\n"
             "**새 원본문서를 반영하기 전에 이 도구로 겹치는 페이지를 먼저 찾는다.** "
             "목록만 보고 판단하지 말고 후보는 `read`로 본문을 읽는다."
         ),

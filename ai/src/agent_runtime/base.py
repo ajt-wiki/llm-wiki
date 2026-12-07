@@ -147,12 +147,52 @@ def runs_tools_in_process(runtime) -> bool:
     return callable(getattr(runtime, "arun", None))
 
 
-def ingest_instruction(document_address: str, scope_key: str) -> str:
+# 지시문에 싣는 페이지 목록의 줄 상한. 목록은 한 번 실리고 매 턴 다시 읽히는 고정 입력이라
+# 위키가 커지는 만큼 모든 턴이 비싸진다 — 넘는 만큼은 개수만 알리고 `search` 로 찾게 한다.
+MAX_CATALOG_LINES = 200
+
+
+def _catalog_block(catalog: list[dict] | None, source_names: list[str] | None) -> str:
+    """하이드레이션이 받은 페이지 목록과 각주용 원본문서명 (점검 2026-12-07 항목 4·12).
+
+    목록이 없으면 에이전트는 「원래 페이지가 없다」를 검색으로만 확인할 수 있고, 검색 0건이
+    「없다」인지 「질의가 틀렸다」인지 모른다. 원본문서명은 `read` 가 알려주는 값과 같다 —
+    각주가 그 이름으로 문서를 찾으므로 문서 제목을 대신 쓰면 미해결 각주가 된다.
+
+    둘 다 `None` 이면 빈 문자열이다. 카탈로그 없이 부르는 호출자(`experiments/`)는 예전
+    지시문을 그대로 받는다.
+    """
+    if catalog is None and not source_names:
+        return ""
+    parts = []
+    if catalog is not None:
+        lines = ["이 범위에 이미 있는 위키 페이지 (주소 — 제목 [카테고리] — 설명):"]
+        for entry in catalog[:MAX_CATALOG_LINES]:
+            line = (f"- `{entry['address']}` — {entry.get('title') or '(제목 없음)'} "
+                    f"[{entry.get('category') or '(미분류)'}]")
+            if entry.get("description"):
+                line += f" — {entry['description']}"
+            lines.append(line)
+        if not catalog:
+            lines.append("(아직 페이지가 없다)")
+        elif len(catalog) > MAX_CATALOG_LINES:
+            lines.append(f"… {len(catalog) - MAX_CATALOG_LINES}개 더")
+        parts.append("\n".join(lines))
+    if source_names:
+        parts.append("각주에 쓸 원본문서명: "
+                     + ", ".join(f"`{name}`" for name in source_names))
+    return "\n\n".join(parts) + "\n\n"
+
+
+def ingest_instruction(document_address: str, scope_key: str, *,
+                       catalog: list[dict] | None = None,
+                       source_names: list[str] | None = None) -> str:
     """The single unit of work: one source document becomes wiki pages.
 
     This is deliberately short. The workflow lives in the `guide` tool, so both
     runtimes issue the same instruction and neither carries a private copy of the
-    standards that would drift from the other.
+    standards that would drift from the other. The page catalog is data, not a
+    rule: the server already holds it after hydration (`_catalog_block`).
     """
     return (
         f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
@@ -160,6 +200,7 @@ def ingest_instruction(document_address: str, scope_key: str) -> str:
         f"guide의 「원본문서 1건을 위키로 만들기」 순서를 그대로 따른다 — 문서를 읽고, "
         f"겹치는 페이지를 검색해 본문까지 읽고, 기존 페이지를 고치거나 새로 만들고, "
         f"`index.md`를 갱신하고, 마지막에 `lint`를 부른다.\n\n"
+        f"{_catalog_block(catalog, source_names)}"
         f"{LINT_FIX_RULE}\n\n"
         f"마지막 답변으로 이 작업을 관리자에게 보고하는 문장을 쓴다. **읽는 사람은 개발자가 "
         f"아닌 비개발자 관리자다** — 만든 파일 이름이나 시스템 용어(scope·frontmatter·lint 등)를 "
@@ -178,7 +219,9 @@ def ingest_instruction(document_address: str, scope_key: str) -> str:
 
 
 def reconcile_instruction(document_address: str, scope_key: str, change_type: str,
-                          affected: list[dict]) -> str:
+                          affected: list[dict], *,
+                          catalog: list[dict] | None = None,
+                          source_names: list[str] | None = None) -> str:
     """원본문서가 사라졌거나 교체됐을 때 위키를 맞추는 지시.
 
     고칠 곳을 지시문에 적어준다. 참조 그래프가 각주 단위로 알고 있으니 에이전트가 위키를
@@ -209,6 +252,7 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
         f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
         f"범위 `{scope_key}`에서 {what}\n\n"
         f"고칠 곳은 다음과 같다:\n{listing}\n\n"
+        f"{_catalog_block(catalog, source_names)}"
         f"다른 문서를 근거로 한 문단은 건드리지 않는다. 문단을 지우면 남은 각주 번호가 "
         f"어긋나지 않게 정리한다. `index.md`에서 사라진 페이지 줄을 빼고, 마지막에 `lint`를 "
         f"부른다.\n\n"
@@ -217,7 +261,9 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
 
 
 def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
-                     chat_history: list[dict]) -> str:
+                     chat_history: list[dict], *,
+                     catalog: list[dict] | None = None,
+                     source_names: list[str] | None = None) -> str:
     """관리자의 자연어 수정 지시 (FR-AI-005·006).
 
     FR-AI-006 이 "요청과 무관한 Wiki 는 변경하지 않는다"를 요구하므로 그 문장을 지시에
@@ -234,6 +280,7 @@ def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
         f"`guide` 도구를 먼저 불러 작업 방식을 확인한다.\n\n"
         f"범위 `{scope_key}`의 페이지 `{wiki_address}`에 대해 관리자가 다음을 요청했다:\n\n"
         f"  {instruction}{context}\n\n"
+        f"{_catalog_block(catalog, source_names)}"
         f"페이지를 읽고 요청대로 고친다. **요청과 무관한 페이지는 변경하지 않는다.** "
         f"원본문서에서 근거를 찾을 수 없는 내용은 새로 쓰지 않는다 — 근거가 없으면 그렇다고 "
         f"답한다. 각주를 유지하고, 본문이 바뀌면 `index.md`의 요약도 맞춘다.\n\n"

@@ -53,6 +53,10 @@ class _Catalog:
         # 하이드레이션이 받은 카테고리. 본문 지연 적재가 이걸 다시 넘겨야 한다 —
         # 안 넘기면 프론트매터에 category 가 없는 페이지에서 NULL 로 덮인다.
         self.category_by_address: dict[str, str | None] = {}
+        # 목록 조회가 준 제목·설명(`summary`). 지시문의 페이지 목록이 읽는다
+        # (`page_catalog`) — 본문을 당기기 전에도 어떤 페이지가 있는지 보여야 한다.
+        self.title_by_address: dict[str, str | None] = {}
+        self.description_by_address: dict[str, str | None] = {}
         # 본문을 당긴 주소. 조회 절약이 아니라 **재귀 차단**이 본래 역할이다 —
         # 이유는 `_ensure_body` 의 가드 주석에 있다. 걷어내지 않는다.
         self.hydrated_bodies: set[str] = set()
@@ -123,6 +127,23 @@ class FederatedVaultFS(SpringVaultFS):
         """
         return len(self._catalog.wiki_id_by_address)
 
+    def page_catalog(self) -> list[dict]:
+        """하이드레이션이 받은 라이브 위키 목록 — 주소·제목·카테고리·설명.
+
+        지시문이 이것을 싣는다 (`agent_runtime.base`). 에이전트가 「원래 페이지가 없다」를
+        검색 없이 알게 하려는 것이다 (점검 2026-12-07 항목 4). 하이드레이션 시점의
+        스냅샷이라 작업 층에 새로 쓴 페이지는 들어가지 않는다 — `page_count` 와 같은 이유다.
+        카테고리별로 묶이게 카테고리·제목 순으로 돌려준다.
+        """
+        catalog = self._catalog
+        entries = [{"address": address,
+                    "title": catalog.title_by_address.get(address),
+                    "category": catalog.category_by_address.get(address),
+                    "description": catalog.description_by_address.get(address)}
+                   for address in catalog.wiki_id_by_address]
+        return sorted(entries, key=lambda e: (e["category"] or "", e["title"] or "",
+                                              e["address"]))
+
     @classmethod
     async def open(cls, root: Path | str, scope_key: str, job_id: str | None, *,
                    client: WikiQueryClient) -> str:
@@ -173,6 +194,8 @@ class FederatedVaultFS(SpringVaultFS):
             catalog.wiki_id_by_address[address] = wiki_id
             catalog.address_by_wiki_id[wiki_id] = address
             catalog.category_by_address[address] = page.get("categoryName")
+            catalog.title_by_address[address] = page.get("title")
+            catalog.description_by_address[address] = page.get("summary")
             # 본문은 빈 문자열이다. 메타데이터만 있어도 browse·목록·주소 해석이 된다.
             await self._insert_live(
                 scope_id, address, "", wiki_id=wiki_id,

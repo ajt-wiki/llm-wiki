@@ -287,6 +287,14 @@ def test_an_oversized_removed_document_fails_at_context_load():
     assert response.json()["failureStage"] == "context_load"
 
 
+def test_reconcile_instruction_carries_the_hydrated_catalog_and_footnote_name():
+    runtime = RemovingRuntime()
+    _post(runtime)
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert f"각주에 쓸 원본문서명: `{SOURCE_NAME}`" in text
+
+
 def test_instruction_text_for_removal_names_the_change_type():
     text = reconcile_instruction("sources/15/parsed/content.md", SCOPE, "document_removed",
                                  [{"address": PAGE_ADDRESS, "footnote": "1",

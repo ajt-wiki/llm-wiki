@@ -77,4 +77,8 @@ async def test_push_search_with_no_matches_reports_the_empty_message():
 
     result = await handler.search("없는말", "*", None, 10)
 
-    assert result == "`없는말`에 해당하는 것이 D1-D2 범위에 없다."
+    # 빈 결과가 다음 행동을 알려 준다 — 문구가 막다른 길이면 에이전트가 낱말만 바꿔
+    # 검색을 되풀이하다 턴을 다 쓴다 (점검 2026-12-07 §0 실패 2).
+    assert result == ("`없는말`에 해당하는 것이 D1-D2 범위에 없다. 검색은 낱말 단위다. "
+                      "한 낱말로 다시 찾는다. 두 번 찾아도 없으면 그 내용은 위키에 없다 — "
+                      "새로 만든다.")

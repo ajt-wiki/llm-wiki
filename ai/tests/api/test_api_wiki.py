@@ -372,6 +372,16 @@ def test_the_instruction_names_the_source_document(make_client):
     assert SCOPE in runtime.instructions[0]
 
 
+def test_the_instruction_carries_the_hydrated_catalog_and_footnote_name(make_client):
+    """하이드레이션이 받은 페이지 목록과 각주용 원본문서명이 지시문에 실린다 — 원래
+    페이지가 없다는 것을 검색 없이 알 수 있다 (점검 2026-12-07 항목 4)."""
+    runtime = FakeRuntime()
+    _post(make_client(runtime))
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert f"각주에 쓸 원본문서명: `{SOURCE_NAME}`" in text
+
+
 class BrokenIndexLinkRuntime(FakeRuntime):
     """정상적으로 페이지를 고치지만, 목차에 존재하지 않는 페이지로 가는 링크를 남긴다."""
 

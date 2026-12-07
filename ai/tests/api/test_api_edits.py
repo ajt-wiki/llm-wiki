@@ -347,6 +347,15 @@ def test_instruction_includes_the_admin_words_and_history():
     assert PAGE_ADDRESS in text
 
 
+def test_edit_instruction_carries_the_hydrated_catalog_and_evidence_names():
+    """수정에서 각주용 원본문서명은 대상 페이지의 근거 문서들이다."""
+    runtime = EditingRuntime()
+    _post(runtime)
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert "각주에 쓸 원본문서명: `회의운영.pdf`" in text
+
+
 def test_instruction_text_limits_scope_to_the_named_page():
     text = edit_instruction(PAGE_ADDRESS, SCOPE, "줄여줘", [])
     assert "요청과 무관한" in text        # FR-AI-006 부분 재작성

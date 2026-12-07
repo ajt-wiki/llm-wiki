@@ -408,6 +408,20 @@ class WikiSession:
         return await self.fs.stage_source(self.scope_id, document_id, text,
                                           original_file_name)
 
+    async def instruction_context(self) -> dict:
+        """지시문에 실을 페이지 목록과 각주용 원본문서명 (점검 2026-12-07 항목 4·12).
+
+        **원본문서를 올린 뒤에 부른다.** 원본문서명은 스테이징된 행의 이름이라 파일명을
+        못 얻었을 때의 폴백(`document-{id}`)까지 `read` 가 보여주는 값과 같다. 변환에서는
+        이번 문서 하나이고, 수정에서는 대상 페이지의 근거 문서들이다.
+
+        목록은 하이드레이션이 이미 메모리에 둔 것이다 — 조회 API 를 더 부르지 않는다.
+        """
+        sources = [doc for doc in await self.fs.list_documents(self.scope_id)
+                   if doc["kind"] == "source" and doc.get("original_file_name")]
+        return {"catalog": self.fs.page_catalog(),
+                "source_names": [doc["original_file_name"] for doc in sources]}
+
     async def run_agent(self, instruction: str, limit_seconds: int):
         """에이전트를 돌리고 결과를 검사한다.
 

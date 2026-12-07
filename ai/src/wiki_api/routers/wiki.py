@@ -108,7 +108,8 @@ def build_router(app: FastAPI) -> APIRouter:
                 address = await session.load_source(payload.documentId,
                                                     payload.parsedMarkdown,
                                                     file_name)
-                instruction = ingest_instruction(address, payload.scopeKey)
+                instruction = ingest_instruction(address, payload.scopeKey,
+                                                 **await session.instruction_context())
                 limit = time_limit_seconds(len(payload.parsedMarkdown))
             else:
                 # 사라진 문서의 **옛** 본문을 먼저 얹는다. `stage_source` 가 참조 그래프를
@@ -126,7 +127,8 @@ def build_router(app: FastAPI) -> APIRouter:
                 # 문단이다) 이제 같은 주소의 본문만 새 내용으로 바꿔 얹는다.
                 await _restage_replacement(session, payload, address)
                 instruction = reconcile_instruction(address, payload.scopeKey,
-                                                    payload.changeType, affected)
+                                                    payload.changeType, affected,
+                                                    **await session.instruction_context())
                 limit = time_limit_seconds(len(payload.parsedMarkdown or removed))
 
             result = await session.run_agent(instruction, limit)
@@ -164,7 +166,8 @@ def build_router(app: FastAPI) -> APIRouter:
                 await session.content_length_for(address) + evidence_length)
             result = await session.run_agent(
                 edit_instruction(address, payload.scopeKey, payload.instruction,
-                                 [m.model_dump() for m in payload.chatHistory]),
+                                 [m.model_dump() for m in payload.chatHistory],
+                                 **await session.instruction_context()),
                 limit)
             session.assert_the_agent_looked_at_the_wiki(result)
             await session.assert_lint_clean()
