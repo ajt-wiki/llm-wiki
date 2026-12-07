@@ -1,0 +1,28 @@
+{
+  "case": "big-30k",
+  "group": "big",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 224.6,
+  "turns": 14,
+  "inputTokens": 908825,
+  "outputTokens": 13073,
+  "cacheReadTokens": 351090,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 223.8,
+      "scopeKey": "D3",
+      "jobId": "10",
+      "documents": [
+        "big-30k.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

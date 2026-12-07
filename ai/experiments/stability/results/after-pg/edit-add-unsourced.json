@@ -1,0 +1,26 @@
+{
+  "case": "edit-add-unsourced",
+  "group": "edit",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 16.5,
+  "turns": 8,
+  "inputTokens": 152487,
+  "outputTokens": 703,
+  "cacheReadTokens": 97918,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 15.9,
+      "scopeKey": "ALL",
+      "wikiId": "12",
+      "wikiTitle": "정보보안 지침"
+    }
+  ],
+  "usageCorrection": "2026-12-07: run.py 가 앞 수정 사례의 req- 줄을 함께 더했다. AI 로그의 이 사례 줄 값으로 고쳤다. 고치기 전: {\"turns\": 15, \"inputTokens\": 251369, \"outputTokens\": 1629, \"cacheReadTokens\": 172230}"
+}

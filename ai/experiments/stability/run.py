@@ -85,12 +85,22 @@ _USAGE_FIELDS = {"turns": "turns", "inputTokens": "input", "outputTokens": "outp
                  "cacheReadTokens": "cache_read"}
 
 
-def parse_usage(log_text: str, job_ids: set[str] | None, *, edit_runs: bool = False) -> dict:
+def usage_job_ids(log_text: str) -> set[str]:
+    """로그에 이미 찍힌 `_log_usage` 줄의 job 값들."""
+    return {m.group(1) for m in map(_USAGE_LINE.search, log_text.splitlines()) if m}
+
+
+def parse_usage(log_text: str, job_ids: set[str] | None, *, edit_runs: bool = False,
+                exclude: frozenset[str] = frozenset()) -> dict:
     """AI 컨테이너 로그의 `_log_usage` 줄(`deep_agents.py`)을 골라 더한다.
 
     업로드는 Spring 작업 ID(`job=<jobId>`)로, 관리자 수정은 작업 ID 가 없어 AI 가 붙이는
     `job=req-…` 로 고른다. 맞는 줄이 없거나 필드가 없으면 그 값은 None 이다(실패한 실행은
     `_log_usage` 를 부르지 않는다).
+
+    `exclude` 는 사례 시작 전에 이미 로그에 있던 job 값이다. 로그 기간에 앞뒤 5초 여유를 두므로
+    수정 사례를 연달아 돌리면 바로 앞 사례의 `req-…` 줄이 기간에 들어온다 — 2026-12-07
+    재측정에서 앞 수정의 사용량이 더해지고, AI 를 부르지 않은 사례에 앞 사례 값이 찍혔다.
     """
     totals: dict[str, int | None] = {key: None for key in _USAGE_FIELDS}
     for line in log_text.splitlines():
@@ -98,6 +108,8 @@ def parse_usage(log_text: str, job_ids: set[str] | None, *, edit_runs: bool = Fa
         if not match:
             continue
         job = match.group(1)
+        if job in exclude:
+            continue
         wanted = (job_ids is not None and job in job_ids) or (edit_runs and job.startswith("req-"))
         if not wanted:
             continue
@@ -630,6 +642,8 @@ def run_one(args) -> None:
     out = Path(args.out)
     proxy_port = None if args.no_proxy else args.proxy_port
     started_wall, started = time.time(), time.monotonic()
+    already_logged = frozenset(usage_job_ids(ai_logs(args.compose_project, started_wall - 3600,
+                                                     started_wall)))
     with hang_proxy(case["proxy"]["hang"], port=proxy_port, upstream=args.upstream,
                     log_path=out.with_suffix(".proxy.jsonl")):
         steps = run_case(case, api, poll_timeout=args.poll_timeout, skip_seed=args.skip_seed)
@@ -638,7 +652,8 @@ def run_one(args) -> None:
     measured = [s for s in steps if s["kind"] not in NON_VERDICT_KINDS]
     job_ids = {s["jobId"] for s in measured if s.get("jobId")}
     usage = parse_usage(ai_logs(args.compose_project, started_wall, time.time()),
-                        job_ids, edit_runs=any(s["kind"] == "edit" for s in measured))
+                        job_ids, edit_runs=any(s["kind"] == "edit" for s in measured),
+                        exclude=already_logged)
     result = to_result(case, args.label, steps, usage, elapsed)
     if len(set(split_scopes(case["scopeKey"], max(len(case["documents"]), 1)))) > 1:
         # 다른 범위 여러 곳에 올리는 사례: 범위마다 첫 모델 호출이 중계에 닿은 시각과 그 간격.

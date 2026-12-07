@@ -1,0 +1,28 @@
+{
+  "case": "upload-05",
+  "group": "upload",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 58.3,
+  "turns": 6,
+  "inputTokens": 110309,
+  "outputTokens": 2962,
+  "cacheReadTokens": 73173,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 57.7,
+      "scopeKey": "ALL",
+      "jobId": "5",
+      "documents": [
+        "05-expense-faq.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

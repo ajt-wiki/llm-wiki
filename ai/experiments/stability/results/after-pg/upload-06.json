@@ -1,0 +1,28 @@
+{
+  "case": "upload-06",
+  "group": "upload",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 58.1,
+  "turns": 9,
+  "inputTokens": 171550,
+  "outputTokens": 3079,
+  "cacheReadTokens": 117254,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 57.5,
+      "scopeKey": "ALL",
+      "jobId": "6",
+      "documents": [
+        "06-teamlead-minutes-2024-06.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

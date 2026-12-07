@@ -37,6 +37,7 @@ failure_stage_of = _run.failure_stage_of
 first_call_arrivals = _run.first_call_arrivals
 judge_overlap = _run.judge_overlap
 parse_usage = _run.parse_usage
+usage_job_ids = _run.usage_job_ids
 pick_wiki = _run.pick_wiki
 split_scopes = _run.split_scopes
 summarize = _run.summarize
@@ -194,6 +195,27 @@ def test_parse_usage_edit_runs_match_request_ids():
 
     assert usage["turns"] == 6
     assert usage["inputTokens"] == 500
+
+
+def test_parse_usage_skips_edit_runs_logged_before_the_case_started():
+    # 연달아 돈 앞 수정 사례의 줄이 로그 기간 여유(5초) 안에 들어와도 더하지 않는다.
+    earlier = "deepagents usage job=req-old turns=9 input=900 output=90 tool_calls=1 elapsed=1.0s\n"
+    already = frozenset(usage_job_ids(earlier))
+
+    usage = parse_usage(earlier + LOG, job_ids=None, edit_runs=True, exclude=already)
+
+    assert already == {"req-old"}
+    assert usage["turns"] == 6
+    assert usage["inputTokens"] == 500
+
+
+def test_parse_usage_with_only_earlier_edit_runs_is_all_null():
+    earlier = "deepagents usage job=req-old turns=9 input=900 output=90 tool_calls=1 elapsed=1.0s\n"
+
+    usage = parse_usage(earlier, job_ids=None, edit_runs=True,
+                        exclude=frozenset(usage_job_ids(earlier)))
+
+    assert usage["turns"] is None
 
 
 def test_parse_usage_without_line_is_all_null():

@@ -1,0 +1,26 @@
+{
+  "case": "edit-merge",
+  "group": "edit",
+  "label": "after-pg",
+  "ok": false,
+  "failureStage": "wiki_not_found",
+  "httpStatus": null,
+  "elapsedSeconds": 0.9,
+  "turns": null,
+  "inputTokens": null,
+  "outputTokens": null,
+  "cacheReadTokens": null,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": false,
+      "failureStage": "wiki_not_found",
+      "httpStatus": null,
+      "elapsedSeconds": null,
+      "scopeKey": "ALL",
+      "wikiId": null,
+      "wikiTitle": null
+    }
+  ],
+  "usageCorrection": "2026-12-07: run.py 가 앞 수정 사례의 req- 줄을 함께 더했다. AI 로그의 이 사례 줄 값으로 고쳤다. 고치기 전: {\"turns\": 6, \"inputTokens\": 113516, \"outputTokens\": 464, \"cacheReadTokens\": 57860}"
+}
