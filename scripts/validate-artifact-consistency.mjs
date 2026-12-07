@@ -109,8 +109,8 @@ expect(
   "SQL에 pg_bigm 확장 생성 구문이 없음",
 );
 expect(
-  !/\b(?:CREATE\s+DATABASE|USE\s+\w+\s*;|ENGINE\s*=)/i.test(executableSql),
-  "SQL에 MySQL 전용 구문(CREATE DATABASE·USE·ENGINE)이 남아 있음",
+  !/\b(?:CREATE\s+DATABASE|USE\s+\w+\s*;|ENGINE\s*=|UNSIGNED)\b/i.test(executableSql),
+  "SQL에 MySQL 전용 구문(CREATE DATABASE·USE·ENGINE·UNSIGNED)이 남아 있음",
 );
 expect(
   !/\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE(?:\s+TABLE)?|DELETE\s+FROM|INSERT\s+INTO)\b/i.test(
@@ -127,22 +127,22 @@ expect(
   "SQL 시간이 TIMESTAMP(6)이 아님",
 );
 expect(!/\bENUM\s*\(/i.test(executableSql), "SQL 상태 컬럼에 ENUM이 남아 있음");
-expect(/^\s+password_hash\s/m.test(sql), "SQL에 password_hash가 없음");
-expect(sql.includes("signup_status VARCHAR(30) NOT NULL"), "SQL에 signup_status가 없음");
-expect(sql.includes("assignee_id BIGINT NOT NULL"), "SQL에 inquiry.assignee_id가 없음");
+expect(/^\s+password_hash\s/m.test(executableSql), "SQL에 password_hash가 없음");
+expect(executableSql.includes("signup_status VARCHAR(30) NOT NULL"), "SQL에 signup_status가 없음");
+expect(executableSql.includes("assignee_id BIGINT NOT NULL"), "SQL에 inquiry.assignee_id가 없음");
 expect(
-  sql.includes("conversation_key VARCHAR(100) NOT NULL"),
+  executableSql.includes("conversation_key VARCHAR(100) NOT NULL"),
   "SQL에 ai_question.conversation_key가 없음",
 );
 expect(
-  sql.includes(
+  executableSql.includes(
     "CREATE INDEX idx_ai_question_member_conversation_created ON ai_question (member_id, conversation_key, created_at)",
   ),
   "SQL에 멀티턴 질문 조회 인덱스가 없음",
 );
-expect(!/\btarget_department_id\b/.test(sql), "SQL에 이전 target_department_id가 남아 있음");
+expect(!/\btarget_department_id\b/.test(executableSql), "SQL에 이전 target_department_id가 남아 있음");
 expect(
-  /\bquestion_type\s+VARCHAR\(30\)\s+NULL/.test(sql),
+  /\bquestion_type\s+VARCHAR\(30\)\s+NULL/.test(executableSql),
   "SQL question_type이 nullable VARCHAR(30)이 아님",
 );
 
@@ -184,7 +184,7 @@ const PG_TO_SNAPSHOT_TYPE = {
 };
 const sqlTables = new Map();
 const createTableRe = /^CREATE TABLE (\w+) \(([\s\S]*?)\n\);/gm;
-for (const match of sql.matchAll(createTableRe)) {
+for (const match of executableSql.matchAll(createTableRe)) {
   const [, tableName, body] = match;
   const columns = new Map();
   for (const line of body.split("\n")) {
@@ -213,7 +213,7 @@ expect(
 // DataIntegrityViolationException → 409 RESOURCE_CONFLICT 로 죽었다. 409 가 원인을
 // 감춰서 상태·범위·FK 를 한참 뒤졌다. 그 왕복을 여기서 끊는다.
 const checkConstraintValues = (constraintName) => {
-  const match = sql.match(
+  const match = executableSql.match(
     new RegExp(`CONSTRAINT ${constraintName}\\s+CHECK \\(\\w+ IN \\(([\\s\\S]*?)\\)\\)`),
   );
   if (!match) return null;
@@ -259,7 +259,7 @@ for (const [tableName, columns] of sqlTables) {
   );
 }
 
-for (const match of sql.matchAll(
+for (const match of executableSql.matchAll(
   /REFERENCES (\w+) \((\w+)\)/g,
 )) {
   const [, targetTable, targetColumn] = match;
