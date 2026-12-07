@@ -570,9 +570,12 @@ class DeepAgentsRuntime:
                         ModelRetryMiddleware(
                             max_retries=self._timeouts.max_retries,
                             # 멈춘 호출은 실행당 한 번, 시간이 남을 때만 (`transient.model_retry_policy`).
+                            # 기다릴 시간은 스트리밍이면 무응답 한도, 끄면 SDK timeout 인 호출 상한이다.
                             retry_on=model_retry_policy(
                                 deadline=started + limit,
-                                idle_seconds=self._timeouts.idle_seconds),
+                                idle_seconds=(self._timeouts.idle_seconds
+                                              if self._timeouts.streaming
+                                              else self._timeouts.call_seconds)),
                             on_failure="error"),
                         CallDeadlineMiddleware(self._timeouts.call_seconds),
                         # 실행당 모델 호출 상한. 도달하면 예외로 끝나 「상한 도달」과 고장이 구분된다.

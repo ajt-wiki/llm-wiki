@@ -206,3 +206,22 @@ def test_transient_classifier(exc, expected):
     from agent_runtime.transient import is_transient_model_error
 
     assert is_transient_model_error(exc) is expected
+
+
+async def test_without_streaming_the_wait_is_the_call_limit(tmp_path):
+    """스트리밍을 끄면 SDK 가 기다리는 시간은 무응답 한도가 아니라 호출 상한이다. 남은 시간도 그것으로
+    잰다 — 실행 한도 20초에 호출 상한 600초면 다시 보내지 않는다."""
+    from wiki_mcp.vaultfs import LocalVaultFS
+
+    model = _FlakyModel(messages=iter([_answer()]),
+                        error=anthropic.APITimeoutError(request=_REQUEST))
+    scope_id = await LocalVaultFS.open(tmp_path, "D1", "job-1")
+    rt = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model,
+                           timeouts=ModelTimeouts(call_seconds=600.0, idle_seconds=1.0,
+                                                  streaming=False))
+    try:
+        run = await rt.arun("지침", fs=LocalVaultFS("D1", "job-1"), scope_id=scope_id,
+                            root=tmp_path, scope_key="D1", job_id="job-1", timeout=20)
+    finally:
+        await LocalVaultFS.close()
+    assert model.calls == 1, run.error
