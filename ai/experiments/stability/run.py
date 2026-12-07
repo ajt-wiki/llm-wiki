@@ -680,7 +680,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="실제 구성 안정성 사례 실행")
     parser.add_argument("--case", help="cases.json 의 id")
     parser.add_argument("--base-url", help="프론트 컨테이너(nginx) 주소, 예: https://localhost:8443")
-    parser.add_argument("--label", choices=["before", "after", "after-pg"])
+    parser.add_argument("--label", choices=["before", "after", "after-pg", "after-stale"])
     parser.add_argument("--out", help="결과 JSON 경로")
     parser.add_argument("--summarize", nargs="+", metavar="LABEL",
                         help="results/<라벨>/*.json 을 비교하는 표를 출력한다")
