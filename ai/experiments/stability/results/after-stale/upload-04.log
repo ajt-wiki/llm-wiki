@@ -1,0 +1,1 @@
+{"case": "upload-04", "group": "upload", "label": "after-stale", "ok": true, "failureStage": null, "httpStatus": 202, "elapsedSeconds": 158.6, "turns": 7, "inputTokens": 160669, "outputTokens": 11948, "cacheReadTokens": 45541}
