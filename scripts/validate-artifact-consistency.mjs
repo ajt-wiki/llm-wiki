@@ -416,7 +416,10 @@ const collectionVariable = (collection, key) =>
 // 그대로지만 새 엔드포인트 추가라 minor 다(S15P11B106-231).
 // 1.13.1 은 Wiki 관리자 대화 메시지 응답에 wikiId·wikiTitle 을 더한 것이다 — 에이전트 메시지가
 // 실제로 어느 Wiki를 바꿨는지 보여주기 위해서다(S15P11B106-243). 필드 추가라 patch 다.
-const expectedContractVersion = "1.13.1";
+// 1.13.2 는 내부 Wiki 검색을 구절 일치에서 낱말 OR 로 바꾼 것이다 — 요청·응답 모양은 같고
+// 더 많이 찾게만 되는 하위 호환 변경이라 patch 다. 구절 일치는 에이전트의 여러 낱말 질의를
+// 0건으로 만들어 검색 반복으로 턴 한도에 걸리게 했다(ai/experiments/INDEX.md).
+const expectedContractVersion = "1.13.2";
 expect(
   collectionVariable(publicCollection, "contractVersion") === expectedContractVersion,
   `공개 API 계약 버전이 ${expectedContractVersion}이 아님`,

@@ -53,11 +53,11 @@ public class Wiki {
     private String searchIndexedHash;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "wiki_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "wiki_refs", nullable = false)
     private List<Long> wikiRefs = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "document_refs", nullable = false)
     private List<Long> documentRefs = List.of();
 
     @Column(name = "created_at", nullable = false)

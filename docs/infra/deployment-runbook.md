@@ -9,7 +9,7 @@
 - 운영 포트: `443`
 - 검증 Compose 프로젝트: `ajt-develop`
 - 검증 포트: `8090`
-- 이미지: `ajt-backend:<12자리 Git SHA>`, `ajt-frontend:<12자리 Git SHA>`, `ajt-ai:<12자리 Git SHA>`
+- 이미지: `ajt-backend:<12자리 Git SHA>`, `ajt-frontend:<12자리 Git SHA>`, `ajt-ai:<12자리 Git SHA>`, `ajt-postgres:<12자리 Git SHA>`
 - 자동 실행: develop Job은 Poll SCM, master Job은 기존 GitLab push webhook 사용
 - 배포 반영: develop은 Jenkins 테스트·이미지 빌드 성공 후 자동, master는 사람의 승인 후 반영
 - AI: 같은 Compose의 내부 전용 FastAPI 서비스. 호스트 포트는 열지 않고 모든 모델 호출은 SSAFY GMS Anthropic 경로를 사용
@@ -95,14 +95,15 @@ SPRING_PROFILES_ACTIVE=prod
 BACKEND_IMAGE=ajt-backend
 FRONTEND_IMAGE=ajt-frontend
 AI_IMAGE=ajt-ai
+POSTGRES_IMAGE=ajt-postgres
 FRONTEND_PORT=443
-MYSQL_VOLUME_NAME=ajt-prod-mysql-data
+POSTGRES_VOLUME_NAME=ajt-prod-postgres-data
 AJT_FILES_VOLUME_NAME=ajt-prod-files
 AJT_AUTH_COOKIE_SECURE=true
-SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/ajt?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/ajt
 SPRING_DATASOURCE_USERNAME=ajt
-MYSQL_DATABASE=ajt
-MYSQL_USER=ajt
+POSTGRES_DB=ajt
+POSTGRES_USER=ajt
 DOCUMENT_STORAGE_ROOT=/data/ajt/documents
 SCHEDULE_SOURCE_STORAGE_ROOT=/data/ajt/schedule-sources
 INQUIRY_STORAGE_ROOT=/data/ajt/inquiries
@@ -114,8 +115,7 @@ INQUIRY_STORAGE_ROOT=/data/ajt/inquiries
 AJT_ACCESS_TOKEN_SECRET=<openssl rand -base64 48>
 AJT_PASSWORD_RESET_SECRET=<openssl rand -base64 48>
 SPRING_DATASOURCE_PASSWORD=<openssl rand -hex 24>
-MYSQL_ROOT_PASSWORD=<openssl rand -hex 24>
-MYSQL_PASSWORD=<SPRING_DATASOURCE_PASSWORD와 동일>
+POSTGRES_PASSWORD=<SPRING_DATASOURCE_PASSWORD와 동일>
 AI_INTERNAL_API_KEY=<openssl rand -base64 48>
 ANTHROPIC_API_KEY=<SSAFY GMS에서 발급한 API 키>
 ```
@@ -212,7 +212,7 @@ nano .env.develop
 
 ```dotenv
 FRONTEND_PORT=8090
-MYSQL_VOLUME_NAME=ajt-develop-mysql-data
+POSTGRES_VOLUME_NAME=ajt-develop-postgres-data
 AJT_FILES_VOLUME_NAME=ajt-develop-files
 ```
 
@@ -254,6 +254,8 @@ docker build --tag "ajt-frontend:${IMAGE_TAG}" frontend
 docker build --target test --tag "ajt-ai-test:${IMAGE_TAG}" ai
 docker run --rm "ajt-ai-test:${IMAGE_TAG}"
 docker build --target runtime --tag "ajt-ai:${IMAGE_TAG}" ai
+# pg_bigm 이 들어간 PostgreSQL. stock 이미지에 확장이 없어서 직접 빌드한다.
+docker build --tag "ajt-postgres:${IMAGE_TAG}" docker/postgres
 ```
 
 Compose 문법과 최종 값을 먼저 검사한다. 출력에는 환경변수가 포함될 수 있으므로 공유 채널에 그대로 붙이지 않는다.
@@ -274,8 +276,8 @@ docker compose \
   config --images
 ```
 
-예상 서비스는 `mysql`, `ai`, `backend`, `frontend`이다. 이미지에는 `mysql:8.4`와 같은 SHA의
-`ajt-ai`, `ajt-backend`, `ajt-frontend`가 표시되어야 한다.
+예상 서비스는 `postgres`, `ai`, `backend`, `frontend`이다. 이미지에는 같은 SHA의
+`ajt-postgres`, `ajt-ai`, `ajt-backend`, `ajt-frontend`가 표시되어야 한다.
 
 8090에 실행한다.
 
@@ -320,7 +322,7 @@ fi
 
 Docker의 backend healthcheck도 같은 `/api/v1/health`를 사용한다. `/actuator/health`는 DB뿐 아니라 SMTP 같은 외부 연동 상태까지 포함하므로 컨테이너 기동 판정에는 사용하지 않는다. 비밀번호 재설정 메일을 실제로 사용할 때는 별도로 `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`을 운영 env에 설정한다.
 
-브라우저에서 `https://i15b106.p.ssafy.io:8090`을 확인하고, 컨테이너 재시작 후 `ajt-develop-mysql-data`와 `ajt-develop-files`가 유지되는지 확인한다.
+브라우저에서 `https://i15b106.p.ssafy.io:8090`을 확인하고, 컨테이너 재시작 후 `ajt-develop-postgres-data`와 `ajt-develop-files`가 유지되는지 확인한다.
 
 일반 배포 흐름은 다음과 같다.
 
@@ -365,14 +367,14 @@ docker volume ls
 docker inspect \
   s15p11b106-frontend-1 \
   s15p11b106-backend-1 \
-  s15p11b106-mysql-1 \
+  s15p11b106-postgres-1 \
   --format '{{.Name}} {{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}'
 ```
 
 첫 배포 실패 시 즉시 되살릴 수 있도록 기존 운영 컨테이너와 volume을 아직 삭제하지 않는다. 443을 사용하는 기존 컨테이너만 중단한다.
 
 ```bash
-docker stop s15p11b106-frontend-1 s15p11b106-backend-1 s15p11b106-mysql-1
+docker stop s15p11b106-frontend-1 s15p11b106-backend-1 s15p11b106-postgres-1
 ```
 
 이제 Jenkins에서 `배포 승인`을 누른다. 승인 화면의 대상이 반드시 `master 443`과 `ajt-prod`인지 확인한다.
@@ -390,7 +392,7 @@ sudo -u jenkins docker ps \
 첫 배포가 실패하면 Jenkins 로그를 확인하고 기존 컨테이너를 복구한다.
 
 ```bash
-docker start s15p11b106-mysql-1
+docker start s15p11b106-postgres-1
 docker start s15p11b106-backend-1
 docker start s15p11b106-frontend-1
 curl --insecure --fail --show-error https://127.0.0.1/api/v1/health
@@ -432,14 +434,14 @@ companyc
 ```bash
 docker inspect \
   demo-frontend-1 demo-backend-1 \
-  s15p11b106-frontend-1 s15p11b106-backend-1 s15p11b106-mysql-1 \
-  companya-frontend-1 companya-backend-1 companya-mysql-1 \
-  companyb-frontend-1 companyb-backend-1 companyb-mysql-1 \
-  companyc-frontend-1 companyc-backend-1 companyc-mysql-1 \
+  s15p11b106-frontend-1 s15p11b106-backend-1 s15p11b106-postgres-1 \
+  companya-frontend-1 companya-backend-1 companya-postgres-1 \
+  companyb-frontend-1 companyb-backend-1 companyb-postgres-1 \
+  companyc-frontend-1 companyc-backend-1 companyc-postgres-1 \
   --format '{{.Name}} {{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}'
 ```
 
-목록에서 `ajt-prod-mysql-data`, `ajt-prod-files`가 아닌 과거 volume만 삭제 대상으로 확정한다. 컨테이너와 volume 이름을 명시적으로 지정하며 `docker volume prune`은 사용하지 않는다.
+목록에서 `ajt-prod-postgres-data`, `ajt-prod-files`가 아닌 과거 volume만 삭제 대상으로 확정한다. 컨테이너와 volume 이름을 명시적으로 지정하며 `docker volume prune`은 사용하지 않는다.
 
 ## 10. 이후 배포와 롤백
 
@@ -499,7 +501,7 @@ sudo -u jenkins env \
 정확히 일치할 때만 진행한다.
 
 ```text
-ajt-develop-mysql-data
+ajt-develop-postgres-data
 ajt-develop-files
 ```
 
@@ -521,12 +523,12 @@ docker ps -a \
   --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
 
 docker inspect \
-  ajt-develop-mysql-1 \
+  ajt-develop-postgres-1 \
   ajt-develop-backend-1 \
   --format '{{.Name}} {{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} -> {{.Destination}}{{println}}{{end}}{{end}}'
 
 docker volume inspect \
-  ajt-develop-mysql-data \
+  ajt-develop-postgres-data \
   ajt-develop-files \
   --format '{{.Name}} project={{index .Labels "com.docker.compose.project"}}'
 ```
@@ -553,7 +555,7 @@ docker compose \
   down --remove-orphans
 
 docker volume rm \
-  ajt-develop-mysql-data \
+  ajt-develop-postgres-data \
   ajt-develop-files
 ```
 
@@ -588,8 +590,8 @@ sudo -u jenkins env \
 마지막으로 회원·부서 수와 최고관리자 연결 상태를 검증한다.
 
 ```bash
-docker exec ajt-develop-mysql-1 sh -c '
-MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot ajt -e "
+docker exec ajt-develop-postgres-1 sh -c '
+psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
 SELECT COUNT(*) AS member_count FROM member;
 SELECT COUNT(*) AS department_count FROM department;
 SELECT COUNT(*) AS wiki_scope_count FROM wiki_scope;

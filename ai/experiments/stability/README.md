@@ -2,7 +2,7 @@
 
 설계: `ai/docs/superpowers/specs/2026-12-07-agent-reliability-design.md` §8·§8.1.
 
-**모든 판정은 docker compose 로 띄운 Spring + MySQL + AI + 프론트(nginx)에서 한다.** 요청은
+**모든 판정은 docker compose 로 띄운 Spring + PostgreSQL + AI + 프론트(nginx)에서 한다.** 요청은
 프론트 컨테이너의 공개 API(`docs/api/AJT-Backend-Public-API.postman_collection.json`)로만
 보낸다 — nginx 의 대기 시간도 측정 대상이다(§8.1). `experiments/backend_sim.py` 와
 `query_gateway.py` 는 쓰지 않는다(사용자 판단: 시뮬레이터는 없는 문제를 만들거나 있는 문제를
@@ -26,8 +26,11 @@
 docker build --target runtime -t ajt-ai:local ai
 docker build -t ajt-backend:local backend
 docker build -t ajt-frontend:local frontend
+docker build -t ajt-postgres:local docker/postgres
 
 # develop → IMAGE_TAG=before (develop 워크트리에서)
+# 2026-12-07 PostgreSQL 전환(refactor/postgresql-migration) 병합 전의 before 결과는 MySQL 스택에서 쟀다.
+# 그 뒤 재측정은 PostgreSQL 스택이고, before 이미지는 MySQL 용 compose 로만 뜬다.
 docker build --target runtime -t ajt-ai:before ai
 docker build -t ajt-backend:before backend
 docker build -t ajt-frontend:before frontend
@@ -52,17 +55,16 @@ DBPW=$(openssl rand -hex 16)
 cat > stack.env <<EOF
 IMAGE_TAG=local
 FRONTEND_PORT=8443
-MYSQL_VOLUME_NAME=ajt-reliability-mysql
+POSTGRES_VOLUME_NAME=ajt-reliability-postgres
 AJT_FILES_VOLUME_NAME=ajt-reliability-files
 STABILITY_CERT_DIR=$PWD/.certs
 STABILITY_PROXY_PORT=18080
-SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/ajt?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/ajt
 SPRING_DATASOURCE_USERNAME=ajt
 SPRING_DATASOURCE_PASSWORD=$DBPW
-MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)
-MYSQL_DATABASE=ajt
-MYSQL_USER=ajt
-MYSQL_PASSWORD=$DBPW
+POSTGRES_DB=ajt
+POSTGRES_USER=ajt
+POSTGRES_PASSWORD=$DBPW
 AJT_ACCESS_TOKEN_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 AJT_PASSWORD_RESET_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 AJT_AUTH_COOKIE_SECURE=true

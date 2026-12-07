@@ -49,7 +49,7 @@ public class Document {
     private long fileSize;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_wiki_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
 
     @Enumerated(EnumType.STRING)

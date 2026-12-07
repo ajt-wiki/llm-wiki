@@ -17,7 +17,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** FastAPI 전용 Wiki 조회 창구의 데이터 조립 계층입니다. */
 @Service
 public class InternalWikiQueryService {
-
-    private static final Pattern BOOLEAN_OPERATORS = Pattern.compile("[+\\-<>()~*\"@]");
 
     private final WikiScopeRepository wikiScopeRepository;
     private final WikiRepository wikiRepository;
@@ -178,7 +175,8 @@ public class InternalWikiQueryService {
     @Transactional(readOnly = true)
     public WikiSearch search(String scopeKey, String query, int limit) {
         WikiScope scope = requireScope(scopeKey);
-        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, toBooleanWords(query), limit).stream()
+        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(
+                        scopeKey, WikiSearchChunkRepository.likePatterns(query), query, limit).stream()
                 .map(chunk -> new WikiSearchItem(
                         String.valueOf(chunk.wikiId()), titleOf(chunk.wikiId()), chunk.breadcrumb(), chunk.content(),
                         chunk.chunkIndex(), chunk.contentHash()))
@@ -188,16 +186,6 @@ public class InternalWikiQueryService {
 
     private String titleOf(long wikiId) {
         return wikiRepository.findById(wikiId).map(Wiki::title).orElse("");
-    }
-
-    /**
-     * 질의를 BOOLEAN MODE 의 낱말 목록으로 바꾼다. 전체를 따옴표로 감싸면 구절 일치가 되어
-     * 자연스러운 여러 낱말 질의("복무규정 제5조 연차일수")가 0건이 됐다. 따옴표 없이 넘기면
-     * ngram 파서가 낱말마다 구절 검색을 하고 그 합집합을 관련도 순으로 돌려준다.
-     * 연산자 문자({@code + - < > ( ) ~ * " @})는 공백으로 바꿔 질의 문법을 바꾸지 못하게 한다.
-     */
-    private String toBooleanWords(String query) {
-        return BOOLEAN_OPERATORS.matcher(query).replaceAll(" ").trim().replaceAll("\\s+", " ");
     }
 
     private long parseCursor(String cursor) {
