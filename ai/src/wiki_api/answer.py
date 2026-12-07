@@ -69,6 +69,10 @@ TIMEOUT_CODE = "AGENT_TIMED_OUT"
 MODEL_CODE = "MODEL_CALL_FAILED"
 EMPTY_ANSWER_CODE = "ANSWER_WAS_EMPTY"
 
+# 도구 없이 답한 실행을 한 번 더 돌릴 때 질문 뒤에 붙인다.
+READ_FIRST_NUDGE = ("\n\n(위키나 일정을 먼저 조회한 뒤 그 내용으로만 답한다 — 조회하지 않고 만든 답은 "
+                    "쓸 수 없다.)")
+
 
 def trim_history(messages: list[dict], *,
                  max_items: int = MAX_HISTORY_ITEMS,
@@ -208,7 +212,17 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
             today=datetime.now(ZoneInfo("Asia/Seoul")).date(),
         )
         try:
+            started = _monotonic()
             run = await _run(runtime, guide, payload.question, tools=tools)
+            remaining = TIMEOUT_SECONDS - (_monotonic() - started)
+            if not run.error and not run.tool_calls and remaining >= RETRY_MIN_REMAINING_SECONDS:
+                # 위키도 일정도 안 읽고 답했다 — 그 답은 쓸 수 없다(`build_response`). 2026-12-07 최종
+                # 측정: 질문 표현에 따라 모델이 도구 없이 바로 답해 사용자에게 「잠시 후 다시 시도」가
+                # 나갔다. 조회하라는 안내를 붙여 남은 시간으로 한 번 더 돈다. 그래도 안 읽으면 실패다.
+                logger.warning("조회 없이 답함 — 안내를 붙여 한 번 더 (%.1fs 남음): requestId=%s",
+                               remaining, request_id)
+                run = await _run_once(runtime, guide, payload.question + READ_FIRST_NUDGE,
+                                      tools=tools, timeout=remaining)
         except TimeoutError as timed_out:
             raise InternalError(TIMEOUT_CODE,
                                 "제한 시간 안에 답변을 만들지 못했습니다.",

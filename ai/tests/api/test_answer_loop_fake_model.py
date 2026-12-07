@@ -99,11 +99,27 @@ def test_찾아봤지만_없으면_200_이고_출처가_빈다(monkeypatch):
 
 
 def test_아예_안_찾아보면_500_이다(monkeypatch):
-    """**신고용 도구 호출을 조회로 세면 이것이 200 으로 통과한다.** 실제로 통과했다."""
-    response = _post(monkeypatch, [_report(answer="아마 15일일 것입니다.")])
+    """**신고용 도구 호출을 조회로 세면 이것이 200 으로 통과한다.** 실제로 통과했다.
+    조회하라는 안내를 붙여 한 번 더 돌려도 안 찾아보면 그때 실패다."""
+    response = _post(monkeypatch, [_report(answer="아마 15일일 것입니다."),
+                                   _report(answer="아마 15일일 것입니다.")])
 
     assert response.status_code == 500
     assert response.json()["code"] == "NO_WIKI_OR_SCHEDULE_WAS_READ"
+
+
+def test_처음에_안_찾아봐도_한_번_더_돌려_조회하면_200_이다(monkeypatch):
+    """2026-12-07 최종 측정: 「이번 달 일정이랑 연차 일수를 함께 알려줘」에 모델이 도구 없이 바로
+    답해 사용자에게 「잠시 후 다시 시도」(503)가 나갔다(같은 질문의 다른 표현은 답했다). 출처 없는 답은
+    여전히 막고, 조회하라는 안내를 붙여 한 번 더 돌린다."""
+    response = _post(monkeypatch, [
+        _report(answer="아마 15일일 것입니다."),
+        _tool_call("read_wiki", {"scopeKey": "ALL", "wikiId": "101"}, "c1"),
+        _report(usedWikiIds=["101"]),
+    ])
+
+    assert response.status_code == 200, response.text
+    assert [s["wikiId"] for s in response.json()["sources"]] == ["101"]
 
 
 def test_턴_상한은_자기_이름으로_나온다(monkeypatch):
