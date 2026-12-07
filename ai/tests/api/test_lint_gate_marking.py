@@ -32,11 +32,11 @@ def _body(*, bad_line=BAD_LINE, frontmatter=PAGE_MD, extra_marker=""):
 
 
 @asynccontextmanager
-async def _session_with_page(body: str):
+async def _session_with_page(body: str, *, gateway=None):
     session = WikiSession(
         scope_key=SCOPE, job_id="job-1", runtime=FakeRuntime(),
         wiki_capability=CAPABILITY, scope_version=SCOPE_VERSION,
-        backend_base_url=BACKEND_URL, query_transport=make_gateway())
+        backend_base_url=BACKEND_URL, query_transport=gateway or make_gateway())
     async with session:
         await session.stage_source("15", SOURCE_MD)
         await session.fs.get(session.scope_id, PAGE_ADDRESS)

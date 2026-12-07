@@ -15,6 +15,7 @@ S15P11B106-175 에서 push 경로가 사라졌다. v1.1.0~1.8.0 사이에는 요
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import shutil
 import tempfile
@@ -23,13 +24,15 @@ from pathlib import Path
 from agent_runtime.base import runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
-from wiki_mcp.tools.references import UNVERIFIED_MARK
+from wiki_mcp.tools.references import UNVERIFIED_MARK, rewrite_wiki_links, sync_references
 from wiki_mcp.vaultfs import (INDEX_ADDRESS, FederatedVaultFS, LocalVaultFS,
                               SpringVaultFS)
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
                                            WikiQueryClient)
 
 from .errors import FailureStage, InternalError
+
+logger = logging.getLogger("llmwiki.api")
 
 # `LintHandler.collect()` 가 `LintIssue` 목록을 준다. 앞 판본은 `run()` 의 마크다운
 # 보고서를 정규식 3개로 되파싱했는데 두 가지가 깨졌다:
@@ -48,7 +51,8 @@ _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
 # `index.md` 에 대해서만 무시하는 코드들. Spring 이 하이드레이션에서 주는
 # `indexMarkdown`은 목차 본문일 뿐 frontmatter를 갖지 않는다 — 운영 중인 목차가
 # 이미 그렇게 저장돼 있어서다. dangling-link·citation 류는 여기 포함하지 않는다 —
-# 이번 요청이 목차를 고쳤다면 그 안의 깨진 링크·인용은 그대로 반영을 막아야 한다.
+# 이번 요청이 목차를 고쳤다면 그 안의 깨진 링크·인용은 페이지와 같은 규칙을 받는다
+# (깨진 링크는 게이트가 먼저 고치고, 그래도 남으면 막는다).
 _INDEX_FRONTMATTER_CODES = frozenset({
     "missing-frontmatter", "missing-title", "missing-tags",
     "missing-category", "footnote-in-frontmatter",
@@ -65,12 +69,26 @@ _INDEX_FRONTMATTER_CODES = frozenset({
 # `dangling-link` 만 예외이고, 그것도 **이번 요청이 원인일 때만** 막는다: 링크 대상이
 # 작업 층 주소면(= 이번 요청이 그 페이지를 지웠거나 병합했다) 우리가 깬 것이다. 그 밖의
 # 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
+# 라이브 전용 페이지의 링크는 고치지 않는다 — 남의 페이지 본문을 고치면 그 수정이 작업 층에
+# 쌓여 이번 문서와 무관한 변경으로 반영된다.
+#
+# 작업 층(이번 요청이 쓴 페이지·`index.md`)의 `dangling-link` 는 막기 전에 게이트가 고친다
+# (`_repair_dangling_links`): 링크 글자가 이 범위의 페이지 하나의 제목과 같으면 그 주소로
+# 바꾸고, 아니면 링크를 풀어 글자만 남긴다. 2026-12-07 실제 구성에서 `develop` 업로드가
+# 22턴·184초 끝에 `[dangling-link] index.md — pages/d8f7b92e3c01.md` 하나로 실패했다.
+# 링크는 `create` 가 발급한 무작위 키를 써야 하는데 에이전트는 제목으로 생각하고, 키가 나온
+# 도구 결과가 요약으로 사라지면 키를 지어낸다. 같은 날 사용자 결정으로 실패 대신 고친다.
 _LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
 # 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류 (`assert_lint_clean` 독스트링).
 # 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙인다. 문구의 정의는 그것을 떼고 읽는 쪽
 # (`wiki_mcp/tools/references.py.parse_citation`)에 있다.
 _MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
+
+
+def _fold_title(text: str) -> str:
+    """깨진 링크의 글자와 페이지 제목을 맞대는 꼴 — 앞뒤 공백·연속 공백·대소문자를 무시한다."""
+    return " ".join(text.split()).casefold()
 
 # 세션의 순서 규칙 (설계 W3·§8.1).
 #
@@ -548,10 +566,17 @@ class WikiSession:
     async def assert_lint_clean(self) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
-        한 번만 돌린다. 앞 판본이 주소별로 나눠 돌린 것은 보고서 절단(`_MAX_PER_GROUP`)을
-        피하려는 우회였고, `collect()` 는 절단하지 않으므로 필요 없다.
+        한 번 돌리고, 깨진 링크를 고쳤을 때만 한 번 더 돌린다. 앞 판본이 주소별로 나눠 돌린
+        것은 보고서 절단(`_MAX_PER_GROUP`)을 피하려는 우회였고, `collect()` 는 절단하지
+        않으므로 필요 없다.
 
-        막는 기준은 그대로다:
+        먼저 작업 층의 `dangling-link` 를 고친다(`_repair_dangling_links` — 제목이 하나로
+        맞으면 그 주소로, 아니면 링크를 푼다). 2026-12-07 실제 구성에서 지어낸 키 하나
+        (`index.md` → `pages/d8f7b92e3c01.md`)가 22턴짜리 업로드 전체를 실패시켰다 — 같은 날
+        사용자 결정이다. 고친 것이 있으면 `collect()` 를 다시 돌리고 아래 기준으로 판정한다.
+        고친 뒤에도 남은 `dangling-link` 는 그대로 막는다.
+
+        막는 기준:
 
           * 작업 층 주소 — 모든 error 가 막는다. 단 목차의 frontmatter 계열과 실행 전부터
             있던 각주(`_is_legacy_footnote`)는 뺀다
@@ -573,23 +598,14 @@ class WikiSession:
         확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
         `_MARKABLE_CODES` 를 비운다.
         """
-        from wiki_mcp.tools.lint import LintHandler, LintIssue
+        from wiki_mcp.tools.lint import LintIssue
 
-        scope_row = {"id": self.scope_id, "scope_key": self.scope_key}
         work_addresses = {change["address"]
                           for change in await self.fs.pending_changes(self.scope_id)}
 
-        # 조회 API 경로에서는 `collect()` 가 본문을 당기므로(지연 적재) 여기서도 범위 변경을
-        # 만날 수 있다. 그것은 검증 실패(`lint_failed`)가 아니다 — 단계를 갈라 준다.
-        try:
-            issues = await LintHandler(self.fs, scope_row).collect(
-                pattern="*", include_graph=True)
-        except ScopeChangedError as exc:
-            raise InternalError(self.error_code, str(exc),
-                                FailureStage.SCOPE_CHANGED) from exc
-        except QueryBudgetExceeded as exc:
-            raise InternalError(self.error_code, str(exc),
-                                FailureStage.AGENT_ERROR) from exc
+        issues = await self._collect_lint_issues()
+        if await self._repair_dangling_links(issues, work_addresses):
+            issues = await self._collect_lint_issues()
 
         blocking: list[LintIssue] = []
         to_mark: dict[str, set[str]] = {}
@@ -624,6 +640,81 @@ class WikiSession:
                 FailureStage.LINT_FAILED)
         await self._mark_unverified(to_mark)
 
+    async def _collect_lint_issues(self) -> list:
+        from wiki_mcp.tools.lint import LintHandler
+
+        scope_row = {"id": self.scope_id, "scope_key": self.scope_key}
+        # 조회 API 경로에서는 `collect()` 가 본문을 당기므로(지연 적재) 여기서도 범위 변경을
+        # 만날 수 있다. 그것은 검증 실패(`lint_failed`)가 아니다 — 단계를 갈라 준다.
+        try:
+            return await LintHandler(self.fs, scope_row).collect(
+                pattern="*", include_graph=True)
+        except ScopeChangedError as exc:
+            raise InternalError(self.error_code, str(exc),
+                                FailureStage.SCOPE_CHANGED) from exc
+        except QueryBudgetExceeded as exc:
+            raise InternalError(self.error_code, str(exc),
+                                FailureStage.AGENT_ERROR) from exc
+
+    async def _repair_dangling_links(self, issues: list, work_addresses: set[str]) -> bool:
+        """작업 층 페이지·목차의 깨진 내부 링크를 고쳐 작업 층에 다시 쓴다. 고쳤으면 True.
+
+        링크 글자(앞뒤 공백을 떼고, 연속 공백을 하나로, 대소문자 무시)가 이 범위의 페이지
+        **하나**의 제목과 같으면 대상을 그 주소로 바꾼다. 맞는 제목이 없거나 둘 이상이면
+        추측하지 않고 링크를 풀어 글자만 남긴다. 제목은 작업 층과 라이브 카탈로그를 합친
+        `list_documents` 에서 읽는다 — 이번 요청이 만든 페이지도 그 안에 있다.
+
+        라이브 전용 페이지는 건드리지 않는다(`_LIVE_ONLY_BLOCKING_CODES` 주석). 외부 링크는
+        lint 가 애초에 `dangling-link` 로 내지 않고, `rewrite_wiki_links` 도 같은 규칙으로
+        건너뛴다.
+
+        `_mark_unverified` 와 달리 참조 그래프를 다시 만든다(`sync_references`). Spring 에
+        가는 위키↔위키 관계(`relationChanges`)가 그 그래프의 `links_to` 에서 나오므로, 바꾼
+        링크가 관계에 들어가려면 그래프에 있어야 한다. 이 시점에는 아직 표시 문구가 없고,
+        있어도 `parse_citation` 이 떼고 읽는다.
+        """
+        targets: dict[str, set[str]] = {}
+        for issue in issues:
+            if (issue.code == "dangling-link" and issue.link_target
+                    and issue.address in work_addresses):
+                targets.setdefault(issue.address, set()).add(issue.link_target)
+        if not targets:
+            return False
+
+        by_title: dict[str, list[str]] = {}
+        for doc in await self.fs.list_documents(self.scope_id):
+            if doc.get("kind") == "page" and doc.get("title"):
+                by_title.setdefault(_fold_title(doc["title"]), []).append(doc["address"])
+
+        def resolve(text: str) -> str | None:
+            matches = by_title.get(_fold_title(text), [])
+            return matches[0] if len(matches) == 1 else None
+
+        repaired = False
+        for address, dangling in targets.items():
+            row = await self.fs.get(self.scope_id, address)
+            if not row:
+                continue
+            content = row.get("content") or ""
+            fixed, repairs = rewrite_wiki_links(content, dangling, resolve)
+            if fixed == content:
+                continue
+            for old, new in repairs:
+                logger.info("깨진 링크를 고쳤다: %s %s → %s", address, old, new or "unlinked")
+            await self._rewrite_keeping_metadata(address, row, fixed)
+            await sync_references(self.fs, self.scope_id, address, fixed)
+            repaired = True
+        return repaired
+
+    async def _rewrite_keeping_metadata(self, address: str, row: dict, content: str) -> None:
+        # 쓰기는 `fs.write` 하나다 — 작업 층으로만 간다. 제목·카테고리·태그·날짜·메타데이터는
+        # 지금 행의 값을 그대로 넘긴다.
+        await self.fs.write(
+            self.scope_id, address, content,
+            title=row.get("title"), category=row.get("category"),
+            tags=row.get("tags"), date=row.get("date"),
+            metadata=row.get("metadata") or None)
+
     async def _mark_unverified(self, to_mark: dict[str, set[str]]) -> None:
         """남은 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙여 작업 층에 다시 쓴다.
 
@@ -650,11 +741,7 @@ class WikiSession:
             marked = _FOOTNOTE_DEF_RE.sub(mark, content)
             if marked == content:
                 continue
-            await self.fs.write(
-                self.scope_id, address, marked,
-                title=row.get("title"), category=row.get("category"),
-                tags=row.get("tags"), date=row.get("date"),
-                metadata=row.get("metadata") or None)
+            await self._rewrite_keeping_metadata(address, row, marked)
 
     async def _is_legacy_footnote(self, address: str, label: str | None) -> bool:
         """이 각주 정의가 에이전트 실행 **전부터** 그 페이지에 있었나 (F1).

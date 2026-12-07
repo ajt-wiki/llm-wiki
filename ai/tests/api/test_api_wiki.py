@@ -1048,14 +1048,16 @@ def test_a_request_without_an_id_still_gets_one(make_client):
     assert response.headers["X-Request-Id"].startswith("ai-")
 
 
-def test_dangling_link_in_index_fails_lint(make_client):
+def test_dangling_link_in_index_is_unlinked_by_the_gate(make_client):
     """index.md 를 이번 요청에서 고쳤고 그 안에 존재하지 않는 페이지로 가는 링크를
-    남겼다면 반영을 막는다 — index.md 를 lint 대상에서 통째로 뺄 수는 없다."""
+    남겼다면 게이트가 고친다 — 맞는 제목이 없으므로 링크를 풀고 반영한다.
+
+    전에는 막았다. 2026-12-07 실제 구성에서 지어낸 키 하나가 업로드 전체를 실패시켜
+    사용자 결정으로 바꿨다 (`session.py` 의 `_LIVE_ONLY_BLOCKING_CODES` 주석). index.md 를
+    lint 대상에서 빼는 것은 아니다 — 고친 뒤에도 남은 오류는 여전히 막는다."""
     response = _post(make_client(BrokenIndexLinkRuntime()))
-    assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == "WIKI_TRANSFORMATION_FAILED"
-    assert body["failureStage"] == "lint_failed"
+    assert response.status_code == 200, response.json()
+    assert "deadbeef" not in response.text
 
 
 # ----- 허가값 마스킹 ----------------------------------------------------------
