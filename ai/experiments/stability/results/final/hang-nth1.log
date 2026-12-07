@@ -1,0 +1,1 @@
+{"case": "hang-nth1", "group": "hang", "label": "final", "ok": false, "failureStage": "agent_timeout", "httpStatus": 202, "elapsedSeconds": 121.9, "turns": null, "inputTokens": null, "outputTokens": null, "cacheReadTokens": null}

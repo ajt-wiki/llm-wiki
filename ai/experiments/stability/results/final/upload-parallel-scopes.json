@@ -1,0 +1,46 @@
+{
+  "case": "upload-parallel-scopes",
+  "group": "upload",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 167.3,
+  "turns": 19,
+  "inputTokens": 353765,
+  "outputTokens": 11677,
+  "cacheReadTokens": 215341,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 66.8,
+      "scopeKey": "D4",
+      "jobId": "12",
+      "documents": [
+        "05-expense-faq.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 166.5,
+      "scopeKey": "D5",
+      "jobId": "13",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    }
+  ],
+  "firstCallArrivals": {
+    "D4": "2026-12-07T13:43:55.375+00:00",
+    "D5": "2026-12-07T13:44:59.109+00:00"
+  },
+  "firstCallSpreadSeconds": 63.7
+}

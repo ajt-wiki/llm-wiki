@@ -1,0 +1,338 @@
+{
+  "passed": 37,
+  "total": 39,
+  "checks": [
+    {
+      "name": "부서 목록",
+      "ok": true,
+      "http": 200
+    },
+    {
+      "name": "회원가입 신청",
+      "ok": true,
+      "http": 202,
+      "body": null
+    },
+    {
+      "name": "가입 승인",
+      "ok": true,
+      "http": 200
+    },
+    {
+      "name": "승인된 사원 로그인",
+      "ok": true
+    },
+    {
+      "name": "일정 생성",
+      "ok": true,
+      "http": 201
+    },
+    {
+      "name": "사원이 전사 일정 조회",
+      "ok": true,
+      "http": 200
+    },
+    {
+      "name": "일정 수정",
+      "ok": true,
+      "http": 200
+    },
+    {
+      "name": "일정 삭제",
+      "ok": true,
+      "http": 204
+    },
+    {
+      "name": "사용자 역할을 관리자로 변경",
+      "ok": true,
+      "http": 200,
+      "body": null
+    },
+    {
+      "name": "문의 담당자 후보에 관리자가 보임",
+      "ok": true,
+      "count": 1
+    },
+    {
+      "name": "문의 등록(사원)",
+      "ok": true,
+      "http": 201,
+      "body": null
+    },
+    {
+      "name": "문의 답변(지정된 담당 관리자)",
+      "ok": true,
+      "http": 200
+    },
+    {
+      "name": "사원이 답변 확인",
+      "ok": true
+    },
+    {
+      "name": "위키 제목 검색(사원, '휴가')",
+      "ok": true,
+      "total": 1
+    },
+    {
+      "name": "사원은 다른 부서 위키를 볼 수 없다",
+      "ok": true,
+      "scope": "D9",
+      "seen": 0
+    },
+    {
+      "name": "챗봇 권한: 「연차는 1년에 며칠 받을 수 있어?」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 위키: 연차 20일(개정 반영)",
+      "ok": true,
+      "type": "wiki"
+    },
+    {
+      "name": "챗봇 권한: 「광역시로 출장 가면 1박 숙박비 한도」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 위키: 광역시 숙박비 110000원(수정 반영)",
+      "ok": true
+    },
+    {
+      "name": "챗봇 권한: 「이번 달 전사 일정 알려줘」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 일정: 전사 보안 점검의 날",
+      "ok": true
+    },
+    {
+      "name": "챗봇 권한: 「연차 규정이랑 이번 달 일정을 같이 」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 혼합: 위키·일정 출처가 함께",
+      "ok": false,
+      "kinds": []
+    },
+    {
+      "name": "챗봇 권한: 「사내 주차장 하루 이용 요금은 얼마야」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 근거 없음: 숫자를 지어내지 않음(사람이 원문 확인)",
+      "ok": true,
+      "answer": "죄송해요, 사내 위키에서 사내 주차장 하루 이용 요금에 대한 정보를 찾을 수 없었어요. 출장 시 외부 주차비는 실비 정산이 된다는 내용은 있지만, 사내 주차장 자체의 이용 요금은 위키에 등록되어 있지 않아요. 정확한"
+    },
+    {
+      "name": "챗봇 권한: 「그럼 반차는 몇 번 쓰면 연차 하루야」 출처에 다른 부서 위키 없음",
+      "ok": true,
+      "leaked": []
+    },
+    {
+      "name": "챗봇 후속 질문: 반차 2회",
+      "ok": true
+    },
+    {
+      "name": "교체할 문서(01) 찾음",
+      "ok": true
+    },
+    {
+      "name": "교체본에 바뀐 값이 있음",
+      "ok": true
+    },
+    {
+      "name": "문서 교체 요청",
+      "ok": true,
+      "http": 202
+    },
+    {
+      "name": "문서 교체 작업 완료",
+      "ok": true,
+      "status": "completed",
+      "stage": null
+    },
+    {
+      "name": "위키가 새 근무시간(10:00~19:00)을 담음",
+      "ok": true,
+      "pages": [
+        "근무시간 및 근태"
+      ]
+    },
+    {
+      "name": "옛 근무시간(09:00~18:00)이 남지 않음",
+      "ok": false,
+      "pages": [
+        "휴가 제도"
+      ]
+    },
+    {
+      "name": "다른 문서가 바꾼 값(연차 20일)을 되돌리지 않음",
+      "ok": true,
+      "pages": []
+    },
+    {
+      "name": "삭제할 문서(06) 찾음",
+      "ok": true
+    },
+    {
+      "name": "문서 삭제 요청",
+      "ok": true,
+      "http": 202,
+      "body": {
+        "deleted": false,
+        "reprocessRequired": true,
+        "jobId": "23",
+        "scopeKey": "ALL",
+        "status": "deleting"
+      }
+    },
+    {
+      "name": "걷어내기 작업 완료",
+      "ok": true,
+      "status": "completed",
+      "stage": null
+    },
+    {
+      "name": "문서 행이 지워짐",
+      "ok": true
+    },
+    {
+      "name": "위키에 06 문서를 인용한 각주가 남지 않음",
+      "ok": true,
+      "pages": []
+    }
+  ],
+  "notes": [
+    {
+      "name": "알려진 한계 — 공개 위키 검색은 제목만 본다(WikiQueryService 주석, 계약은 제목+본문)",
+      "bodyKeyword": "연차",
+      "total": 0
+    }
+  ],
+  "chatbot": [
+    {
+      "question": "연차는 1년에 며칠 받을 수 있어?",
+      "http": 200,
+      "seconds": 15.6,
+      "questionType": "wiki",
+      "answer": "연차는 1년에 **20일** 받을 수 있어요. 단, 직전 1년간 소정근로일의 80% 이상 출근한 경우에 해당돼요.\n\n참고로 입사 1년 미만이라면 1개월 개근 시 1일씩 주어지고, 최대 11일까지 받을 수 있어요.\n\n연차는 발생일로부터 1년 안에 쓰지 않으면 소멸되니 기한도 확인해 두세요!",
+      "sources": [
+        {
+          "type": "wiki",
+          "wikiId": "7",
+          "scheduleId": null,
+          "title": "휴가 제도",
+          "evidenceDocuments": [
+            {
+              "documentId": "3",
+              "originalFileName": "01-service-rules-v1.md",
+              "downloadUrl": "/api/v1/documents/3/file"
+            },
+            {
+              "documentId": "8",
+              "originalFileName": "06-teamlead-minutes-2024-06.md",
+              "downloadUrl": "/api/v1/documents/8/file"
+            },
+            {
+              "documentId": "4",
+              "originalFileName": "02-hr-committee-minutes-2024-03.md",
+              "downloadUrl": "/api/v1/documents/4/file"
+            },
+            {
+              "documentId": "5",
+              "originalFileName": "03-service-rules-amendment.md",
+              "downloadUrl": "/api/v1/documents/5/file"
+            }
+          ]
+        }
+      ],
+      "conversationId": "chat-4d9082b8-2bf9-45d6-aeb3-a685efa4bd1e"
+    },
+    {
+      "question": "광역시로 출장 가면 1박 숙박비 한도가 얼마야?",
+      "http": 200,
+      "seconds": 12.4,
+      "questionType": "wiki",
+      "answer": "광역시 출장 시 1박 숙박비 한도는 **110,000원**이에요. 한도 내 실비로 정산되며, 숙박업소 영수증(카드매출전표 또는 세금계산서)을 반드시 첨부해야 해요.\n\n만약 불가피한 사정으로 한도를 초과해야 한다면, 출장 전에 경영지원팀에 사전 승인을 받아야 초과분을 인정받을 수 있어요. 사전 승인 없이 초과하면 차액은 본인 부담이에요.",
+      "sources": [],
+      "conversationId": "chat-2944bb92-124b-443e-bf98-923e9d533060"
+    },
+    {
+      "question": "이번 달 전사 일정 알려줘",
+      "http": 200,
+      "seconds": 16.8,
+      "questionType": "schedule",
+      "answer": "이번 달(12월) 전사 일정은 아래와 같아요.\n\n**📅 전사 보안 점검의 날**\n- **일시:** 12월 7일 (오늘!)\n- **대상:** 전 임직원\n- **장소:** 본사 3층 대회의실\n- **내용:** 전 임직원 PC 보안 점검\n\n현재 확인된 12월 전사 일정은 이것 하나예요. 추가 일정이 생기면 별도 안내가 있을 거예요!",
+      "sources": [
+        {
+          "type": "schedule",
+          "wikiId": null,
+          "scheduleId": "1",
+          "title": "전사 보안 점검의 날",
+          "evidenceDocuments": null
+        }
+      ],
+      "conversationId": "chat-c6c9033d-5063-4690-90ce-d47b273e119b"
+    },
+    {
+      "question": "연차 규정이랑 이번 달 일정을 같이 알려줘",
+      "http": 503,
+      "seconds": 2.3,
+      "questionType": null,
+      "answer": null,
+      "sources": null,
+      "conversationId": null
+    },
+    {
+      "question": "사내 주차장 하루 이용 요금은 얼마야?",
+      "http": 200,
+      "seconds": 17.7,
+      "questionType": "wiki",
+      "answer": "죄송해요, 사내 위키에서 사내 주차장 하루 이용 요금에 대한 정보를 찾을 수 없었어요. 출장 시 외부 주차비는 실비 정산이 된다는 내용은 있지만, 사내 주차장 자체의 이용 요금은 위키에 등록되어 있지 않아요. 정확한 내용은 총무팀에 문의해 보시는 걸 추천드려요!",
+      "sources": [],
+      "conversationId": "chat-b44d3ab0-aa4c-46ab-8ab6-c366b95d1649"
+    },
+    {
+      "question": "그럼 반차는 몇 번 쓰면 연차 하루야?",
+      "http": 200,
+      "seconds": 10.0,
+      "questionType": "wiki",
+      "answer": "반차는 **2번** 쓰면 연차 1일로 계산돼요! 오전 반차(09:00~14:00)와 오후 반차(14:00~18:00) 중 각각 한 번씩 써도 되고, 같은 종류로 두 번을 써도 합산해서 연차 하루가 차감돼요.",
+      "sources": [
+        {
+          "type": "wiki",
+          "wikiId": "7",
+          "scheduleId": null,
+          "title": "휴가 제도",
+          "evidenceDocuments": [
+            {
+              "documentId": "3",
+              "originalFileName": "01-service-rules-v1.md",
+              "downloadUrl": "/api/v1/documents/3/file"
+            },
+            {
+              "documentId": "8",
+              "originalFileName": "06-teamlead-minutes-2024-06.md",
+              "downloadUrl": "/api/v1/documents/8/file"
+            },
+            {
+              "documentId": "4",
+              "originalFileName": "02-hr-committee-minutes-2024-03.md",
+              "downloadUrl": "/api/v1/documents/4/file"
+            },
+            {
+              "documentId": "5",
+              "originalFileName": "03-service-rules-amendment.md",
+              "downloadUrl": "/api/v1/documents/5/file"
+            }
+          ]
+        }
+      ],
+      "conversationId": "chat-4d9082b8-2bf9-45d6-aeb3-a685efa4bd1e"
+    }
+  ]
+}
