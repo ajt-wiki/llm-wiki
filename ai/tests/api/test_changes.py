@@ -440,3 +440,36 @@ async def test_no_changes_gives_empty_lists(vault, scope_row):
     response = await build_response(fs, scope_id, summary="변경이 없습니다.")
     assert response.wikiChanges == []
     assert response.relationChanges == []
+
+
+async def test_a_merge_keeps_the_survivors_own_links_and_drops_the_absorbed_page(vault, scope_row):
+    """병합은 Spring 에서 흡수된 페이지의 삭제다. 흡수된 페이지가 낀 관계는 보내지 않고, 남는 페이지의
+    새 본문에 있는 링크는 그대로 `add` 로 보낸다 — 관계를 빼서 잃는 것이 없다는 것을 고정한다."""
+    _, scope_id, fs = vault
+    from wiki_mcp.tools.references import sync_references
+    from wiki_mcp.tools.write import WriteHandler
+    from wiki_mcp.vaultfs.local import commit_job
+
+    third = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, third, PAGE, title="회의 운영", category="근무 정책")
+    await sync_references(fs, scope_id, third, PAGE)
+    await commit_job(fs.scope_key, fs.job_id, scope_id, lambda: "601")
+    survivor = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, survivor, PAGE.replace("회의 운영", "회의 준비"),
+                   title="회의 준비", category="근무 정책")
+    await commit_job(fs.scope_key, fs.job_id, scope_id, lambda: "602")
+    absorbed = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, absorbed, PAGE.replace("회의 운영", "회의 기록"),
+                   title="회의 기록", category="근무 정책")
+    await commit_job(fs.scope_key, fs.job_id, scope_id, lambda: "603")
+
+    merged = (PAGE.replace("title: 회의 운영", "title: 회의 준비")
+              .replace("주간 회의는 30분을 넘기지 않는다[^1].",
+                       f"자세한 것은 [회의 운영]({third})을 본다[^1]."))
+    await WriteHandler(fs, scope_row).merge(survivor, [absorbed], merged)
+
+    response = await build_response(fs, scope_id, summary="x")
+
+    links = {(r.action, r.sourceWikiRef, r.targetWikiRef) for r in response.relationChanges}
+    assert ("add", "602", "601") in links
+    assert all("603" not in (source, target) for _, source, target in links)
