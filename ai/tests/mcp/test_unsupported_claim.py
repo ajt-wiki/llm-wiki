@@ -109,3 +109,21 @@ async def test_a_missing_page_name_is_not_answered_with_a_source(vault):
     scope_id, fs = vault
     text = await ReadHandler(fs, _row(scope_id)).read("pages/10", "", None)
     assert "찾을 수 없다" in text
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("10 만큼 늘었다", {"10"}),              # 단위가 아니라 낱말 — 공백·뒤 글자로 가린다
+    ("1만약", {"1"}),
+    ("3천천히", {"3"}),
+    ("5천만원", {"50000000"}),              # 겹친 단위는 곱한다
+    ("11만 명", {"110000"}),
+    ("0일로 줄었다", {"0"}),                 # 0 으로 바뀐 것도 값이다
+    ("09:00 출근", {"9"}),                   # 정각의 :00 만 시각으로 본다
+    ("100.0%", {"100"}), ("1.50", {"1.5"}),  # 소수 표기
+], ids=["man-keuk", "man-yak", "cheon-cheon-hi", "cheon-man", "man-myeong", "zero", "hh00",
+        "decimal-zero", "decimal-trailing"])
+def test_claim_numbers_reads_units_zero_and_decimals(text, expected):
+    """재검토 지적(e9cd98e)."""
+    from wiki_mcp.tools.lint import claim_numbers
+
+    assert claim_numbers(text) == expected

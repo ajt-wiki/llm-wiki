@@ -237,7 +237,11 @@ def _fold_quote_marks(text: str) -> str:
 # 어디에도 없는 숫자가 있을 때만 잡는다. 숫자로 한정한 이유: 개정·후속 문서가 바꾸는 것은 대개
 # 일수·금액·날짜이고, 표현 비교는 정당한 바꿔쓰기를 오탐해 에이전트가 같은 문장을 되풀이해
 # 고치게 만든다(`citation-quote-not-found` 를 「참고」로 내린 이유와 같다).
-_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?(\s*[천만억])?")
+# 한국어 단위는 숫자에 바로 붙어 있고(공백 없음), 그 뒤가 한글이면 원·명·개·건·회일 때만 단위다 —
+# 「10 만큼」·「1만약」·「3천천히」를 10만·1만·3천으로 읽지 않는다. 겹친 단위(5천만)는 곱한다.
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?([천만억]+(?=[원명개건회]|[^가-힣]|$))?")
+# 정각 표기 `09:00` 의 `:00` 은 값이 아니다 — `9시` 로 읽는다.
+_ON_THE_HOUR_RE = re.compile(r"(\d{1,2}):00\b")
 # `2024.4.1`·`2024-04-01`·`2024/4/1` 은 날짜다 — 소수 `2024.4` 로 읽지 않게 세 수로 나눈다.
 _DOTTED_DATE_RE = re.compile(r"(\d{2,4})[.\-/](\d{1,2})[.\-/](\d{1,2})")
 _KOREAN_UNITS = {"천": 1_000, "만": 10_000, "억": 100_000_000}
@@ -250,24 +254,21 @@ _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 def claim_numbers(text: str) -> set[str]:
     """문장 속 숫자들을 표기와 상관없이 같은 값으로 맞춘 것.
 
-    천 단위 쉼표는 떼고(`110,000` → `110000`), 한국어 단위는 곱하고(`11만` → `110000`, `5천` → `5000`),
-    앞자리 0 은 떼고(`04` → `4`, `09:00` → `9`), 점·하이픈 날짜는 세 수로 나눈다(`2024.4.1` → 2024·4·1).
-    0 은 세지 않는다(`09:00` 의 `00`). 줄 앞 목록 번호와 링크 주소(`[글자](pages/4e7b….md)` 의 괄호 안)는
-    주장이 아니므로 뺀다. 검토 지적(abdd880): 같은 값을 다르게 쓴 것이 「원본에 없는 숫자」로 잡혔다.
+    천 단위 쉼표는 떼고(`110,000` → `110000`), 한국어 단위는 곱하고(`11만` → `110000`, `5천만` → `50000000`),
+    수로 읽어 앞자리 0·소수 끝 0 을 없애고(`04` → `4`, `100.0` → `100`), 점·하이픈 날짜는 세 수로 나누고
+    (`2024.4.1` → 2024·4·1), 정각 `09:00` 은 `9` 로 읽는다. 0 도 값이다(`5일` → `0일` 은 바뀐 것이다).
+    줄 앞 목록 번호와 링크 주소(`[글자](pages/4e7b….md)` 의 괄호 안)는 주장이 아니므로 뺀다.
+    검토 지적(abdd880·e9cd98e): 같은 값을 다르게 쓴 것이 「원본에 없는 숫자」로 잡혔다.
     """
     text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", text))
-    text = _DOTTED_DATE_RE.sub(r"\1 \2 \3", text)
+    text = _ON_THE_HOUR_RE.sub(r"\1시", _DOTTED_DATE_RE.sub(r"\1 \2 \3", text))
     numbers: set[str] = set()
     for match in _NUMBER_RE.finditer(text):
-        unit = (match.group(1) or "").strip()
-        digits = match.group(0)[:len(match.group(0)) - len(match.group(1) or "")].replace(",", "")
-        if unit:
-            value = float(digits) * _KOREAN_UNITS[unit]
-            digits = str(int(value)) if value.is_integer() else str(value)
-        elif "." not in digits:
-            digits = digits.lstrip("0") or "0"
-        if digits != "0":
-            numbers.add(digits)
+        units = match.group(1) or ""
+        value = float(match.group(0)[:len(match.group(0)) - len(units)].replace(",", ""))
+        for unit in units:
+            value *= _KOREAN_UNITS[unit]
+        numbers.add(str(int(value)) if value.is_integer() else f"{value:g}")
     return numbers
 
 
