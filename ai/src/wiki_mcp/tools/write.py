@@ -306,8 +306,12 @@ def _mismatch_hint(content: str, old_text: str) -> str:
         words = "".join(ch for ch in old_text if unicodedata.category(ch) != "Cf").split()
         found = re.search(r"\s+".join(map(re.escape, words)), content) if words else None
         if found:
-            span = found.group(0)
-            text = old_text.strip()
+            # 앞뒤 공백은 떼지 않는다 — 끝 줄바꿈 하나만 다를 때 양쪽이 같은 글로 보인다(재검토 지적).
+            # 찾은 자리를 old_text 의 앞뒤 공백 길이만큼 본문 쪽으로 넓혀 맞댄다.
+            lead = len(old_text) - len(old_text.lstrip())
+            trail = len(old_text) - len(old_text.rstrip())
+            span = content[max(0, found.start() - lead):found.end() + trail]
+            text = old_text
             at = _first_difference(text, span)
             ours = _visible(text[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT])
             theirs = _visible(span[max(0, at - _DIVERGENCE_CONTEXT):at + _DIVERGENCE_CONTEXT])

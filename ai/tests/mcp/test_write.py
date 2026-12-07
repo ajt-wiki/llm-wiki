@@ -175,6 +175,19 @@ async def test_a_short_old_text_with_an_invisible_space_still_shows_where(vault,
     assert "2024년 ⍽4월" in zero_width
 
 
+async def test_a_trailing_whitespace_difference_shows_different_snippets(vault, scope_row):
+    """재검토 지적: 앞뒤 공백을 떼고 맞대면 끝 줄바꿈 하나만 다를 때 양쪽이 같은 글로 보인다."""
+    _, scope_id, fs = vault
+    address = await _page(fs, scope_id)
+
+    response = await WriteHandler(fs, scope_row).edit(address, "숙박비는 실비로 정산한다. ", "x")
+
+    ours = response.split("- old_text: «")[1].split("»")[0]
+    theirs = response.split("- 본문:     «")[1].split("»")[0]
+    assert ours != theirs
+    assert ours.endswith("정산한다. ") and theirs.endswith("정산한다.\\n")
+
+
 async def test_a_unicode_normalisation_mismatch_is_named(vault, scope_row):
     import unicodedata
 
