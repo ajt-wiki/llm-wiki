@@ -129,7 +129,7 @@ Verdict = Literal["block", "server", "info"]
 # `UNVERIFIED_MARK` 를 붙인다 (`wiki_api/session.py._mark_unverified`). 문구의 정의는 그것을
 # 떼고 읽는 쪽(`references.py.parse_citation`)에 있다. 되돌리려면 이 집합을 비운다.
 MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation",
-                            "stale-citation"})
+                            "stale-citation", "unsupported-claim"})
 
 # 라이브 전용(= 이번 요청이 건드리지 않은) 페이지에서 **막는** 코드. 하나뿐이다.
 #
@@ -249,6 +249,24 @@ def claim_numbers(text: str) -> set[str]:
     주소(`[글자](pages/4e7b….md)` 의 괄호 안)는 뺀다 — 둘 다 주장이 아니다."""
     text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", text))
     return {m.group().replace(",", "") for m in _NUMBER_RE.finditer(text)}
+
+
+# 원본 어디에도 없는 낱말로 된 주장 (`unsupported-claim`). 2026-12-07 최종 측정: 관리자가 「USB 저장장치는
+# 보안팀에 등록한 것만 쓸 수 있다」를 넣어 달라고 했고, 원본(08)에 USB 조항이 없는데 에이전트가 「사내 무선망 …
+# 사전 등록한 기기에 한하여 허용한다」를 각주로 붙였다. 인용문은 원본에 있으니 통과했다. 한국어 낱말은 조사가
+# 붙어 원본과 글자로 맞대기 어렵다 — 영문 낱말과 숫자만 본다(그 문서 어디에도 없으면 그 문서가 뒷받침할 수 없다).
+_LATIN_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9]+")
+
+
+def unsupported_terms(claim: str, source_text: str) -> set[str]:
+    """주장의 영문 낱말(2자 이상)·숫자 중 원본 전체에 한 번도 나오지 않는 것.
+
+    링크 주소와 목록 번호는 주장이 아니다(`claim_numbers` 와 같이 뗀다). 영문은 대소문자를 가리지 않는다.
+    """
+    text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", claim))
+    haystack = source_text.lower()
+    words = {w for w in _LATIN_WORD_RE.findall(text) if w.lower() not in haystack}
+    return words | (claim_numbers(text) - claim_numbers(source_text))
 
 
 def claim_groups(content: str) -> list[tuple[str, list[str]]]:
@@ -408,6 +426,7 @@ class LintHandler:
         issues += self._lint_footnotes(address, content)
         issues += await self._lint_citations(address, content)
         issues += await self._lint_stale_citations(address, content)
+        issues += await self._lint_unsupported_claims(address, content)
         issues += self._lint_links(address, content, wiki_docs)
         if include_graph and address != INDEX_ADDRESS:
             issues += await self._lint_orphan(doc, len(wiki_docs))
@@ -561,6 +580,43 @@ class LintHandler:
                     f"바뀌었다. 인용문에 없는 숫자: {', '.join(sorted(missing))} — 바뀐 값의 근거가 "
                     "되는 원본문서를 인용한 각주를 그 문장에 새로 단다. 옛 각주의 인용문은 고치지 않는다",
                     footnote=legacy[0],
+                ))
+        return issues
+
+    async def _lint_unsupported_claims(self, address: str, content: str) -> list[LintIssue]:
+        """새로 단 각주의 문장에 그 각주들이 인용한 원본 어디에도 없는 영문 낱말·숫자가 있는가.
+
+        모듈의 「원본 어디에도 없는 낱말로 된 주장」 주석이 이유다. 옛 각주만 붙은 문장은 보지 않는다 —
+        원문이 하이드레이션되지 않으며 `stale-citation` 이 따로 본다. 원본을 찾지 못하는 각주가 묶음에 있으면
+        판정하지 않는다(`unresolved-citation` 이 따로 본다).
+        """
+        origins = await live_origin_contents(self.fs, self.scope_id, address) if self._editing else []
+        old_bodies = set().union(*(footnote_bodies(text) for text in origins)) if origins else set()
+        issues: list[LintIssue] = []
+        for claim, labels in claim_groups(content):
+            bodies = {label: footnote_body_for(content, label) for label in labels}
+            new = [label for label in labels if bodies[label] and bodies[label] not in old_bodies]
+            if not new or not claim:
+                continue
+            texts = []
+            for label in labels:
+                target = (await self.fs.find_source(self.scope_id,
+                                                    parse_citation(bodies[label])["name"])
+                          if bodies[label] else None)
+                if not target or not target.get("content"):
+                    texts = None
+                    break
+                texts.append(target["content"])
+            if not texts:
+                continue
+            missing = unsupported_terms(claim, "\n".join(texts))
+            if missing:
+                issues.append(LintIssue(
+                    "error", "unsupported-claim", address,
+                    f"각주 `^{new[0]}`가 인용한 원본 어디에도 없는 낱말: {', '.join(sorted(missing))} — "
+                    "원본이 이 문장을 뒷받침하지 않는다. 원본에 없는 내용이면 문장을 빼고, 있으면 그 내용을 "
+                    "직접 말하는 원문을 인용한다. 비슷한 조항을 근거로 끌어다 붙이지 않는다",
+                    footnote=new[0],
                 ))
         return issues
 
