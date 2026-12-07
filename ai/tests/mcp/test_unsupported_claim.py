@@ -120,8 +120,10 @@ async def test_a_missing_page_name_is_not_answered_with_a_source(vault):
     ("0일로 줄었다", {"0"}),                 # 0 으로 바뀐 것도 값이다
     ("09:00 출근", {"9"}),                   # 정각의 :00 만 시각으로 본다
     ("100.0%", {"100"}), ("1.50", {"1.5"}),  # 소수 표기
+    ("10만에 이른다", {"100000"}), ("30만의 예산", {"300000"}),   # 단위 뒤 조사
+    ("1234567.5", {"1234567.5"}),            # 큰 소수를 6자리로 자르지 않는다
 ], ids=["man-keuk", "man-yak", "cheon-cheon-hi", "cheon-man", "man-myeong", "zero", "hh00",
-        "decimal-zero", "decimal-trailing"])
+        "decimal-zero", "decimal-trailing", "particle-e", "particle-ui", "big-decimal"])
 def test_claim_numbers_reads_units_zero_and_decimals(text, expected):
     """재검토 지적(e9cd98e)."""
     from wiki_mcp.tools.lint import claim_numbers

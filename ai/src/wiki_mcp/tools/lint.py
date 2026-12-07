@@ -237,9 +237,10 @@ def _fold_quote_marks(text: str) -> str:
 # 어디에도 없는 숫자가 있을 때만 잡는다. 숫자로 한정한 이유: 개정·후속 문서가 바꾸는 것은 대개
 # 일수·금액·날짜이고, 표현 비교는 정당한 바꿔쓰기를 오탐해 에이전트가 같은 문장을 되풀이해
 # 고치게 만든다(`citation-quote-not-found` 를 「참고」로 내린 이유와 같다).
-# 한국어 단위는 숫자에 바로 붙어 있고(공백 없음), 그 뒤가 한글이면 원·명·개·건·회일 때만 단위다 —
+# 한국어 단위는 숫자에 바로 붙어 있고(공백 없음), 그 뒤가 한글이면 원·명·개·건·회나 조사일 때만 단위다 —
 # 「10 만큼」·「1만약」·「3천천히」를 10만·1만·3천으로 읽지 않는다. 겹친 단위(5천만)는 곱한다.
-_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?([천만억]+(?=[원명개건회]|[^가-힣]|$))?")
+_NUMBER_RE = re.compile(
+    r"\d[\d,]*(?:\.\d+)?([천만억]+(?=[원명개건회에의을를은는이가와과도로]|[^가-힣]|$))?")
 # 정각 표기 `09:00` 의 `:00` 은 값이 아니다 — `9시` 로 읽는다.
 _ON_THE_HOUR_RE = re.compile(r"(\d{1,2}):00\b")
 # `2024.4.1`·`2024-04-01`·`2024/4/1` 은 날짜다 — 소수 `2024.4` 로 읽지 않게 세 수로 나눈다.
@@ -268,7 +269,7 @@ def claim_numbers(text: str) -> set[str]:
         value = float(match.group(0)[:len(match.group(0)) - len(units)].replace(",", ""))
         for unit in units:
             value *= _KOREAN_UNITS[unit]
-        numbers.add(str(int(value)) if value.is_integer() else f"{value:g}")
+        numbers.add(str(int(value)) if value.is_integer() else format(value, ".12g"))
     return numbers
 
 
