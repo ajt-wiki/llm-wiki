@@ -367,3 +367,71 @@ async def test_a_new_footnote_that_does_not_resolve_is_still_an_error(vault, sco
     assert "unresolved-citation" in report, report
     assert "`^2`" in report, report
     assert "`^1`" not in report, report
+
+
+# ---- 기존 각주는 라벨이 아니라 근거 본문으로 가린다 (최종 검토 I3) ----------------------
+
+FOREIGN_BODY = '취업규칙.pdf, 2장 근로시간 — "소정근로시간은 주 40시간이다"'
+
+
+def _foreign_page_with(definitions: str, body: str = "소정근로시간은 주 40시간이다[^3].") -> str:
+    head = FOREIGN_CITATION_LIVE["contentMarkdown"].split("\n\n")[0]
+    return f"{head}\n\n{body}\n\n{definitions}\n"
+
+
+async def test_a_renumbered_old_footnote_is_still_legacy(vault):
+    """`tidy_footnotes` 나 에이전트가 각주 번호를 다시 매기면 라벨이 바뀐다. 근거 본문이 실행
+    전과 같으면 그 각주는 처음 쓰일 때 검증된 것이다 — 라벨로 비교하면 오류로 보이고 에이전트가
+    이번 문서로 다시 가리켜 출처를 거짓으로 만든다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with(f"[^3]: {FOREIGN_BODY}"),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "3")
+
+
+async def test_an_old_footnote_marked_unverified_is_still_legacy(vault):
+    """게이트가 붙인 `UNVERIFIED_MARK` 는 검토 표시이지 근거가 아니다 — 떼고 비교한다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with(f"[^3]: {FOREIGN_BODY} {UNVERIFIED_MARK}"),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "3")
+
+
+async def test_a_footnote_carried_over_from_an_absorbed_page_is_legacy(vault, scope_row):
+    """병합하면 흡수된 페이지의 각주가 남는 페이지로 옮겨 온다. 남는 페이지의 라이브 본문에는
+    그 각주가 없으니, 흡수된 페이지의 라이브 본문까지 봐야 실행 전부터 있던 각주라는 것을 안다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+    from wiki_mcp.tools.write import WriteHandler
+
+    scope_id, fs = vault
+    merged = (
+        "---\ntitle: 커뮤니케이션 가이드\ndescription: 비동기 우선 소통과 근로시간\n"
+        "tags: [커뮤니케이션, 회의]\ncategory: 근무 정책\n---\n\n"
+        "회의는 최후의 수단으로 쓴다. 소정근로시간은 주 40시간이다[^1].\n\n"
+        f"[^1]: {FOREIGN_BODY}\n"
+    )
+    result = await WriteHandler(fs, scope_row).merge(
+        CLEAN_ADDRESS, [FOREIGN_CITATION_ADDRESS], merged)
+    assert "흡수해 제거" in result, result
+    assert await is_legacy_footnote(fs, scope_id, CLEAN_ADDRESS, "1")
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" not in report, report
+
+
+async def test_a_new_footnote_whose_body_differs_is_not_legacy(vault):
+    """라벨이 실행 전과 같아도 근거 본문이 다르면 이번 작업이 새로 쓴 각주다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with('[^1]: 취업규칙.pdf, 3장 휴게 — "휴게는 1시간이다"',
+                                      body="휴게는 1시간이다[^1]."),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert not await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "1")
