@@ -45,14 +45,14 @@ services:
       # 켜면 원본문서·위키 본문이 LangSmith 로 나가므로 환경 파일에서 명시적으로 켠다.
       # 코드는 이미 읽는다(`wiki_api/serve.py::configure_langsmith`); 여기서 넘기지 않아
       # 컨테이너에서는 늘 꺼져 있었다.
-      # 워크스페이스가 에이전트 기반이라 트레이스는 프로젝트가 아니라 에이전트 ID·환경으로
-      # 보낸다(langsmith>=0.16). 둘을 함께 쓰면 SDK 가 거절하므로 LANGSMITH_PROJECT 는 넘기지
-      # 않는다. 환경은 local·development·staging·production 중 하나다.
+      # 워크스페이스가 에이전트 기반이어도 프로젝트 이름으로 보낸다 — 에이전트 환경마다 프로젝트가
+      # 하나 있다(에이전트 `ajt` 의 development 는 `ajt-development`). 에이전트 주소
+      # (LANGSMITH_AGENT_*)는 넘기지 않는다: LangChain 트레이서가 늘 프로젝트를 명시해 SDK 가
+      # 둘을 함께 받으면 모든 실행이 시작 전에 실패한다(`serve.py::configure_langsmith`).
       LANGSMITH_TRACING: "${LANGSMITH_TRACING:-false}"
       LANGSMITH_API_KEY: "${LANGSMITH_API_KEY:-}"
       LANGSMITH_ENDPOINT: "${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}"
-      LANGSMITH_AGENT_ID: "${LANGSMITH_AGENT_ID:-}"
-      LANGSMITH_AGENT_ENVIRONMENT: "${LANGSMITH_AGENT_ENVIRONMENT:-}"
+      LANGSMITH_PROJECT: "${LANGSMITH_PROJECT:-}"
       # 스캔 PDF OCR 은 Google Gemini 비전으로 읽는다 — GMS 게이트웨이의 ~100KB 본문
       # 제한 때문에 실제 스캔 페이지가 anthropic 경로에선 거의 다 실패한다(settings.py).
       # 키가 비면(:-) 코드가 로컬 Tesseract 로 폴백하므로 배포가 죽지는 않는다.

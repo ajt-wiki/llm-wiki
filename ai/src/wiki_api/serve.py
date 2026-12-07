@@ -49,6 +49,7 @@ S15P11B106-175 가 요청 본문으로 위키를 받는 push 경로를 지웠다
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shutil
 import sys
@@ -197,7 +198,20 @@ def configure_langsmith(settings: ServerSettings) -> None:
     여기서만 예외적으로, 설정이 확정된 뒤 한 번 `os.environ` 에 되심는다 — 그래야
     `.env` 값이 조용히 버려지지 않는다(2026-08-04, `ServerSettings` 에 필드가 없어서
     트레이싱이 항상 꺼져 있었다).
+
+    **에이전트 주소(`LANGSMITH_AGENT_ID`·`LANGSMITH_AGENT_ENVIRONMENT`)는 지운다.** LangChain
+    트레이서는 늘 프로젝트를 명시하고, 주소를 읽는 SDK(>=0.16)는 프로젝트와 주소를 함께 받으면
+    `LangSmithUserError` 를 던진다 — 모든 에이전트 실행이 모델을 부르기 전에 실패한다
+    (2026-12-07 실측: 업로드 6건이 4초 만에 `agent_start`). 트레이스 설정이 작업을 죽이면 안
+    된다. 에이전트 기반 워크스페이스에는 그 환경의 프로젝트 이름(`tracer_session_name`,
+    예: `ajt-development`)을 `LANGSMITH_PROJECT` 로 준다.
     """
+    dropped = [name for name in ("LANGSMITH_AGENT_ID", "LANGSMITH_AGENT_ENVIRONMENT")
+               if os.environ.pop(name, None) is not None]
+    if dropped:
+        logging.getLogger(__name__).warning(
+            "%s 를 무시한다 — LangChain 트레이서와 함께 쓰면 실행이 시작 전에 실패한다. "
+            "에이전트 환경의 프로젝트 이름을 LANGSMITH_PROJECT 로 준다.", ", ".join(dropped))
     if not settings.langsmith_tracing:
         return
     os.environ.setdefault("LANGSMITH_TRACING", "true")
