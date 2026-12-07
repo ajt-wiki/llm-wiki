@@ -211,6 +211,9 @@ async def build_response(fs, scope_id: str, *, summary: str,
 
     wiki_changes: list[WikiChange] = []
     relations: list[RelationChange] = []
+    # 이번 응답에서 지워지는 Wiki 의 참조값 — 관계의 대상으로도 보내지 않는다(아래 루프 주석).
+    gone = {refs.ref_for(_page_key(change["address"]) or "") for change in changes
+            if change["type"] in ("remove", "merge") and _page_key(change["address"])}
     categories = CategoryRefs(current_categories)
 
     for change in changes:
@@ -240,7 +243,14 @@ async def build_response(fs, scope_id: str, *, summary: str,
             evidence=evidence,
         ))
 
-        action = "remove" if change["type"] in ("remove", "merge") else "add"
+        # 지워지는(삭제·병합) 페이지가 낀 관계는 보내지 않는다. Spring 은 wikiChanges(삭제 포함)를
+        # 먼저 반영한 뒤 relationChanges 를 반영하고, 관계의 Wiki 를 못 찾으면 요청 전체를 거절한다
+        # (`WikiTransformationApplier.applyRelationChanges`). 지운 Wiki 를 가리키던 참조는 Spring 이
+        # 스스로 지운다(`removeDanglingWikiRefs`). 2026-12-07 실측: 병합 수정이 흡수된 페이지의
+        # `remove` 관계 때문에 「같은 Wiki 공간에서 찾을 수 없는 Wiki입니다」 500 으로 실패했다.
+        if change["type"] in ("remove", "merge"):
+            continue
+        action = "add"
         # Wiki-원본문서 관계(`wiki_document`)는 더 이상 여기서 내지 않는다
         # (S15P11B106-157) — `wikiChanges[].evidence` 가 같은 정보를 나르고
         # `originDocumentId` 를 항상 포함해 evidence 가 비어도 이번 문서와의 연결이
@@ -255,7 +265,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
             # 만들었다(`failureStage: assemble`). `get_backlinks`·`search.py`·
             # `references.py` 도 전부 `address` 를 읽는다.
             target = refs.ref_for(_page_key(edge["address"]) or "")
-            if target:
+            if target and target not in gone:
                 relations.append(RelationChange(action=action, type="wiki_wiki",
                                                 sourceWikiRef=ref, targetWikiRef=target))
 

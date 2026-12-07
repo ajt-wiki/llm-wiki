@@ -337,11 +337,14 @@ async def test_dropping_a_footnote_yields_no_relation_change(vault, scope_row):
     assert response.wikiChanges[0].evidence == []
 
 
-async def test_removing_a_page_unlinks_its_wiki_wiki_relation(vault, scope_row):
-    """위키↔위키 관계의 `remove` 는 각주가 아니라 **페이지 자체가 사라질 때** 난다 —
-    `action` 은 그 페이지의 `WikiChange.action` 을 그대로 물려받는다 (`changes.py`).
-    이 페이지가 지워지면 그 페이지가 걸었던 인라인 링크도 `relationChanges` 에
-    `action="remove"` 로 실려야 한다."""
+async def test_a_removed_page_sends_no_relation_change(vault, scope_row):
+    """지워지는 페이지가 낀 관계는 보내지 않는다.
+
+    Spring 은 `wikiChanges`(삭제 포함)를 먼저 반영하고 `relationChanges` 를 그 뒤에 반영하며,
+    관계의 출발·대상 Wiki 를 찾을 수 없으면 거절한다(`WikiTransformationApplier.applyRelationChanges`
+    → `findWiki`). 삭제된 Wiki 를 가리키던 참조는 Spring 이 스스로 지운다(`removeDanglingWikiRefs`).
+    전에는 이 테스트가 `("remove", 지운 페이지, 대상)` 을 기대했는데, 실제 구성에서 병합 수정이
+    그것 때문에 500 으로 실패했다(2026-12-07, 「같은 Wiki 공간에서 찾을 수 없는 Wiki입니다: 6」)."""
     _, scope_id, fs = vault
     from wiki_mcp.tools.references import sync_references
     from wiki_mcp.vaultfs.local import commit_job
@@ -363,9 +366,32 @@ async def test_removing_a_page_unlinks_its_wiki_wiki_relation(vault, scope_row):
 
     response = await build_response(fs, scope_id, summary="x")
 
-    wiki_links = [(r.action, r.sourceWikiRef, r.targetWikiRef)
-                  for r in response.relationChanges if r.type == "wiki_wiki"]
-    assert wiki_links == [("remove", "502", "501")]
+    assert response.relationChanges == []
+
+
+async def test_a_link_to_a_page_this_job_removes_sends_no_relation_change(vault, scope_row):
+    """남는 페이지가 지워지는 페이지를 가리켜도 그 관계는 보내지 않는다 — 대상이 이미 없다.
+    병합 실측: 남는 페이지(정보보안 지침)가 흡수된 페이지를 가리키는 링크를 가지고 있었다."""
+    _, scope_id, fs = vault
+    from wiki_mcp.tools.references import sync_references
+    from wiki_mcp.vaultfs.local import commit_job
+
+    target = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, target, PAGE, title="회의 운영", category="근무 정책")
+    await sync_references(fs, scope_id, target, PAGE)
+    await commit_job(fs.scope_key, fs.job_id, scope_id, lambda: "501")
+
+    linking = await fs.allocate_page(scope_id)
+    body = (PAGE.replace("title: 회의 운영", "title: 회의 준비")
+            .replace("주간 회의는 30분을 넘기지 않는다[^1].",
+                     f"자세한 것은 [회의 운영]({target})을 본다[^1]."))
+    await fs.write(scope_id, linking, body, title="회의 준비", category="근무 정책")
+    await sync_references(fs, scope_id, linking, body)
+    await fs.remove(scope_id, target)
+
+    response = await build_response(fs, scope_id, summary="x")
+
+    assert all("501" not in (r.sourceWikiRef, r.targetWikiRef) for r in response.relationChanges)
 
 
 async def test_wiki_change_carries_the_wiki_path(vault, scope_row):
