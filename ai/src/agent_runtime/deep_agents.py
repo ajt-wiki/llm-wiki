@@ -571,6 +571,8 @@ class DeepAgentsRuntime:
                             max_retries=self._timeouts.max_retries,
                             # 멈춘 호출은 실행당 한 번, 시간이 남을 때만 (`transient.model_retry_policy`).
                             # 기다릴 시간은 스트리밍이면 무응답 한도, 끄면 SDK timeout 인 호출 상한이다.
+                            # 스트리밍을 끄면 SDK timeout 과 호출 상한(CallDeadline)이 같은 600초라 대개
+                            # 호출 상한이 먼저 걸리고(`ModelCallTimeout`, 재시도 안 함) 이 재시도는 드물다.
                             retry_on=model_retry_policy(
                                 deadline=started + limit,
                                 idle_seconds=(self._timeouts.idle_seconds
