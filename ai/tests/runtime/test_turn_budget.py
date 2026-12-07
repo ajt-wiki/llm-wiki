@@ -98,3 +98,44 @@ async def test_consecutive_requests_share_the_previous_request_as_prefix(tmp_pat
     assert isinstance(last, ToolMessage)
     assert "[남은 모델 호출 24회 / 상한 25회]" in last.content
     assert "[남은 모델 호출 23회 / 상한 25회]" in model.requests[2][-1].content
+
+
+async def test_the_note_orders_a_report_only_call_when_two_or_fewer_remain():
+    """보고(`AgentReport`)도 모델 호출 하나다 — 0 에서 부르면 상한에 걸려 업로드가 실패한다."""
+    near = await _tool_result(TurnBudgetMiddleware(25),
+                              {"messages": [], "run_model_call_count": 23})
+    assert "[남은 모델 호출 2회 / 상한 25회]" in near.content
+    assert "다음 호출에서 `AgentReport`로 보고만 한다" in near.content
+    far = await _tool_result(TurnBudgetMiddleware(25),
+                             {"messages": [], "run_model_call_count": 22})
+    assert "AgentReport" not in far.content
+
+
+def test_an_empty_report_summary_fails_validation():
+    import pytest
+    from pydantic import ValidationError
+
+    from agent_runtime.deep_agents import AgentReport
+
+    with pytest.raises(ValidationError):
+        AgentReport(summary="")
+
+
+async def test_the_fallback_reply_reads_block_list_content_as_text(tmp_path):
+    """구조 응답이 없을 때 마지막 메시지가 블록 목록이어도 파이썬 리스트 문자열이 새지 않는다."""
+    from wiki_mcp.vaultfs import LocalVaultFS
+
+    model = ScriptedChatModel(messages=iter([
+        AIMessage(content=[{"type": "text", "text": "반영했습니다."}])]))
+    scope_id = await LocalVaultFS.open(tmp_path, "D1", "job-1")
+    fs = LocalVaultFS("D1", "job-1")
+    rt = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model,
+                           timeouts=ModelTimeouts())
+    try:
+        run = await rt.arun("지침", fs=fs, scope_id=scope_id, root=tmp_path,
+                            scope_key="D1", job_id="job-1", timeout=20)
+    finally:
+        await LocalVaultFS.close()
+
+    assert run.error is None, run.error
+    assert run.text == "반영했습니다."

@@ -15,13 +15,14 @@ S15P11B106-175 에서 push 경로가 사라졌다. v1.1.0~1.8.0 사이에는 요
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import re
 import shutil
 import tempfile
 from pathlib import Path
 
-from agent_runtime.base import runs_tools_in_process
+from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
 from wiki_mcp.tools.footnotes import is_legacy_footnote
@@ -153,6 +154,26 @@ def _promote_gateway_call(exc: Exception, error_code: str, message: str) -> Inte
     if isinstance(exc, QueryBudgetExceeded):
         return InternalError(error_code, str(exc), FailureStage.AGENT_ERROR)
     return InternalError(error_code, f"{message} — {exc}", FailureStage.CONTEXT_LOAD)
+
+
+_CHANGE_LABELS = (("create", "새로 만든 페이지"), ("update", "고친 페이지"),
+                  ("merge", "합친 페이지"), ("remove", "삭제한 페이지"))
+
+
+def summarize_changes_for_admin(changes: list[dict]) -> str:
+    """에이전트가 보고하지 못했을 때 서버가 `pending_changes` 의 제목으로 만드는 보고 문장.
+
+    에이전트가 마지막 보고 전에 모델 호출 상한에 걸린 경우에만 쓴다. 시스템 용어와 내부
+    경로는 쓰지 않는다 — 제목이 없으면 주소 파일명 대신 「제목 없는 페이지」로 적는다.
+    """
+    parts = []
+    for kind, label in _CHANGE_LABELS:
+        titles = [str(c.get("title") or "").strip() or "제목 없는 페이지"
+                  for c in changes if c.get("type") == kind]
+        if titles:
+            parts.append(f"{label}: {', '.join(titles)}")
+    return "작업은 끝났지만 보고 문장을 만들기 전에 처리 한도에 도달해 서버가 대신 "\
+           f"정리했습니다. {' / '.join(parts)}"
 
 
 def assert_within_ceiling(text: str, error_code: str) -> None:
@@ -476,8 +497,17 @@ class WikiSession:
         self._raise_if_scope_changed()
         error = getattr(result, "error", None)
         if error:
-            raise InternalError(self.error_code, f"에이전트 실행에 실패했습니다 — {error}",
-                                failure_stage_for_error(str(error)))
+            changes = (await self.fs.pending_changes(self.scope_id)
+                       if TURN_CAP_MARKER in str(error) else [])
+            if not changes:
+                raise InternalError(self.error_code,
+                                    f"에이전트 실행에 실패했습니다 — {error}",
+                                    failure_stage_for_error(str(error)))
+            # 쓰기를 마친 뒤 마지막 보고 호출이 상한에 걸렸다. 작업은 끝났으므로 실패시키지
+            # 않고 게이트(lint)를 그대로 돌린다. 보고 문장만 서버가 만든다 — `error` 는
+            # 그대로 남겨 상한 도달을 기록에서 알 수 있게 한다.
+            return dataclasses.replace(
+                result, text=summarize_changes_for_admin(changes))
         return result
 
     def _raise_if_scope_changed(self) -> None:

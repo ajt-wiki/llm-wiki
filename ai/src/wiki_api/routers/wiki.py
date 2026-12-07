@@ -174,7 +174,9 @@ def build_router(app: FastAPI) -> APIRouter:
             base = await _assemble(
                 session, summary=result.text.strip() or "변경이 없습니다.",
                 current_categories=_category_map(session.fs.categories))
-            return EditResponse(agentMessage=result.text.strip(), **base.model_dump())
+            # 빈 문자열은 Spring 이 `INVALID_RESPONSE` 로 거절한다 — 서버 요약으로 대신한다.
+            return EditResponse(agentMessage=result.text.strip() or base.summary,
+                                **base.model_dump())
 
     return router
 

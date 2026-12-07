@@ -359,3 +359,50 @@ def test_edit_instruction_carries_the_hydrated_catalog_and_evidence_names():
 def test_instruction_text_limits_scope_to_the_named_page():
     text = edit_instruction(PAGE_ADDRESS, SCOPE, "줄여줘", [])
     assert "요청과 무관한" in text        # FR-AI-006 부분 재작성
+
+
+# ---- 턴 상한 직전·보고 공백 (점검 항목 8) ------------------------------------
+
+
+class _CappedRuntime(EditingRuntime):
+    """쓰기를 마친 뒤 턴 상한에 걸린 실행 — 마지막 보고 호출이 상한을 넘었다."""
+
+    def __init__(self, *, writes=True):
+        super().__init__()
+        self.writes = writes
+
+    async def arun(self, instruction, *, fs, scope_id, **kwargs):
+        if self.writes:
+            await super().arun(instruction, fs=fs, scope_id=scope_id, **kwargs)
+        else:
+            await fs.get(scope_id, PAGE_ADDRESS)
+        return RunResult(text="", tool_calls={"read": 1, "edit": 1 if self.writes else 0},
+                         error="턴 상한(25회)에 도달했다")
+
+
+def test_a_turn_cap_after_writes_still_succeeds_with_a_server_summary():
+    response = _post(_CappedRuntime())
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert "커뮤니케이션 가이드" in body["agentMessage"]
+    assert body["summary"] == body["agentMessage"]
+    assert [c["title"] for c in body["wikiChanges"]] == ["커뮤니케이션 가이드"]
+
+
+def test_a_turn_cap_without_writes_still_fails_as_agent_error():
+    response = _post(_CappedRuntime(writes=False))
+    assert response.status_code == 500
+    assert response.json()["failureStage"] == "agent_error"
+
+
+def test_a_blank_agent_text_falls_back_to_the_server_summary():
+    class BlankRuntime(EditingRuntime):
+        async def arun(self, instruction, **kwargs):
+            run = await super().arun(instruction, **kwargs)
+            return RunResult(text="  ", tool_calls=run.tool_calls)
+
+    response = _post(BlankRuntime())
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["agentMessage"].strip()
+    assert body["agentMessage"] == body["summary"]

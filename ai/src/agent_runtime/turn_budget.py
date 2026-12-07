@@ -29,8 +29,16 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 
 
+# 마지막 보고(`AgentReport` 구조 호출)도 모델 호출 하나다 — 0 이 되기 전에 부르지 않으면
+# 상한 예외로 업로드 전체가 실패한다. 이 호출이 필요한 시점 이하에서만 명령을 덧붙인다.
+REPORT_ONLY_AT = 2
+
+
 def budget_note(remaining: int, max_turns: int) -> str:
-    return f"[남은 모델 호출 {remaining}회 / 상한 {max_turns}회] 남은 횟수 안에 끝낸다."
+    note = f"[남은 모델 호출 {remaining}회 / 상한 {max_turns}회] 남은 횟수 안에 끝낸다."
+    if remaining <= REPORT_ONLY_AT:
+        note += " 다음 호출에서 `AgentReport`로 보고만 한다."
+    return note
 
 
 class TurnBudgetMiddleware(AgentMiddleware):

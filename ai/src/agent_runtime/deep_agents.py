@@ -37,7 +37,8 @@ from pydantic import BaseModel, Field
 from wiki_mcp.telemetry import read_counts
 from wiki_mcp.vaultfs.query_client import ScopeChangedError
 
-from .base import DEFAULT_COMPLETE_TIMEOUT, FAST, QUALITY, CompletionResult, RunResult
+from .base import (DEFAULT_COMPLETE_TIMEOUT, FAST, QUALITY, TURN_CAP_MARKER,
+                   CompletionResult, RunResult)
 from .call_deadline import (CallDeadlineMiddleware, ModelCallTimeout,
                             ModelTimeouts)
 from .deadline import run_with_deadline
@@ -166,7 +167,7 @@ class AgentReport(BaseModel):
     준다 — 완전한 차단은 아니라 `reply_sanitizer`를 이중으로 걸어둔다.
     """
 
-    summary: str = Field(description=(
+    summary: str = Field(min_length=1, description=(
         "비개발자 관리자에게 보여줄 2~3문장 보고. 시스템 용어(scope·frontmatter·lint·"
         "error·warn 등)나 내부 파일 경로(pages/*.md, document-N, sources/N 등)를 "
         "쓰지 않는다. 점검이 끝났다는 말로 시작하거나 끝맺지 않고, 첫 단어부터 곧바로 "
@@ -573,7 +574,7 @@ class DeepAgentsRuntime:
             )
         except ModelCallLimitExceededError:
             return RunResult(text="", tool_calls=counts, elapsed_seconds=elapsed(),
-                             error=f"턴 상한({MAX_TURNS}회)에 도달했다")
+                             error=f"{TURN_CAP_MARKER}{MAX_TURNS}회)에 도달했다")
         except ModelCallTimeout as slow:
             # 실행 전체 한도가 아니라 모델 호출 하나의 상한이다 — 원인과 초가 다르다.
             # 같은 시간 초과 단계로 가도록 문장에 「안에 끝나지 않았다」를 유지한다
@@ -618,7 +619,7 @@ class DeepAgentsRuntime:
         if structured is not None:
             text = getattr(structured, "summary", None) or ""
         else:
-            text = str(getattr(messages[-1], "content", "")) if messages else ""
+            text = _text_of(getattr(messages[-1], "content", "")) if messages else ""
         text = sanitize_admin_reply(text)
         usage = _usage(messages)
         turns = _turns(messages)

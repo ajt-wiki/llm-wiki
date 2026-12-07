@@ -21,6 +21,11 @@ from wiki_mcp.tools.lint import LINT_FIX_RULE
 from wiki_mcp.tools.write import DESCRIPTION_RULE
 
 
+# 턴 상한에 걸린 실행의 `RunResult.error` 에 들어가는 표지. 세션이 「쓰기 뒤 상한」을
+# 다른 실패와 가르는 데 쓴다 (`wiki_api/session.py::run_agent`).
+TURN_CAP_MARKER = "턴 상한("
+
+
 @dataclass
 class RunResult:
     """One ingest run.
