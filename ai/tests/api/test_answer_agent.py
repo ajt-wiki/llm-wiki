@@ -201,3 +201,49 @@ def test_index_entry_carries_the_capability():
                            wikiCapability="cap-all")
 
     assert entry.wikiCapability == "cap-all"
+
+
+async def _answer_with(monkeypatch, runs, *, elapsed_per_run=0.0):
+    """`_run_once` 를 대신해 실행 결과를 차례로 돌려주고, 받은 질문을 기록한다."""
+    from wiki_api import answer as A
+    from wiki_api.schemas import AnswerRequest
+
+    asked: list[str] = []
+    clock = {"now": 0.0}
+
+    async def fake_run_once(runtime, guide, question, *, tools, timeout):
+        asked.append(question)
+        clock["now"] += elapsed_per_run
+        return runs.pop(0)
+
+    monkeypatch.setattr(A, "_run_once", fake_run_once)
+    monkeypatch.setattr(A, "_monotonic", lambda: clock["now"])
+    payload = AnswerRequest(questionId="1", conversationId="c", question="연차 며칠이야?",
+                            conversationMessages=[], wikiIndexes=[])
+    try:
+        return asked, await A.generate_answer(object(), payload,
+                                              backend_base_url="http://backend", api_key="k")
+    except InternalError as error:
+        return asked, error
+
+
+async def test_the_read_first_nudge_is_added_only_to_the_second_run(monkeypatch):
+    from wiki_api.answer import READ_FIRST_NUDGE
+
+    asked, result = await _answer_with(monkeypatch, [
+        RunResult(text="아마 15일", tool_calls={}),
+        RunResult(text="", tool_calls={"search_wiki": 1},
+                  structured=_report(answer="위키에서 찾지 못했습니다.")),
+    ])
+
+    assert asked == ["연차 며칠이야?", "연차 며칠이야?" + READ_FIRST_NUDGE]
+    assert not isinstance(result, InternalError)
+
+
+async def test_no_rerun_when_too_little_time_is_left(monkeypatch):
+    """첫 실행이 20초를 쓰면 남은 5초로는 다시 돌지 않는다(하한 8초) — 지금처럼 실패한다."""
+    asked, result = await _answer_with(monkeypatch, [RunResult(text="아마 15일", tool_calls={})],
+                                       elapsed_per_run=20.0)
+
+    assert len(asked) == 1
+    assert isinstance(result, InternalError) and result.code == NO_SOURCE_CODE

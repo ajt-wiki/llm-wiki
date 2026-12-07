@@ -70,8 +70,8 @@ MODEL_CODE = "MODEL_CALL_FAILED"
 EMPTY_ANSWER_CODE = "ANSWER_WAS_EMPTY"
 
 # 도구 없이 답한 실행을 한 번 더 돌릴 때 질문 뒤에 붙인다.
-READ_FIRST_NUDGE = ("\n\n(위키나 일정을 먼저 조회한 뒤 그 내용으로만 답한다 — 조회하지 않고 만든 답은 "
-                    "쓸 수 없다.)")
+READ_FIRST_NUDGE = ("\n\n(시스템 안내: 위키나 일정을 먼저 조회한 뒤 그 내용으로만 답한다 — 조회하지 않고 "
+                    "만든 답은 쓸 수 없다.)")
 
 
 def trim_history(messages: list[dict], *,
