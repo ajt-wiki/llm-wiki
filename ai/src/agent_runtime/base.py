@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Protocol
 
 from wiki_mcp.tools.lint import LINT_FIX_RULE
-from wiki_mcp.tools.write import DESCRIPTION_RULE
+from wiki_mcp.tools.write import (DESCRIPTION_RULE, SUMMARY_MAX_CHARS, TITLE_MAX_CHARS,
+                                  one_line)
 
 
 # 턴 상한에 걸린 실행의 `RunResult.error` 에 들어가는 표지. 세션이 「쓰기 뒤 상한」을
@@ -173,11 +174,15 @@ def _catalog_block(catalog: list[dict] | None, source_names: list[str] | None) -
     parts = []
     if catalog is not None:
         lines = ["이 범위에 이미 있는 위키 페이지 (주소 — 제목 [카테고리] — 설명):"]
+        # 제목·설명은 목차와 같은 꼴로 한 줄에 접는다 — 줄바꿈이 남으면 다음 항목과 섞이고,
+        # 긴 설명은 매 턴 다시 읽히는 고정 입력을 키운다.
         for entry in catalog[:MAX_CATALOG_LINES]:
-            line = (f"- `{entry['address']}` — {entry.get('title') or '(제목 없음)'} "
+            title = one_line(entry.get("title") or "", TITLE_MAX_CHARS) or "(제목 없음)"
+            line = (f"- `{entry['address']}` — {title} "
                     f"[{entry.get('category') or '(미분류)'}]")
-            if entry.get("description"):
-                line += f" — {entry['description']}"
+            description = one_line(entry.get("description") or "", SUMMARY_MAX_CHARS)
+            if description:
+                line += f" — {description}"
             lines.append(line)
         if not catalog:
             lines.append("(아직 페이지가 없다)")

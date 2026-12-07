@@ -39,6 +39,9 @@ _CONTEXT_LINES = 5
 _FOOTNOTE_MARK_RE = re.compile(r"\[\^[^\]]+\]")
 # 요약 한 줄의 상한. Spring `wiki.summary` 상한(500자)보다 넉넉히 짧다.
 SUMMARY_MAX_CHARS = 180
+# 제목 상한 — Spring `Wiki.TITLE_MAX_LENGTH`. 넘으면 `requireTitle` 이 예외를 던져 반영 전체가
+# 되돌아간다. 목차(`wiki_api/changes.py`)와 지시문의 페이지 목록(`agent_runtime/base.py`)이 쓴다.
+TITLE_MAX_CHARS = 200
 
 # 목차 요약 규칙 — guide 와 페이지를 쓰는 지시문(`agent_runtime/base.py`)이 **같은 문장**을
 # 쓴다. 목차는 서버가 페이지 제목과 이 값으로 만든다 (`wiki_api/changes.py`); 없으면 본문

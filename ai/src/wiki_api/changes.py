@@ -18,15 +18,12 @@ from __future__ import annotations
 
 import re
 
-from wiki_mcp.tools.write import (SUMMARY_MAX_CHARS, default_description,
+from wiki_mcp.tools.write import (SUMMARY_MAX_CHARS, TITLE_MAX_CHARS, default_description,
                                   extract_frontmatter_field, one_line, parse_frontmatter)
 from wiki_mcp.vaultfs import INDEX_ADDRESS
 
 from .schemas import (CategoryChange, Evidence, IndexEntry, RelationChange,
                       TransformResponse, WikiChange)
-
-# Spring `Wiki.TITLE_MAX_LENGTH`. 넘으면 `requireTitle` 이 예외를 던져 반영 전체가 되돌아간다.
-_TITLE_MAX_CHARS = 200
 
 # 기존 목차의 항목 줄. Spring 이 렌더링한 꼴(`WikiIndex.java`: `- [제목](pages/{id}.md) — 요약`)
 # 이고, 하이드레이션이 링크를 페이지 주소로 바꿔 둔다 (`spring.py.rewrite_index_links`).
@@ -135,7 +132,7 @@ async def build_index_entries(fs, scope_id: str, refs: TempRefs,
         meta = parse_frontmatter(content)
         old_title, old_summary = previous.get(address, (None, None))
         title = _first_present(doc.get("title"), extract_frontmatter_field(meta, "title"),
-                               old_title, key, limit=_TITLE_MAX_CHARS)
+                               old_title, key, limit=TITLE_MAX_CHARS)
         inherited = (None, None) if address in changed else (old_summary,
                                                              catalog_summary.get(address))
         summary = _first_present(extract_frontmatter_field(meta, "description"), *inherited,
