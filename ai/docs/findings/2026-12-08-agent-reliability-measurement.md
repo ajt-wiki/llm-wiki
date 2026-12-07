@@ -5,6 +5,9 @@
 > 측정 당시 `ai/src/.env` 의 키는 공식 API·GMS 모두 401 이어서 모델이 실제로 답하는 사례는 하나도
 > 돌릴 수 없었다. **이 문서의 숫자는 "멈춘 모델 호출을 얼마나 빨리, 어떤 단계로 포기하는가" 와
 > "다른 범위 두 업로드가 언제 모델에 닿는가" 뿐이다. 성공률·턴·토큰에 대한 주장은 없다.**
+>
+> **추가(2026-12-07 오전, 키 도착 후):** 비용이 드는 사례의 측정 기록은 [§7](#7-비용이-드는-사례--키-도착-후)에
+> 있다. §1–§6 은 위 무비용 측정 그대로다.
 
 ## 환경
 
@@ -205,3 +208,179 @@ uv run python experiments/stability/run.py --case $case --base-url $base --label
   것이라 `down -v` 로 지웠다.
 - 임시 워크트리 `/private/tmp/claude-501/ajt-before-1280e2e` 는 `git worktree remove` 로 지웠다.
   `before` 이미지는 남겨 두었다(키가 오면 같은 이미지로 비용 사례를 돌린다).
+
+## 7. 비용이 드는 사례 — 키 도착 후
+
+> 2026-12-07 09:12 부터 측정. **사례마다 쪽마다 한 번씩만 돌렸다(n=1).** 아래 숫자는 성공 "횟수" 이지
+> 성공 "률" 이 아니다. 한 번 성공·실패한 사례가 다음에도 같다는 근거는 없다.
+>
+> **현재 상태: 일시정지(09:56, 토큰 사용 우려로 컨트롤러 지시).** 기본 업로드 묶음 9건은 양쪽 모두
+> 끝났다. 큰 문서·수정·업로드 중 수정·다른 범위 동시 업로드 사례는 아직 결과가 없거나 일부만 있다
+> (§7.4). 두 스택과 DB 는 재개를 위해 띄워 둔 채다.
+
+### 7.1 환경 (§ 환경 표와 다른 점만)
+
+| 항목 | 값 |
+| --- | --- |
+| `after` 이미지 | `ajt-ai:local` 을 HEAD `98df368` 에서 다시 만들었다(`ba8c27489f11`). `98df368`·`4203deb` 는 `ai/src` 를 바꾸지 않았고, 컨테이너 안 `deep_agents.py`·`session.py`·`settings.py` 가 HEAD 파일과 md5 로 같다. `ajt-backend:local`·`ajt-frontend:local` 은 다시 만들어도 캐시로 같은 이미지였다 |
+| `before` 이미지 | 어제 만든 `ajt-*:before`(`develop` `1280e2e`) 그대로 |
+| 모델 키 | `ai/src/.env` 의 유효한 GMS 키를 두 `stack.env` 에 넣었다(화면에 찍지 않음). 같은 날 GMS 에서 haiku-4-5·sonnet-4-6·opus-4-6 이 답하고, SSE 가 조각으로 흘러온다는 것을 먼저 확인했다 → `AI_MODEL_STREAMING` 은 기본값(켜짐) |
+| 모델 | 두 AI 컨테이너 모두 `AI_MODEL=anthropic:claude-sonnet-4-6`, `AI_MODEL_FAST=anthropic:claude-haiku-4-5-20251001` (compose 기본값) |
+| 중계 | 사례마다 `run.py` 가 규칙 `none` 으로 띄운다(그대로 GMS 로 넘김). `after` 18080, `before` 18081 |
+| DB | 두 스택 모두 빈 볼륨에서 새로 시작했다(어제 볼륨은 `down -v` 로 지웠다). 관리자는 README 의 `bootstrap-admin.sh` 로 |
+| 동시 실행 | 두 스택을 동시에 돌렸다. 한 스택 안에서는 사례를 하나씩 차례로 돌렸다(앞 사례가 끝나야 다음 사례 시작) |
+
+### 7.2 기본 업로드 묶음 (`upload-01` … `upload-08`, `upload-03-again`) — 범위 `ALL`, 같은 순서
+
+| 사례 | before 결과 | before 시간·턴·토큰(입/출/캐시읽기) | after 결과 | after 시간·턴·토큰(입/출/캐시읽기) |
+| --- | --- | --- | --- | --- |
+| upload-01 | 실패(`lint_failed`) | 188.9s · 22 · 440,084/11,526/141,349 | 실패(`job_failed`) | 158.7s · 15 · 350,967/9,985/88,480 |
+| upload-02 | 성공 | 82.6s · 13 · 219,114/4,919/82,730 | 성공 | 64.4s · 8 · 135,336/4,007/43,967 |
+| upload-03 | 실패(`agent_error`) | 67.9s · (모델 호출 40회) · -/-/- | 성공 | 113.3s · 17 · 383,197/6,346/162,897 |
+| upload-04 | 성공 | 110.0s · 18 · 396,856/6,153/196,263 | 성공 | 83.0s · 10 · 192,565/5,074/95,738 |
+| upload-05 | 성공 | 113.1s · **37** · 869,957/5,598/408,121 | 성공 | 128.4s · 20 · 546,917/8,062/251,885 |
+| upload-06 | 성공 | 137.8s · 17 · 352,439/8,884/182,077 | 성공 | 91.9s · 11 · 255,837/5,392/129,568 |
+| upload-07 | 성공 | 88.4s · 15 · 322,543/5,081/136,701 | 성공 | 88.5s · 10 · 246,816/5,535/90,749 |
+| upload-08 | 성공 | 118.7s · 10 · 210,230/7,491/87,186 | 성공 | 100.4s · 8 · 154,134/6,155/52,299 |
+| upload-03-again | 실패(`agent_error`) | 73.3s · (모델 호출 40회) · -/-/- | 성공 | 58.2s · 21 · 475,929/2,834/271,231 |
+
+| | before | after |
+| --- | --- | --- |
+| 성공 | **6/9** | **8/9** |
+| 실패 단계 | `agent_error` 2, `lint_failed` 1 | `job_failed` 1 |
+| 시간 중앙값(9건, 실패 포함) | 110.0초 | 91.9초 |
+| 턴 중앙값(사용량 줄이 남은 실행) | 17 (7건) | 11 (9건) |
+| 최대 턴 | 37 (`upload-05`, 성공) | 21 |
+| 중계에 닿은 모델 호출 합 | 212회 | 120회 |
+| 토큰 합(사용량 줄이 남은 실행만) — 입력/출력/캐시읽기 | 2,811,223 / 49,652 / 1,234,427 (7건) | 2,741,698 / 53,390 / 1,186,814 (9건) |
+| **양쪽 모두 성공한 6건**(02·04·05·06·07·08) — 시간 중앙값 · 턴 중앙값 | 111.6초 · 16 | 90.2초 · 10 |
+| 같은 6건 — 입력/출력/캐시읽기 합 | 2,371,139 / 38,126 / 1,093,078 | 1,531,605 / 34,225 / 664,206 |
+
+- 턴·토큰은 AI 로그의 `deepagents usage job=<jobId> …` 줄(`_log_usage`)에서 `run.py` 가 읽었다.
+  `after` 의 첫 업로드(`upload-01`)로 `turns`·`inputTokens`·`outputTokens`·`cacheReadTokens` 가
+  실제 로그에서 채워지는 것을 먼저 확인했다 — 파서는 고칠 필요가 없었다. `develop` 도 같은 형식의
+  줄을 남긴다.
+- **`input` 은 캐시 읽기·캐시 쓰기를 포함한 전체 입력이다.** 예: `after` `upload-01` 은
+  `input=350967`, `cache_read=88480`, `cache_creation=262244`(88,480 + 262,244 = 350,724).
+  `develop` 의 줄은 `cache_creation=0` 으로 찍혀 캐시 쓰기 양을 비교할 수 없다.
+- **중계 호출 수 = 턴 수** 였다(사용량 줄이 남은 16건 모두 같음). 그래서 실패해 사용량 줄이 없는
+  `before` 의 `upload-03`·`upload-03-again` 은 중계 기록으로 호출 수(각 40회)만 안다. 이 두 실행의
+  토큰은 위 합에 **들어 있지 않다** — `before` 의 토큰 합은 실제보다 작다.
+
+#### 실패 하나하나
+
+| 쪽 · 사례 | 실패 단계 | Spring `failureReason`(공개 API `GET /api/v1/ai-jobs/{jobId}`) | AI 로그 |
+| --- | --- | --- | --- |
+| before `upload-01` | `lint_failed` | `검증에 실패했습니다 — [dangling-link] index.md — 본문 링크 pages/d8f7b92e3c01.md가 이 범위의 어떤 페이지도 가리키지 않는다` | 22턴 뒤 `deepagents usage … turns=22` 를 남기고 `POST /internal/v1/wiki-transformations` 500 |
+| before `upload-03` | `agent_error` | `에이전트 실행에 실패했습니다 — GraphRecursionError (마지막 도달 단계: search): Recursion limit of 120 reached without hitting a stop condition.` | 사용량 줄 없음. `wiki-search` 를 검색어만 바꿔 계속 부르다가 `wiki-transformations` 500. 중계 호출 40회, 67.9초 |
+| before `upload-03-again` | `agent_error` | 위와 같은 `GraphRecursionError … Recursion limit of 120` | 같음. 중계 호출 40회, 73.3초 |
+| after `upload-01` | `job_failed`(문서별 단계 없음) | `INVALID_RESPONSE` | **AI 는 성공으로 끝냈다** — `deepagents usage job=1 turns=15 …` 뒤 `POST /internal/v1/wiki-transformations` **200 OK**. Spring 이 응답 검사(`RestClientAiClient.validateResponse(WikiTransformationResponse)`)에서 거절했다. Spring 로그에는 오류 줄이 없다 |
+
+- `after` `upload-01` 의 원인은 **확인하지 못했다.** Spring 은 어느 필드를 거절했는지 남기지 않고, AI 는
+  응답 본문을 남기지 않는다. 가능성이 있는 것 하나: AI 의 `IndexEntry.summary` 는 `None` 을 허용하고
+  (`wiki_api/schemas.py`, 목차 줄에 요약이 없으면 `changes.parse_index_entries` 가 `None` 을 넣는다),
+  Spring 은 목차 항목의 `summary` 가 비면 `INVALID_RESPONSE` 로 본다. **이 응답 조립 코드
+  (`changes.py`·`schemas.py`)는 `develop` 과 이 브랜치가 같다** — 맞다면 이 브랜치가 만든 회귀가 아니라
+  원래 있던 계약 불일치이고, 어느 쪽에서든 다시 날 수 있다. 가설일 뿐 재현하지 않았다.
+- `before` 의 `GraphRecursionError` 2건은 같은 개정 문서(`03-service-rules-amendment.md`)에서 났다.
+  `develop` 은 턴 상한 없이 LangGraph 재귀 한도(120 단계 ≈ 모델 호출 40회)에 닿아야 멈춘다.
+  `after` 는 같은 문서를 17턴·21턴에 성공했다. `before` 의 `upload-05` 도 37턴을 써서 `after` 의 25턴
+  상한이었다면 넘었을 길이지만, `before` 에서는 성공했다.
+- `before` 의 `upload-01` 실패와 `after` 의 `upload-01` 실패는 원인이 다르다. 둘 다 첫 문서라 `ALL`
+  범위가 비어 있는 상태에서 났다.
+
+#### 숫자가 보여 주는 것과 보여 주지 않는 것
+
+- 보여 주는 것: 이 9건을 한 번씩 돌렸을 때 `before` 는 6건, `after` 는 8건이 끝까지 반영됐다.
+  `before` 의 실패 3건 가운데 2건은 턴이 끝없이 늘어나는 실패(재귀 한도)였고, `after` 에서는 그런
+  실패가 없었다. 양쪽 모두 성공한 6건에서 `after` 가 턴(중앙값 16 → 10)과 입력 토큰(합 237만 →
+  153만)을 덜 썼다.
+- 보여 주지 않는 것: 성공률 차이. 9건 n=1 로 6 대 8 은 우연으로도 충분히 나올 수 있다. 같은 사례를
+  다시 돌리면 결과가 바뀔 수 있다(모델 출력이 실행마다 다르다 — `parse_index_entries` 의 주석이 이미
+  "실행마다 갈린다" 고 적어 둔 부분이다). 턴·토큰 차이도 사례 6건의 한 번씩이라 크기를 일반화할 수
+  없다. 캐시 읽기 비율(캐시 읽기 ÷ 입력)은 두 쪽이 0.44·0.43 으로 거의 같아서, "남은 턴 알림을 꼬리말로
+  옮겨 캐시 접두를 지킨다"(`ebf8f16`)의 효과는 이 데이터로 드러나지 않는다.
+- 두 쪽의 위키 상태는 같은 순서로 쌓였지만 같지 않다. `before` 는 01·03 이 반영되지 않아 뒤 사례가 더
+  적은 위키 위에서 돌았다. 뒤 사례의 시간·턴 비교에는 이 차이가 섞여 있다.
+
+### 7.3 실제로 실행한 명령
+
+저장소 루트는 `/Users/wolyong/workspace/worktrees/ajt-llm-wiki/agent-reliability`.
+
+```bash
+# after 이미지 다시 만들기 (HEAD)
+docker build -q --target runtime -t ajt-ai:local ai
+docker build -q -t ajt-backend:local backend
+docker build -q -t ajt-frontend:local frontend
+
+# 환경 파일: stack.env 의 ANTHROPIC_API_KEY 줄을 ai/src/.env 의 줄로 바꿨다(값은 찍지 않음).
+# before 환경 파일은 stack.env 를 복사해 §2 와 같은 줄만 바꿨다
+#   IMAGE_TAG=before FRONTEND_PORT=8444 STABILITY_PROXY_PORT=18081
+#   MYSQL_VOLUME_NAME=ajt-reliability-before-mysql AJT_FILES_VOLUME_NAME=ajt-reliability-before-files
+#   AI_READ_TIMEOUT=10m
+#   (커밋하지 않는 ai/experiments/stability/.certs/stack-before.env)
+
+docker compose -p ajt-reliability --env-file ai/experiments/stability/stack.env \
+  -f docker-compose.yml -f ai/experiments/stability/compose.stability.yml up -d --wait
+docker compose -p ajt-reliability-before --env-file ai/experiments/stability/.certs/stack-before.env \
+  -f docker-compose.yml -f ai/experiments/stability/compose.stability.yml up -d --wait
+# 관리자: README 의 bootstrap-admin.sh 명령을 스택마다(COMPOSE_PROJECT_NAME·DEPLOY_ENV_FILE 만 다름)
+
+# 사례 하나 (ai/ 에서). (side, port, base, project) =
+#   (after, 18080, https://localhost:8443, ajt-reliability) | (before, 18081, https://localhost:8444, ajt-reliability-before)
+uv run python experiments/stability/run.py --case $case --base-url $base --label $side \
+  --out experiments/stability/results/$side/$case.json --proxy-port $port --compose-project $project
+```
+
+쪽마다 위 명령을 사례 순서대로 하나씩 돌리는 작은 셸 반복문을 썼고, 두 쪽 반복문은 동시에 돌렸다.
+순서: `upload-01` → `upload-02` … `upload-08` → `upload-03-again` → `big-20k` → `big-30k` → 수정 5건 →
+`edit-during-upload` → `upload-parallel-scopes`. `upload-01` 은 두 쪽에서 먼저 돌리고 사용량 파싱을
+확인한 뒤 나머지를 시작했다. 실패 사유는 공개 API `GET /api/v1/ai-jobs/{jobId}` 의
+`documentResults[].failureStage·failureReason` 에서 읽었다.
+
+- 운영 실수 한 번: 본 묶음의 첫 시작(09:28)은 셸 반복문에 사례 목록이 한 인자로 넘어가 `run.py` 가
+  하나도 돌지 않았다(모델 호출 없음). 09:40 에 같은 목록으로 다시 시작했다. 재시도한 사례는 없다.
+
+### 7.4 남은 사례 (일시정지 시점)
+
+| 사례 | before | after |
+| --- | --- | --- |
+| `big-20k` | 실패(`lint_failed`) · 191.6s · 20턴 · 398,047/12,253/202,335 (일시정지 때 진행 중이던 것을 끝까지 둠) | 성공 · 231.0s · 18턴 · 562,709/14,063/213,508 |
+| `big-30k` | 시작하지 않음 | 실패(`job_failed`) · 254.7s · 22턴 · 1,258,381/15,098/584,832 (일시정지 때 진행 중이던 것을 끝까지 둠) |
+| 수정 5건, `edit-during-upload`, `upload-parallel-scopes` | 시작하지 않음 | 시작하지 않음 |
+| `many-wikis` | **건너뜀** — 시드 100건을 에이전트로 넣어 느리고 비용이 크다(지시) | 같음 |
+| 멈춤 사례 3건 | 어제 돌림(§1). 다시 돌리지 않음 | 같음 |
+
+큰 문서 실패 두 건:
+
+| 쪽 · 사례 | 실패 단계 | Spring `failureReason` | AI 로그 |
+| --- | --- | --- | --- |
+| before `big-20k` | `lint_failed` | `검증에 실패했습니다 — [citation-location-not-found] pages/e21b8e52ccc9.md — 각주 ^1: big-20k.md에서 복무규정 개정 공지(인사-2024-017)을 찾을 수 없다` | `deepagents usage job=10 turns=20 …` 뒤 `wiki-transformations` 500 |
+| after `big-30k` | `job_failed`(문서별 단계 없음) | `INVALID_RESPONSE` | `deepagents usage job=11 turns=22 …` 뒤 `wiki-transformations` **200 OK**. 22턴이라 **턴 25 상한 때문에 실패한 것이 아니다** |
+
+- `before` `big-20k` 는 각주 근거 오류 하나로 반영 전체가 막혔다. 설계 §8.1 의 "남은 오류가 각주 근거
+  오류뿐이면 `(원문 확인 필요)` 를 붙이고 통과" 가 겨냥한 실패 모양이다. 같은 문서가 `after` 에서는
+  성공했지만, `after` 실행에서 그 규칙이 실제로 쓰였는지는 확인하지 않았다(n=1, 같은 각주가 나왔다는
+  보장도 없다).
+- **`after` 의 `INVALID_RESPONSE` 는 이제 2건이다**(`upload-01`, `big-30k`, `after` 업로드 11건 중).
+  `before` 업로드 10건에서는 0건이다. 둘 다 AI 가 200 으로 끝낸 응답을 Spring 이 거절한 것이고, 어느
+  필드인지는 남지 않는다. 응답 조립 코드는 두 쪽이 같지만(§7.2), 0 대 2 를 우연으로 볼지 이 브랜치가
+  에이전트가 쓰는 목차 모양을 바꾼 결과로 볼지는 이 데이터로 가를 수 없다. **다음 판단 전에 원인을
+  찾아야 할 항목**으로 남긴다(AI 가 보내는 응답의 거절 필드를 Spring 이나 AI 에서 로그로 남기면
+  비용 없이 다음 실행에서 보인다).
+- 큰 문서 묶음 n=1: `before` 0/1(`big-30k` 미실행), `after` 1/2.
+
+### 7.5 토큰 합계 (일시정지 시점까지, 두 쪽 모든 실행)
+
+두 AI 컨테이너의 로그 전체에서 `deepagents usage` 줄을 모두 더했다(10:10 기준).
+
+| | 사용량 줄 | 입력(캐시 포함) | 출력 | 캐시 읽기 | 캐시 쓰기 | 중계에 닿은 모델 호출 |
+| --- | --- | --- | --- | --- | --- | --- |
+| after | 11 | 4,562,788 | 82,551 | 1,985,154 | 2,575,041 | 160 |
+| before | 8 | 3,209,270 | 61,905 | 1,436,762 | (0 으로 찍힘) | 232 |
+| **합** | 19 | **7,772,058** | **144,456** | 3,421,916 | — | 392 |
+
+- **모자라게 센 것:** `before` 의 실패 2건(`upload-03`·`upload-03-again`)은 사용량 줄이 없어 모델 호출
+  80회분의 토큰이 빠져 있다. 중계 호출 수는 모든 사용량 줄에서 턴 수와 같았으므로, 다른 모델 호출
+  (일정 추출 등)은 이 측정 중에 없었다. 호출마다 어느 모델이 쓰였는지는 중계 기록에 남지 않아
+  확인하지 않았다(설정은 `AI_MODEL=anthropic:claude-sonnet-4-6`).
