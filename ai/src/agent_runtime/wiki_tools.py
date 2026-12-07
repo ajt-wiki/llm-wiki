@@ -63,27 +63,22 @@ def wiki_agent_tools(fs, scope_key: str, *,
 
 
 def limit_lint_rounds(tool: AgentTool, max_rounds: int = 2) -> AgentTool:
-    """고칠 것이 남은 `lint` 결과가 `max_rounds` 번을 넘으면 그만 고치라고 덧붙인다.
+    """「막는 것」이 남은 `lint` 결과가 `max_rounds` 번을 넘으면 그것만 고치고 마치라고 덧붙인다.
 
     에이전트가 각주를 `edit` 하나에 하나씩 고치다(16→8→2→1) 턴 상한에 걸려 업로드 전체가
     실패한 일이 있었다 (설계 §4 C5). 고치기를 거듭할수록 고쳐지는 비율이 떨어지므로
     (Debugging Decay Index, arXiv 2506.18403; Self-Refine) 2회에서 끊는다 — 2026-12-07
-    사용자 결정이고 되돌릴 수 있다. 남은 근거 오류는 반영 게이트가 표시를 붙여 통과시킨다
-    (`wiki_api/session.py.assert_lint_clean`). 구조 오류는 여전히 막으므로 이 문장이
-    게이트를 여는 것은 아니다.
+    사용자 결정이고 되돌릴 수 있다. 근거 오류와 깨진 링크는 보고서가 「서버가 처리하는 것」으로
+    내므로(`wiki_mcp/tools/lint.classify`) 애초에 세지 않는다. 남은 「막는 것」은 반영
+    게이트가 여전히 막으므로 이 문장이 게이트를 여는 것은 아니다.
 
-    「고칠 것이 남은 결과」는 `ERRORS_HEADING` 이 든 결과다. 통과한 결과는 세지도
+    「막는 것이 남은 결과」는 `ERRORS_HEADING` 이 든 결과다. 그 밖의 결과는 세지도
     덧붙이지도 않는다.
     """
-    from wiki_mcp.tools.lint import ERRORS_HEADING
+    from wiki_mcp.tools.lint import BLOCKING_FIX_CLAUSE, ERRORS_HEADING
 
-    # 서버가 표시하는 코드는 `wiki_api/session.py._MARKABLE_CODES` 와 같아야 한다. 의존
-    # 방향(`wiki_api → agent_runtime`) 때문에 임포트하지 않고 여기 적는다.
-    stop = (f"\n\n**고치기 횟수({max_rounds}회)를 다 썼다.** 각주 근거 오류"
-            "(`citation-location-not-found`·`unresolved-citation`)는 더 고치지 않는다 — 서버가 "
-            "그 각주에 `(원문 확인 필요)`를 붙인다. 구조 오류(frontmatter, 각주 정의 누락·중복)가 "
-            "남았으면 그것만 고친다 — 고치지 않으면 페이지가 반영되지 않는다. 그 밖에는 지금 "
-            "상태로 작업을 마친다.")
+    stop = (f"\n\n**고치기 횟수({max_rounds}회)를 다 썼다.** 남은 「막는 것」은 "
+            f"{BLOCKING_FIX_CLAUSE}. 그 밖에는 지금 상태로 작업을 마친다.")
     failing_rounds = 0
 
     async def call(**kwargs) -> str:

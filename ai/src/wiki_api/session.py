@@ -25,10 +25,8 @@ from pathlib import Path
 from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
-from wiki_mcp.tools.footnotes import is_legacy_footnote
 from wiki_mcp.tools.references import UNVERIFIED_MARK, rewrite_wiki_links, sync_references
-from wiki_mcp.vaultfs import (INDEX_ADDRESS, FederatedVaultFS, LocalVaultFS,
-                              SpringVaultFS)
+from wiki_mcp.vaultfs import FederatedVaultFS, LocalVaultFS, SpringVaultFS
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
                                            WikiQueryClient)
 
@@ -50,46 +48,9 @@ logger = logging.getLogger("llmwiki.api")
 # 본문에서 각주 정의 줄을 찾는다 — `tools/lint.py` 의 `_FOOTNOTE_DEF_RE` 와 같은 모양이다.
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
 
-# `index.md` 에 대해서만 무시하는 코드들. Spring 이 하이드레이션에서 주는
-# `indexMarkdown`은 목차 본문일 뿐 frontmatter를 갖지 않는다 — 운영 중인 목차가
-# 이미 그렇게 저장돼 있어서다. dangling-link·citation 류는 여기 포함하지 않는다 —
-# 이번 요청이 목차를 고쳤다면 그 안의 깨진 링크·인용은 페이지와 같은 규칙을 받는다
-# (깨진 링크는 게이트가 먼저 고치고, 그래도 남으면 막는다).
-#
-# 2026-12-07 부터 목차는 서버가 만들고(`changes.py.build_index_entries`) 쓰기 도구가 목차
-# 편집을 거절한다 — 작업 층에 목차가 생기는 경로가 도구에는 없다. 이 예외와
-# `_repair_dangling_links` 의 목차 처리는 도구 밖에서 목차를 쓴 경우에만 닿고, 남겨도 해가 없다.
-_INDEX_FRONTMATTER_CODES = frozenset({
-    "missing-frontmatter", "missing-title", "missing-tags",
-    "missing-category", "footnote-in-frontmatter",
-})
-
-# 라이브 전용(= 이번 요청이 건드리지 않은) 페이지에서 **막는** 코드. 하나뿐이다.
-#
-# 하이드레이션은 이 범위의 위키 페이지 전부를 올리지만 원본문서는 **이번 요청의 것만**
-# 올린다 (`load_source`/`stage_source`). 그래서 다른 문서를 인용하는 기존 페이지의 각주는
-# 구조적으로 풀리지 않고, frontmatter 도 Spring 이 준 그대로다. 각주 정의 누락·중복도
-# 마찬가지로 이번 요청이 만든 것이 아니다 — 어느 쪽도 이 요청으로 고칠 수 없으므로 막으면
-# 그 범위가 영구히 반영 불능이 된다.
-#
-# `dangling-link` 만 예외이고, 그것도 **이번 요청이 원인일 때만** 막는다: 링크 대상이
-# 작업 층 주소면(= 이번 요청이 그 페이지를 지웠거나 병합했다) 우리가 깬 것이다. 그 밖의
-# 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
-# 라이브 전용 페이지의 링크는 고치지 않는다 — 남의 페이지 본문을 고치면 그 수정이 작업 층에
-# 쌓여 이번 문서와 무관한 변경으로 반영된다.
-#
-# 작업 층(이번 요청이 쓴 페이지·`index.md`)의 `dangling-link` 는 막기 전에 게이트가 고친다
-# (`_repair_dangling_links`): 링크 글자가 이 범위의 페이지 하나의 제목과 같으면 그 주소로
-# 바꾸고, 아니면 링크를 풀어 글자만 남긴다. 2026-12-07 실제 구성에서 `develop` 업로드가
-# 22턴·184초 끝에 `[dangling-link] index.md — pages/d8f7b92e3c01.md` 하나로 실패했다.
-# 링크는 `create` 가 발급한 무작위 키를 써야 하는데 에이전트는 제목으로 생각하고, 키가 나온
-# 도구 결과가 요약으로 사라지면 키를 지어낸다. 같은 날 사용자 결정으로 실패 대신 고친다.
-_LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
-
-# 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류 (`assert_lint_clean` 독스트링).
-# 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙인다. 문구의 정의는 그것을 떼고 읽는 쪽
-# (`wiki_mcp/tools/references.py.parse_citation`)에 있다.
-_MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
+# 무엇이 막고 무엇을 서버가 고치거나 표시하는지는 검사 보고서와 같은 함수가 정한다
+# (`wiki_mcp/tools/lint.classify` — 판정 기준과 그 이유가 거기 있다). 여기는 그 판정대로
+# 링크를 고치고, 각주에 표시를 붙이고, 막는다.
 
 
 def _fold_title(text: str) -> str:
@@ -625,61 +586,44 @@ class WikiSession:
         사용자 결정이다. 고친 것이 있으면 `collect()` 를 다시 돌리고 아래 기준으로 판정한다.
         고친 뒤에도 남은 `dangling-link` 는 그대로 막는다.
 
-        막는 기준:
-
-          * 작업 층 주소 — 모든 error 가 막는다. 단 목차의 frontmatter 계열과 실행 전부터
-            있던 각주(`_is_legacy_footnote`)는 뺀다
-          * 라이브 전용 주소 — `_LIVE_ONLY_BLOCKING_CODES` 만, 그것도 링크 대상이 이번
-            작업이 건드린 주소일 때만 막는다
-          * `uncited-source` 는 버린다 (FR-DOC-012) — 정당한 무변경 재투입이 있다.
-            에이전트에게는 보이고 게이트는 통과시킨다
-          * 작업 층의 **근거 오류**(`_MARKABLE_CODES` — 위치를 못 찾은 각주, 없는 원본문서를
-            가리키는 각주)는 막지 않고 표시한다. 원래 있던 각주 예외를 먼저 거친 뒤 남은
-            것만이다. 막을 것이 하나도 없을 때만 그 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를
-            붙이고(`_mark_unverified`) 통과시킨다. 막을 것이 있으면 지금처럼 실패하고 아무것도
-            붙이지 않는다. 구조 오류(frontmatter, 각주 정의 누락·중복)는 그대로 막는다
+        막는 기준은 검사 보고서와 같은 `classify` 다 (`wiki_mcp/tools/lint.py`). 그것이
+        `block` 이라 한 것이 하나라도 있으면 실패하고 아무것도 표시하지 않는다. 없으면
+        `server` 인 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙이고
+        (`_mark_unverified`) 통과시킨다. `info` 는 버린다 — `uncited-source`(FR-DOC-012),
+        실행 전부터 있던 각주, 라이브 전용 페이지의 이번 작업과 무관한 오류가 여기 든다.
 
         근거 오류를 표시로 바꾼 이유: 에이전트가 각주를 하나씩 고치다(16→8→2→1) 턴 상한에
         걸려 업로드 전체가 실패했다 (설계 §4 C5·§8.1). 고치기를 거듭할수록 고쳐지는 비율이
         떨어지고(Debugging Decay Index, arXiv 2506.18403; Self-Refine 의 반복별 이득 감소),
-        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 에이전트 쪽 고치기를
-        2회로 끊고(`agent_runtime/wiki_tools.py.limit_lint_rounds`) 남은 것은 사람이 원문을
-        확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
-        `_MARKABLE_CODES` 를 비운다.
+        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 근거 오류 고치기를
+        에이전트에게서 빼고(`classify` 가 「서버가 처리하는 것」으로 보고한다) 남은 것은 사람이
+        원문을 확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
+        `wiki_mcp/tools/lint.MARKABLE_CODES` 를 비운다.
         """
-        from wiki_mcp.tools.lint import LintIssue
+        from wiki_mcp.tools.lint import LintIssue, classify
 
         work_addresses = {change["address"]
                           for change in await self.fs.pending_changes(self.scope_id)}
 
+        async def verdict(issue: LintIssue, *, links_repaired: bool) -> str:
+            return await classify(issue, work_addresses=work_addresses, fs=self.fs,
+                                  scope_id=self.scope_id, links_repaired=links_repaired)
+
         issues = await self._collect_lint_issues()
-        if await self._repair_dangling_links(issues, work_addresses):
+        to_repair = [issue for issue in issues if issue.code == "dangling-link"
+                     and await verdict(issue, links_repaired=False) == "server"]
+        if to_repair and await self._repair_dangling_links(to_repair):
             issues = await self._collect_lint_issues()
 
         blocking: list[LintIssue] = []
         to_mark: dict[str, set[str]] = {}
         for issue in issues:
-            if issue.severity != "error" or issue.code == "uncited-source":
-                continue
-            if issue.address in work_addresses:
-                if issue.address == INDEX_ADDRESS and issue.code in _INDEX_FRONTMATTER_CODES:
-                    # Spring 이 주는 목차 본문에는 frontmatter 가 없다 — 에이전트가 목차를
-                    # 고쳐도 그 사실은 변하지 않는다. dangling-link·인용은 예외가 아니다.
-                    continue
-                if issue.code == "unresolved-citation" and \
-                        await self._is_legacy_footnote(issue.address, issue.footnote):
-                    continue
-                # 라벨이 없으면 표시를 붙일 줄을 모른다 — 그때는 막는다.
-                if issue.code in _MARKABLE_CODES and issue.footnote:
-                    to_mark.setdefault(issue.address, set()).add(issue.footnote)
-                    continue
+            # 링크 수정은 이미 한 번 했다 — 그 뒤에도 남은 작업 층의 깨진 링크는 막는다.
+            judged = await verdict(issue, links_repaired=True)
+            if judged == "block":
                 blocking.append(issue)
-                continue
-            # 라이브 전용 페이지.
-            if issue.code not in _LIVE_ONLY_BLOCKING_CODES:
-                continue
-            if issue.link_target in work_addresses:
-                blocking.append(issue)
+            elif judged == "server":
+                to_mark.setdefault(issue.address, set()).add(issue.footnote)
 
         if blocking:
             first = blocking[0]
@@ -705,15 +649,18 @@ class WikiSession:
             raise InternalError(self.error_code, str(exc),
                                 FailureStage.AGENT_ERROR) from exc
 
-    async def _repair_dangling_links(self, issues: list, work_addresses: set[str]) -> bool:
+    async def _repair_dangling_links(self, issues: list) -> bool:
         """작업 층 페이지·목차의 깨진 내부 링크를 고쳐 작업 층에 다시 쓴다. 고쳤으면 True.
+
+        `issues` 는 `classify` 가 서버가 고칠 것(`server`)이라 한 `dangling-link` 다 — 작업
+        층 주소이고 링크 대상이 있다.
 
         링크 글자(앞뒤 공백을 떼고, 연속 공백을 하나로, 대소문자 무시)가 이 범위의 페이지
         **하나**의 제목과 같으면 대상을 그 주소로 바꾼다. 맞는 제목이 없거나 둘 이상이면
         추측하지 않고 링크를 풀어 글자만 남긴다. 제목은 작업 층과 라이브 카탈로그를 합친
         `list_documents` 에서 읽는다 — 이번 요청이 만든 페이지도 그 안에 있다.
 
-        라이브 전용 페이지는 건드리지 않는다(`_LIVE_ONLY_BLOCKING_CODES` 주석). 외부 링크는
+        라이브 전용 페이지는 건드리지 않는다(`lint.LIVE_ONLY_BLOCKING_CODES` 주석). 외부 링크는
         lint 가 애초에 `dangling-link` 로 내지 않고, `rewrite_wiki_links` 도 같은 규칙으로
         건너뛴다.
 
@@ -724,9 +671,7 @@ class WikiSession:
         """
         targets: dict[str, set[str]] = {}
         for issue in issues:
-            if (issue.code == "dangling-link" and issue.link_target
-                    and issue.address in work_addresses):
-                targets.setdefault(issue.address, set()).add(issue.link_target)
+            targets.setdefault(issue.address, set()).add(issue.link_target)
         if not targets:
             return False
 
@@ -791,15 +736,6 @@ class WikiSession:
             if marked == content:
                 continue
             await self._rewrite_keeping_metadata(address, row, marked)
-
-    async def _is_legacy_footnote(self, address: str, label: str | None) -> bool:
-        """이 각주 정의가 에이전트 실행 **전부터** 그 페이지에 있었나 (F1).
-
-        판정 규칙은 검사 보고서와 같은 함수다 (`wiki_mcp.tools.footnotes`) — 따로 판정하면
-        에이전트가 보는 것과 게이트가 통과시키는 것이 어긋난다. 라벨은 `LintIssue.footnote`
-        로 받는다 (메시지 문장을 정규식으로 뜯지 않는다).
-        """
-        return await is_legacy_footnote(self.fs, self.scope_id, address, label)
 
     async def address_for_wiki_id(self, wiki_id: str) -> str:
         """`wikiId` → 주소. 하이드레이션이 받은 카탈로그에 없으면 400.

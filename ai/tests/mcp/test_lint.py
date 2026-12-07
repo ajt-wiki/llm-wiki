@@ -185,14 +185,15 @@ async def test_index_is_never_reported_stale(vault, scope_row):
 
 
 async def test_report_groups_errors_by_page_and_asks_for_one_edit(vault, scope_row):
-    """오류를 페이지별로 묶어 보여 주고, 페이지마다 한 번의 `edit` 으로 고치라고 한다.
+    """막는 것을 페이지별로 묶어 보여 주고, 페이지마다 한 번의 `edit` 으로 고치라고 한다.
 
     묶지 않은 보고서를 받은 에이전트가 각주 하나에 `edit` 하나씩 고치다(16→8→2→1)
     턴 상한에 걸려 업로드 전체가 실패했다 (설계 §4 C5)."""
     from wiki_mcp.tools.lint import ERRORS_HEADING
 
     _, scope_id, fs = vault
-    bad = GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — ")
+    # 각주 정의 누락 — 게이트가 막는 구조 오류다.
+    bad = GOOD_PAGE.replace("산정한다[^1].", "산정한다[^1][^9].")
     first = await _page(fs, scope_id, bad)
     second = await _page(fs, scope_id, bad.replace("description: 입사일 기준 연차 발생과 이월",
                                                    "description: 둘째 페이지"))
@@ -220,17 +221,34 @@ async def test_location_error_carries_the_footnote_label(vault, scope_row):
     assert all(i.footnote == "3" for i in located), located
 
 
-async def test_error_heading_carries_the_two_round_rule_and_the_structural_exception(
-        vault, scope_row):
-    """머리줄이 「모두 고친다」면 2회 규칙과 부딪힌다. 구조 오류만 횟수와 상관없이 고친다."""
-    from wiki_mcp.tools.lint import ERRORS_HEADING, STRUCTURAL_FIX_CLAUSE
+async def test_a_citation_error_is_listed_for_the_server_not_as_must_fix(vault, scope_row):
+    """위치를 못 찾은 각주는 게이트가 막지 않고 표시한다 — 보고서도 「막는 것」에 넣지 않는다.
+
+    「막는 것」 머리줄이 없으면 고치기 횟수(`limit_lint_rounds`)도 세지 않는다."""
+    from wiki_mcp.tools.lint import ERRORS_HEADING, SERVER_HANDLES_CLAUSE, SERVER_HEADING
 
     _, scope_id, fs = vault
     await _page(fs, scope_id, GOOD_PAGE.replace("3장 휴가 — ", "7장 특별휴가 — "))
     report = await _lint(fs, scope_row)
 
-    heading = next(line for line in report.splitlines() if ERRORS_HEADING in line)
-    assert "끝내기 전에 모두 고친다" not in heading
-    assert "2회" in heading
-    assert STRUCTURAL_FIX_CLAUSE in heading
-    assert STRUCTURAL_FIX_CLAUSE == "구조 오류(frontmatter, 각주 정의 누락·중복)는 횟수와 상관없이 고친다"
+    assert ERRORS_HEADING not in report, report
+    heading = next(line for line in report.splitlines() if SERVER_HEADING in line)
+    assert SERVER_HANDLES_CLAUSE in heading
+    after = report.split(SERVER_HEADING, 1)[1]
+    assert "[citation-location-not-found]" in after, report
+    assert "이걸로 끝이다" in report, report
+
+
+async def test_index_md_gets_no_frontmatter_checks(vault, scope_row):
+    """목차는 서버가 만들고 Spring 이 주는 본문에는 frontmatter 가 없다. 검사하면 매 실행이
+    목차에 frontmatter 를 붙이느라 편집 한 번과 `lint` 한 번을 쓴다 (점검 항목 6)."""
+    _, scope_id, fs = vault
+    await fs.write(scope_id, "index.md", "# 목차\n\n- 아직 페이지가 없다\n")
+
+    issues = await LintHandler(fs, scope_row).collect()
+
+    frontmatter_codes = {"missing-frontmatter", "missing-title", "missing-description",
+                         "missing-date", "missing-tags", "too-few-tags", "missing-category",
+                         "footnote-in-frontmatter"}
+    assert not [i for i in issues
+                if i.address == "index.md" and i.code in frontmatter_codes], issues

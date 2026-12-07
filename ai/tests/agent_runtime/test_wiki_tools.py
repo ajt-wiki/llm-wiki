@@ -114,13 +114,13 @@ def _fake_async(fn):
 
 
 async def test_third_failing_lint_round_tells_the_agent_to_stop():
-    """고칠 것이 남은 `lint` 결과가 세 번째로 오면 그만 고치라고 덧붙인다.
+    """「막는 것」이 남은 `lint` 결과가 세 번째로 오면 그것만 고치고 마치라고 덧붙인다.
 
-    고치기를 거듭할수록 고쳐지는 비율이 떨어진다 — 2회 뒤에 남은 근거 오류는 서버가
-    표시를 붙여 반영한다 (`api/session.py.assert_lint_clean`)."""
+    근거 오류와 깨진 링크는 보고서에서 「서버가 처리하는 것」이라 세지 않는다
+    (`wiki_mcp/tools/lint.classify`). 남은 「막는 것」은 고치지 않으면 반영되지 않는다."""
     from agent_runtime.tools import AgentTool
     from agent_runtime.wiki_tools import limit_lint_rounds
-    from wiki_mcp.tools.lint import ERRORS_HEADING
+    from wiki_mcp.tools.lint import BLOCKING_FIX_CLAUSE, ERRORS_HEADING
 
     calls = iter([f"{ERRORS_HEADING} — 끝내기 전에 모두 고친다"] * 3)
     tool = limit_lint_rounds(
@@ -130,11 +130,8 @@ async def test_third_failing_lint_round_tells_the_agent_to_stop():
 
     assert "고치기 횟수(2회)를 다 썼다" not in first + second
     assert "고치기 횟수(2회)를 다 썼다" in third
-    # 서버가 표시하는 것은 각주 근거 오류뿐이다 — 구조 오류는 여전히 고쳐야 반영된다.
-    assert "`citation-location-not-found`·`unresolved-citation`" in third
-    assert "`(원문 확인 필요)`" in third
-    assert "구조 오류(frontmatter, 각주 정의 누락·중복)" in third
-    assert "고치지 않으면 페이지가 반영되지 않는다" in third
+    assert "「막는 것」" in third
+    assert BLOCKING_FIX_CLAUSE in third
 
 
 async def test_passing_lint_is_untouched():

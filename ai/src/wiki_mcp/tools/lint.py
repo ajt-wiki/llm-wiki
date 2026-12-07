@@ -47,12 +47,14 @@ frontmatter·각주가 error 로 쏟아지고 에이전트가 그것을 고치�
 좁히지 않는다. 좁히면 아무것도 검사하지 않는 도구가 된다.
 
 **반영 게이트는 이 범위와 별개다.** `api/session.py` 가 `collect()` 로 구조화된 결과를
-받아 자기 기준으로 막는다 — 범위를 좁히는 것이지 게이트를 느슨하게 하는 것이 아니다.
+받아 `classify` 로 막는다 — 범위를 좁히는 것이지 게이트를 느슨하게 하는 것이 아니다. 보고서의
+세 묶음도 같은 `classify` 로 가르므로 게이트가 막지 않는 것은 「막는 것」에 나오지 않는다.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
@@ -75,25 +77,107 @@ _FOOTNOTE_DEF_RE = FOOTNOTE_DEF_RE
 _FOOTNOTE_ANY_RE = re.compile(r"\[\^([^\]]+)\]")
 _MAX_PER_GROUP = 40
 
-# 보고서에서 「고칠 것」 묶음의 머리줄. `agent_runtime/wiki_tools.py.limit_lint_rounds` 가
-# 이 문자열이 든 결과를 「고칠 것이 남은 `lint`」로 센다 — 문장을 바꾸면 그쪽 셈도 같이 바뀐다.
-ERRORS_HEADING = "**반드시 고칠 것**"
-# 고칠 것을 페이지별로 묶은 뒤 붙이는 지시. 묶지 않은 보고서를 받은 에이전트가 각주 하나에
+# 보고서의 세 묶음 (점검 항목 6). 판정은 `classify` 하나이고 반영 게이트
+# (`wiki_api/session.py.assert_lint_clean`)도 같은 함수를 쓴다 — 게이트가 막지 않는 이슈는
+# 「막는 것」에 나오지 않는다.
+#
+# 「막는 것」 머리줄. `agent_runtime/wiki_tools.py.limit_lint_rounds` 가 이 문자열이 든 결과를
+# 「고칠 것이 남은 `lint`」로 센다 — 막는 이슈가 하나라도 있을 때만 나온다.
+ERRORS_HEADING = "**막는 것**"
+SERVER_HEADING = "**서버가 처리하는 것**"
+NOTES_HEADING = "**참고**"
+# 막는 것을 페이지별로 묶은 뒤 붙이는 지시. 묶지 않은 보고서를 받은 에이전트가 각주 하나에
 # `edit` 하나씩 고치다(16→8→2→1) 턴 상한에 걸려 업로드 전체가 실패했다 (설계 §4 C5).
 _ONE_EDIT_PER_PAGE = "페이지마다 위 항목을 모두 한 번의 `edit`으로 고친다 — 각주 하나씩 고치지 않는다."
 
-# 고치기 규칙 — 에이전트 지시문(`agent_runtime/base.py`)·`guide`·이 보고서가 **같은 문장**을
-# 쓴다. 복사본이 셋이던 때 2회 규칙만 들어가고 구조 오류 예외가 빠졌다. 의존 방향
-# (`agent_runtime → wiki_mcp`) 때문에 정의를 여기 둔다. 2회는 2026-12-07 사용자 결정이고
-# `agent_runtime/wiki_tools.py.limit_lint_rounds` 가 센다. 구조 오류는 반영 게이트
-# (`wiki_api/session.py.assert_lint_clean`)가 여전히 막으므로 횟수와 상관없이 고쳐야 한다.
-STRUCTURAL_FIX_CLAUSE = "구조 오류(frontmatter, 각주 정의 누락·중복)는 횟수와 상관없이 고친다"
-LINT_FIX_RULE = (
-    "`lint`가 `error`를 내면 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
-    "고치고 다시 부른다. `error`가 나온 `lint`는 2회까지만 고친다 — 그 뒤에 남은 각주 근거 "
-    f"오류는 더 고치지 않는다. 서버가 그 각주에 `{UNVERIFIED_MARK}`를 붙인다. 다만 "
-    f"{STRUCTURAL_FIX_CLAUSE} — 고치지 않으면 페이지가 반영되지 않는다."
+# 고치기 규칙 — 에이전트 지시문(`agent_runtime/base.py`)·`guide`·이 보고서의 묶음 머리줄·
+# 고치기 횟수 안내(`limit_lint_rounds`)가 **같은 문장**을 쓴다. 복사본이 셋이던 때 2회 규칙만
+# 들어가고 구조 오류 예외가 빠졌다. 의존 방향(`agent_runtime → wiki_mcp`) 때문에 정의를 여기
+# 둔다. 묶음마다 한 문장이고, 보고서는 머리줄 뒤에, 규칙은 「묶음 이름」 뒤에 붙여 쓴다.
+#
+# 근거 오류는 2026-12-07 사용자 결정(되돌릴 수 있음)으로 게이트가 막지 않고 표시한다. 그래서
+# 「서버가 처리하는 것」에 들어가고 에이전트가 고치지 않는다 — 고치기를 거듭할수록 고쳐지는
+# 비율이 떨어지고(설계 §4 C5) 그 고치기를 셀 수단이 「막는 것」 머리줄뿐이다.
+BLOCKING_FIX_CLAUSE = "횟수와 상관없이 고친다 — 고치지 않으면 페이지가 반영되지 않는다"
+SERVER_HANDLES_CLAUSE = (
+    "고치지 않는다 — 반영할 때 서버가 깨진 링크를 제목이 같은 페이지로 바꾸거나 풀고, "
+    f"근거를 찾지 못한 각주에 `{UNVERIFIED_MARK}`를 붙인다"
 )
+NOTES_CLAUSE = "고치지 않아도 된다"
+LINT_FIX_RULE = (
+    "`lint` 보고서의 「막는 것」은 페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 "
+    f"고치고 다시 부른다. 「막는 것」은 {BLOCKING_FIX_CLAUSE}. "
+    f"「서버가 처리하는 것」은 {SERVER_HANDLES_CLAUSE}. 「참고」는 {NOTES_CLAUSE}."
+)
+
+Verdict = Literal["block", "server", "info"]
+
+# 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류. 게이트가 각주 정의 줄 끝에
+# `UNVERIFIED_MARK` 를 붙인다 (`wiki_api/session.py._mark_unverified`). 문구의 정의는 그것을
+# 떼고 읽는 쪽(`references.py.parse_citation`)에 있다. 되돌리려면 이 집합을 비운다.
+MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"})
+
+# 라이브 전용(= 이번 요청이 건드리지 않은) 페이지에서 **막는** 코드. 하나뿐이다.
+#
+# 하이드레이션은 이 범위의 위키 페이지 전부를 올리지만 원본문서는 **이번 요청의 것만**
+# 올린다 (`load_source`/`stage_source`). 그래서 다른 문서를 인용하는 기존 페이지의 각주는
+# 구조적으로 풀리지 않고, frontmatter 도 Spring 이 준 그대로다. 각주 정의 누락·중복도
+# 마찬가지로 이번 요청이 만든 것이 아니다 — 어느 쪽도 이 요청으로 고칠 수 없으므로 막으면
+# 그 범위가 영구히 반영 불능이 된다.
+#
+# `dangling-link` 만 예외이고, 그것도 **이번 요청이 원인일 때만** 막는다: 링크 대상이
+# 작업 층 주소면(= 이번 요청이 그 페이지를 지웠거나 병합했다) 우리가 깬 것이다. 그 밖의
+# 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
+# 라이브 전용 페이지의 링크는 고치지 않는다 — 남의 페이지 본문을 고치면 그 수정이 작업 층에
+# 쌓여 이번 문서와 무관한 변경으로 반영된다.
+#
+# 작업 층(이번 요청이 쓴 페이지·`index.md`)의 `dangling-link` 는 막기 전에 게이트가 고친다
+# (`session.py._repair_dangling_links`): 링크 글자가 이 범위의 페이지 하나의 제목과 같으면
+# 그 주소로 바꾸고, 아니면 링크를 풀어 글자만 남긴다. 2026-12-07 실제 구성에서 `develop`
+# 업로드가 22턴·184초 끝에 `[dangling-link] index.md — pages/d8f7b92e3c01.md` 하나로 실패했다.
+# 링크는 `create` 가 발급한 무작위 키를 써야 하는데 에이전트는 제목으로 생각하고, 키가 나온
+# 도구 결과가 요약으로 사라지면 키를 지어낸다. 같은 날 사용자 결정으로 실패 대신 고친다.
+LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
+
+
+async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, scope_id: str,
+                   links_repaired: bool = False) -> Verdict:
+    """이 이슈가 반영을 막나(`block`), 서버가 고치거나 표시하나(`server`), 참고뿐인가(`info`).
+
+    검사 보고서(`LintHandler.run`)와 반영 게이트(`wiki_api/session.py.assert_lint_clean`)가
+    **같은 함수**를 쓴다. 따로 판정하면 게이트가 막지 않는 것이 에이전트에게 「반드시 고칠
+    것」으로 보이고, 에이전트는 그것을 고치느라 편집과 `lint` 를 한 번씩 더 쓴다 (점검 항목 6).
+
+    `work_addresses` 는 이번 작업이 쓰거나 지운 주소(`pending_changes`)다. `fs`·`scope_id`
+    는 실행 전부터 있던 각주를 가리는 데 쓴다 (`footnotes.is_legacy_footnote`).
+    `links_repaired` 는 게이트가 링크 수정을 마친 뒤의 판정이다 — 그때 남은 작업 층의 깨진
+    링크는 서버가 고치지 못한 것이므로 막는다.
+
+      * `error` 가 아니면 참고다. `uncited-source` 도 참고다 (FR-DOC-012 — 정당한 무변경
+        재투입이 있다)
+      * 작업 층 — 실행 전부터 있던 `unresolved-citation` 은 참고, 라벨이 있는 근거 오류
+        (`MARKABLE_CODES`)는 서버가 표시, 링크 대상이 있는 `dangling-link` 는 서버가 고친다.
+        나머지 `error`(frontmatter, 각주 정의 누락·중복)는 막는다
+      * 라이브 전용 — `LIVE_ONLY_BLOCKING_CODES` 이고 링크 대상이 이번 작업이 건드린 주소일
+        때만 막는다. 나머지는 참고다
+
+    목차(`index.md`)의 frontmatter 는 검사 자체를 하지 않는다 (`LintHandler._lint_page`).
+    """
+    if issue.severity != "error" or issue.code == "uncited-source":
+        return "info"
+    if issue.address not in work_addresses:
+        if issue.code in LIVE_ONLY_BLOCKING_CODES and issue.link_target in work_addresses:
+            return "block"
+        return "info"
+    if issue.code == "unresolved-citation" and \
+            await is_legacy_footnote(fs, scope_id, issue.address, issue.footnote):
+        return "info"
+    # 라벨이 없으면 표시를 붙일 줄을 모른다 — 그때는 막는다.
+    if issue.code in MARKABLE_CODES and issue.footnote:
+        return "server"
+    if issue.code == "dangling-link" and issue.link_target and not links_repaired:
+        return "server"
+    return "block"
 
 # Below this a "location" is too short to check without false positives.
 _MIN_LOCATION_CHARS = 2
@@ -153,11 +237,17 @@ class LintHandler:
 
     async def run(self, pattern: str = "*", check_scope: CheckScope = "all",
                   include_graph: bool = True) -> str:
-        """에이전트가 읽는 보고서. 범위는 모듈 주석의 규칙을 따른다."""
+        """에이전트가 읽는 보고서. 범위는 모듈 주석의 규칙을 따르고, 묶음은 반영 게이트와
+        같은 `classify` 로 가른다."""
         issues, checked = await self._analyse(pattern, check_scope, include_graph)
         if checked is None:
             return f"`{pattern}`에 해당하는 것이 {self.scope_key} 범위에 없다."
-        return self._report(issues, checked)
+        work = await self._work_addresses()
+        return self._report(
+            [(issue, await classify(issue, work_addresses=work, fs=self.fs,
+                                    scope_id=self.scope_id))
+             for issue in issues],
+            checked)
 
     async def collect(self, pattern: str = "*", check_scope: CheckScope = "all",
                       include_graph: bool = True) -> list[LintIssue]:
@@ -203,6 +293,16 @@ class LintHandler:
     def _is_this_jobs_work(self, doc: dict) -> bool:
         return not self._editing or doc.get("layer") == "work"
 
+    async def _work_addresses(self) -> set[str]:
+        """`classify` 가 받는 작업 층 주소 — 반영 게이트와 같이 `pending_changes` 에서 읽는다.
+
+        읽기 전용 세션은 모든 위키 문서를 이번 작업의 것으로 검사하므로(`_is_this_jobs_work`)
+        분류도 그렇게 한다.
+        """
+        if self._editing:
+            return {change["address"] for change in await self.fs.pending_changes(self.scope_id)}
+        return {d["address"] for d in await self.fs.list_documents(self.scope_id)}
+
     async def _removed_addresses(self) -> set[str]:
         """이번 작업이 지우거나 병합해 없앤 주소.
 
@@ -235,7 +335,9 @@ class LintHandler:
         content = doc.get("content") or ""
         meta = parse_frontmatter(content)
 
-        issues = self._lint_frontmatter(address, meta)
+        # 목차는 서버가 만들고(`wiki_api/changes.py`) Spring 이 주는 목차 본문에는 frontmatter 가
+        # 없다. 검사하면 매 실행이 목차에 frontmatter 를 붙이느라 편집과 `lint` 를 한 번씩 썼다.
+        issues = [] if address == INDEX_ADDRESS else self._lint_frontmatter(address, meta)
         issues += self._lint_footnotes(address, content)
         issues += await self._lint_citations(address, content)
         issues += self._lint_links(address, content, wiki_docs)
@@ -469,41 +571,41 @@ class LintHandler:
 
     # ----- report -----------------------------------------------------------
 
-    def _report(self, issues: list[LintIssue], checked: list[dict]) -> str:
-        # 안내(info)는 건수에도 "고칠 것" 판정에도 넣지 않고 맨 끝에 한 줄씩만 보인다.
-        notes = [i for i in issues if i.severity == "info"]
-        report = self._report_findings([i for i in issues if i.severity != "info"], checked)
-        if not notes:
-            return report
-        return "\n".join([report, "", *(f"- {i.address} — {i.message}" for i in notes)])
-
-    def _report_findings(self, issues: list[LintIssue], checked: list[dict]) -> str:
+    def _report(self, classified: list[tuple[LintIssue, Verdict]], checked: list[dict]) -> str:
         # 여기 문장은 에이전트가 다음 행동을 정하려고 읽는 내부 신호다 — 최종 답변에 그대로
         # 옮겨지는 사고가 있었으므로(관리자에게 "error 0건, warn 통과" 식으로 노출) 일부러
         # "error"·"warn" 같은 개발 용어를 쓰지 않는다. 의미는 severity 필드가 그대로 갖고 있다.
-        if not issues:
-            return f"**lint 통과** — {self.scope_key} 범위, {len(checked)}건 검사."
-        errors = [i for i in issues if i.severity == "error"]
-        warnings = [i for i in issues if i.severity == "warn"]
-        lines = [
-            f"**lint {len(issues)}건** — {self.scope_key} 범위 "
-            f"(반드시 고칠 것 {len(errors)}건, 참고용 {len(warnings)}건; {len(checked)}건 검사)."
-        ]
-        if errors:
-            lines.append(f"\n{ERRORS_HEADING} — 각주 근거 오류는 2회까지만 고치고, "
-                         f"{STRUCTURAL_FIX_CLAUSE}")
-            lines += self._lines_by_page(errors)
+        block = [i for i, verdict in classified if verdict == "block"]
+        server = [i for i, verdict in classified if verdict == "server"]
+        # 안내(severity `info` — 기존 각주 등)는 건수에 넣지 않고 「참고」 맨 끝에 둔다.
+        notes = [i for i, verdict in classified if verdict == "info" and i.severity != "info"]
+        guidance = [i for i, verdict in classified if verdict == "info" and i.severity == "info"]
+
+        if not (block or server or notes):
+            passed = f"**lint 통과** — {self.scope_key} 범위, {len(checked)}건 검사."
+            return "\n".join([passed, "", *self._lines(guidance)]) if guidance else passed
+        lines = [(
+            f"**lint {len(block) + len(server) + len(notes)}건** — {self.scope_key} 범위 "
+            f"(막는 것 {len(block)}건, 서버가 처리하는 것 {len(server)}건, 참고 {len(notes)}건; "
+            f"{len(checked)}건 검사)."
+        )]
+        if block:
+            lines.append(f"\n{ERRORS_HEADING} — {BLOCKING_FIX_CLAUSE}")
+            lines += self._lines_by_page(block)
             lines.append(f"\n{_ONE_EDIT_PER_PAGE}")
-        if warnings:
-            lines.append("\n**참고용(고치지 않아도 됨)**")
-            lines += self._lines(warnings)
-        if not errors:
-            # 반드시 고칠 것이 없으면 여기서 끝이다 — 이 문장이 없으면 모델이 참고용 목록도
-            # "고칠 것"으로 읽고 같은 각주를 표현만 바꿔가며 반복 편집하다 턴 상한
-            # (GraphRecursionError)에 걸린다 (2026-08-02 job 21 실측, 4번째 재현: 반드시 고칠
-            # 것 0건인 채로 40턴·$2.76 소진).
+        if server:
+            lines.append(f"\n{SERVER_HEADING} — {SERVER_HANDLES_CLAUSE}")
+            lines += self._lines(server)
+        if notes or guidance:
+            lines.append(f"\n{NOTES_HEADING} — {NOTES_CLAUSE}")
+            lines += self._lines(notes) + self._lines(guidance)
+        if not block:
+            # 막는 것이 없으면 여기서 끝이다 — 이 문장이 없으면 모델이 참고 목록도 "고칠 것"으로
+            # 읽고 같은 각주를 표현만 바꿔가며 반복 편집하다 턴 상한(GraphRecursionError)에
+            # 걸린다 (2026-08-02 job 21 실측, 4번째 재현: 반드시 고칠 것 0건인 채로 40턴·$2.76
+            # 소진).
             lines.append(
-                "\n**반드시 고칠 것이 없으니 이걸로 끝이다.** 위 참고용 항목은 참고만 한다 — "
+                "\n**고칠 것이 없으니 이걸로 끝이다.** 위 항목은 서버가 처리하거나 참고만 한다 — "
                 "고치려고 다시 `edit`·`lint`를 부르지 않는다. 지금 상태로 작업을 마친다."
             )
         return "\n".join(lines)
@@ -553,10 +655,7 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             "내용은 검사하지 않는다 — 그 페이지들이 인용하는 원본문서는 이 작업에 실려 오지 "
             "않아 확인할 수 없고, 고치는 것도 이 작업의 범위가 아니다. 단 **이번에 페이지를 "
             "지우거나 병합해서 기존 페이지의 링크를 깼으면** 그것은 보고한다.\n\n"
-            "**작업을 끝내기 전에 반드시 부르고 `error`를 고친다.** 고치기는 2회까지다 — "
-            "페이지마다 그 페이지의 항목을 모두 한 번의 `edit`으로 묶어 고치고, 각주 하나씩 "
-            "고치지 않는다. 2회 뒤에도 남은 근거 오류는 서버가 각주에 `(원문 확인 필요)`를 "
-            "붙인다. `warn`은 이유가 있으면 남긴다.\n"
+            f"**작업을 끝내기 전에 반드시 부른다.** {LINT_FIX_RULE}\n"
             '`path`로 좁힌다: `*`, `pages/*`, `pages/a3f2c1d4.md`'
         ),
     )

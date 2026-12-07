@@ -1063,7 +1063,7 @@ def test_dangling_link_in_index_is_unlinked_by_the_gate(make_client):
     남겼다면 게이트가 고친다 — 맞는 제목이 없으므로 링크를 풀고 반영한다.
 
     전에는 막았다. 2026-12-07 실제 구성에서 지어낸 키 하나가 업로드 전체를 실패시켜
-    사용자 결정으로 바꿨다 (`session.py` 의 `_LIVE_ONLY_BLOCKING_CODES` 주석). index.md 를
+    사용자 결정으로 바꿨다 (`wiki_mcp/tools/lint.py` 의 `LIVE_ONLY_BLOCKING_CODES` 주석). index.md 를
     lint 대상에서 빼는 것은 아니다 — 고친 뒤에도 남은 오류는 여전히 막는다."""
     response = _post(make_client(BrokenIndexLinkRuntime()))
     assert response.status_code == 200, response.json()
@@ -1104,9 +1104,9 @@ def test_only_dangling_link_blocks_on_a_live_only_page():
     문서를 인용하는 기존 각주와 조회 API 가 준 그대로의 frontmatter 는 **이 요청으로 고칠 수
     없다** — 막으면 그 범위가 영구히 반영 불능이 된다. 이 집합이 늘어나면 그 사고가
     재발한다."""
-    from wiki_api.session import _LIVE_ONLY_BLOCKING_CODES
+    from wiki_mcp.tools.lint import LIVE_ONLY_BLOCKING_CODES
 
-    assert _LIVE_ONLY_BLOCKING_CODES == frozenset({"dangling-link"})
+    assert LIVE_ONLY_BLOCKING_CODES == frozenset({"dangling-link"})
 
 
 # ----- 각주에 쓸 문서명은 조회 API 가 준다 (S15P11B106-245) --------------------
