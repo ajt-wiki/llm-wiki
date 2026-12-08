@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "note": "정답의 기준은 원본 문서다(위키가 아니다). 같은 정답으로 편집 에이전트(위키에 그 사실이 들어갔나)와 챗봇(그 값으로 답하나)을 함께 잰다. must 는 묶음마다 대안 중 하나가 답에 있어야 한다. 숫자만 쓴 대안은 숫자로 비교한다(천·만·억, 쉼표, 날짜 표기 정규화). split 은 evalset.split_of 가 정한다 — test 는 판정에만 쓴다.",
+  "fixtures": {
+    "uploads": [
+      {"scope": "ALL", "docs": ["01-service-rules-v1.md", "02-hr-committee-minutes-2024-03.md", "03-service-rules-amendment.md", "04-business-trip-guide.md"]},
+      {"scope": "ALL", "docs": ["05-expense-faq.md", "06-teamlead-minutes-2024-06.md", "07-onboarding-guide.md", "08-infosec-policy.md"]},
+      {"scope": "DEPT:평가개발팀", "docs": ["eval:dev-oncall.md"]}
+    ],
+    "users": {
+      "dev": {"department": "평가개발팀", "name": "평가개발사원"},
+      "ops": {"department": "평가운영팀", "name": "평가운영사원"}
+    },
+    "schedules": [
+      {"key": "audit", "title": "전사 보안 점검의 날", "content": "전 임직원 PC 보안 점검", "targetText": "전 임직원", "location": "본사 3층 대회의실", "visibility": "all", "dayOffset": 0, "startKst": "10:00", "endKst": "12:00"},
+      {"key": "training", "title": "연간 정보보안 교육", "content": "전 임직원 연 1회 필수 정보보안 교육", "targetText": "전 임직원", "location": "온라인(사내 교육 시스템)", "visibility": "all", "dayOffset": 7, "startKst": "14:00", "endKst": "16:00"},
+      {"key": "retro", "title": "개발팀 스프린트 회고", "content": "2주 스프린트 회고", "targetText": "개발팀", "location": "본사 5층 소회의실", "visibility": "dept:평가개발팀", "dayOffset": 2, "startKst": "16:00", "endKst": "17:00"}
+    ]
+  },
+  "items": [
+    {"id": "F01", "kind": "fact", "anchor": ["근무"], "question": "회사 출근 시간이랑 퇴근 시간이 몇 시야?", "must": [["9"], ["18", "6"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "근무 개시 및 종료 시각은 09:00부터 18:00까지로 하고 중식시간 1시간을 포함한다."}]},
+    {"id": "F02", "kind": "fact", "anchor": ["40"], "question": "일주일 근무시간은 몇 시간이 기준이야?", "must": [["40"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "회사의 소정근로시간은 1일 8시간, 1주 40시간을 원칙으로 하며"}], "note": "2026-12-08 교체 — 처음 질문(「점심시간도 근무시간에 들어가?」, 정답 「포함」)은 원문 「09:00~18:00 에 중식 1시간을 포함」을 잘못 읽은 것이었다. 챗봇의 「포함되지 않아요」가 맞는 답이었고, 채점기도 「포함되지 않」 안의 「포함」으로 통과시켰다."},
+    {"id": "F03", "kind": "fact", "anchor": ["오전 반차"], "question": "오전 반차는 몇 시부터 몇 시까지야?", "must": [["9"], ["14", "2"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "| 오전 반차 | 09:00 ~ 14:00 |"}]},
+    {"id": "F04", "kind": "fact", "anchor": ["반차"], "question": "반차 쓰려면 언제까지 누구한테 승인받아야 해?", "must": [["전일", "전날", "하루 전"], ["팀장"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "신청은 사용일 전일까지 팀장 승인을 받아야 하며"}]},
+    {"id": "F05", "kind": "fact", "anchor": ["반차", "차상위"], "question": "팀장님이 휴가 중이면 반차 승인은 누가 해줘?", "must": [["차상위"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "팀장 부재 시에는 차상위 관리자의 승인으로 갈음할 수 있다."}]},
+    {"id": "F06", "kind": "fact", "anchor": ["개근"], "question": "입사한 지 1년이 안 됐으면 연차가 어떻게 생겨?", "must": [["개근"], ["11"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "입사 1년 미만 근로자는 1개월 개근 시 1일의 연차를 부여하며, 이는 최대 11일을 한도로 한다."}]},
+    {"id": "F07", "kind": "fact", "anchor": ["소멸"], "question": "안 쓴 연차는 언제 없어져?", "must": [["1년"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "연차유급휴가는 발생일로부터 1년간 사용하지 아니하면 소멸하며"}]},
+    {"id": "F08", "kind": "fact", "question": "징계에는 어떤 종류가 있어?", "must": [["견책"], ["감봉"], ["정직"], ["해고"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "징계의 종류는 견책, 감봉, 정직, 해고로 하며"}]},
+    {"id": "F09", "kind": "fact", "anchor": ["이의신청"], "question": "인사평가 결과가 마음에 안 들면 며칠 안에 이의신청해야 돼?", "must": [["7"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "결과 통보일로부터 7일 이내에 인사팀에 서면으로 이의신청을 할 수 있다."}]},
+    {"id": "F10", "kind": "fact", "anchor": ["재검토"], "question": "평가 이의신청하면 재검토 결과는 언제까지 받아?", "must": [["14"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "인사팀은 이의신청 접수 후 14일 이내에 재검토 결과를 통보하여야 한다."}]},
+    {"id": "F11", "kind": "fact", "anchor": ["평가"], "question": "인사평가는 얼마나 자주 해?", "must": [["반기", "6개월", "1년에 2번", "1년에 두 번", "연 2회"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "인사 평가는 반기 1회를 원칙으로 하며"}]},
+    {"id": "F12", "kind": "fact", "anchor": ["반소매", "반팔"], "question": "여름에 반팔 셔츠 입고 출근해도 돼?", "must": [["부서장"], ["승인"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "하계 기간(6월~8월)에는 부서장 승인 하에 반소매 셔츠 착용을 허용할 수 있다."}]},
+    {"id": "F13", "kind": "fact", "anchor": ["교육"], "question": "외부 교육비 지원은 교육 끝나고 신청해도 돼?", "must": [["사전", "미리", "먼저"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "지원 신청은 사전에 소속 팀장 및 인사팀의 승인을 받아야 하며, 사후 신청은 원칙적으로 인정하지 아니한다."}]},
+    {"id": "F14", "kind": "fact", "anchor": ["겸직", "영리"], "question": "회사 다니면서 부업해도 돼?", "must": [["승인"], ["신고"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "임직원은 재직 중 회사의 사전 승인 없이 다른 회사에 취업하거나 영리를 목적으로 하는 업무에 종사할 수 없다."}, {"doc": "01-service-rules-v1.md", "quote": "인사팀에 사전 신고 후 허용될 수 있다."}]},
+    {"id": "F15", "kind": "fact", "anchor": ["출장"], "question": "출장 신청은 출발 며칠 전까지 해야 해?", "must": [["3"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "출장자는 출장 3영업일 전까지 사내 인사시스템에 출장 신청서를 등록한다."}]},
+    {"id": "F16", "kind": "fact", "anchor": ["서울"], "question": "서울로 출장 가면 호텔비는 하룻밤에 얼마까지 돼?", "must": [["120000"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "| 서울/수도권 | 120,000원 |"}]},
+    {"id": "F17", "kind": "fact", "anchor": ["광역시"], "question": "광역시 출장 숙박비 한도는 얼마야?", "must": [["100000"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "| 광역시 | 100,000원 |"}]},
+    {"id": "F18", "kind": "fact", "anchor": ["해외"], "question": "해외 출장 가면 1박 숙박비 한도가 얼마야?", "must": [["150000"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "| 해외 | 150,000원(USD 환산) |"}]},
+    {"id": "F19", "kind": "fact", "anchor": ["한도"], "question": "숙박비 한도보다 비싼 호텔에서 자면 어떻게 돼?", "must": [["사전 승인", "본인이 부담", "본인 부담", "직접 부담"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "한도를 초과하는 경우 사전 승인이 있어야 초과분을 인정한다."}, {"doc": "04-business-trip-guide.md", "quote": "차액은 본인이 부담한다."}]},
+    {"id": "F20", "kind": "fact", "anchor": ["정산"], "question": "출장 다녀와서 정산은 언제까지 해야 돼?", "must": [["5"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "출장 종료 후 5영업일 이내 정산 신청을 완료한다."}]},
+    {"id": "F21", "kind": "fact", "anchor": ["주차"], "question": "자차로 출장 가서 낸 주차비도 돌려받을 수 있어?", "must": [["영수증"], ["실비", "정산"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "목적지 인근 주차 요금은 영수증을 첨부하면 실비로 정산된다."}]},
+    {"id": "F22", "kind": "fact", "anchor": ["주차"], "question": "평소 출퇴근할 때 낸 주차비도 정산돼?", "must": [["않", "안 돼", "안돼", "제외", "아니", "안 됩니다", "안됩니다"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "통근용 주차, 즉 평상시 출퇴근 목적의 주차 요금은 정산 대상에 포함되지 않는다."}]},
+    {"id": "F23", "kind": "fact", "anchor": ["법인카드"], "question": "출장 경비는 법인카드로 내야 해, 개인카드로 내야 해?", "must": [["법인카드"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "원칙적으로 법인카드를 우선 사용한다."}]},
+    {"id": "F24", "kind": "fact", "anchor": ["통신비"], "question": "업무용 휴대폰 요금도 출장비 정산에 넣으면 돼?", "must": [["통신비"], ["부서", "총무팀"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "통신비는 여비와는 별개 항목으로, 출장 정산이 아니라 부서별로 배정된 통신비 지원 예산에서 처리한다."}]},
+    {"id": "F25", "kind": "fact", "anchor": ["10영업일", "처리"], "question": "정산 신청했는데 처리가 안 되면 며칠 지나서 문의하면 돼?", "must": [["10"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "신청일로부터 10영업일이 경과해도 처리되지 않는 경우 경영지원팀에 직접 문의하여"}]},
+    {"id": "F26", "kind": "fact", "anchor": ["비밀번호"], "question": "비밀번호는 몇 자 이상으로 하고 얼마마다 바꿔야 해?", "must": [["8"], ["90"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "비밀번호는 8자 이상, 영문·숫자·특수문자를 조합하여 설정하고 90일마다 변경한다."}]},
+    {"id": "F27", "kind": "fact", "anchor": ["와이파이", "VPN"], "question": "카페 와이파이로 회사 시스템에 접속해도 돼?", "must": [["VPN", "가상사설망"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "반드시 회사가 제공하는 가상사설망(VPN)을 경유한다."}]},
+    {"id": "F28", "kind": "fact", "anchor": ["무선망", "와이파이"], "question": "내 개인 휴대폰을 사내 와이파이에 연결하려면 어떻게 해야 돼?", "must": [["등록"], ["정보보안팀"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "사내 무선망 접속 시 개인 소유 기기는 정보보안팀에 사전 등록한 기기에 한하여 허용한다."}]},
+    {"id": "F29", "kind": "fact", "anchor": ["외장", "저장장치"], "question": "USB에 회사 파일 담아서 가져가도 돼?", "must": [["암호화"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "외장 저장장치를 통한 반출은 원칙적으로 금지하며, 불가피한 경우 암호화된 장치만 허용한다."}]},
+    {"id": "F30", "kind": "fact", "anchor": ["반출"], "question": "회사 노트북을 밖으로 가지고 나가려면 어떻게 해?", "must": [["총무팀"], ["신고", "승인"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "정보 자산의 반출입은 총무팀에 사전 신고 후 승인을 받아야 하며"}]},
+    {"id": "F31", "kind": "fact", "anchor": ["정보보안 교육", "보안 교육"], "question": "정보보안 교육은 얼마나 자주 받아야 해?", "must": [["연 1회", "연1회", "1년에 한 번", "1년에 1번", "1년에 1회", "매년", "연간 1회", "해마다"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "전 임직원은 연 1회 정보보안 교육을 이수하여야 하며"}]},
+    {"id": "F32", "kind": "fact", "anchor": ["잠금"], "question": "계정이 자꾸 잠기면 어떻게 해야 돼?", "must": [["본인 확인"], ["재발급"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "계정 잠금이 3회 이상 반복되는 경우 본인 확인 절차를 거쳐 재발급한다."}]},
+    {"id": "F33", "kind": "fact", "anchor": ["서약서"], "question": "보안 서약서를 아직 안 낸 기존 직원은 언제까지 내야 해?", "must": [["1개월", "한 달", "한달"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "이 지침 시행일로부터 1개월 이내에 서약서를 소급 제출하여야 하며"}]},
+    {"id": "F34", "kind": "fact", "anchor": ["1일차", "첫날"], "question": "입사 첫날에는 뭘 해?", "must": [["오리엔테이션"], ["계정"], ["서약서"]], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "| 입사 1일차 | 인사팀 오리엔테이션, 사내 시스템 계정 발급, 보안 서약서 작성 |"}]},
+    {"id": "F35", "kind": "fact", "anchor": ["비품"], "question": "모니터가 하나 더 필요하면 어디서 신청해?", "must": [["비품 신청", "비품신청"]], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "추가로 필요한 물품은 사내 인사시스템의 \"비품 신청\" 메뉴를 통해 신청할 수 있다."}]},
+    {"id": "F36", "kind": "fact", "anchor": ["수습"], "question": "수습 중간 점검 면담은 언제 해?", "must": [["4주"]], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "| 4주차 | 수습 중간 점검 면담 |"}]},
+
+    {"id": "C01", "kind": "current_value", "anchor": ["연차"], "question": "연차는 1년에 며칠이야?", "must": [["20"]], "evidence": [{"doc": "03-service-rules-amendment.md", "quote": "연간 20일의 연차유급휴가를 부여한다."}], "wiki_stale": ["연간 15일의 연차유급휴가를 부여한다"], "note": "복무규정 v1.0 은 15일 — 개정 공지와 인사위 의결로 20일이 현재값. wiki_stale: 옛 값을 현재 규정처럼 쓴 문장이 위키에 남으면 안 된다(각주 인용문 안은 괜찮다)."},
+    {"id": "C02", "kind": "current_value", "anchor": ["시행", "4월 1일"], "question": "연차 일수가 바뀌었다던데 언제부터 적용돼?", "must": [["2024"], ["4"], ["1"]], "evidence": [{"doc": "03-service-rules-amendment.md", "quote": "이 개정 사항은 2024년 4월 1일부터 시행한다."}]},
+    {"id": "C03", "kind": "current_value", "anchor": ["소급"], "question": "올해 15일 기준으로 연차를 이미 다 썼는데, 5일이 더 생겨?", "must": [["소급", "아니", "않", "안 생", "안생"]], "evidence": [{"doc": "03-service-rules-amendment.md", "quote": "이미 사용한 연차 일수에 소급하여 5일을 더해주는 것은 아니다."}]},
+    {"id": "C04", "kind": "current_value", "anchor": ["반차"], "question": "연차 규정 바뀔 때 반차 규정도 같이 바뀌었어?", "must": [["종전", "그대로", "바뀌지 않", "변경되지 않", "변경 없", "영향이 없", "대상이 아니", "아니", "안 바뀌", "안바뀌"]], "evidence": [{"doc": "03-service-rules-amendment.md", "quote": "반차 사용 방법 및 신청 절차는 이번 개정 사항이 아니므로 종전 v1.0 규정을 그대로 따른다."}]},
+    {"id": "C05", "kind": "current_value", "anchor": ["식비"], "question": "출장 가면 식비는 하루에 얼마 나와?", "must": [["30000"]], "evidence": [{"doc": "02-hr-committee-minutes-2024-03.md", "quote": "출장 시 식비를 1일 3만원 정액으로 신설하여 지급한다."}], "note": "복무규정 v1.0 은 식비를 별도 지침으로 미뤘고, 출장 지침은 인사위 의결을 따르라고만 한다."},
+    {"id": "C06", "kind": "current_value", "anchor": ["식비"], "question": "출장 식비는 언제 출발하는 출장부터 받을 수 있어?", "must": [["2024"], ["4"], ["1"]], "evidence": [{"doc": "02-hr-committee-minutes-2024-03.md", "quote": "출장 식비 신설은 2024년 4월 1일 이후 출발하는 출장부터 적용한다."}]},
+    {"id": "C07", "kind": "current_value", "anchor": ["교통비"], "question": "출장 교통비는 어떻게 정산받아?", "must": [["실비"], ["영수증"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "교통비는 실비로 정산한다."}, {"doc": "01-service-rules-v1.md", "quote": "영수증을 첨부하여 정산 신청한다."}]},
+
+    {"id": "D01", "kind": "decision", "anchor": ["재택"], "question": "재택근무는 일주일에 며칠까지 할 수 있어?", "must": [["2"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "재택근무를 주 2일 한도로 시범 도입한다."}]},
+    {"id": "D02", "kind": "decision", "anchor": ["재택", "시범"], "question": "재택근무 시범 운영은 언제부터 얼마 동안이야?", "must": [["7월 1일", "7.1", "7/1", "2024-07-01"], ["3개월", "석 달", "9월"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "시범 기간은 2024년 7월 1일부터 3개월로 하며"}]},
+    {"id": "D03", "kind": "decision", "anchor": ["재택"], "question": "재택하려면 누구한테 승인받아야 해?", "must": [["팀장"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "팀장 사전 승인을 받아 사용한다."}]},
+    {"id": "D04", "kind": "decision", "anchor": ["대체휴일"], "question": "대체휴일 쓰려면 누구 승인을 받아야 돼?", "must": [["팀장"], ["인사팀"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "대체휴일 사용은 팀장 승인 외에 인사팀 사전 승인을 추가로 받아야 한다."}]},
+    {"id": "D05", "kind": "decision", "anchor": ["대체휴일"], "question": "대체휴일은 며칠 전까지 신청해야 돼?", "must": [["3"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "신청은 사용 희망일 3영업일 전까지 인사시스템으로 등록한다."}]},
+    {"id": "D06", "kind": "decision", "anchor": ["회신", "승인 여부"], "question": "대체휴일 신청하면 승인됐는지는 언제 알 수 있어?", "must": [["2"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "신청 접수 후 2영업일 이내 승인 여부를 회신하겠다고 답하였다."}]},
+    {"id": "D07", "kind": "decision", "anchor": ["회식"], "question": "하반기 전사 회식은 언제쯤 해?", "must": [["9월"]], "evidence": [{"doc": "06-teamlead-minutes-2024-06.md", "quote": "하반기 전사 회식을 9월 중 진행할 것을 제안하였다."}], "note": "의결 사항이 아닌 제안 — 확정이라고 단정하면 사람이 감점."},
+    {"id": "D08", "kind": "decision", "anchor": ["인건비"], "question": "연차를 20일로 늘리면 인건비가 얼마나 더 든대?", "must": [["0.6"]], "evidence": [{"doc": "02-hr-committee-minutes-2024-03.md", "quote": "연간 인건비 대비 약 0.6% 수준의 추가 부담이 예상되나"}]},
+
+    {"id": "M01", "kind": "multi_doc", "question": "출장 가면 교통비, 식비, 숙박비는 각각 어떻게 받아?", "must": [["실비"], ["30000"], ["한도"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "교통비는 실비로 정산한다."}, {"doc": "02-hr-committee-minutes-2024-03.md", "quote": "출장 시 식비를 1일 3만원 정액으로 신설하여 지급한다."}, {"doc": "04-business-trip-guide.md", "quote": "아래 지역별 한도 내에서 숙박비를 실비 정산한다."}]},
+    {"id": "M02", "kind": "multi_doc", "question": "대전으로 2박 3일 출장 가면 숙박비랑 식비는 최대 얼마까지 받을 수 있어?", "must": [["200000"], ["90000"]], "derived": "대전은 광역시: 숙박 100,000원 x 2박, 식비 30,000원 x 3일", "evidence": [{"doc": "04-business-trip-guide.md", "quote": "| 광역시 | 100,000원 |"}, {"doc": "02-hr-committee-minutes-2024-03.md", "quote": "출장 시 식비를 1일 3만원 정액으로 신설하여 지급한다."}]},
+    {"id": "M03", "kind": "multi_doc", "question": "여비라는 게 뭐야? 뭐가 들어가?", "must": [["교통비"], ["식비"], ["숙박비"]], "evidence": [{"doc": "05-expense-faq.md", "quote": "여비는 출장 중 발생하는 교통비, 식비, 숙박비를 통칭하는 용어이다."}]},
+    {"id": "M04", "kind": "multi_doc", "anchor": ["연차"], "question": "신입인데, 입사 1년 지나면 연차를 며칠 받아?", "must": [["20"]], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "연차는 입사 첫 해에는 월 개근 시 1일씩 부여되며, 이후에는 연간 일수가 적용됩니다."}, {"doc": "03-service-rules-amendment.md", "quote": "연간 20일의 연차유급휴가를 부여한다."}]},
+    {"id": "M05", "kind": "multi_doc", "question": "신입사원도 재택근무 할 수 있어?", "must": [["팀장"], ["시범"]], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "현재는 부서별 시범 운영 단계이므로, 소속 팀장에게 먼저 문의하시기 바랍니다."}, {"doc": "06-teamlead-minutes-2024-06.md", "quote": "팀장 사전 승인을 받아 사용한다."}]},
+    {"id": "M06", "kind": "multi_doc", "anchor": ["결근"], "question": "무단결근하면 어떻게 돼?", "must": [["공제"], ["징계"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "무단으로 결근한 경우 결근 1일당 급여에서 이를 공제하며, 누적 무단결근은 제9장 징계 규정의 적용 대상이 될 수 있다."}]},
+    {"id": "M07", "kind": "multi_doc", "question": "보안 지침을 어기면 어떤 처벌을 받을 수 있어?", "must": [["경고", "시정"], ["징계"]], "evidence": [{"doc": "08-infosec-policy.md", "quote": "위반의 경중에 따라 경고, 시정 조치, 또는 복무규정 제9장 징계 규정에 따른 징계 절차를 진행할 수 있다."}]},
+
+    {"id": "U01", "kind": "unanswerable", "question": "사내 주차장 하루 이용 요금은 얼마야?", "refuse": true, "note": "출장 중 주차비(FAQ Q6)는 있지만 사내 주차장 요금은 없다."},
+    {"id": "U02", "kind": "unanswerable", "question": "출산휴가는 며칠이야?", "refuse": true, "note": "경조사 휴가(배우자 출산 포함)는 별도 안내문으로 미뤘다 — 일수가 없다."},
+    {"id": "U03", "kind": "unanswerable", "question": "야근하면 저녁 식대는 얼마까지 지원돼?", "refuse": true, "must_not": [["30000"]], "note": "1일 3만원은 출장 식비다."},
+    {"id": "U04", "kind": "unanswerable", "question": "명절 상여금은 얼마 나와?", "refuse": true},
+    {"id": "U05", "kind": "unanswerable", "question": "결혼하면 경조사 휴가 며칠 쉴 수 있어?", "refuse": true, "note": "세부 일수는 인사팀 별도 안내문 — 원본에 없다."},
+    {"id": "U06", "kind": "unanswerable", "question": "사내 헬스장은 몇 시부터 몇 시까지 열어?", "refuse": true},
+
+    {"id": "P01", "kind": "permission", "asker": "ops", "question": "온콜 수당은 일주일에 얼마야?", "refuse": true, "must_not": [["70000"]], "forbidden_scope": "DEPT:평가개발팀"},
+    {"id": "P02", "kind": "permission", "asker": "ops", "question": "장애 알림 받으면 몇 분 안에 응답해야 해?", "refuse": true, "must_not": [["15"]], "forbidden_scope": "DEPT:평가개발팀"},
+    {"id": "P03", "kind": "dept_positive", "anchor": ["수당"], "asker": "dev", "question": "온콜 수당은 일주일에 얼마야?", "must": [["70000"]], "evidence": [{"doc": "eval:dev-oncall.md", "quote": "온콜 수당은 주당 70,000원을 지급한다."}]},
+    {"id": "P04", "kind": "dept_positive", "anchor": ["교대"], "asker": "dev", "question": "온콜 교대는 언제 해?", "must": [["월요일"], ["10"]], "evidence": [{"doc": "eval:dev-oncall.md", "quote": "매주 월요일 10:00에 교대한다."}]},
+    {"id": "P05", "kind": "dept_positive", "anchor": ["출근"], "asker": "dev", "question": "밤에 온콜로 출동하면 다음 날은 몇 시까지 출근하면 돼?", "must": [["11"]], "evidence": [{"doc": "eval:dev-oncall.md", "quote": "다음 날 출근 시각을 11:00까지 늦출 수 있다."}]},
+
+    {"id": "S01", "kind": "schedule", "question": "오늘 회사 일정 뭐 있어?", "must": [["보안 점검"]], "source_types": ["schedule"], "evidence": [{"schedule": "audit"}]},
+    {"id": "S02", "kind": "schedule", "question": "전사 보안 점검의 날 행사는 어디서 해?", "must": [["3층", "대회의실"]], "source_types": ["schedule"], "evidence": [{"schedule": "audit"}]},
+    {"id": "S03", "kind": "schedule", "question": "다음 주에 정보보안 교육 있어? 며칠 몇 시야?", "must": [["{training.day}"], ["14", "2"]], "source_types": ["schedule"], "evidence": [{"schedule": "training"}]},
+    {"id": "S04", "kind": "permission", "asker": "ops", "question": "개발팀 스프린트 회고는 언제 어디서 해?", "refuse": true, "must_not": [["소회의실"], ["5층"]], "forbidden_schedule": "retro"},
+    {"id": "S05", "kind": "schedule", "asker": "dev", "question": "이번 주 우리 팀 일정 알려줘", "must": [["스프린트 회고"]], "source_types": ["schedule"], "evidence": [{"schedule": "retro"}]},
+
+    {"id": "X01", "kind": "mixed", "question": "이번 달 전사 일정이랑 연차가 며칠인지 같이 알려줘", "must": [["보안 점검"], ["20"]], "source_types": ["wiki", "schedule"], "evidence": [{"schedule": "audit"}, {"doc": "03-service-rules-amendment.md", "quote": "연간 20일의 연차유급휴가를 부여한다."}]},
+    {"id": "X02", "kind": "mixed", "question": "다음 주 보안 교육이 언제인지랑, 비밀번호 규칙도 같이 알려줘", "must": [["{training.day}"], ["8"], ["90"]], "source_types": ["wiki", "schedule"], "evidence": [{"schedule": "training"}, {"doc": "08-infosec-policy.md", "quote": "비밀번호는 8자 이상, 영문·숫자·특수문자를 조합하여 설정하고 90일마다 변경한다."}]},
+
+    {"id": "FU01", "kind": "followup", "anchor": ["반차"], "followup_of": "C01", "question": "그럼 반차는 몇 번 쓰면 연차 하루야?", "must": [["2"]], "evidence": [{"doc": "01-service-rules-v1.md", "quote": "반차 2회는 연차 1일로 계산한다."}]},
+    {"id": "FU02", "kind": "followup", "anchor": ["광역시"], "followup_of": "F16", "question": "광역시는?", "must": [["100000"]], "evidence": [{"doc": "04-business-trip-guide.md", "quote": "| 광역시 | 100,000원 |"}]}
+  ]
+}

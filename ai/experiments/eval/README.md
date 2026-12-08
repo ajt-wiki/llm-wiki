@@ -1,0 +1,59 @@
+# 평가 세트 — 위키 편집 에이전트와 챗봇의 품질
+
+이전 측정(`../stability/`)은 **시스템이 안 죽는가**(HTTP 성공, 턴 수, 토큰)를 쟀다. 이 평가는
+**결과가 맞는가**를 잰다. 원본 문서의 사실이 위키에 정확히 들어갔는지(편집 에이전트), 직원이
+물으면 그 값으로 답하는지(챗봇)를 같은 정답지로 본다.
+
+## 왜 이렇게 만들었나
+
+| 결정 | 근거 |
+| --- | --- |
+| 정답의 기준을 원본 문서로 둔다 | 위키를 기준으로 삼으면 편집 에이전트의 실수가 정답이 된다. 원본 기준이면 같은 문항으로 두 에이전트를 함께 재고, 챗봇 실패를 「위키에 없음」과 「챗봇」으로 나눌 수 있다 |
+| 문항마다 원문 근거 문장을 붙이고 스크립트로 확인한다 | 문항은 Claude 가 원본을 읽고 썼다. 근거 문장이 원본에 글자 그대로 있는지, 정답이 그 문장 안에 있는지를 `evalset.py` 가 검사해 지어낸 정답을 막는다 |
+| 사람이 문항을 검수한다(`review.md`) | 모델이 만든 평가는 모델의 문제를 물려받는다 — Shankar et al., "Who Validates the Validators?" (2024, arXiv:2404.12272). 실제로 첫 실행에서 F02 의 정답이 원문을 잘못 읽은 것이었다(아래 기록) |
+| 채점은 코드로 한다 | "deterministic graders where possible, LLM graders where necessary" — Anthropic, *Demystifying evals for AI agents* (2026-01-09). 숫자는 `lint.claim_numbers` 로 표기를 맞춰 비교한다(12만 원 = 120,000원) |
+| 문항 수 78, 유형을 섞는다 | 같은 글: "20-50 simple tasks drawn from real failures is a great start". 원문을 그대로 옮긴 쉬운 질문만 되지 않게 개정 충돌·회의 결정·여러 문서·원본에 없음·권한 밖·일정·후속 질문을 넣었다 |
+| 같은 문항을 3번 돌리고 pass@1 과 pass^k 를 함께 본다 | 문항별 평균을 내고 같은 문항끼리 짝지어 비교한다 — Anthropic, *A statistical approach to model evaluations* (2024-11-19). pass^k(모든 시도 통과)는 고객 응대 에이전트에서 중요하다(Demystifying evals) |
+| 개발용·판정용을 나눈다 | 개발용으로 고치고 판정용은 판정에만 쓴다 — Anthropic, *Writing effective tools for agents* (2025-09-11): "held-out test sets to ensure we did not overfit". 유형마다 셋째 문항이 판정용이다(`evalset.split_of`) |
+| 실제 구성에서만 돌린다 | nginx → Spring → PostgreSQL → AI. 가짜 서버로 잰 값은 이 프로젝트에서 판단 근거로 쓰지 않는다 |
+
+## 파일
+
+| 파일 | 내용 |
+| --- | --- |
+| `dataset.json` | 문항과 실행 준비물(올릴 원본, 사원, 일정) |
+| `sources/dev-oncall.md` | 권한 시험용 부서 전용 문서(개발팀만 볼 수 있다) |
+| `evalset.py` | 세트 검사와 공용 판정 함수 |
+| `run_eval.py` | `seed`(원본 업로드·사원·일정) → `chat`(문항마다 질문) |
+| `grade.py` | 결과 파일만 읽어 채점 → `graded.json`, `report.md` |
+| `make_review.py` | 사람 검수표 `review.md` 생성 |
+
+## 돌리는 법
+
+스택은 `../stability/README.md` 와 같은 방식으로 띄운다(`-p ajt-eval --env-file ../stability/stack-eval.env`,
+8444 포트). 최고관리자는 같은 README 의 `bootstrap-admin.sh` 로 만들고 결과를 `.certs/admin-eval.txt` 에 둔다.
+
+```bash
+cd ai
+export STABILITY_ADMIN_PASSWORD=$(sed -n 's/^초기 비밀번호: //p' experiments/stability/.certs/admin-eval.txt)
+uv run --extra deepagents python experiments/eval/evalset.py                       # 세트 검사
+uv run --extra deepagents python experiments/eval/run_eval.py seed --base-url https://localhost:8444 --out experiments/eval/results/<이름>
+uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out experiments/eval/results/<이름> --trials 3
+uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름>
+```
+
+## 판정 규칙의 한계
+
+- 글자 대조라 부정을 못 본다 — 「포함되지 않아요」 안의 「포함」을 찾는다. 예/아니오형 문항은
+  실패 목록과 함께 사람이 읽는다.
+- 한 자리 숫자 정답(예: 주 2일)은 답의 다른 숫자와 우연히 맞을 수 있다.
+- 거절 문항은 「모른다」 표지로 본다. 표지와 지어낸 숫자가 함께 있으면 통과로 두고 「사람이 볼 것」
+  목록에 올린다.
+
+## 기록
+
+- 2026-12-08 F02 교체. 처음 질문 「점심시간도 근무시간에 들어가?」의 정답을 「포함」으로 적었으나
+  원문은 「09:00~18:00 에 중식 1시간을 포함」이다. 챗봇의 「포함되지 않아요」가 맞았고, 채점기는
+  「포함되지 않」 안의 「포함」으로 통과시켰다. 고치기 전 질문으로 받은 답은 채점에서 뺀다.
+- 2026-12-08 C01 에 `wiki_stale` 추가. 기준 실행의 「휴가 제도」 페이지 첫 문장이 「연간 15일의 연차를
+  부여한다」로 남아 있었다(표와 아래 문단은 20일). 옛 값을 현재 규정처럼 쓴 본문 문장을 잡는다.
