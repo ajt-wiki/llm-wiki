@@ -1,40 +1,47 @@
-"""챗봇 도구 — Spring 조회와 읽은 것 장부.
+"""챗봇 조회 — Spring 내부 조회 API 와 읽은 것 장부.
 
-**장부는 출처의 화이트리스트다.** 모델이 「이걸 썼다」고 신고한 것을 이 기록과 대조해 걸러낸다
-(`answer.build_response`). 그래서 안 읽은 페이지를 출처로 신고해도 통과하지 못하고, 읽었지만
-답에 쓰지 않은 페이지도 섞이지 않는다.
+**조회는 코드가 한다.** 모델은 무엇을 열지 고르기만 하고(`answer_flow` 의 plan), 실제로 여는
+것은 여기 함수들이다. 그래서 「모델이 같은 검색을 되풀이하다 턴 상한에 걸린다」가 일어날 자리가
+없다 (2026-12-10 기준 측정: 실패 16회 중 5회가 그것이었다).
 
-**질문 유형은 여기서 정하지 않는다.** 모델이 질문 맥락을 보고 판단한다 (FR-QNA-002).
+**장부는 출처의 화이트리스트다.** 모델에게 보여 준 것만 장부에 오르고, 모델이 「이걸 썼다」고
+신고한 것을 이 기록과 대조해 걸러낸다(`answer.build_response`). 안 보여 준 페이지를 출처로
+신고해도 통과하지 못한다.
+
+**조회 실패는 요청 실패가 아니다.** 한 페이지를 못 열어도 나머지로 답한다 — 실패는 로그로만
+남긴다. **허가값은 절대 찍지 않는다.**
 """
 
 from __future__ import annotations
 
-import json
 import logging
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
-from agent_runtime.tools import AgentTool
+from .answer_guide import Material
 
-from .answer_guide import INDEX_LINK_RULE, SEARCH_WHEN_RULE
-
-# 조회 실패는 **모델에게 문장으로** 돌려준다 — 그래야 다른 범위를 볼 수 있다. 그런데 그러면
-# 사람 쪽에는 아무 기록이 남지 않아, 실연동에서 「턴 상한에 걸렸다」만 보이고 왜인지 알 수
-# 없었다 (2026-07-31). 실패는 여기서 로그로도 남긴다. **허가값은 절대 찍지 않는다.**
 logger = logging.getLogger("llmwiki.chat")
 
-# 위키 검색 상한. 에이전트가 실제로 보는 것은 이 행들이므로 문맥이 여기서 부푼다.
-MAX_WIKI_SEARCH_ROWS = 20
 QUERY_TIMEOUT_SECONDS = 15
+# 범위 하나에서 받아 볼 검색 행. 검색은 본문 조각 단위라 한 페이지가 여러 행일 수 있다.
+SEARCH_ROWS_PER_SCOPE = 10
+# 일정 목록 상한. 백엔드도 자르지만(응답의 `truncated`) 우리 쪽에서도 막는다.
+MAX_SCHEDULE_ROWS = 50
 
+KST = ZoneInfo("Asia/Seoul")
+# 목차 링크 `pages/{번호}.md` 의 번호가 wikiId 다 (Spring `WikiIndex.render`).
+_INDEX_LINK = re.compile(r"pages/(\d+)\.md")
 
 
 class QueryFailed(RuntimeError):
-    """백엔드 조회가 실패했다. 호출자가 오류 코드로 바꾼다."""
+    """백엔드 조회가 실패했다."""
 
 
 class ReadLedger:
-    """한 요청 동안 무엇을 읽었는지. 순서를 지키고 중복을 지운다."""
+    """한 요청 동안 모델에게 무엇을 보여 줬는지. 순서를 지키고 중복을 지운다."""
 
     def __init__(self) -> None:
         self._wikis: dict[str, str] = {}
@@ -57,6 +64,9 @@ class ReadLedger:
     def is_empty(self) -> bool:
         return not self._wikis and not self._schedules
 
+    def has_wiki(self, wiki_id: str) -> bool:
+        return str(wiki_id) in self._wikis
+
     def title_of_wiki(self, wiki_id: str) -> str | None:
         return self._wikis.get(str(wiki_id))
 
@@ -69,7 +79,7 @@ class ChatQueryClient:
     참조 그래프 재동기화와 범위 버전 대조가 딸려오고, 읽기에는 둘 다 필요 없다.
 
     `capabilities` 는 범위 → 허가값이다. 요청에 실려 온 목차 행마다 하나씩 온다.
-    **허가값이 없는 범위는 부르지 않는다** — 백엔드가 거절할 것을 미리 막아 왕복을 아낀다.
+    **허가값이 없는 범위는 부르지 않는다.**
     """
 
     def __init__(self, base_url: str, *, api_key: str, question_id: str,
@@ -86,8 +96,9 @@ class ChatQueryClient:
     def close(self) -> None:
         self._http.close()
 
-    def capability_for(self, scope_key: str) -> str | None:
-        return self._capabilities.get(scope_key)
+    @property
+    def scopes(self) -> list[str]:
+        return list(self._capabilities)
 
     def get(self, path: str, *, scope_key: str | None = None,
             params: dict | None = None) -> dict:
@@ -97,160 +108,108 @@ class ChatQueryClient:
             if not capability:
                 raise QueryFailed(f"허가값이 없는 범위입니다: {scope_key}")
             headers["X-Wiki-Capability"] = capability
-        response = self._http.get(path, params=params or {}, headers=headers)
+        try:
+            response = self._http.get(path, params=params or {}, headers=headers)
+        except httpx.HTTPError as broke:
+            raise QueryFailed(f"조회 실패 {type(broke).__name__} — {path}") from broke
         if response.status_code >= 400:
             # 본문을 그대로 싣지 않는다 — 허가값이 되돌아올 여지를 남기지 않는다.
             raise QueryFailed(f"조회 실패 {response.status_code} — {path}")
         return response.json()
 
 
-def _rows_text(rows: list[dict], keys: tuple[str, ...], limit: int) -> str:
-    shown = rows[:limit]
-    lines = [json.dumps({k: row.get(k) for k in keys}, ensure_ascii=False)
-             for row in shown]
-    if len(rows) > limit:
-        lines.append(f"({len(rows) - limit}건 더 있습니다. 조건을 좁혀 다시 부르십시오)")
-    return "\n".join(lines) if lines else "결과가 없습니다."
+def index_wiki_ids(indexes: list[dict]) -> dict[str, set[str]]:
+    """범위 → 그 목차에 링크된 wikiId. 모델이 고른 번호가 목차에 있는지 대조하는 데 쓴다."""
+    return {str(entry.get("scopeKey")): set(_INDEX_LINK.findall(entry.get("indexMarkdown") or ""))
+            for entry in indexes}
 
 
-def build_wiki_tools(client: ChatQueryClient, ledger: ReadLedger) -> list[AgentTool]:
-    scope_schema = {"type": "string", "description": "위키 범위 (목차에 실려 온 scopeKey)"}
-
-    def search_wiki(scopeKey: str, query: str) -> str:
-        try:
-            body = client.get("/internal/v1/wiki-search", scope_key=scopeKey,
-                              params={"scopeKey": scopeKey, "query": query,
-                                      "limit": MAX_WIKI_SEARCH_ROWS})
-        except QueryFailed as failed:
-            logger.warning("search_wiki 실패 — scope=%s: %s", scopeKey, failed)
-            return f"볼 수 없는 범위이거나 조회에 실패했습니다: {failed}"
-        return _rows_text(body.get("items") or [], ("wikiId", "title", "snippet"),
-                          MAX_WIKI_SEARCH_ROWS)
-
-    def read_wiki(scopeKey: str, wikiId: str) -> str:
-        try:
-            body = client.get(f"/internal/v1/wikis/{wikiId}/content",
-                              scope_key=scopeKey, params={"scopeKey": scopeKey})
-        except QueryFailed as failed:
-            logger.warning("read_wiki 실패 — scope=%s wikiId=%s: %s",
-                           scopeKey, wikiId, failed)
-            # 실측에서 모델이 목차 링크의 파일 이름(`pages/eddb3cec8f14.md`)을 wikiId 로
-            # 넣었다 (2026-07-31). 그때 「조회 실패」만 돌려주면 같은 값으로 다시 부르며
-            # 턴을 태운다 — 무엇을 넣어야 하는지 문장으로 알려 준다.
-            return (f"읽지 못했습니다: {failed}. {INDEX_LINK_RULE} — 그 범위 목차에 있는 "
-                    f"번호인지 확인하고, 모르면 search_wiki 로 wikiId 를 찾아 다시 부르십시오.")
-        title = str(body.get("title") or wikiId)
-        ledger.note_wiki(wikiId, title)
-        return f"# {title}\n\n{body.get('contentMarkdown') or ''}"
-
-    def read_wiki_index(scopeKey: str) -> str:
-        try:
-            body = client.get(f"/internal/v1/wiki-spaces/{scopeKey}/index",
-                              scope_key=scopeKey)
-        except QueryFailed as failed:
-            logger.warning("read_wiki_index 실패 — scope=%s: %s", scopeKey, failed)
-            return f"볼 수 없는 범위이거나 조회에 실패했습니다: {failed}"
-        return str(body.get("indexMarkdown") or "목차가 비어 있습니다.")
-
-    return [
-        AgentTool(
-            name="search_wiki",
-            description=f"{SEARCH_WHEN_RULE} 본문 낱말로 위키를 찾는다. 결과는 제목과 일부 "
-                        "문장뿐이다 — 답하기 전에 찾은 wikiId 로 read_wiki 를 불러 본문을 연다.",
-            input_schema={"type": "object",
-                          "properties": {"scopeKey": scope_schema,
-                                         "query": {"type": "string",
-                                                   "description": "찾을 말"}},
-                          "required": ["scopeKey", "query"]},
-            call=search_wiki,
-        ),
-        AgentTool(
-            name="read_wiki",
-            description=(f"위키 한 장의 본문을 읽는다. {INDEX_LINK_RULE} — 목차에서 고른 페이지는 "
-                         "그 번호로 바로 연다. 답변의 근거가 되는 유일한 방법이다."),
-            input_schema={"type": "object",
-                          "properties": {"scopeKey": scope_schema,
-                                         "wikiId": {"type": "string"}},
-                          "required": ["scopeKey", "wikiId"]},
-            call=read_wiki,
-        ),
-        AgentTool(
-            name="read_wiki_index",
-            description="범위 하나의 목차를 다시 읽는다. 요청에 실려 온 목차로 충분하면 "
-                        "부르지 않아도 된다.",
-            input_schema={"type": "object",
-                          "properties": {"scopeKey": scope_schema},
-                          "required": ["scopeKey"]},
-            call=read_wiki_index,
-        ),
-    ]
+def read_wiki(client: ChatQueryClient, ledger: ReadLedger, scope_key: str,
+              wiki_id: str) -> Material | None:
+    """위키 한 장. 못 읽으면 `None` 이고 로그만 남긴다."""
+    try:
+        body = client.get(f"/internal/v1/wikis/{wiki_id}/content",
+                          scope_key=scope_key, params={"scopeKey": scope_key})
+    except QueryFailed as failed:
+        logger.warning("위키 읽기 실패 — scope=%s wikiId=%s: %s", scope_key, wiki_id, failed)
+        return None
+    title = str(body.get("title") or wiki_id)
+    ledger.note_wiki(wiki_id, title)
+    return Material(kind="wiki", id=str(wiki_id), title=title,
+                    body=str(body.get("contentMarkdown") or ""))
 
 
-# 일정 목록 상한. 백엔드도 자르지만(응답의 `truncated`) 우리 쪽에서도 막는다 — 상한이
-# 한 곳에만 있으면 그 한 곳이 바뀔 때 조용히 늘어난다.
-MAX_SCHEDULE_ROWS = 50
+def search_wiki_ids(client: ChatQueryClient, scope_key: str, query: str) -> list[str]:
+    """본문 검색. 백엔드는 질의를 낱말로 나눠 하나라도 든 조각을 유사도순으로 준다.
+    조각 단위라 같은 페이지가 여러 번 나오므로 순서를 지켜 중복을 지운다."""
+    try:
+        body = client.get("/internal/v1/wiki-search", scope_key=scope_key,
+                          params={"scopeKey": scope_key, "query": query,
+                                  "limit": SEARCH_ROWS_PER_SCOPE})
+    except QueryFailed as failed:
+        logger.warning("위키 검색 실패 — scope=%s: %s", scope_key, failed)
+        return []
+    seen: list[str] = []
+    for row in body.get("items") or []:
+        wiki_id = str(row.get("wikiId") or "")
+        if wiki_id and wiki_id not in seen:
+            seen.append(wiki_id)
+    return seen
 
-_SCHEDULE_LIST_KEYS = ("scheduleId", "title", "startAt", "endAt", "targetText",
-                       "location")
+
+def _kst(value) -> str:
+    """UTC ISO 시각 → 사람이 읽는 KST. 모델에게 UTC 를 주면 9시간 틀린 시각을 말할 수 있다."""
+    if not value:
+        return ""
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except ValueError:
+        return str(value)
+    if moment.tzinfo is None:
+        return str(value)
+    return moment.astimezone(KST).strftime("%Y-%m-%d %H:%M")
 
 
-def build_schedule_tools(client: ChatQueryClient,
-                         ledger: ReadLedger) -> list[AgentTool]:
-    def list_schedules(**kwargs) -> str:
-        # `from` 은 파이썬 예약어라 이름을 그대로 쓸 수 없다. 계약 필드명을 지키기 위해
-        # kwargs 로 받는다.
-        params = {"questionId": client.question_id,
-                  "from": kwargs.get("from"), "to": kwargs.get("to"),
-                  "limit": MAX_SCHEDULE_ROWS}
-        if kwargs.get("keyword"):
-            params["keyword"] = kwargs["keyword"]
-        try:
-            body = client.get("/internal/v1/schedules", params=params)
-        except QueryFailed as failed:
-            logger.warning("list_schedules 실패 — %s", failed)
-            return f"일정 조회에 실패했습니다: {failed}"
-        rows = body.get("items") or []
-        text = _rows_text(rows, _SCHEDULE_LIST_KEYS, MAX_SCHEDULE_ROWS)
-        if body.get("truncated") and "더 있습니다" not in text:
-            text += "\n(기간 안에 일정이 더 있습니다. 기간을 좁혀 다시 부르십시오)"
-        return text
+def _schedule_body(row: dict) -> str:
+    lines = [f"시작: {_kst(row.get('startAt'))} (KST)", f"끝: {_kst(row.get('endAt'))} (KST)"]
+    for label, key in (("대상", "targetText"), ("장소", "location"), ("내용", "content")):
+        if row.get(key):
+            lines.append(f"{label}: {row[key]}")
+    return "\n".join(lines)
 
-    def read_schedule(scheduleId: str) -> str:
-        try:
-            body = client.get(f"/internal/v1/schedules/{scheduleId}",
-                              params={"questionId": client.question_id})
-        except QueryFailed as failed:
-            logger.warning("read_schedule 실패 — scheduleId=%s: %s", scheduleId, failed)
-            return f"일정 조회에 실패했습니다: {failed}"
-        title = str(body.get("title") or scheduleId)
-        ledger.note_schedule(scheduleId, title)
-        return json.dumps({k: body.get(k) for k in (*_SCHEDULE_LIST_KEYS, "content")},
-                          ensure_ascii=False)
 
-    return [
-        AgentTool(
-            name="list_schedules",
-            description="기간 안의 일정 목록을 본다. 제목·시각·대상만 오고 내용은 오지 "
-                        "않는다. 질문에 맞는 기간을 직접 정해서 부른다 — 「다음」은 오늘 "
-                        "이후, 「지난」은 오늘 이전이다. keyword 를 주면 제목으로 좁힌다.",
-            input_schema={"type": "object",
-                          "properties": {
-                              "from": {"type": "string",
-                                       "description": "시작일 (YYYY-MM-DD)"},
-                              "to": {"type": "string",
-                                     "description": "종료일 (YYYY-MM-DD)"},
-                              "keyword": {"type": "string",
-                                          "description": "제목에 들어갈 말 (선택)"}},
-                          "required": ["from", "to"]},
-            call=list_schedules,
-        ),
-        AgentTool(
-            name="read_schedule",
-            description="일정 하나의 내용을 읽는다. 일정을 근거로 답하려면 이것을 불러야 "
-                        "한다.",
-            input_schema={"type": "object",
-                          "properties": {"scheduleId": {"type": "string"}},
-                          "required": ["scheduleId"]},
-            call=read_schedule,
-        ),
-    ]
+def read_schedules(client: ChatQueryClient, ledger: ReadLedger, *, start: str, end: str,
+                   keyword: str = "", max_details: int) -> list[Material]:
+    """기간 안의 일정. 앞의 `max_details` 건은 내용까지 읽고, 나머지는 목록의 시각·대상만 싣는다.
+
+    일정 권한은 백엔드가 `questionId`(묻는 사람)로 거른다 — 여기서 거르지 않는다.
+    """
+    params = {"questionId": client.question_id, "from": start, "to": end,
+              "limit": MAX_SCHEDULE_ROWS}
+    if keyword:
+        params["keyword"] = keyword
+    try:
+        body = client.get("/internal/v1/schedules", params=params)
+    except QueryFailed as failed:
+        logger.warning("일정 목록 실패 — %s", failed)
+        return []
+    rows = (body.get("items") or [])[:MAX_SCHEDULE_ROWS]
+    if body.get("truncated"):
+        logger.info("일정 목록이 잘렸다 — %s~%s keyword=%r", start, end, keyword)
+    materials: list[Material] = []
+    for position, row in enumerate(rows):
+        schedule_id = str(row.get("scheduleId") or "")
+        if not schedule_id:
+            continue
+        detail = row
+        if position < max_details:
+            try:
+                detail = {**row, **client.get(f"/internal/v1/schedules/{schedule_id}",
+                                               params={"questionId": client.question_id})}
+            except QueryFailed as failed:
+                logger.warning("일정 읽기 실패 — scheduleId=%s: %s", schedule_id, failed)
+        title = str(detail.get("title") or schedule_id)
+        ledger.note_schedule(schedule_id, title)
+        materials.append(Material(kind="schedule", id=schedule_id, title=title,
+                                  body=_schedule_body(detail)))
+    return materials

@@ -25,7 +25,11 @@ from wiki_api.app import create_app
 from wiki_api.schemas import RelationChange, TransformResponse
 
 from .chat_fakes import (
-    ScriptedAgentRuntime,
+    BrokenChatModel,
+    ModelRuntime,
+    ScriptedAnswerRuntime,
+    draft_call,
+    plan_call,
     use_fake_backend,
     wiki_and_schedule_backend,
 )
@@ -88,24 +92,17 @@ def chat_client(monkeypatch):
 
 
 def _example_runtime():
-    """계약 200 예시와 같은 답을 내는 런타임. 예시의 출처를 실제로 읽는다."""
+    """계약 200 예시와 같은 답을 내는 런타임. 예시의 출처를 실제로 읽는다 — 위키는 목차에서
+    고르고, 일정은 기간으로 가져온다."""
     example = _example("답변 생성", 200)
-    calls = []
-    for source in example["sources"]:
-        if source["type"] == "wiki":
-            calls.append(("read_wiki", {"scopeKey": "D1-D2",
-                                        "wikiId": source["wikiId"]}))
-        else:
-            calls.append(("read_schedule", {"scheduleId": source["scheduleId"]}))
-    report = {
-        "answer": example["answer"],
-        "usedWikiIds": [s["wikiId"] for s in example["sources"]
-                        if s["type"] == "wiki"],
-        "usedScheduleIds": [s["scheduleId"] for s in example["sources"]
-                            if s["type"] == "schedule"],
-        "questionType": example["questionType"],
-    }
-    return ScriptedAgentRuntime(calls, report=report)
+    pages = [("D1-D2", s["wikiId"]) for s in example["sources"] if s["type"] == "wiki"]
+    plan = plan_call(pages=pages, kind=example["questionType"],
+                     schedules={"start": "2026-08-01", "end": "2026-08-31", "keyword": ""})
+    draft = draft_call(
+        example["answer"], kind=example["questionType"],
+        wikis=[s["wikiId"] for s in example["sources"] if s["type"] == "wiki"],
+        schedules=[s["scheduleId"] for s in example["sources"] if s["type"] == "schedule"])
+    return ScriptedAnswerRuntime([plan, draft])
 
 
 def _wikis_of_example() -> dict:
@@ -160,9 +157,12 @@ def test_400_본문이_Spring_레코드_필드를_모두_채운다(chat_client):
 
 
 def test_500_본문이_계약_예시와_같은_키를_갖는다(chat_client):
-    """계약이 실은 대표 500 은 「위키도 일정도 읽지 않았다」다 — 도구 호출이 0건인 실행."""
+    """계약의 대표 500 은 「위키도 일정도 읽지 않았다」(`NO_WIKI_OR_SCHEDULE_WAS_READ`)다. 워크플로에서는
+    조회를 코드가 하므로 그 실패가 생기지 않는다 — 계약 변경 절차로 예시를 바꿀 때까지 **키 모양만**
+    대조하고, 실제로 나는 500(모델 고장)으로 본다."""
     example = _example("답변 생성", 500)
-    client = chat_client(ScriptedAgentRuntime([], text="아마 15일일 것입니다."))
+    model = BrokenChatModel(messages=iter([]), errors=[RuntimeError("게이트웨이 거부")])
+    client = chat_client(ModelRuntime(model))
     response = client.post("/internal/v1/answers",
                            json=_request_body("답변 생성"),
                            headers={SPRING_HEADER: API_KEY})
@@ -170,13 +170,14 @@ def test_500_본문이_계약_예시와_같은_키를_갖는다(chat_client):
     actual = response.json()
     assert set(actual) == set(example), f"{set(actual) ^ set(example)}"
     assert SPRING_ERROR_FIELDS <= set(actual)
-    assert actual["code"] == example["code"]
+    assert actual["code"] == "MODEL_CALL_FAILED"
     assert actual["path"] == example["path"]
     assert actual["error"] == "Internal Server Error"
 
 
 def test_예상_못한_고장은_경로의_실패_코드로_나간다(chat_client):
-    client = chat_client(ScriptedAgentRuntime([], raises=RuntimeError("게이트웨이 거부")))
+    model = BrokenChatModel(messages=iter([]), errors=[RuntimeError("게이트웨이 거부")])
+    client = chat_client(ModelRuntime(model))
     response = client.post("/internal/v1/answers",
                            json=_request_body("답변 생성"),
                            headers={SPRING_HEADER: API_KEY})

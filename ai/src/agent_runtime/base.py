@@ -105,16 +105,10 @@ class Runtime(Protocol):
     # `asyncio.to_thread` 로 띄우는데 그 스레드는 취소할 수 없으므로, 런타임 자체 timeout
     # 이 NFR-PERF-002 를 강제하는 유일한 수단이다. 안 넘기면 각 런타임의 기존 기본값.
 
-    def run_with_tools(self, guide: str, question: str, *, tools: list,
-                       max_turns: int, timeout: int,
-                       response_format=None) -> RunResult: ...
-    # MCP 없이 도구를 직접 붙여 도는 실행. **쓰기가 없는 작업(챗봇)만 쓴다** — 작업 공간도
-    # 스코프 격리도 없다. `tools` 는 `agent_runtime.tools.AgentTool` 목록이다.
-    # `guide` 는 시스템 지침, `question` 은 첫 사용자 메시지다. **한 문자열을 양쪽에 넣지
-    # 않는다** — 목차가 두 번 실려 입력이 두 배가 된다.
-    # 상한은 턴 수(`max_turns`)가 주 장치이고 `timeout` 은 한 턴이 이상하게 오래 걸릴 때
-    # 끊는 안전장치다. 턴 상한에 걸린 실행은 `RunResult.error == "turn_limit"` 이다 —
-    # 호출자가 그것으로 `AGENT_TURN_LIMIT_REACHED` 를 낸다.
+    def answer_model(self, *, timeout: float): ...
+    # 챗봇 워크플로(`wiki_api/answer_flow.py`)가 단계마다 부를 LangChain 채팅 모델. **챗봇은
+    # 에이전트가 아니다** — 순서는 워크플로가 정하고 모델은 구조화 응답을 한 번씩 낸다. 그래서
+    # 런타임은 도구도 루프도 붙이지 않은 모델만 내준다. `timeout` 은 호출 하나의 클라이언트 상한이다.
 
     def complete(self, messages: list[dict], *, tier: str = QUALITY,
                  timeout: int | None = None) -> CompletionResult: ...

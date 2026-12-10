@@ -6,13 +6,14 @@ been verified with it** — the tool names, the `scope` argument and the
 `pages/{pageKey}.md` addressing are all ours, so the first run against it is a
 smoke test, not a measurement.
 
-실행 경로는 셋이고 만드는 방법이 둘이다 (점검 2026-12-07 항목 5·7).
+실행 경로는 둘이고 만드는 방법도 둘이다 (점검 2026-12-07 항목 5·7).
 
-  * `arun`(편집 에이전트)·`arun_with_tools`(챗봇) — deepagents 가 아니라 langchain
-    `create_agent` 로 직접 만든다. 도구는 프로세스 안의 `wiki_agent_tools`·호출자가 준 목록뿐이고
-    미들웨어(호출 상한·호출 마감·Anthropic 프롬프트 캐싱, 편집 에이전트는 요약·재시도까지)를
-    명시적으로 붙인다 — 구성이 프로세스 이력(어떤 하네스 프로필이 먼저 등록됐나)에 기대지
-    않는다
+  * `arun`(편집 에이전트) — deepagents 가 아니라 langchain `create_agent` 로 직접 만든다.
+    도구는 프로세스 안의 `wiki_agent_tools` 뿐이고 미들웨어(요약·재시도·호출 마감·호출 상한·
+    Anthropic 프롬프트 캐싱)를 명시적으로 붙인다 — 구성이 프로세스 이력(어떤 하네스 프로필이
+    먼저 등록됐나)에 기대지 않는다
+  * 챗봇은 에이전트가 아니다 — `answer_model` 로 모델만 받아 `wiki_api/answer_flow.py` 의
+    워크플로가 부른다 (2026-12-10)
   * `run`(sync, MCP 서버를 하위 프로세스로 띄우는 경로) — 여기만 `create_deep_agent` 이고,
     하네스 프로필과 `EXCLUDED_BUILTIN_TOOLS` 는 이 경로에만 적용된다. DeepAgents 는 자체
     파일·셸 도구를 싣는다; 켜 두면 에이전트가 `write_file` 로 페이지를 써 MCP 서버를 —
@@ -400,110 +401,23 @@ class DeepAgentsRuntime:
             trigger=COMPACTION_TRIGGER, keep=COMPACTION_KEEP,
         )
 
-    async def arun_with_tools(self, guide: str, question: str, *, tools: list,
-                              max_turns: int, timeout: int,
-                              response_format=None) -> RunResult:
-        """MCP 없이 도구를 직접 붙여 돈다. 챗봇 전용이다. **호출자의 루프에서 돈다.**
+    def answer_model(self, *, timeout: float):
+        """챗봇 워크플로(`wiki_api/answer_flow.py`)가 부르는 모델 객체.
 
-        `run` 과 달리 임시 디렉터리도 MCP 클라이언트도 만들지 않는다 — 쓰기가 없다.
+        챗봇은 에이전트 루프가 아니다 — 단계마다 구조화 응답 한 번씩만 부른다. 그래서 도구·
+        미들웨어 없이 모델만 내준다. 스트리밍을 끄고 `timeout` 을 클라이언트에 건다: 단계 호출 하나가
+        통째로 오는 짧은 응답이라 무응답 한도가 아니라 전체 한도가 맞다. 재시도는 그래프 노드의
+        `RetryPolicy` 한 층에서만 한다 — SDK 재시도는 0 이다 (`_model_kwargs` 참고).
 
-        **비동기가 정본이고 `run_with_tools` 가 껍데기다.** 뒤집으면(요청마다 `asyncio.run`)
-        모델 클라이언트의 연결 풀이 **닫힌 루프에 묶여** 두 번째 요청부터 전부
-        `RuntimeError: Event loop is closed` 로 죽는다 — 그것이 `APIConnectionError` 로 감싸
-        여 올라와 네트워크 장애처럼 보인다. Spring 실연동에서 확인했다 (2026-07-31): 서버
-        기동 후 첫 질문만 답하고 그다음은 전부 실패했다.
+        생성자에 `chat_model=` 이 오면 그것을 그대로 쓴다 — 가짜 모델을 끼우는 자리다.
         """
-        started = time.monotonic()
-        text, calls, structured, hit_limit = await self._run_with_tools(
-            guide, question, tools, max_turns, timeout, response_format)
-        return RunResult(text=text, tool_calls=calls, turns=sum(calls.values()),
-                         structured=structured,
-                         error="turn_limit" if hit_limit else None,
-                         elapsed_seconds=round(time.monotonic() - started, 2))
+        if self._chat_model_override is not None:
+            return self._chat_model_override
+        from langchain.chat_models import init_chat_model
 
-    def run_with_tools(self, guide: str, question: str, *, tools: list,
-                       max_turns: int, timeout: int,
-                       response_format=None) -> RunResult:
-        """`arun_with_tools` 의 sync 껍데기. **돌고 있는 루프 안에서는 부르지 않는다** —
-        스크립트와 테스트용이다. 서버는 `arun_with_tools` 를 그대로 await 한다.
-        """
-        return asyncio.run(self.arun_with_tools(
-            guide, question, tools=tools, max_turns=max_turns, timeout=timeout,
-            response_format=response_format))
-
-    async def _run_with_tools(self, guide: str, question: str, tools: list,
-                              max_turns: int, timeout: int, response_format):
-        """챗봇 에이전트를 langchain `create_agent` 로 직접 만든다 — 편집 에이전트(`arun`)와 같다.
-
-        deepagents 로 만들 때는 내장 도구(`ls`·`read_file`·`task`…)를 빼는 일이 전역 하네스
-        프로필에 달려 있었고, 그 프로필은 편집 실행만 등록했다. 그래서 서버가 막 떠 편집이
-        없으면 챗봇에 내장 도구·범용 서브에이전트·기본 요약이 붙고, 편집이 한 번 돌고 나면
-        빠졌다 — 같은 질문의 구성이 프로세스 이력에 따라 달랐다. 여기서는 붙는 것이 전부
-        목록에 보인다: 챗봇 도구, 아래 미들웨어, 구조 응답.
-        """
-        from langchain.agents import create_agent
-        from langchain.agents.middleware import ModelCallLimitMiddleware
-        from langchain.agents.middleware.model_call_limit import (
-            ModelCallLimitExceededError,
-        )
-        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
-
-        # 턴 상한을 미들웨어로 건다. `recursion_limit` 만 쓰면 GraphRecursionError 가 나고
-        # 그것이 일반 예외로 잡혀 「모델 호출 실패」로 뭉개진다 — 상한 도달과 고장을
-        # 구분할 수 없게 된다.
-        #
-        # `exit_behavior="error"` 다. `"end"` 는 영어 안내문(`Model call limits
-        # exceeded: ...`)을 마지막 AI 메시지로 끼워 정상 종료처럼 끝내므로, 상한 도달을
-        # 알아내려면 그 문장을 문자열로 대조해야 한다 — 그 문장이 바뀌면 조용히 상한이
-        # 「빈 답변」이나 심지어 사용자에게 나가는 영어 답변으로 새어나간다.
-        limit = ModelCallLimitMiddleware(thread_limit=max_turns, exit_behavior="error")
-        # **도구 호출은 우리가 센다.** 상한 예외로 끝나면 그래프 상태를 못 받아 「몇 번
-        # 읽었나」가 사라지고, 호출자는 상한 도달과 「모델 호출이 매번 실패했다」를 구분할 수
-        # 없게 된다 (그 둘은 이름이 달라야 한다).
-        counted: dict[str, int] = {}
-        agent = create_agent(
-            self._chat_model(),
-            tools=langchain_tools(tools, counted),
-            system_prompt=guide,          # 지침은 여기에만. 질문과 겹쳐 싣지 않는다.
-            middleware=[_read_first_middleware(), limit,
-                        CallDeadlineMiddleware(self._timeouts.call_seconds),
-                        # 가장 안쪽 — deepagents 가 붙이던 것과 같은 설정이다 (`arun` 참고).
-                        AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")],
-            response_format=response_format,
-        )
-        hit_limit = False
-        try:
-            result = await run_with_deadline(
-                agent.ainvoke(
-                    {"messages": [{"role": "user", "content": question}]},
-                    # 상한은 위 미들웨어가 건다. 이것은 그래프가 멈추지 않을 때의 안전망이다 —
-                    # langgraph 기본(25)은 미들웨어 노드 때문에 상한보다 먼저 터진다(`arun` 참고).
-                    {"recursion_limit": max_turns * 10},
-                ),
-                limit=timeout,
-            )
-        except ModelCallLimitExceededError:
-            # 상한 도달은 고장이 아니라 상한 도달이다. 호출자가 자기 오류 이름으로 바꾼다.
-            # 그때까지 실제로 읽은 횟수를 함께 낸다 — 도구를 한 번도 못 불렀다면 그것은
-            # 상한이 아니라 모델 호출 실패이고, 이름이 달라야 한다.
-            return "", dict(counted), None, True
-        messages = result.get("messages") or []
-        # 구조화 응답은 **도구 호출로 온다** (LangChain `ToolStrategy`): 모델이 스키마
-        # 이름의 도구를 부르고 그 인자가 응답이 된다. 그것은 조회가 아니므로 세지 않는다 —
-        # 세면 위키도 일정도 읽지 않은 실행이 「조회했다」로 통과한다 (2026-07-31 확인).
-        # `counted` 는 우리가 감싼 도구만 세므로 그 문제가 애초에 없다.
-        calls = dict(counted)
-        # 안전망(S15P11B106-243 검증 중 실측): 지시문이 개발 용어·내부 파일 경로를 쓰지
-        # 말라고 못 박아도 모델이 가끔 어긴다. 구조 강제가 없는 호출(`response_format`
-        # 미지정)은 여기서 나가는 텍스트가 사용자에게 그대로 보일 수 있어 마지막에 한 번
-        # 더 거른다.
-        text = sanitize_admin_reply(_text_of(messages[-1].content)) if messages else ""
-        structured = result.get("structured_response")
-        # pydantic 인스턴스로 온다. 계약 조립 쪽은 dict 를 다루므로 여기서 맞춘다 —
-        # `agent_runtime` 이 `wiki_api` 의 모델을 알 필요가 없게 하는 경계이기도 하다.
-        if hasattr(structured, "model_dump"):
-            structured = structured.model_dump()
-        return text, calls, structured, hit_limit
+        kwargs = self._model_kwargs()
+        kwargs.update(timeout=timeout, streaming=False)
+        return init_chat_model(self.model, **kwargs, **self._credential_kwargs(self.model))
 
     async def arun(self, instruction: str, *, fs, scope_id: str, root: Path,
                    scope_key: str, job_id: str,
@@ -514,7 +428,7 @@ class DeepAgentsRuntime:
         그래야 창구 모드(`FederatedVaultFS`)가 성립한다 — 열람 허가값과 중단 신호가
         프로세스 경계를 못 넘는다 (설계 §3.7, `wiki_tools.py` 헤더).
 
-        **호출자의 루프에서 돈다.** `arun_with_tools` 와 같은 이유다: 요청마다
+        **호출자의 루프에서 돈다.** 요청마다
         `asyncio.run` 을 돌리면 모델 클라이언트의 연결 풀이 닫힌 루프에 묶여 두 번째
         요청부터 전부 죽는다 (2026-07-31 Spring 실연동에서 확인).
 
@@ -718,32 +632,6 @@ class DeepAgentsRuntime:
         text = sanitize_admin_reply(
             str(getattr(messages[-1], "content", "")) if messages else "")
         return text, _usage(messages), _turns(messages)
-
-
-def _read_first_middleware():
-    """챗봇의 첫 모델 호출은 조회 도구 중 하나를 반드시 부르게 한다.
-
-    구조 응답(`ToolStrategy`)이 있으면 LangChain 은 `tool_choice="any"` 로 묶는데, 그 「아무 도구」에
-    신고 도구(`AnswerReport`)도 들어간다. 그래서 모델이 첫 호출에서 신고 도구를 골라 아무것도 읽지
-    않고 끝낼 수 있었다 — 2026-12-07 실제 구성에서 혼합 질문 8회 중 3회, 그중 1회는 다시 돌려도 같아
-    사용자에게 503 이 나갔다(`NO_WIKI_OR_SCHEDULE_WAS_READ`). 첫 호출(아직 도구 결과가 없을 때)에만
-    구조 응답을 빼고 `tool_choice="any"` 를 걸어 조회 도구만 고르게 한다. 그 뒤로는 그대로다.
-    """
-    from langchain.agents.middleware import AgentMiddleware
-    from langchain_core.messages import ToolMessage
-
-    class ReadFirstMiddleware(AgentMiddleware):
-        async def awrap_model_call(self, request, handler):
-            if not any(isinstance(m, ToolMessage) for m in request.messages):
-                request = request.override(response_format=None, tool_choice="any")
-            return await handler(request)
-
-        def wrap_model_call(self, request, handler):
-            if not any(isinstance(m, ToolMessage) for m in request.messages):
-                request = request.override(response_format=None, tool_choice="any")
-            return handler(request)
-
-    return ReadFirstMiddleware()
 
 
 def langchain_tools(tools: list, counter: dict | None = None) -> list:

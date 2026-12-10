@@ -1,0 +1,293 @@
+"""챗봇 워크플로의 길마다 하나씩 — HTTP 표면에서 본다. **모델만 가짜다** (0원).
+
+그래프(`answer_flow`)·조회 HTTP(가짜 백엔드)·장부·응답 조립은 진짜로 돈다. 길은 설계 문서
+(`docs/superpowers/specs/2026-12-10-chat-workflow-design.md`)의 그림과 같다.
+"""
+
+from __future__ import annotations
+
+import anthropic
+import httpx
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
+
+from wiki_api import answer as answer_module
+from wiki_api.answer_guide import ABSTAIN_ANSWER
+from wiki_api.app import create_app
+
+from .chat_fakes import (
+    BrokenChatModel,
+    ModelRuntime,
+    ScriptedAnswerRuntime,
+    SlowChatModel,
+    draft_call,
+    plan_call,
+    use_fake_backend,
+    wiki_and_schedule_backend,
+)
+
+API_KEY = "secret-key"
+PATH = "/internal/v1/answers"
+
+REQUEST = {
+    "questionId": "500",
+    "conversationId": "chat-123",
+    "question": "연차 며칠까지 쓸 수 있어?",
+    "conversationMessages": [],
+    "wikiIndexes": [
+        {"scopeKey": "ALL", "indexMarkdown": "- [휴가 규정](pages/101.md)\n- [출장](pages/102.md)",
+         "wikiCapability": "cap-all"}
+    ],
+}
+
+WIKIS = {"101": "휴가 규정", "102": "출장", "103": "복리후생"}
+
+
+def _post(monkeypatch, runtime, *, transport=None, body=None):
+    use_fake_backend(monkeypatch, transport or wiki_and_schedule_backend(wikis=WIKIS))
+    app = create_app(api_key=API_KEY, backend_base_url="http://backend")
+    app.state.runtime = runtime
+    client = TestClient(app, raise_server_exceptions=False)
+    return client.post(PATH, json=body or REQUEST, headers={"X-Internal-API-Key": API_KEY})
+
+
+def _searches(seen):
+    return [p for p, _ in seen if p.endswith("/wiki-search")]
+
+
+def _opened(seen):
+    return [p.split("/wikis/")[1].split("/")[0] for p, _ in seen if p.endswith("/content")]
+
+
+# ---- 기본 길: 고르고 → 읽고 → 답한다 ---------------------------------------
+
+def test_목차로_고른_페이지를_읽고_답하면_모델은_두_번이다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call(wikis=["101"])])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] == "연차는 15일입니다."
+    assert body["sources"] == [{"type": "wiki", "wikiId": "101", "title": "휴가 규정"}]
+    assert body["questionType"] == "wiki"
+    assert runtime.calls == 2
+    assert _opened(seen) == ["101"]
+    assert _searches(seen) == []
+
+
+def test_plan_에는_목차가_실리고_answer_에는_목차_대신_읽은_자료가_실린다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call(wikis=["101"])])
+    _post(monkeypatch, runtime)
+    plan_messages, answer_messages = runtime.model.seen
+    assert "pages/101.md" in plan_messages[0].content
+    assert plan_messages[1].content == REQUEST["question"]
+    assert "pages/101.md" not in answer_messages[0].content
+    assert "위키 번호 101 — 휴가 규정" in answer_messages[1].content
+    assert "연차는 15일이다." in answer_messages[1].content
+
+
+def test_목차에_없는_번호는_열지_않는다(monkeypatch):
+    """모델이 번호를 지어내도 목차에 없는 것은 열지 않는다. 고른 것이 없으니 검색으로 간다."""
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "103")]),
+                                     draft_call(wikis=["101"])])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen,
+                                                         search_hits=["101"]))
+    assert response.status_code == 200
+    assert "103" not in _opened(seen)
+    assert len(_searches(seen)) == 1
+
+
+# ---- 충분성 판정에 따른 갈림 -------------------------------------------------
+
+def test_부족하면_검색을_한_번_하고_다시_답한다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(pages=[("ALL", "101")]),
+        draft_call("반만 압니다.", coverage="partial", wikis=["101"], search="출장 숙박"),
+        draft_call("출장 숙박은 10만원이에요.", wikis=["102"]),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen,
+                                                         search_hits=["101", "102"]))
+    body = response.json()
+    assert response.status_code == 200
+    assert body["answer"] == "출장 숙박은 10만원이에요."
+    assert [s["wikiId"] for s in body["sources"]] == ["102"]
+    assert runtime.calls == 3
+    searches = [params for p, params in seen if p.endswith("/wiki-search")]
+    assert [params["query"] for params in searches] == ["출장 숙박"]
+    # 이미 읽은 101 은 다시 열지 않는다.
+    assert _opened(seen) == ["101", "102"]
+
+
+def test_검색은_한_번뿐이고_모델은_세_번을_넘지_않는다(monkeypatch):
+    """검색 뒤에도 partial 이면 그 답을 그대로 낸다 — 다시 찾으러 가지 않는다."""
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(pages=[("ALL", "101")]),
+        draft_call("일부만", coverage="partial", wikis=["101"], search="출장"),
+        draft_call("연차는 15일이고 나머지는 위키에서 찾지 못했어요.", coverage="partial",
+                   wikis=["101"], search="또 찾기"),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    assert response.status_code == 200
+    assert response.json()["answer"].startswith("연차는 15일이고")
+    assert runtime.calls == 3
+    assert len(_searches(seen)) == 1
+
+
+def test_검색_뒤에도_없으면_정해진_못_찾음_답이고_출처가_빈다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([
+        plan_call(pages=[("ALL", "101")], kind="wiki"),
+        draft_call("없어요", coverage="none", search="재택 근무"),
+        draft_call("재택은 주 2회예요", coverage="none", wikis=["102"]),
+    ])
+    response = _post(monkeypatch, runtime)
+    body = response.json()
+    assert response.status_code == 200
+    assert body == {"answer": ABSTAIN_ANSWER, "sources": [], "questionType": "wiki"}
+
+
+def test_검색해도_새_페이지가_없으면_모델을_더_부르지_않고_못_찾음이다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([
+        plan_call(pages=[("ALL", "101")]),
+        draft_call("없어요", coverage="none", search="재택"),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, search_hits=["101"]))
+    assert response.json()["answer"] == ABSTAIN_ANSWER
+    assert runtime.calls == 2
+
+
+def test_고를_것이_없으면_바로_검색하고_plan_의_검색어를_쓴다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(search="복리후생 포인트"),
+                                     draft_call("포인트는 연 100만원", wikis=["103"])])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen,
+                                                         search_hits=["103"]))
+    assert response.status_code == 200
+    assert [params["query"] for p, params in seen if p.endswith("/wiki-search")] \
+        == ["복리후생 포인트"]
+    assert response.json()["sources"][0]["wikiId"] == "103"
+    assert runtime.calls == 2
+
+
+def test_고를_것도_검색_결과도_없으면_모델은_한_번이다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(search="없는 말")])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, search_hits=[]))
+    assert response.status_code == 200
+    assert response.json()["answer"] == ABSTAIN_ANSWER
+    assert runtime.calls == 1
+
+
+# ---- 일정 ------------------------------------------------------------------
+
+def test_일정_기간을_고르면_목록과_내용을_읽고_시각은_KST_로_싣는다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(schedules={"start": "2026-08-01", "end": "2026-08-31", "keyword": ""},
+                  kind="schedule"),
+        draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    body = response.json()
+    assert body["sources"] == [{"type": "schedule", "scheduleId": "31", "title": "8월 휴가 일정"}]
+    assert body["questionType"] == "schedule"
+    listing = [params for p, params in seen if p.endswith("/schedules")][0]
+    assert (listing["from"], listing["to"], listing["questionId"]) == ("2026-08-01", "2026-08-31", "500")
+    assert "keyword" not in listing
+    shown = runtime.model.seen[1][1].content
+    assert "2026-08-03 10:00 (KST)" in shown
+    assert "본사" in shown and "개발부 휴가" in shown
+
+
+# ---- 출처 ------------------------------------------------------------------
+
+def test_보여_주지_않은_자료를_신고하면_출처에서_빠진다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call(wikis=["101", "999"], schedules=["31"])])
+    body = _post(monkeypatch, runtime).json()
+    assert body["sources"] == [{"type": "wiki", "wikiId": "101", "title": "휴가 규정"}]
+
+
+def test_답했는데_신고가_비면_보여_준_자료_전부가_출처다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101"), ("ALL", "102")]),
+                                     draft_call(wikis=[])])
+    body = _post(monkeypatch, runtime).json()
+    assert [s["wikiId"] for s in body["sources"]] == ["101", "102"]
+
+
+def test_한_페이지를_못_열어도_나머지로_답한다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101"), ("ALL", "102")]),
+                                     draft_call(wikis=["102"])])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis={"102": "출장"}))
+    assert response.status_code == 200
+    assert response.json()["sources"] == [{"type": "wiki", "wikiId": "102", "title": "출장"}]
+
+
+# ---- 실패 ------------------------------------------------------------------
+
+def test_빈_답은_실패다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call("  ", wikis=["101"])])
+    response = _post(monkeypatch, runtime)
+    assert response.status_code == 500
+    assert response.json()["code"] == answer_module.EMPTY_ANSWER_CODE
+
+
+def test_모델_고장은_모델_이름으로_나온다(monkeypatch):
+    model = BrokenChatModel(messages=iter([]), errors=[RuntimeError("게이트웨이 거부")])
+    response = _post(monkeypatch, ModelRuntime(model))
+    assert response.status_code == 500
+    assert response.json()["code"] == "MODEL_CALL_FAILED"
+
+
+def test_일시_오류는_그_단계만_한_번_다시_한다(monkeypatch):
+    transient = anthropic.APIConnectionError(request=httpx.Request("POST", "http://gms"))
+    model = BrokenChatModel(messages=iter([plan_call(pages=[("ALL", "101")]),
+                                           draft_call(wikis=["101"])]),
+                            errors=[transient])
+    response = _post(monkeypatch, ModelRuntime(model))
+    assert response.status_code == 200
+    assert len(model.seen) == 3        # 실패한 plan 1 + 다시 한 plan 1 + answer 1
+
+
+def test_일시_오류가_두_번이면_실패다(monkeypatch):
+    def transient():
+        return anthropic.APIConnectionError(request=httpx.Request("POST", "http://gms"))
+    model = BrokenChatModel(messages=iter([plan_call()]), errors=[transient(), transient()])
+    response = _post(monkeypatch, ModelRuntime(model))
+    assert response.status_code == 500
+    assert response.json()["code"] == "MODEL_CALL_FAILED"
+
+
+def test_시간_상한을_넘으면_자기_이름으로_나온다(monkeypatch):
+    monkeypatch.setattr(answer_module, "TIMEOUT_SECONDS", 0.2)
+    model = SlowChatModel(messages=iter([plan_call(pages=[("ALL", "101")])]), delay=1.0)
+    response = _post(monkeypatch, ModelRuntime(model))
+    assert response.status_code == 500
+    assert response.json()["code"] == answer_module.TIMEOUT_CODE
+
+
+def test_챗봇_모델을_못_내주는_런타임은_500_이다(monkeypatch):
+    class NoModel:
+        name = "cli"
+    response = _post(monkeypatch, NoModel())
+    assert response.status_code == 500
+
+
+def test_구조화_응답이_아닌_대사는_모델_실패다(monkeypatch):
+    runtime = ScriptedAnswerRuntime([AIMessage(content="그냥 글")])
+    response = _post(monkeypatch, runtime)
+    assert response.status_code == 500
+    assert response.json()["code"] == "MODEL_CALL_FAILED"

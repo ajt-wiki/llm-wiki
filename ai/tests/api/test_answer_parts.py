@@ -1,0 +1,197 @@
+"""챗봇 워크플로의 부품 — 지침, 이전 대화 자르기, 조회 함수, 장부, 일시 오류 판정."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import anthropic
+import httpx
+
+from agent_runtime.transient import is_transient_model_error
+from wiki_api.answer import trim_history
+from wiki_api.answer_guide import (
+    Material,
+    answer_system,
+    materials_message,
+    plan_system,
+)
+from wiki_api.answer_tools import (
+    ChatQueryClient,
+    ReadLedger,
+    index_wiki_ids,
+    read_schedules,
+    read_wiki,
+    search_wiki_ids,
+)
+
+TODAY = date(2026, 12, 10)
+INDEXES = [{"scopeKey": "ALL", "indexMarkdown": "- [휴가 규정](pages/101.md)"},
+           {"scopeKey": "D1", "indexMarkdown": "- [당직](pages/207.md)\n- [회고](pages/208.md)"}]
+HISTORY = [{"role": "user", "content": "연차 신청 방법을 알려줘."},
+           {"role": "assistant", "content": "신청서를 내면 돼요."}]
+
+
+# ---- 이전 대화 ---------------------------------------------------------------
+
+def test_history_keeps_the_most_recent_items():
+    messages = [{"role": "user", "content": str(i)} for i in range(20)]
+    assert [m["content"] for m in trim_history(messages, max_items=3)] == ["17", "18", "19"]
+
+
+def test_history_also_respects_the_character_limit():
+    messages = [{"role": "user", "content": "가" * 30} for _ in range(5)]
+    assert len(trim_history(messages, max_chars=70)) == 2
+
+
+def test_a_single_oversized_message_is_kept():
+    assert len(trim_history([{"role": "user", "content": "가" * 10_000}])) == 1
+
+
+# ---- 지침 --------------------------------------------------------------------
+
+def test_plan_carries_indexes_today_and_history_but_not_the_question():
+    text = plan_system(HISTORY, INDEXES, today=TODAY)
+    assert "### 범위 `ALL`" in text and "pages/207.md" in text
+    assert "2026-12-10" in text
+    assert "신청서를 내면 돼요." in text
+    assert "답은 쓰지 않는다" in text
+
+
+def test_plan_without_indexes_says_so():
+    assert "목차가 없다" in plan_system([], [], today=TODAY)
+
+
+def test_answer_carries_no_index():
+    text = answer_system(HISTORY, today=TODAY)
+    assert "pages/" not in text
+    assert "신청서를 내면 돼요." in text
+    assert "coverage" in text
+
+
+def test_materials_are_numbered_so_the_model_can_report_them():
+    text = materials_message([Material("wiki", "101", "휴가 규정", "연차 15일"),
+                              Material("schedule", "31", "워크샵", "시작: ...")], "연차는?")
+    assert "### 위키 번호 101 — 휴가 규정" in text
+    assert "### 일정 번호 31 — 워크샵" in text
+    assert text.rstrip().endswith("연차는?")
+
+
+def test_no_materials_is_stated():
+    assert "가져온 자료가 없다" in materials_message([], "질문")
+
+
+# ---- 조회 --------------------------------------------------------------------
+
+def test_index_links_are_wiki_ids_per_scope():
+    assert index_wiki_ids(INDEXES) == {"ALL": {"101"}, "D1": {"207", "208"}}
+
+
+def test_ledger_records_in_order_without_duplicates():
+    ledger = ReadLedger()
+    ledger.note_wiki("101", "휴가 규정")
+    ledger.note_wiki("101", "휴가 규정")
+    ledger.note_wiki("108", "육아휴직")
+    assert ledger.wikis == [("101", "휴가 규정"), ("108", "육아휴직")]
+    assert ledger.title_of_wiki("999") is None
+
+
+def _client(handler) -> ChatQueryClient:
+    return ChatQueryClient("http://backend", api_key="k", question_id="500",
+                           capabilities={"ALL": "cap-all", "D1": "cap-d1"},
+                           transport=httpx.MockTransport(handler))
+
+
+def test_read_wiki_sends_the_capability_of_that_scope_and_notes_it():
+    seen: dict = {}
+
+    def handler(request):
+        seen["capability"] = request.headers.get("X-Wiki-Capability")
+        return httpx.Response(200, json={"title": "당직", "contentMarkdown": "월요일 교대"})
+
+    ledger = ReadLedger()
+    found = read_wiki(_client(handler), ledger, "D1", "207")
+    assert found == Material("wiki", "207", "당직", "월요일 교대")
+    assert seen["capability"] == "cap-d1"
+    assert ledger.title_of_wiki("207") == "당직"
+
+
+def test_a_failed_read_is_not_noted_and_leaks_nothing(caplog):
+    def handler(request):
+        return httpx.Response(403, json={"message": "cap-d1 거절"})
+
+    ledger = ReadLedger()
+    assert read_wiki(_client(handler), ledger, "D1", "207") is None
+    assert ledger.is_empty()
+    assert "cap-d1" not in caplog.text
+
+
+def test_a_scope_without_capability_is_never_called():
+    def handler(request):
+        raise AssertionError("부르면 안 된다")
+
+    assert read_wiki(_client(handler), ReadLedger(), "D9", "1") is None
+
+
+def test_search_dedupes_chunks_of_the_same_page_in_rank_order():
+    def handler(request):
+        return httpx.Response(200, json={"items": [{"wikiId": 5}, {"wikiId": 3}, {"wikiId": 5}]})
+
+    assert search_wiki_ids(_client(handler), "ALL", "연차") == ["5", "3"]
+
+
+def test_a_network_error_is_a_failed_query_not_a_crash():
+    def handler(request):
+        raise httpx.ConnectError("끊김", request=request)
+
+    assert search_wiki_ids(_client(handler), "ALL", "연차") == []
+
+
+def test_schedules_beyond_the_detail_limit_keep_list_fields_only():
+    details = []
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/schedules"):
+            return httpx.Response(200, json={"items": [
+                {"scheduleId": i, "title": f"일정{i}", "startAt": "2026-12-10T01:00:00Z",
+                 "endAt": "2026-12-10T02:00:00Z"} for i in (1, 2, 3)]})
+        details.append(path)
+        return httpx.Response(200, json={"content": "상세"})
+
+    ledger = ReadLedger()
+    shown = read_schedules(_client(handler), ledger, start="2026-12-01", end="2026-12-31",
+                           max_details=2)
+    assert [m.id for m in shown] == ["1", "2", "3"]
+    assert len(details) == 2
+    assert "내용: 상세" in shown[0].body and "상세" not in shown[2].body
+    assert "2026-12-10 10:00 (KST)" in shown[2].body
+    assert [i for i, _ in ledger.schedules] == ["1", "2", "3"]
+
+
+# ---- 일시 오류 판정 (그래프 노드의 RetryPolicy 가 쓴다) -------------------------
+
+_REQUEST = httpx.Request("POST", "https://example.invalid/v1/messages")
+
+
+def _status_error(cls, status: int):
+    return cls("boom", response=httpx.Response(status, request=_REQUEST), body=None)
+
+
+def test_transient_classification():
+    assert is_transient_model_error(_status_error(anthropic.InternalServerError, 500))
+    assert is_transient_model_error(_status_error(anthropic.RateLimitError, 429))
+    assert is_transient_model_error(anthropic.APIConnectionError(request=_REQUEST))
+    assert not is_transient_model_error(_status_error(anthropic.BadRequestError, 400))
+    assert not is_transient_model_error(ValueError("x"))
+    assert not is_transient_model_error(anthropic.APITimeoutError(request=_REQUEST))
+    assert not is_transient_model_error(TimeoutError())
+
+
+def test_transient_error_is_found_in_the_cause_chain():
+    try:
+        try:
+            raise _status_error(anthropic.InternalServerError, 500)
+        except anthropic.InternalServerError as inner:
+            raise RuntimeError("wrapped") from inner
+    except RuntimeError as outer:
+        assert is_transient_model_error(outer)

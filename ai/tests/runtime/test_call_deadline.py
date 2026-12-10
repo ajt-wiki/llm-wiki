@@ -74,19 +74,6 @@ def _runtime(call_seconds):
                              timeouts=ModelTimeouts(call_seconds=call_seconds))
 
 
-async def test_arun_with_tools_is_cut_by_the_per_call_cap_not_the_run_limit():
-    """미들웨어가 붙어 있지 않으면 run limit(20초)까지 가서 이 테스트가 실패한다."""
-    from agent_runtime.call_deadline import ModelCallTimeout
-
-    started = time.monotonic()
-    with pytest.raises(ModelCallTimeout) as raised:
-        await _runtime(0.3).arun_with_tools(
-            "지침", "질문", tools=[], max_turns=5, timeout=20)
-    assert time.monotonic() - started < 5
-    # 챗봇은 `except TimeoutError` 로 AGENT_TIMED_OUT 에 매핑한다 (`wiki_api/answer.py`).
-    assert isinstance(raised.value, TimeoutError)
-
-
 async def test_arun_reports_the_per_call_cap_with_its_own_message(tmp_path):
     from wiki_api.session import failure_stage_for_error
     from wiki_api.errors import FailureStage
