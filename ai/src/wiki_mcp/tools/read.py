@@ -161,20 +161,20 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             '- `path="pages/*"` — 위키 페이지 전부\n\n'
             "**glob 읽기를 아끼지 말 것.** 위키 전체를 한 번에 보는 게 목록만 여러 번 보는 것보다 낫다 "
             f"({MAX_BATCH_CHARS:,}자 예산 안에서 자동으로 자른다).\n\n"
-            'PDF는 `pages`로 쪽 범위를 지정한다 (예: `"1-50"`). 각주에 쪽 번호를 적어야 하니 '
-            "어느 쪽에서 읽었는지 기억한다.\n"
             "`sections`로 특정 `##` 절만 뽑을 수 있다.\n"
             "위키 페이지를 읽으면 그 페이지를 참조하는 곳 목록이 끝에 붙는다."
         ),
         structured_output=False,
     )
-    async def read(ctx: Context, scope: str, path: str, pages: str = "",
+    async def read(ctx: Context, scope: str, path: str,
                    sections: list[str] | None = None) -> str:
+        # 쪽 범위(`pages`) 인자는 뺐다 — 쪽 데이터(`document_pages`)를 채우는 코드가 없어 늘
+        # 「데이터가 없다」를 돌려주며 턴만 썼다(2026-12-11 구조 검토).
         fs = fs_factory(get_scope_key(ctx))
         row = await fs.resolve_scope(scope)
         if not row:
             return f"범위 '{scope}'를 찾을 수 없다."
         try:
-            return await ReadHandler(fs, row).read(path, pages, sections)
+            return await ReadHandler(fs, row).read(path, "", sections)
         except VaultError as exc:
             return f"오류: {exc}"

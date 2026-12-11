@@ -34,11 +34,14 @@ def test_every_instruction_uses_the_shared_rule(text):
     assert LINT_FIX_RULE in text
 
 
-def test_guide_uses_the_shared_rule():
-    assert LINT_FIX_RULE in GUIDE_TEXT
-    assert "2회까지만 고치고, 그 뒤에는 마친다" not in GUIDE_TEXT
-    # 근거 오류를 에이전트가 2회 고친다는 옛 규칙의 사본이 남으면 보고서와 어긋난다.
-    assert "`lint` 2회까지만 고친다" not in GUIDE_TEXT
+def test_guide_defers_to_the_report_instead_of_restating_its_rules():
+    """지침은 고치기 규칙을 되풀이하지 않는다 — 보고서와 지시문이 그때그때 알려 준다(2026-12-11).
+
+    예전 지침은 묶음별 규칙을 다시 적어 사본이 셋이었고, 사본이 어긋나는 사고가 났다."""
+    assert "보고서가 고치라고 한 것" in GUIDE_TEXT
+    assert LINT_FIX_RULE not in GUIDE_TEXT
+    for clause in (CITATION_FIX_CLAUSE, SERVER_HANDLES_CLAUSE, NOTES_CLAUSE):
+        assert clause not in GUIDE_TEXT
 
 
 def test_guide_uses_the_report_group_names_not_severity_labels():
@@ -53,18 +56,3 @@ def test_guide_uses_the_report_group_names_not_severity_labels():
         re.findall(r".{0,30}\b(?:error|warn)\b.{0,30}", GUIDE_TEXT)
     assert "반드시 고치고 넘어간다" not in GUIDE_TEXT
 
-
-def test_guide_restates_each_group_rule_with_the_shared_clause():
-    """규칙을 다시 말하는 문장은 `lint.py` 의 묶음 문장을 그대로 쓴다 — 사본을 두지 않는다.
-    `LINT_FIX_RULE` 밖에서도 각 묶음 문장이 나와야 한다: 지어낸 위치는 근거 오류(2회까지),
-    작업 층의 깨진 링크는 서버가 처리, 인용문 표현 차이는 참고."""
-    rest = GUIDE_TEXT.replace(LINT_FIX_RULE, "")
-    for clause in (CITATION_FIX_CLAUSE, SERVER_HANDLES_CLAUSE, NOTES_CLAUSE):
-        assert clause in rest, clause
-
-
-def test_guide_says_a_live_link_to_a_page_this_job_removed_still_blocks():
-    """「깨진 링크로 실패하지 않는다」는 이번 작업이 쓴 페이지의 링크에만 맞다. 이번 작업이
-    지우거나 합친 페이지로 가는 **라이브** 페이지의 링크는 게이트가 막는다 (`classify`)."""
-    flat = " ".join(GUIDE_TEXT.split())
-    assert "지우거나 합친 페이지로 링크하면 「막는 것」이다" in flat

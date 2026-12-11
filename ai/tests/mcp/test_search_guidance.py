@@ -27,11 +27,9 @@ async def test_search_description_says_it_searches_only_wiki_pages():
     assert "원본문서와 위키를" not in description
 
 
-def test_guide_caps_searches_at_three():
-    assert "검색은 최대 3번" in GUIDE_TEXT
+def test_guide_says_what_to_do_when_the_page_is_missing():
+    """검색을 끝낼 길은 횟수 규칙(「최대 3번」)이 아니라 판단 기준으로 준다(2026-12-11 지침 정리).
+    전체 턴은 `TurnBudgetMiddleware` 가 따로 막는다."""
+    flat = " ".join(GUIDE_TEXT.split())
+    assert "페이지 목록에 없으면 다시 검색하지 말고 이 문서 내용으로 새로 만든다" in flat
     assert "여러 번 부른다" not in GUIDE_TEXT
-
-
-def test_guide_says_what_to_do_when_the_amended_page_is_missing():
-    assert ("개정·후속 문서가 가리키는 원래 페이지가 목록에 없으면 찾지 말고 이 문서 내용으로 "
-            "페이지를 만든다.") in " ".join(GUIDE_TEXT.split())

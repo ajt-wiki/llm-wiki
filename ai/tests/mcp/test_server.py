@@ -93,7 +93,7 @@ async def test_guide_names_the_scope(vault):
     result = await _server().call_tool("guide", {})
     blocks = result[0] if isinstance(result, tuple) else result
     text = blocks[0].text
-    assert "사내 위키 편집 에이전트" in text
+    assert "사내 위키 편집자" in text
     assert SCOPE in text
     # The addressing scheme has to be in the instructions, or the agent guesses.
     assert "pages/{키}.md" in text
