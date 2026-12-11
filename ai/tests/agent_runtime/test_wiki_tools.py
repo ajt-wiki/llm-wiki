@@ -200,6 +200,41 @@ async def test_passing_lint_is_untouched():
     assert results == [passing] * 4
 
 
+async def test_the_source_review_section_is_shown_only_once_per_run():
+    """「원본에서 빠졌을 수 있는 사실」은 실행마다 한 번만 보인다.
+
+    넣지 않기로 한 문장(회의 일시 등)은 다음 `lint` 에도 그대로 남는다. 매번 보이면 에이전트가
+    같은 목록을 다시 검토하느라 턴을 쓴다 — 절을 잘라 내 결정적으로 막는다."""
+    from agent_runtime.tools import AgentTool
+    from agent_runtime.wiki_tools import show_coverage_once
+    from wiki_mcp.tools.lint import COVERAGE_HEADING
+
+    head = "**lint 통과** — D1 범위, 3건 검사."
+    report = f"{head}\n\n{COVERAGE_HEADING} — 한 번만 본다\n- [uncovered-source-fact] `sources/1` — 9월"
+    tool = show_coverage_once(AgentTool("lint", "", {}, call=_fake_async(lambda **k: report)))
+
+    first, second, third = [await tool.call() for _ in range(3)]
+
+    assert first == report
+    assert second == third == head
+
+
+async def test_the_factory_lint_tool_cuts_the_review_section_before_counting_rounds():
+    """횟수 안내는 결과 끝에 붙으므로, 절을 자르는 것이 안쪽이어야 안내가 잘리지 않는다."""
+    from agent_runtime.tools import AgentTool
+    from agent_runtime.wiki_tools import limit_lint_rounds, show_coverage_once
+    from wiki_mcp.tools.lint import COVERAGE_HEADING, ERRORS_HEADING
+
+    report = f"{ERRORS_HEADING} — 고친다\n\n{COVERAGE_HEADING} — 한 번만 본다\n- 9월"
+    tool = limit_lint_rounds(show_coverage_once(
+        AgentTool("lint", "", {}, call=_fake_async(lambda **k: report))), 2)
+
+    results = [await tool.call() for _ in range(3)]
+
+    assert COVERAGE_HEADING in results[0] and COVERAGE_HEADING not in results[1]
+    assert results[2].endswith("지금 상태로 작업을 마친다.")
+
+
 async def test_the_lint_tool_from_the_factory_counts_rounds_per_run(fs):
     """`wiki_agent_tools` 가 `lint` 에 횟수 제한을 건다. 횟수는 호출(= 실행 1건)마다 따로다."""
     scope_id = (await fs.resolve_scope("D1"))["id"]

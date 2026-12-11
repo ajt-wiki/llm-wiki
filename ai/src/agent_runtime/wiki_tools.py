@@ -65,8 +65,36 @@ def wiki_agent_tools(fs, scope_key: str, *,
     # 실행마다 첫 모델 호출을 그것을 부르는 데 쓴다 (점검 2026-12-07 항목 5).
     tools = [_as_agent_tool(mcp, spec, scope_key) for spec in mcp._tool_manager.list_tools()
              if spec.name not in HUMAN_ONLY_TOOLS]
-    # 이 함수가 실행 1건마다 불리므로 고치기 횟수도 실행마다 새로 센다.
-    return [limit_lint_rounds(t) if t.name == "lint" else t for t in tools]
+    # 이 함수가 실행 1건마다 불리므로 고치기 횟수도 실행마다 새로 센다. 절 자르기가 안쪽이다 —
+    # 횟수 안내가 결과 끝에 붙으므로 바깥에서 자르면 안내까지 잘린다.
+    return [limit_lint_rounds(show_coverage_once(t)) if t.name == "lint" else t for t in tools]
+
+
+def show_coverage_once(tool: AgentTool) -> AgentTool:
+    """「원본에서 빠졌을 수 있는 사실」 절을 실행마다 처음 한 번만 보인다.
+
+    그 목록에는 넣지 않기로 한 문장(회의 일시·보관 기간)이 남는다. 매번 보이면 에이전트가 같은
+    목록을 다시 검토하느라 턴을 쓴다 — 지시문으로 「한 번만」이라고 하는 대신 결정적으로 자른다.
+    절은 보고서 맨 끝이다 (`wiki_mcp/tools/lint.py` 의 `COVERAGE_HEADING`).
+    """
+    from wiki_mcp.tools.lint import COVERAGE_HEADING
+
+    marker = "\n\n" + COVERAGE_HEADING
+    shown = False
+
+    async def call(**kwargs) -> str:
+        nonlocal shown
+        result = tool.call(**kwargs)
+        if inspect.isawaitable(result):
+            result = await result
+        if marker not in result:
+            return result
+        if shown:
+            return result[:result.index(marker)]
+        shown = True
+        return result
+
+    return dataclasses.replace(tool, call=call)
 
 
 def limit_lint_rounds(tool: AgentTool, max_rounds: int = 2) -> AgentTool:

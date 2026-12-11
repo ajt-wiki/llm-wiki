@@ -123,6 +123,17 @@ LINT_FIX_RULE = (
 # 고치기 횟수(`limit_lint_rounds`)를 세는 묶음 머리줄 — 에이전트가 고칠 것이 든 결과다.
 ROUND_HEADINGS = (ERRORS_HEADING, CITATION_HEADING)
 
+# 원본에서 빠졌을 수 있는 사실 (`uncovered-source-fact`). 모듈의 「원본의 숫자가 빠졌나」 주석이 이유다.
+# 보고서 **맨 끝**에 둔다 — `agent_runtime/wiki_tools.show_coverage_once` 가 두 번째 `lint` 부터 이
+# 머리줄 이후를 잘라 낸다. 고치기 횟수(`ROUND_HEADINGS`)에는 넣지 않는다.
+COVERAGE_CODE = "uncovered-source-fact"
+COVERAGE_HEADING = "**원본에서 빠졌을 수 있는 사실**"
+COVERAGE_CLAUSE = (
+    "끝내기 전에 한 번만 본다. 아래 문장의 숫자가 그 원본을 인용한 페이지에 없다. 직원이 물을 만한 사실"
+    "(결정·제안·근거 수치·기한·경과 조항)이면 관련 페이지에 각주와 함께 넣고 `lint`를 한 번 더 부른다. "
+    "회의 일시·문서 보관 기간처럼 위키에 둘 필요가 없는 것은 그대로 둔다. 이 목록은 다시 나오지 않는다"
+)
+
 Verdict = Literal["block", "server", "info"]
 
 # 작업 층에서 막지 않고 **표시하고 통과시키는** 근거 오류. 게이트가 각주 정의 줄 끝에
@@ -317,6 +328,93 @@ def claim_groups(content: str) -> list[tuple[str, list[str]]]:
             groups.append((claim, labels))
     return groups
 
+# ----- 원본의 숫자가 빠졌나 (`uncovered-source-fact`) -----------------------------------------
+#
+# 2026-12-08 평가 세트 기준 측정에서 위키에 정답이 없던 세 문항(D07·D08·F33)이 모두 숫자가 든 원본
+# 문장이었다 — 회의록의 제안 「9월 중」, 결정 근거 수치 「약 0.6%」, 지침 경과 조항 「1개월 이내」. 지침에
+# 「새 문서의 지식은 반드시 위키에 들어간다」가 있어도, 위 검사는 전부 **쓴 문장이 맞는지**(정확성)만
+# 보고 **원본의 사실이 들어갔는지**(완전성)는 보지 않았다. 측정에서 RAGAS context recall 처럼 재현율을
+# 따로 재는 이유와 같다.
+#
+# 판정은 결정적이고 좁다. 원본에서 숫자가 든 문장마다, 그 원본을 인용한 페이지들(라이브 포함) 어디에도
+# 없는 숫자가 있으면 알린다. 숫자로 한정한 이유는 `stale-citation` 과 같다 — 표현 비교는 정당한
+# 바꿔쓰기를 오탐한다. 그 원본을 인용한 페이지로 좁히는 이유: 같은 숫자가 관계없는 페이지에 있다고
+# 들어간 것이 아니다(F33 의 「1개월」은 휴가 페이지의 「1개월 개근」으로 가려졌었다).
+# 회의 일시·보관 기간 같은 문장도 걸리므로 막지 않고(`warn` → `classify` 가 참고로 본다) 한 번 검토하게 한다.
+# 공문·회의록 머리말의 항목 이름. 「일비: 3만 원」 같은 본문 항목은 사실이므로 이름을 정해 둔다.
+_META_LINE_RE = re.compile(
+    r"^(?:[-*+]\s*)?(?:일시|일자|장소|참석자|불참자|수신|발신|참조|문서번호|작성자|작성일|서기|사회)\s*:")
+_UNIT_START_RE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_MAX_FACT_CHARS = 140
+
+
+def source_fact_sentences(text: str) -> list[str]:
+    """원본에서 숫자가 든 문장. 줄바꿈으로 끊긴 문장은 잇고, 목록 항목·표 줄은 따로 센다.
+
+    제목(`#`)과 머리말 줄(`일자: …`·`- 일시: …`)은 문서의 사실이 아니므로 뺀다.
+    """
+    units: list[str] = []
+    current: list[str] = []
+
+    def flush() -> None:
+        if current:
+            units.append(" ".join(current))
+            current.clear()
+
+    for line in _FRONTMATTER_RE.sub("", text, count=1).splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            flush()
+            continue
+        if _UNIT_START_RE.match(line) or _META_LINE_RE.match(stripped):
+            flush()
+        current.append(stripped)
+    flush()
+
+    sentences: list[str] = []
+    for unit in units:
+        if _META_LINE_RE.match(unit):
+            continue
+        unit = _LIST_MARKER_RE.sub("", unit)
+        sentences += [s.strip() for s in _SENTENCE_SPLIT_RE.split(unit) if claim_numbers(s)]
+    return sentences
+
+
+# 숫자 뒤의 단위. 맨숫자로 비교하면 「1개월」의 1 이 각주 번호 `[^1]`·목록 번호·날짜로 가려진다 —
+# 첫 구현이 F33 을 그렇게 놓쳤다. 긴 단위를 먼저 둔다(「개월」이 「월」보다 먼저).
+_FACT_UNITS = ("개월", "시간", "분기", "%", "월", "일", "년", "원", "명", "분", "회", "박", "주", "세", "배",
+               "건", "개", "점", "차", "km")
+_FACT_UNIT_RE = re.compile(r"\s?(" + "|".join(map(re.escape, _FACT_UNITS)) + ")")
+
+
+def fact_numbers(text: str) -> set[tuple[str, str]]:
+    """(값, 단위) 쌍. 값은 `claim_numbers` 와 같이 맞추고(쉼표·만·소수 끝 0), 단위가 없으면 빈 문자열.
+
+    각주 표시(`[^1]`)는 숫자가 아니므로 먼저 뗀다.
+    """
+    text = _LINK_RE.sub(r"\1", _LIST_MARKER_RE.sub("", _FOOTNOTE_ANY_RE.sub("", text)))
+    text = _ON_THE_HOUR_RE.sub(r"\1시", _DOTTED_DATE_RE.sub(r"\1 \2 \3", text))
+    pairs: set[tuple[str, str]] = set()
+    for match in _NUMBER_RE.finditer(text):
+        units = match.group(1) or ""
+        value = float(match.group(0)[:len(match.group(0)) - len(units)].replace(",", ""))
+        for unit in units:
+            value *= _KOREAN_UNITS[unit]
+        unit_match = _FACT_UNIT_RE.match(text, match.end())
+        pairs.add((str(int(value)) if value.is_integer() else format(value, ".12g"),
+                   unit_match.group(1) if unit_match else ""))
+    return pairs
+
+
+def uncovered_numbers(sentence: str, page_text: str) -> set[str]:
+    """문장의 (값, 단위) 중 `page_text` 에 없는 것을 `값단위` 글자로. 단위 없는 값은 값만 맞으면 있다고 본다."""
+    page = fact_numbers(page_text)
+    values = {value for value, _ in page}
+    return {value + unit for value, unit in fact_numbers(sentence)
+            if (value, unit) not in page and not (unit == "" and value in values)}
+
+
 CheckScope = Literal["all", "wiki", "sources"]
 
 
@@ -392,6 +490,7 @@ class LintHandler:
 
         if include_graph:
             issues.extend(i for i in await self._uncited() if self._matches(i.address, pattern))
+            issues.extend(i for i in self._uncovered_facts(docs) if self._matches(i.address, pattern))
             if check_scope in ("all", "wiki"):
                 issues.extend(i for i in await self._stale() if self._matches(i.address, pattern))
 
@@ -742,6 +841,35 @@ class LintHandler:
             for r in await self.fs.find_uncited_sources(self.scope_id)
         ]
 
+    def _uncovered_facts(self, docs: list[dict]) -> list[LintIssue]:
+        """원본의 숫자가 든 문장 중, 그 원본을 인용한 페이지 어디에도 그 숫자가 없는 것.
+
+        모듈의 「원본의 숫자가 빠졌나」 주석이 이유다. 실려 온 원본(편집 세션에서는 이번 요청의
+        것뿐이다)만 본다. 아무 페이지도 인용하지 않은 원본은 `uncited-source` 하나로 충분하므로 넘긴다.
+        """
+        pages = [d for d in docs if d["kind"] == "page"]
+        cited_names = [(d, {(parse_citation(body)["name"] or "").strip().lower()
+                            for body in footnote_bodies(d.get("content") or "")})
+                       for d in pages]
+        issues: list[LintIssue] = []
+        for source in (d for d in docs if d["kind"] == "source"):
+            name = source.get("original_file_name") or ""
+            names = {name.lower(), name.rsplit(".", 1)[0].lower()} - {""}
+            citing = [d.get("content") or "" for d, cited in cited_names if cited & names]
+            if not citing:
+                continue
+            page_text = "\n".join(citing)
+            for sentence in source_fact_sentences(source.get("content") or ""):
+                missing = uncovered_numbers(sentence, page_text)
+                if missing:
+                    shown = sentence if len(sentence) <= _MAX_FACT_CHARS \
+                        else sentence[:_MAX_FACT_CHARS] + "…"
+                    issues.append(LintIssue(
+                        "warn", COVERAGE_CODE, source["address"],
+                        f"`{name}` 「{shown}」 — 인용한 페이지에 없는 숫자: "
+                        f"{', '.join(sorted(missing))}"))
+        return issues
+
     async def _stale(self) -> list[LintIssue]:
         return [
             LintIssue("warn", "stale-page", r["address"],
@@ -762,13 +890,19 @@ class LintHandler:
                      if verdict == "server" and i.code in MARKABLE_CODES]
         server = [i for i, verdict in classified
                   if verdict == "server" and i.code not in MARKABLE_CODES]
+        # 원본에서 빠졌을 수 있는 사실은 맨 끝의 따로 된 절이다 (`COVERAGE_HEADING` 주석).
+        coverage = [i for i, _ in classified if i.code == COVERAGE_CODE]
+        classified = [(i, verdict) for i, verdict in classified if i.code != COVERAGE_CODE]
         # 안내(severity `info` — 기존 각주 등)는 건수에 넣지 않고 「참고」 맨 끝에 둔다.
         notes = [i for i, verdict in classified if verdict == "info" and i.severity != "info"]
         guidance = [i for i, verdict in classified if verdict == "info" and i.severity == "info"]
+        review = ([f"\n{COVERAGE_HEADING} — {COVERAGE_CLAUSE}.", *self._lines(coverage)]
+                  if coverage else [])
 
         if not (block or citations or server or notes):
             passed = f"**lint 통과** — {self.scope_key} 범위, {len(checked)}건 검사."
-            return "\n".join([passed, "", *self._lines(guidance)]) if guidance else passed
+            lines = [passed, "", *self._lines(guidance)] if guidance else [passed]
+            return "\n".join(lines + review)
         # 0건인 묶음은 이름도 쓰지 않는다 — 막는 것이 없는데 「막는 것」이 보이지 않게.
         counts = ", ".join(f"{name} {len(group)}건" for name, group in (
             ("막는 것", block), ("각주 근거 오류", citations),
@@ -800,7 +934,7 @@ class LintHandler:
                 "\n**고칠 것이 없으니 이걸로 끝이다.** 위 항목은 서버가 처리하거나 참고만 한다 — "
                 "고치려고 다시 `edit`·`lint`를 부르지 않는다. 지금 상태로 작업을 마친다."
             )
-        return "\n".join(lines)
+        return "\n".join(lines + review)
 
     def _lines(self, issues: list[LintIssue]) -> list[str]:
         out = [f"- [{i.code}] `{i.address}` — {i.message}" for i in issues[:_MAX_PER_GROUP]]
