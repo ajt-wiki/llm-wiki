@@ -96,12 +96,14 @@ def build_response(state: FlowState, ledger: ReadLedger) -> AnswerResponse:
     return AnswerResponse(answer=answer, sources=sources, questionType=draft.questionType)
 
 
-def _model_of(runtime):
+def _model_of(runtime, tier: str):
+    """`tier` 는 `fast`(고르기 단계) 또는 `quality`(답 단계). 고르기는 목차에서 페이지 번호를 고르는
+    짧은 구조화 응답이라 빠른 모델로 충분하다 — 25초 예산을 답 생성에 남긴다(2026-12-11, M03 24.9초)."""
     maker = getattr(runtime, "answer_model", None)
     if maker is None:
         raise NotImplementedError(
             f"{getattr(runtime, 'name', runtime)} 런타임은 챗봇 모델을 내주지 않습니다.")
-    return maker(timeout=TIMEOUT_SECONDS)
+    return maker(timeout=TIMEOUT_SECONDS, tier=tier)
 
 
 async def generate_answer(runtime, payload: AnswerRequest, *,
@@ -125,7 +127,7 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
                              question_id=payload.questionId, capabilities=capabilities)
     try:
         graph = build_answer_graph(
-            _model_of(runtime), client, ledger,
+            _model_of(runtime, "fast"), _model_of(runtime, "quality"), client, ledger,
             plan_system=plan_system(history, indexes, today=today),
             answer_system=answer_system(history, today=today),
             index_ids=index_wiki_ids(indexes))

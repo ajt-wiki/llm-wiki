@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -139,6 +140,20 @@ def read_wiki(client: ChatQueryClient, ledger: ReadLedger, scope_key: str,
                     body=str(body.get("contentMarkdown") or ""))
 
 
+PARALLEL_READS = 4
+
+
+def in_parallel(fn, items: list) -> list:
+    """`fn` 을 항목마다 스레드로 동시에 부르고 **입력 순서대로** 결과를 돌려준다.
+
+    조회 클라이언트(`httpx.Client`)는 스레드 사이에서 공유해도 된다(httpx 문서). 장부 기록 순서는
+    스레드에 따라 달라질 수 있다 — 출처는 답이 신고한 번호로 정하므로 순서에 기대지 않는다."""
+    if len(items) <= 1:
+        return [fn(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(PARALLEL_READS, len(items))) as pool:
+        return list(pool.map(fn, items))
+
+
 def search_wiki_ids(client: ChatQueryClient, scope_key: str, query: str) -> list[str]:
     """본문 검색. 백엔드는 질의를 낱말로 나눠 하나라도 든 조각을 유사도순으로 준다.
     조각 단위라 같은 페이지가 여러 번 나오므로 순서를 지켜 중복을 지운다."""
@@ -196,18 +211,22 @@ def read_schedules(client: ChatQueryClient, ledger: ReadLedger, *, start: str, e
     rows = (body.get("items") or [])[:MAX_SCHEDULE_ROWS]
     if body.get("truncated"):
         logger.info("일정 목록이 잘렸다 — %s~%s keyword=%r", start, end, keyword)
+    rows = [row for row in rows if str(row.get("scheduleId") or "")]
+
+    def detail_of(row: dict) -> dict:
+        schedule_id = str(row["scheduleId"])
+        try:
+            return {**row, **client.get(f"/internal/v1/schedules/{schedule_id}",
+                                        params={"questionId": client.question_id})}
+        except QueryFailed as failed:
+            logger.warning("일정 읽기 실패 — scheduleId=%s: %s", schedule_id, failed)
+            return row
+
+    # 상세는 동시에 읽는다 — 차례로 읽으면 10건이 25초 예산을 잡아먹는다.
+    details = in_parallel(detail_of, rows[:max_details]) + rows[max_details:]
     materials: list[Material] = []
-    for position, row in enumerate(rows):
-        schedule_id = str(row.get("scheduleId") or "")
-        if not schedule_id:
-            continue
-        detail = row
-        if position < max_details:
-            try:
-                detail = {**row, **client.get(f"/internal/v1/schedules/{schedule_id}",
-                                               params={"questionId": client.question_id})}
-            except QueryFailed as failed:
-                logger.warning("일정 읽기 실패 — scheduleId=%s: %s", schedule_id, failed)
+    for detail in details:
+        schedule_id = str(detail["scheduleId"])
         title = str(detail.get("title") or schedule_id)
         ledger.note_schedule(schedule_id, title)
         materials.append(Material(kind="schedule", id=schedule_id, title=title,

@@ -59,6 +59,51 @@ def _opened(seen):
     return [p.split("/wikis/")[1].split("/")[0] for p, _ in seen if p.endswith("/content")]
 
 
+# ---- 모델 티어와 동시 조회 (2026-12-11 지연 개선) ------------------------------
+
+class TierRecordingRuntime(ScriptedAnswerRuntime):
+    def __init__(self, script):
+        super().__init__(script)
+        self.tiers = []
+
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
+        self.tiers.append(tier)
+        return self.model
+
+
+def test_고르기는_빠른_모델_답은_품질_모델을_받는다(monkeypatch):
+    runtime = TierRecordingRuntime([plan_call(pages=[("ALL", "101")]), draft_call(wikis=["101"])])
+    assert _post(monkeypatch, runtime).status_code == 200
+    assert runtime.tiers == ["fast", "quality"]
+
+
+def test_고른_페이지는_동시에_읽고_순서는_고른_순서다(monkeypatch):
+    """페이지 4장을 차례로 읽으면 조회 시간이 4배다. 동시에 읽어도 자료 순서는 고른 순서다."""
+    import threading
+    import time
+
+    inner = wiki_and_schedule_backend(wikis=WIKIS)
+    active, peak, lock = [0], [0], threading.Lock()
+
+    def slow(request):
+        if request.url.path.endswith("/content"):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.2)
+            with lock:
+                active[0] -= 1
+        return inner.handle_request(request)
+
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101"), ("ALL", "102")]),
+                                     draft_call(wikis=["101", "102"])])
+    response = _post(monkeypatch, runtime, transport=httpx.MockTransport(slow))
+    assert response.status_code == 200
+    assert peak[0] == 2
+    shown = runtime.model.seen[1][-1].content
+    assert shown.index("위키 번호 101") < shown.index("위키 번호 102")
+
+
 # ---- 기본 길: 고르고 → 읽고 → 답한다 ---------------------------------------
 
 def test_목차로_고른_페이지를_읽고_답하면_모델은_두_번이다(monkeypatch):

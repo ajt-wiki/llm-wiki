@@ -401,7 +401,7 @@ class DeepAgentsRuntime:
             trigger=COMPACTION_TRIGGER, keep=COMPACTION_KEEP,
         )
 
-    def answer_model(self, *, timeout: float):
+    def answer_model(self, *, timeout: float, tier: str = QUALITY):
         """챗봇 워크플로(`wiki_api/answer_flow.py`)가 부르는 모델 객체.
 
         챗봇은 에이전트 루프가 아니다 — 단계마다 구조화 응답 한 번씩만 부른다. 그래서 도구·
@@ -409,15 +409,17 @@ class DeepAgentsRuntime:
         통째로 오는 짧은 응답이라 무응답 한도가 아니라 전체 한도가 맞다. 재시도는 그래프 노드의
         `RetryPolicy` 한 층에서만 한다 — SDK 재시도는 0 이다 (`_model_kwargs` 참고).
 
+        `tier` 가 `quality` 면 에이전트 모델, `fast` 면 빠른 티어 모델(`_model_for`)이다.
         생성자에 `chat_model=` 이 오면 그것을 그대로 쓴다 — 가짜 모델을 끼우는 자리다.
         """
         if self._chat_model_override is not None:
             return self._chat_model_override
         from langchain.chat_models import init_chat_model
 
+        name = self.model if tier == QUALITY else self._model_for(tier)
         kwargs = self._model_kwargs()
         kwargs.update(timeout=timeout, streaming=False)
-        return init_chat_model(self.model, **kwargs, **self._credential_kwargs(self.model))
+        return init_chat_model(name, **kwargs, **self._credential_kwargs(name))
 
     async def arun(self, instruction: str, *, fs, scope_id: str, root: Path,
                    scope_key: str, job_id: str,

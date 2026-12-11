@@ -130,7 +130,7 @@ class ClaudeCodeRuntime:
             raise ValueError(f"모르는 tier: {tier!r} (가능: {sorted(CLI_TIER_MODELS)})")
         return CLI_TIER_MODELS[tier]
 
-    def answer_model(self, *, timeout: float):
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
         """CLI 는 LangChain 모델 객체를 내줄 수 없다.
 
         기준 런타임은 `deepagents` 이고 CLI 는 모델 키가 없을 때 쓰는 시험용이다.

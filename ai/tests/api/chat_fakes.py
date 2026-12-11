@@ -43,7 +43,7 @@ class ScriptedAnswerRuntime:
     def __init__(self, script: list[AIMessage]):
         self.model = ScriptedChatModel(messages=iter(script))
 
-    def answer_model(self, *, timeout: float):
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
         return self.model
 
     @property
@@ -79,7 +79,7 @@ class ModelRuntime:
     def __init__(self, model):
         self.model = model
 
-    def answer_model(self, *, timeout: float):
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
         return self.model
 
 

@@ -41,6 +41,7 @@ from .answer_guide import (
 from .answer_tools import (
     ChatQueryClient,
     ReadLedger,
+    in_parallel,
     read_schedules,
     read_wiki,
     search_wiki_ids,
@@ -82,12 +83,15 @@ def _picked_pages(plan: AnswerPlan, index_ids: dict[str, set[str]]) -> list[tupl
     return picked[:MAX_PICKED_PAGES]
 
 
-def build_answer_graph(model, client: ChatQueryClient, ledger: ReadLedger, *,
+def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger: ReadLedger, *,
                        plan_system: str, answer_system: str,
                        index_ids: dict[str, set[str]]):
-    """요청 하나의 그래프. 조회 클라이언트·장부·지침을 노드에 묶어 컴파일한다."""
-    planner = model.with_structured_output(AnswerPlan)
-    answerer = model.with_structured_output(AnswerDraft)
+    """요청 하나의 그래프. 조회 클라이언트·장부·지침을 노드에 묶어 컴파일한다.
+
+    고르기(`plan`)와 답(`answer`)은 다른 모델일 수 있다 — 고르기는 빠른 모델로 충분하다.
+    조회는 동시에 한다(`in_parallel`) — 차례로 읽으면 페이지 4장·일정 10건이 25초 예산을 잡아먹는다."""
+    planner = plan_model.with_structured_output(AnswerPlan)
+    answerer = answer_model.with_structured_output(AnswerDraft)
 
     async def plan(state: FlowState) -> dict:
         chosen = await planner.ainvoke([SystemMessage(plan_system),
@@ -99,8 +103,9 @@ def build_answer_graph(model, client: ChatQueryClient, ledger: ReadLedger, *,
         return "fetch" if (_picked_pages(chosen, index_ids) or chosen.schedules) else "search"
 
     def _fetch(chosen: AnswerPlan) -> list[Material]:
-        materials = [m for scope_key, wiki_id in _picked_pages(chosen, index_ids)
-                     if (m := read_wiki(client, ledger, scope_key, wiki_id))]
+        picked = _picked_pages(chosen, index_ids)
+        materials = [m for m in in_parallel(lambda pick: read_wiki(client, ledger, *pick), picked)
+                     if m]
         if chosen.schedules:
             materials += read_schedules(client, ledger, start=chosen.schedules.start,
                                         end=chosen.schedules.end,
@@ -116,20 +121,22 @@ def build_answer_graph(model, client: ChatQueryClient, ledger: ReadLedger, *,
 
     def _search(query: str) -> list[Material]:
         # 범위마다 순위대로 받아 번갈아 섞는다 — 한 범위가 상한을 다 차지하지 않게.
-        ranked = [search_wiki_ids(client, scope_key, query) for scope_key in client.scopes]
+        scopes = list(client.scopes)
+        ranked = in_parallel(lambda scope_key: search_wiki_ids(client, scope_key, query), scopes)
         order: list[tuple[str, str]] = []
+        seen: set[str] = set()
         for rank in range(max((len(r) for r in ranked), default=0)):
-            for scope_key, ids in zip(client.scopes, ranked):
-                if rank < len(ids) and not ledger.has_wiki(ids[rank]):
+            for scope_key, ids in zip(scopes, ranked):
+                if rank < len(ids) and ids[rank] not in seen and not ledger.has_wiki(ids[rank]):
+                    seen.add(ids[rank])
                     order.append((scope_key, ids[rank]))
+        # 상한만큼 한꺼번에 읽고, 읽기에 실패한 자리만 다음 후보로 채운다.
         materials: list[Material] = []
-        for scope_key, wiki_id in order:
-            if len(materials) >= MAX_SEARCH_PAGES:
-                break
-            if ledger.has_wiki(wiki_id):
-                continue
-            if found := read_wiki(client, ledger, scope_key, wiki_id):
-                materials.append(found)
+        while order and len(materials) < MAX_SEARCH_PAGES:
+            room = MAX_SEARCH_PAGES - len(materials)
+            batch, order = order[:room], order[room:]
+            materials += [m for m in in_parallel(lambda pick: read_wiki(client, ledger, *pick),
+                                                 batch) if m]
         return materials
 
     async def search(state: FlowState) -> dict:

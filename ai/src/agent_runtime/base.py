@@ -105,7 +105,7 @@ class Runtime(Protocol):
     # `asyncio.to_thread` 로 띄우는데 그 스레드는 취소할 수 없으므로, 런타임 자체 timeout
     # 이 NFR-PERF-002 를 강제하는 유일한 수단이다. 안 넘기면 각 런타임의 기존 기본값.
 
-    def answer_model(self, *, timeout: float): ...
+    def answer_model(self, *, timeout: float, tier: str = QUALITY): ...
     # 챗봇 워크플로(`wiki_api/answer_flow.py`)가 단계마다 부를 LangChain 채팅 모델. **챗봇은
     # 에이전트가 아니다** — 순서는 워크플로가 정하고 모델은 구조화 응답을 한 번씩 낸다. 그래서
     # 런타임은 도구도 루프도 붙이지 않은 모델만 내준다. `timeout` 은 호출 하나의 클라이언트 상한이다.
