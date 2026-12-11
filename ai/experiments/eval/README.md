@@ -61,3 +61,6 @@ uv run --extra deepagents python experiments/eval/grade.py experiments/eval/resu
   `results/workflow-vs-agentloop-2026-12-10.md`. S01(「오늘 회사 일정」)은 정답이 시드한 날 기준이라 다른
   날 돌리면 틀린다 — 날짜를 실행 때 정하는 꼴(`{audit.day}` 처럼)로 고칠 것. F13·F32 는 뜻이 맞는 답을
   낱말 대조가 떨어뜨린 사례로 `review.md` 에서 사람이 판정한다.
+- 2026-12-11 편집기 완전성 검사 뒤 위키를 새로 만들어 1회 쟀다 — `results/editor-coverage-2026-12-11.md`.
+  C04 의 정답어 「아니」가 흐름도의 「아니오」에 걸려 기준 위키를 「있음」으로 잘못 봤다. 대안을 「아니다」·
+  「아닙니다」처럼 문장 끝으로 좁힐 것.
