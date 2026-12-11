@@ -120,13 +120,20 @@
     "wiki": {
       "items": 64,
       "states": {
-        "있음": 61,
-        "흩어짐": 1,
+        "있음": 60,
+        "흩어짐": 2,
         "없음": 2
       },
-      "cited": 61,
+      "cited": 60,
       "notPresent": {
         "F33": {
+          "state": "흩어짐",
+          "pages": [],
+          "cited": false,
+          "missing": [],
+          "stale": []
+        },
+        "C04": {
           "state": "흩어짐",
           "pages": [],
           "cited": false,
@@ -2365,11 +2372,9 @@
       "stale": []
     },
     "C04": {
-      "state": "있음",
-      "pages": [
-        "휴가 제도"
-      ],
-      "cited": true,
+      "state": "흩어짐",
+      "pages": [],
+      "cited": false,
       "missing": [],
       "stale": []
     },
@@ -2449,8 +2454,7 @@
     "D06": {
       "state": "있음",
       "pages": [
-        "휴가 제도",
-        "겸직 및 영리행위 금지"
+        "휴가 제도"
       ],
       "cited": true,
       "missing": [],

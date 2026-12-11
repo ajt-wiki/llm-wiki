@@ -55,8 +55,21 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# 코드 블록(``` … ```, mermaid 흐름도 포함). 사실을 말하는 문장이 아니다 — 2026-12-11 C04 정답어 「아니」가
+# 흐름도 화살표 「아니오」에 걸려 사실이 없는 위키를 「있음」으로 셌다.
+_CODE_BLOCK_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
+# 아무 글에나 있는 부정 조각. 이것만으로는 어떤 사실도 말하지 않으므로 정답어로 쓰지 않는다(`check`).
+NEGATION_FRAGMENTS = frozenset({"않", "아니", "안", "없"})
+
+
+def strip_code(text: str) -> str:
+    return _CODE_BLOCK_RE.sub(" ", text)
+
+
 def matches(alternative: str, text: str) -> bool:
-    """대안 하나가 글에 있는가. 숫자만 쓴 대안은 숫자로, 나머지는 공백을 뺀 글자로 비교한다."""
+    """대안 하나가 글에 있는가. 숫자만 쓴 대안은 숫자로, 나머지는 공백을 뺀 글자로 비교한다.
+    코드 블록 안은 보지 않는다(`strip_code`)."""
+    text = strip_code(text)
     if _NUMERIC.match(alternative):
         return bool(claim_numbers(alternative) & claim_numbers(text))
     return _fold(alternative) in _fold(text)
@@ -122,6 +135,8 @@ def check() -> int:
         if not item.get("must"):
             problems.append(f"{item['id']}: must 없음")
             continue
+        problems += [f"{item['id']}: 정답어 「{alt}」는 부정 조각뿐이다 — 사실을 말하는 꼴로 쓴다"
+                     for group in item["must"] for alt in group if alt in NEGATION_FRAGMENTS]
         # 일정이 근거인 문항은 정답 일부가 실행 때 만드는 일정에서 나온다 — 문서 근거만으로 검사하지 않는다.
         if item.get("derived") or not quotes or any("schedule" in e for e in item["evidence"]):
             continue
