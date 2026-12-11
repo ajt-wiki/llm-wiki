@@ -49,6 +49,14 @@ def test_a_flowchart_label_is_not_an_answer():
     assert coverage["state"] != "있음", coverage
 
 
+def test_a_subsection_carries_its_parent_heading():
+    """`### 기본 조건` 의 「주 2일」은 `## 재택근무` 절의 사실이다 (2026-12-11 D01 오탐)."""
+    page = "## 재택근무 시범 운영\n\n### 기본 조건\n\n- 허용 횟수: 주 2일 한도\n\n## 대체휴일\n\n3영업일 전"
+    coverage = grade.wiki_coverage(_item("D01"), {"1": {"title": "근무", "content": page}})
+    assert coverage["state"] == "있음", coverage
+    assert not any("재택" in s and "대체휴일" in s for s in grade.sections(page))
+
+
 def test_code_blocks_are_not_graded():
     assert evalset.matches("팀장", "```mermaid\nA[팀장]\n```") is False
     assert evalset.matches("팀장", "팀장 승인을 받는다") is True

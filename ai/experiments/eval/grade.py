@@ -40,10 +40,29 @@ def _body(content: str) -> str:
     return "\n".join(line for line in content.splitlines() if not line.lstrip().startswith("[^"))
 
 
+_HEADING_RE = re.compile(r"^(#{1,6}) ")
+
+
 def sections(content: str) -> list[str]:
-    """제목 줄(`#`)로 나눈 절. 제목 줄은 그 절에 넣는다."""
+    """제목 줄(`#`)로 나눈 절. 제목 줄은 그 절에 넣고, **상위 제목도 앞에 붙인다.**
+
+    2026-12-11: `## 재택근무 시범 운영` 아래 `### 기본 조건` 의 「주 2일 한도」가 주제어(「재택」) 없는
+    하위 절이라 「흩어짐」으로 셌다(D01·D05). 읽는 사람에게 하위 절은 상위 제목의 일부다."""
     parts = re.split(r"(?m)^(?=#{1,6} )", _body(content))
-    return [p for p in parts if p.strip()]
+    out: list[str] = []
+    stack: list[tuple[int, str]] = []
+    for part in parts:
+        if not part.strip():
+            continue
+        match = _HEADING_RE.match(part)
+        if not match:
+            out.append(part)
+            continue
+        level = len(match.group(1))
+        stack = [(lvl, line) for lvl, line in stack if lvl < level]
+        out.append("\n".join(line for _, line in stack) + ("\n" if stack else "") + part)
+        stack.append((level, part.splitlines()[0]))
+    return out
 
 
 def units(item: dict, content: str) -> list[str]:
