@@ -60,6 +60,11 @@ class ServerSettings(BaseSettings):
         120, validation_alias="AI_MODEL_IDLE_TIMEOUT_SECONDS")
     model_call_timeout_seconds: float = Field(
         600, validation_alias="AI_MODEL_CALL_TIMEOUT_SECONDS")
+    # 챗봇 응답 상한. 계약은 25초다 — 로컬 모델처럼 느린 모델의 품질만 따로 잴 때 늘린다.
+    answer_timeout_seconds: float = Field(25, validation_alias="AI_ANSWER_TIMEOUT_SECONDS")
+    # 챗봇 모델의 `reasoning_effort`(OpenAI 호환). Qwen3.5 를 Ollama 로 띄우면 기본이 생각 모드라
+    # 짧은 답에도 생각 토큰을 수천 개 낸다 — `none` 으로 끈다. 비우면 넘기지 않는다.
+    chat_reasoning_effort: str = Field("", validation_alias="AI_CHAT_REASONING_EFFORT")
 
     anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
     anthropic_base_url: str = Field("", validation_alias="ANTHROPIC_BASE_URL")

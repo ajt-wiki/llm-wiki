@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, FastAPI
 
-from ..answer import generate_answer
+from ..answer import TIMEOUT_SECONDS, generate_answer
 from ..deps import make_api_key_guard, request_id
 from ..schemas import AnswerRequest, AnswerResponse
 
@@ -26,6 +26,8 @@ def build_router(app: FastAPI) -> APIRouter:
         """에이전트가 목차를 보고 스스로 조회해 답한다."""
         return await generate_answer(app.state.runtime, payload,
                                      backend_base_url=app.state.backend_base_url,
-                                     api_key=app.state.api_key, request_id=rid)
+                                     api_key=app.state.api_key, request_id=rid,
+                                     timeout_seconds=getattr(app.state, "answer_timeout_seconds",
+                                                             TIMEOUT_SECONDS))
 
     return router

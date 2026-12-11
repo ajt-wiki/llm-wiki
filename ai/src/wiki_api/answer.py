@@ -96,20 +96,21 @@ def build_response(state: FlowState, ledger: ReadLedger) -> AnswerResponse:
     return AnswerResponse(answer=answer, sources=sources, questionType=draft.questionType)
 
 
-def _model_of(runtime, tier: str):
+def _model_of(runtime, tier: str, timeout: float = TIMEOUT_SECONDS):
     """`tier` 는 `fast`(고르기 단계) 또는 `quality`(답 단계). 고르기는 목차에서 페이지 번호를 고르는
     짧은 구조화 응답이라 빠른 모델로 충분하다 — 25초 예산을 답 생성에 남긴다(2026-12-11, M03 24.9초)."""
     maker = getattr(runtime, "answer_model", None)
     if maker is None:
         raise NotImplementedError(
             f"{getattr(runtime, 'name', runtime)} 런타임은 챗봇 모델을 내주지 않습니다.")
-    return maker(timeout=TIMEOUT_SECONDS, tier=tier)
+    return maker(timeout=timeout, tier=tier)
 
 
 async def generate_answer(runtime, payload: AnswerRequest, *,
                           backend_base_url: str, api_key: str,
-                          request_id: str = "") -> AnswerResponse:
-    """워크플로를 한 번 돌리고 응답을 조립한다."""
+                          request_id: str = "",
+                          timeout_seconds: float = TIMEOUT_SECONDS) -> AnswerResponse:
+    """워크플로를 한 번 돌리고 응답을 조립한다. `timeout_seconds` 는 계약의 25초가 기본이다."""
     if not backend_base_url:
         raise InternalError(
             VALIDATION_CODE,
@@ -127,7 +128,8 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
                              question_id=payload.questionId, capabilities=capabilities)
     try:
         graph = build_answer_graph(
-            _model_of(runtime, "fast"), _model_of(runtime, "quality"), client, ledger,
+            _model_of(runtime, "fast", timeout_seconds), _model_of(runtime, "quality", timeout_seconds),
+            client, ledger,
             plan_system=plan_system(history, indexes, today=today),
             answer_system=answer_system(history, today=today),
             index_ids=index_wiki_ids(indexes))
@@ -136,7 +138,7 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
                 graph.ainvoke({"question": payload.question},
                               {"run_name": "chat-answer",
                                "metadata": {"requestId": request_id}}),
-                timeout=TIMEOUT_SECONDS)
+                timeout=timeout_seconds)
         except TimeoutError as timed_out:
             raise InternalError(TIMEOUT_CODE, "제한 시간 안에 답변을 만들지 못했습니다.",
                                 status=500) from timed_out

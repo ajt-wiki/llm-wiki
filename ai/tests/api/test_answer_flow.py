@@ -43,10 +43,12 @@ REQUEST = {
 WIKIS = {"101": "휴가 규정", "102": "출장", "103": "복리후생"}
 
 
-def _post(monkeypatch, runtime, *, transport=None, body=None):
+def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=None):
     use_fake_backend(monkeypatch, transport or wiki_and_schedule_backend(wikis=WIKIS))
     app = create_app(api_key=API_KEY, backend_base_url="http://backend")
     app.state.runtime = runtime
+    if answer_timeout is not None:
+        app.state.answer_timeout_seconds = answer_timeout
     client = TestClient(app, raise_server_exceptions=False)
     return client.post(PATH, json=body or REQUEST, headers={"X-Internal-API-Key": API_KEY})
 
@@ -317,9 +319,9 @@ def test_일시_오류가_두_번이면_실패다(monkeypatch):
 
 
 def test_시간_상한을_넘으면_자기_이름으로_나온다(monkeypatch):
-    monkeypatch.setattr(answer_module, "TIMEOUT_SECONDS", 0.2)
+    """상한은 설정(`AI_ANSWER_TIMEOUT_SECONDS` → `app.state.answer_timeout_seconds`)에서 온다."""
     model = SlowChatModel(messages=iter([plan_call(pages=[("ALL", "101")])]), delay=1.0)
-    response = _post(monkeypatch, ModelRuntime(model))
+    response = _post(monkeypatch, ModelRuntime(model), answer_timeout=0.2)
     assert response.status_code == 500
     assert response.json()["code"] == answer_module.TIMEOUT_CODE
 

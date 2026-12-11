@@ -201,7 +201,8 @@ class DeepAgentsRuntime:
     def __init__(self, model: str = "anthropic:claude-sonnet-4-6", *,
                  fast_model: str | None = None, quality_model: str | None = None,
                  credentials: dict[str, tuple[str, str]] | None = None,
-                 chat_model=None, timeouts: ModelTimeouts | None = None):
+                 chat_model=None, timeouts: ModelTimeouts | None = None,
+                 chat_model_kwargs: dict | None = None):
         """모델과 자격증명을 **인자로 받는다.** `os.environ` 을 읽지 않는다.
 
         읽던 시절에는 이 클래스를 테스트하려면 환경변수를 몽키패치해야 했고, 어떤
@@ -221,6 +222,8 @@ class DeepAgentsRuntime:
         # 가짜고 루프·도구·응답 조립은 진짜로 돈다. 배포에서는 넘기지 않는다.
         self._chat_model_override = chat_model
         self._timeouts = timeouts or ModelTimeouts()
+        # 챗봇 모델에만 더하는 인자(예: 로컬 모델의 `reasoning_effort="none"`). 에이전트 경로는 쓰지 않는다.
+        self._chat_model_kwargs = dict(chat_model_kwargs or {})
 
     def _model_kwargs(self) -> dict:
         """`init_chat_model` 에 넘길 시간 제한·스트리밍·재시도.
@@ -418,7 +421,7 @@ class DeepAgentsRuntime:
 
         name = self.model if tier == QUALITY else self._model_for(tier)
         kwargs = self._model_kwargs()
-        kwargs.update(timeout=timeout, streaming=False)
+        kwargs.update(timeout=timeout, streaming=False, **self._chat_model_kwargs)
         return init_chat_model(name, **kwargs, **self._credential_kwargs(name))
 
     async def arun(self, instruction: str, *, fs, scope_id: str, root: Path,

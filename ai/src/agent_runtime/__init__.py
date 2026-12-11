@@ -21,7 +21,7 @@ def load_runtime(name: str, model: str | None = None, *,
                  effort: str | None = None,
                  fast_model: str | None = None, quality_model: str | None = None,
                  credentials: dict[str, tuple[str, str]] | None = None,
-                 timeouts=None) -> Runtime:
+                 timeouts=None, chat_model_kwargs: dict | None = None) -> Runtime:
     """Resolve a runtime by name. DeepAgents is imported lazily because it is an
     optional dependency — installing it must not be required to run the CLI path.
 
@@ -54,5 +54,6 @@ def load_runtime(name: str, model: str | None = None, *,
 
         return DeepAgentsRuntime(model=model or DEFAULT_DEEPAGENTS_MODEL,
                                  fast_model=fast_model, quality_model=quality_model,
-                                 credentials=credentials or {}, timeouts=timeouts)
+                                 credentials=credentials or {}, timeouts=timeouts,
+                                 chat_model_kwargs=chat_model_kwargs)
     raise ValueError(f"알 수 없는 런타임: {name}")
