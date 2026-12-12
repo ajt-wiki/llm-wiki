@@ -23,6 +23,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import operator
+import re
+from datetime import date, timedelta
 from typing import Annotated, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -36,7 +38,10 @@ from .answer_guide import (
     AnswerDraft,
     AnswerPlan,
     Material,
+    ScheduleRange,
+    draft_schema,
     materials_message,
+    plan_schema,
 )
 from .answer_tools import (
     ChatQueryClient,
@@ -72,28 +77,68 @@ class FlowState(TypedDict, total=False):
     abstained: bool
 
 
+# 「언제야?」처럼 기간이 없을 때와 같은 기본 기간 (`answer_guide.PLAN_GUIDE`).
+DEFAULT_SCHEDULE_DAYS_BEFORE = 30
+DEFAULT_SCHEDULE_DAYS_AFTER = 90
+
+_HANGUL = re.compile(r"[가-힣]")
+
+
 def _picked_pages(plan: AnswerPlan, index_ids: dict[str, set[str]]) -> list[tuple[str, str]]:
-    """모델이 고른 페이지 중 **목차에 실제로 있는 것만**, 중복 없이, 상한까지."""
+    """모델이 고른 페이지 중 **목차에 실제로 있는 것만**, 중복 없이, 상한까지.
+
+    번호는 목차에 있는데 범위를 잘못 적었으면 그 번호가 실린 범위로 연다 — 범위는 번호에서
+    정해지는 값이라 모델의 실수로 페이지를 버릴 까닭이 없다."""
     picked: list[tuple[str, str]] = []
     for pick in plan.pages:
-        key = (pick.scopeKey, str(pick.wikiId).strip())
-        if key[1] in index_ids.get(key[0], set()) and key not in picked:
-            picked.append(key)
-        elif key not in picked:
-            logger.info("목차에 없는 페이지를 골랐다 — scope=%s wikiId=%s", *key)
+        wiki_id = str(pick.wikiId).strip()
+        scope = pick.scopeKey if wiki_id in index_ids.get(pick.scopeKey, set()) else next(
+            (key for key, ids in index_ids.items() if wiki_id in ids), None)
+        if scope is None:
+            logger.info("목차에 없는 페이지를 골랐다 — scope=%s wikiId=%s", pick.scopeKey, wiki_id)
+        elif (scope, wiki_id) not in picked:
+            picked.append((scope, wiki_id))
     return picked[:MAX_PICKED_PAGES]
+
+
+def _schedule_range(chosen: ScheduleRange, today: date) -> tuple[str, str]:
+    """조회 기간. 날짜가 아니면(「2026-12-32」, 「After Dec 12」) 기본 기간으로 — Spring 이 400 을
+    내고 일정을 하나도 못 읽는 것보다 넓게 읽는 편이 낫다. 거꾸로 적었으면 뒤집는다."""
+    try:
+        start, end = date.fromisoformat(chosen.start), date.fromisoformat(chosen.end)
+    except ValueError:
+        logger.info("날짜가 아닌 기간 — start=%r end=%r, 기본 기간으로 읽는다",
+                    chosen.start, chosen.end)
+        start = today - timedelta(days=DEFAULT_SCHEDULE_DAYS_BEFORE)
+        end = today + timedelta(days=DEFAULT_SCHEDULE_DAYS_AFTER)
+    if end < start:
+        start, end = end, start
+    return start.isoformat(), end.isoformat()
+
+
+def _search_words(candidate: str, question: str) -> str:
+    """검색어. 위키 본문은 한국어라 한글이 없는 검색어(작은 모델이 영어로 옮긴 것)는 맞을 것이
+    없다 — 질문이 한국어면 질문으로 찾는다."""
+    candidate = candidate.strip()
+    if candidate and (_HANGUL.search(candidate) or not _HANGUL.search(question)):
+        return candidate
+    return question.strip()
 
 
 def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger: ReadLedger, *,
                        plan_system: str, answer_system: str,
-                       index_ids: dict[str, set[str]], material_budget: int = 0):
+                       index_ids: dict[str, set[str]], material_budget: int = 0,
+                       today: date | None = None):
     """요청 하나의 그래프. 조회 클라이언트·장부·지침을 노드에 묶어 컴파일한다.
 
     고르기(`plan`)와 답(`answer`)은 다른 모델일 수 있다 — 고르기는 빠른 모델로 충분하다.
     조회는 동시에 한다(`in_parallel`) — 차례로 읽으면 페이지 4장·일정 10건이 25초 예산을 잡아먹는다.
-    `material_budget` 이 0 보다 크면 답 단계에 질문과 겹치는 절만 그만큼 넣는다(`focus_materials`, 작은 모델용)."""
-    planner = plan_model.with_structured_output(AnswerPlan)
-    answerer = answer_model.with_structured_output(AnswerDraft)
+    `material_budget` 이 0 보다 크면 답 단계에 질문과 겹치는 절만 그만큼 넣는다(`focus_materials`, 작은 모델용).
+
+    응답 스키마는 고를 수 있는 값으로 좁힌다 — 고르기는 이 요청의 목차로(`plan_schema`), 답은 보여
+    준 자료로(`draft_schema`, 그래서 답할 때마다 만든다)."""
+    planner = plan_model.with_structured_output(plan_schema(index_ids))
+    today = today or date.today()
 
     async def plan(state: FlowState) -> dict:
         chosen = await planner.ainvoke([SystemMessage(plan_system),
@@ -112,8 +157,8 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         materials = [m for m in in_parallel(lambda pick: read_wiki(client, ledger, *pick), picked)
                      if m]
         if chosen.schedules:
-            materials += read_schedules(client, ledger, start=chosen.schedules.start,
-                                        end=chosen.schedules.end,
+            start, end = _schedule_range(chosen.schedules, today)
+            materials += read_schedules(client, ledger, start=start, end=end,
                                         keyword=chosen.schedules.keyword,
                                         max_details=MAX_SCHEDULE_DETAILS)
         return materials
@@ -146,8 +191,8 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
 
     async def search(state: FlowState) -> dict:
         draft = state.get("draft")
-        query = ((draft.searchQuery if draft else "") or state["plan"].searchQuery
-                 or state["question"]).strip()
+        query = _search_words((draft.searchQuery if draft else "") or state["plan"].searchQuery,
+                              state["question"])
         found = await asyncio.to_thread(_search, query)
         logger.info("검색 1회 — query=%r 새 페이지 %d", query, len(found))
         return {"materials": found, "searched": True, "found_new": bool(found)}
@@ -163,6 +208,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         focus = " ".join([state["question"], state["plan"].searchQuery if state.get("plan") else "",
                           draft.searchQuery if draft else ""])
         shown = focus_materials(state.get("materials") or [], focus, budget_chars=material_budget)
+        answerer = answer_model.with_structured_output(draft_schema(shown))
         draft = await answerer.ainvoke([
             SystemMessage(answer_system),
             HumanMessage(materials_message(shown, state["question"]))])

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
 # 한 번에 고를 페이지 수. Anthropic 은 단순한 사실 확인에 도구 호출 3~10번이 든다고 한다
 # (*How we built our multi-agent research system*, 2025-06). 고르기 4 + 검색 3 = 최대 7장.
@@ -46,14 +46,21 @@ class Material:
     body: str
 
 
+SCOPE_KEY_RULE = "그 페이지가 실린 목차의 범위 (`### 범위` 머리줄)"
+
+# 날짜 형식. 스키마에만 싣고 검증하지 않는다 — 형식이 맞아도 12-32 같은 날은 코드가 거른다
+# (`answer_flow._schedule_range`).
+DATE_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$"
+
+
 class PagePick(BaseModel):
-    scopeKey: str = Field(description="그 페이지가 실린 목차의 범위 (`### 범위` 머리줄)")
+    scopeKey: str = Field(description=SCOPE_KEY_RULE)
     wikiId: str = Field(description=INDEX_LINK_RULE)
 
 
 class ScheduleRange(BaseModel):
-    start: str = Field(description="조회 시작일 YYYY-MM-DD")
-    end: str = Field(description="조회 종료일 YYYY-MM-DD")
+    start: str = Field(description="조회 시작일 YYYY-MM-DD", json_schema_extra={"pattern": DATE_PATTERN})
+    end: str = Field(description="조회 종료일 YYYY-MM-DD", json_schema_extra={"pattern": DATE_PATTERN})
     keyword: str = Field("", description="일정 제목에 반드시 들어갈 말. 확실할 때만, 기본은 빈칸")
 
 
@@ -80,6 +87,49 @@ class AnswerDraft(BaseModel):
     questionType: QuestionType
     searchQuery: str = Field("", description="coverage 가 full 이 아닐 때, 빠진 내용을 위키 "
                                              "본문에서 찾을 낱말 2~4개")
+
+
+# ---- 요청마다 좁힌 스키마 -------------------------------------------------------
+#
+# 고를 수 있는 값(목차의 번호·범위, 보여 준 자료의 번호)을 스키마의 `enum` 에 싣는다. Ollama 는 JSON
+# 스키마를 문법으로 바꿔 토큰 샘플링 자체를 막으므로(`format`, llama.cpp GBNF) 작은 모델도 그 밖의
+# 값을 낼 수 없다. 2026-12-12 qwen3.5:4b 진단에서 고르기의 wikiId 에 "user_pages/9.md"·"},{"가,
+# 출처에 "[5]"가 나왔다 — 형식은 맞고 값이 틀린 것이었다.
+#
+# **제약은 스키마에만 싣고 검증하지 않는다** (`json_schema_extra`). 문법을 강제하지 않는 런타임
+# (Anthropic 도구 호출)이 목록 밖의 값을 내도 응답 파싱이 깨지지 않게 — 그 값은 지금처럼 코드가
+# 목차·장부와 대조해 거른다. 클래스 이름은 그대로 둔다(도구 호출 이름이 클래스 이름이다).
+
+def _one_of(values) -> dict:
+    return {"enum": sorted(set(values))}
+
+
+def plan_schema(index_ids: dict[str, set[str]]) -> type[AnswerPlan]:
+    """이 요청의 목차로 좁힌 `AnswerPlan`. 목차가 비면 기본 스키마다."""
+    ids = set().union(*index_ids.values()) if index_ids else set()
+    if not ids:
+        return AnswerPlan
+    pick = create_model(
+        "PagePick", __base__=PagePick,
+        scopeKey=(str, Field(description=SCOPE_KEY_RULE, json_schema_extra=_one_of(index_ids))),
+        wikiId=(str, Field(description=INDEX_LINK_RULE, json_schema_extra=_one_of(ids))))
+    return create_model(
+        "AnswerPlan", __base__=AnswerPlan, __doc__=AnswerPlan.__doc__,
+        pages=(list[pick], Field(default_factory=list,
+                                 json_schema_extra={"maxItems": MAX_PICKED_PAGES},
+                                 description=f"답이 있을 위키 페이지. 최대 {MAX_PICKED_PAGES}개")))
+
+
+def draft_schema(materials: list[Material]) -> type[AnswerDraft]:
+    """보여 준 자료의 번호로 좁힌 `AnswerDraft`."""
+    fields = {}
+    for name, kind in (("usedWikiIds", "wiki"), ("usedScheduleIds", "schedule")):
+        ids = {m.id for m in materials if m.kind == kind}
+        items = {"type": "string", **_one_of(ids)} if ids else {"type": "string"}
+        # 보여 준 것이 없으면 빈 목록만 낼 수 있다.
+        extra = {"items": items} if ids else {"items": items, "maxItems": 0}
+        fields[name] = (list[str], Field(default_factory=list, json_schema_extra=extra))
+    return create_model("AnswerDraft", __base__=AnswerDraft, __doc__=AnswerDraft.__doc__, **fields)
 
 
 PLAN_GUIDE = f"""너는 사내 위키·일정 안내 챗봇의 첫 단계다. 질문에 답하려면 무엇을 열어 봐야 하는지만

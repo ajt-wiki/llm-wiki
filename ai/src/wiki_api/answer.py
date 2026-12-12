@@ -133,7 +133,8 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
             client, ledger,
             plan_system=plan_system(history, indexes, today=today),
             answer_system=answer_system(history, today=today),
-            index_ids=index_wiki_ids(indexes), material_budget=material_budget_chars)
+            index_ids=index_wiki_ids(indexes), material_budget=material_budget_chars,
+            today=today)
         try:
             state = await asyncio.wait_for(
                 graph.ainvoke({"question": payload.question},

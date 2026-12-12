@@ -10,9 +10,13 @@ import httpx
 from agent_runtime.transient import is_transient_model_error
 from wiki_api.answer import trim_history
 from wiki_api.answer_guide import (
+    AnswerDraft,
+    AnswerPlan,
     Material,
     answer_system,
+    draft_schema,
     materials_message,
+    plan_schema,
     plan_system,
 )
 from wiki_api.answer_tools import (
@@ -252,3 +256,49 @@ def test_a_page_with_no_matching_section_is_dropped_but_schedules_stay():
 def test_no_budget_means_untouched():
     pages = [Material("wiki", "1", "휴가 제도", LEAVE)]
     assert focus_materials(pages, "반차", budget_chars=0) == pages
+
+
+# ---- 요청마다 좁힌 스키마 (2026-12-12, 작은 모델용) ------------------------------
+
+def _defs(schema):
+    return schema.model_json_schema()["$defs"]
+
+
+def test_plan_schema_offers_only_the_index_ids_and_scopes():
+    schema = plan_schema(index_wiki_ids(INDEXES))
+    pick = _defs(schema)["PagePick"]["properties"]
+    assert pick["wikiId"]["enum"] == ["101", "207", "208"]
+    assert pick["scopeKey"]["enum"] == ["ALL", "D1"]
+    assert schema.model_json_schema()["properties"]["pages"]["maxItems"] == 4
+    assert "pattern" in _defs(schema)["ScheduleRange"]["properties"]["start"]
+    # 도구 호출 이름이 클래스 이름이라 이름이 그대로여야 한다.
+    assert schema.__name__ == "AnswerPlan" and issubclass(schema, AnswerPlan)
+
+
+def test_the_narrowed_schema_still_parses_values_outside_it():
+    """문법을 강제하지 않는 런타임이 목록 밖 값을 내도 파싱은 된다 — 거르는 일은 코드가 한다."""
+    schema = plan_schema(index_wiki_ids(INDEXES))
+    plan = schema.model_validate({"questionType": "wiki",
+                                  "pages": [{"scopeKey": "", "wikiId": "pages/9.md"}] * 6,
+                                  "schedules": {"start": "2026-12-32", "end": "x"}})
+    assert len(plan.pages) == 6
+
+
+def test_without_an_index_the_plan_schema_is_the_default():
+    assert plan_schema({}) is AnswerPlan
+    assert plan_schema({"ALL": set()}) is AnswerPlan
+
+
+def test_draft_schema_offers_only_the_shown_ids():
+    shown = [Material("wiki", "101", "휴가", "..."), Material("wiki", "7", "출장", "..."),
+             Material("schedule", "31", "워크샵", "...")]
+    props = draft_schema(shown).model_json_schema()["properties"]
+    assert props["usedWikiIds"]["items"]["enum"] == ["101", "7"]
+    assert props["usedScheduleIds"]["items"]["enum"] == ["31"]
+    assert draft_schema(shown).__name__ == "AnswerDraft"
+
+
+def test_draft_schema_without_schedules_allows_only_an_empty_list():
+    props = draft_schema([Material("wiki", "101", "휴가", "...")]).model_json_schema()["properties"]
+    assert props["usedScheduleIds"]["maxItems"] == 0
+    assert issubclass(draft_schema([]), AnswerDraft)

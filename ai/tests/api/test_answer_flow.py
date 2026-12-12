@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import anthropic
 import httpx
 from fastapi.testclient import TestClient
@@ -276,6 +279,66 @@ def test_일정_기간을_고르면_목록과_내용을_읽고_시각은_KST_로
     shown = runtime.model.seen[1][1].content
     assert "2026-08-03 10:00 (KST)" in shown
     assert "본사" in shown and "개발부 휴가" in shown
+
+
+# ---- 작은 모델이 낸 값 (2026-12-12 qwen3.5:4b 진단) --------------------------
+
+def test_번호가_목차에_있는데_범위를_잘못_적으면_그_번호의_범위로_연다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("", "101"), ("D9", "102")]),
+                                     draft_call(wikis=["101"])])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    assert response.status_code == 200
+    assert _opened(seen) == ["101", "102"]
+    assert {params["scopeKey"] for p, params in seen if p.endswith("/content")} == {"ALL"}
+
+
+def test_날짜가_아닌_기간은_기본_기간으로_읽는다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(schedules={"start": "2026-12-32", "end": "After Dec 12", "keyword": ""},
+                  kind="schedule"),
+        draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    assert response.status_code == 200
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    listing = [params for p, params in seen if p.endswith("/schedules")][0]
+    assert (listing["from"], listing["to"]) == (str(today - timedelta(days=30)),
+                                                str(today + timedelta(days=90)))
+
+
+def test_거꾸로_적은_기간은_뒤집어_읽는다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(schedules={"start": "2026-08-31", "end": "2026-08-01", "keyword": ""},
+                  kind="schedule"),
+        draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
+    ])
+    _post(monkeypatch, runtime, transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    listing = [params for p, params in seen if p.endswith("/schedules")][0]
+    assert (listing["from"], listing["to"]) == ("2026-08-01", "2026-08-31")
+
+
+def test_한글이_없는_검색어는_질문으로_찾는다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(search="annual leave days"),
+                                     draft_call("연차는 15일", wikis=["101"])])
+    _post(monkeypatch, runtime,
+          transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen, search_hits=["101"]))
+    assert [params["query"] for p, params in seen if p.endswith("/wiki-search")] \
+        == [REQUEST["question"]]
+
+
+def test_한글이_섞인_검색어는_그대로_쓴다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(search="VPN 접속"),
+                                     draft_call("VPN 은 이렇게", wikis=["101"])])
+    _post(monkeypatch, runtime,
+          transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen, search_hits=["101"]))
+    assert [params["query"] for p, params in seen if p.endswith("/wiki-search")] == ["VPN 접속"]
 
 
 # ---- 출처 ------------------------------------------------------------------
