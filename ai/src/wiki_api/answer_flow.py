@@ -101,16 +101,45 @@ def _picked_pages(plan: AnswerPlan, index_ids: dict[str, set[str]]) -> list[tupl
     return picked[:MAX_PICKED_PAGES]
 
 
-def _schedule_range(chosen: ScheduleRange, today: date) -> tuple[str, str]:
-    """조회 기간. 날짜가 아니면(「2026-12-32」, 「After Dec 12」) 기본 기간으로 — Spring 이 400 을
-    내고 일정을 하나도 못 읽는 것보다 넓게 읽는 편이 낫다. 거꾸로 적었으면 뒤집는다."""
-    try:
-        start, end = date.fromisoformat(chosen.start), date.fromisoformat(chosen.end)
-    except ValueError:
-        logger.info("날짜가 아닌 기간 — start=%r end=%r, 기본 기간으로 읽는다",
-                    chosen.start, chosen.end)
-        start = today - timedelta(days=DEFAULT_SCHEDULE_DAYS_BEFORE)
-        end = today + timedelta(days=DEFAULT_SCHEDULE_DAYS_AFTER)
+def _month_start(day: date, shift: int) -> date:
+    index = day.year * 12 + day.month - 1 + shift
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def period_range(period: str, today: date) -> tuple[date, date]:
+    """기간 종류 → 날짜. 주는 월요일부터 일요일까지다."""
+    monday = today - timedelta(days=today.weekday())
+    if period == "today":
+        return today, today
+    if period == "tomorrow":
+        return today + timedelta(days=1), today + timedelta(days=1)
+    if period in ("this_week", "next_week", "last_week"):
+        weeks = {"this_week": 0, "next_week": 1, "last_week": -1}[period]
+        first = monday + timedelta(weeks=weeks)
+        return first, first + timedelta(days=6)
+    if period in ("this_month", "next_month", "last_month"):
+        months = {"this_month": 0, "next_month": 1, "last_month": -1}[period]
+        first = _month_start(today, months)
+        return first, _month_start(today, months + 1) - timedelta(days=1)
+    if period == "upcoming":
+        return today, today + timedelta(days=DEFAULT_SCHEDULE_DAYS_AFTER)
+    return (today - timedelta(days=DEFAULT_SCHEDULE_DAYS_BEFORE),
+            today + timedelta(days=DEFAULT_SCHEDULE_DAYS_AFTER))
+
+
+def schedule_range(chosen: ScheduleRange, today: date) -> tuple[str, str]:
+    """조회 기간. `custom` 이 아니면 코드가 계산한다. `custom` 인데 날짜가 아니면(「2026-12-32」,
+    빈칸) 기본 기간(`around`)으로 — Spring 이 400 을 내고 일정을 하나도 못 읽는 것보다 넓게 읽는 편이
+    낫다. 거꾸로 적었으면 뒤집는다."""
+    if chosen.period != "custom":
+        start, end = period_range(chosen.period, today)
+    else:
+        try:
+            start, end = date.fromisoformat(chosen.start), date.fromisoformat(chosen.end)
+        except ValueError:
+            logger.info("날짜가 아닌 기간 — start=%r end=%r, 기본 기간으로 읽는다",
+                        chosen.start, chosen.end)
+            start, end = period_range("around", today)
     if end < start:
         start, end = end, start
     return start.isoformat(), end.isoformat()
@@ -157,7 +186,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         materials = [m for m in in_parallel(lambda pick: read_wiki(client, ledger, *pick), picked)
                      if m]
         if chosen.schedules:
-            start, end = _schedule_range(chosen.schedules, today)
+            start, end = schedule_range(chosen.schedules, today)
             materials += read_schedules(client, ledger, start=start, end=end,
                                         keyword=chosen.schedules.keyword,
                                         max_details=MAX_SCHEDULE_DETAILS)

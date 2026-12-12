@@ -310,6 +310,20 @@ def test_날짜가_아닌_기간은_기본_기간으로_읽는다(monkeypatch):
                                                 str(today + timedelta(days=90)))
 
 
+def test_기간_종류를_고르면_날짜는_코드가_계산한다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(schedules={"period": "next_week", "start": "", "end": "", "keyword": ""},
+                  kind="schedule"),
+        draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
+    ])
+    _post(monkeypatch, runtime, transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    monday = today - timedelta(days=today.weekday()) + timedelta(weeks=1)
+    listing = [params for p, params in seen if p.endswith("/schedules")][0]
+    assert (listing["from"], listing["to"]) == (str(monday), str(monday + timedelta(days=6)))
+
+
 def test_거꾸로_적은_기간은_뒤집어_읽는다(monkeypatch):
     seen = []
     runtime = ScriptedAnswerRuntime([

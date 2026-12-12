@@ -302,3 +302,34 @@ def test_draft_schema_without_schedules_allows_only_an_empty_list():
     props = draft_schema([Material("wiki", "101", "휴가", "...")]).model_json_schema()["properties"]
     assert props["usedScheduleIds"]["maxItems"] == 0
     assert issubclass(draft_schema([]), AnswerDraft)
+
+
+# ---- 기간 종류 → 날짜 (2026-12-12, 날짜 계산은 코드가 한다) ----------------------
+
+def test_period_ranges_from_a_saturday():
+    from wiki_api.answer_flow import period_range
+    saturday = date(2026, 12, 12)
+    expected = {
+        "today": ("2026-12-12", "2026-12-12"),
+        "tomorrow": ("2026-12-13", "2026-12-13"),
+        "this_week": ("2026-12-07", "2026-12-13"),
+        "next_week": ("2026-12-14", "2026-12-20"),
+        "last_week": ("2026-11-30", "2026-12-06"),
+        "this_month": ("2026-12-01", "2026-12-31"),
+        "next_month": ("2027-01-01", "2027-01-31"),
+        "last_month": ("2026-11-01", "2026-11-30"),
+        "upcoming": ("2026-12-12", "2027-03-12"),
+        "around": ("2026-11-12", "2027-03-12"),
+    }
+    for period, (start, end) in expected.items():
+        got = period_range(period, saturday)
+        assert (got[0].isoformat(), got[1].isoformat()) == (start, end), period
+
+
+def test_the_plan_schema_offers_periods_and_allows_blank_dates():
+    import re
+    props = _defs(plan_schema(index_wiki_ids(INDEXES)))["ScheduleRange"]["properties"]
+    assert "next_week" in props["period"]["enum"] and "custom" in props["period"]["enum"]
+    pattern = re.compile(props["start"]["pattern"])
+    assert pattern.match("") and pattern.match("2026-12-18")
+    assert not pattern.match("3006-12-12") and not pattern.match("-30d")

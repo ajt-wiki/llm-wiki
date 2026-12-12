@@ -48,10 +48,19 @@ class Material:
 
 SCOPE_KEY_RULE = "그 페이지가 실린 목차의 범위 (`### 범위` 머리줄)"
 
-# 날짜 형식. 스키마에만 싣고 검증하지 않는다 — 형식이 맞아도 2월 30일 같은 날은 코드가 거른다
-# (`answer_flow._schedule_range`). `\d` 를 쓰지 않는다: llama.cpp 의 문법 변환이 `\d` 를 이해하지
-# 못해 제약 없이 통과시켰다(2026-12-12, 「-30d」·「2026-11-12T00:00:00Z」가 나왔다). `[0-9]` 는 걸린다.
-DATE_PATTERN = r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+# 날짜 형식(빈칸 허용 — 기간 종류를 고르면 날짜는 쓰지 않는다). 스키마에만 싣고 검증하지 않는다 — 형식이
+# 맞아도 2월 30일 같은 날은 코드가 거른다(`answer_flow.schedule_range`). `\d` 를 쓰지 않는다: llama.cpp 의
+# 문법 변환이 `\d` 를 이해하지 못해 제약 없이 통과시켰다(2026-12-12, 「-30d」가 나왔다). `[0-9]` 는 걸린다.
+# 연도는 20xx — 형식만 막았을 때 4B 가 「3006-12-12」를 냈다.
+DATE_PATTERN = r"^(20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))?$"
+
+# 조회 기간의 종류. **날짜 계산은 코드가 한다**(`answer_flow.schedule_range`) — 2026-12-12 qwen3.5:4b 가
+# 토요일에 「다음 주」를 12-19 부터로 잡아 12-18 일정을 놓쳤고, 「이번 달」을 3006년으로 잡았다.
+SchedulePeriod = Literal["today", "tomorrow", "this_week", "next_week", "last_week",
+                         "this_month", "next_month", "last_month", "upcoming", "around", "custom"]
+PERIOD_RULE = ("오늘 today, 내일 tomorrow, 이번 주 this_week, 다음 주 next_week, 지난주 last_week, "
+               "이번 달 this_month, 다음 달 next_month, 지난달 last_month, 앞으로·예정 upcoming, "
+               "기간이 드러나지 않음(「언제야?」) around, 그 밖의 특정 날짜·달 custom")
 
 
 class PagePick(BaseModel):
@@ -60,8 +69,12 @@ class PagePick(BaseModel):
 
 
 class ScheduleRange(BaseModel):
-    start: str = Field(description="조회 시작일 YYYY-MM-DD", json_schema_extra={"pattern": DATE_PATTERN})
-    end: str = Field(description="조회 종료일 YYYY-MM-DD", json_schema_extra={"pattern": DATE_PATTERN})
+    # 기본값 custom: 기간 종류 없이 날짜만 온 응답(이전 형식)도 그대로 읽는다.
+    period: SchedulePeriod = Field("custom", description=PERIOD_RULE)
+    start: str = Field("", description="custom 일 때만 조회 시작일 YYYY-MM-DD. 아니면 빈칸",
+                       json_schema_extra={"pattern": DATE_PATTERN})
+    end: str = Field("", description="custom 일 때만 조회 종료일 YYYY-MM-DD. 아니면 빈칸",
+                     json_schema_extra={"pattern": DATE_PATTERN})
     keyword: str = Field("", description="일정 제목에 반드시 들어갈 말. 확실할 때만, 기본은 빈칸")
 
 
@@ -144,9 +157,10 @@ PLAN_GUIDE = f"""너는 사내 위키·일정 안내 챗봇의 첫 단계다. �
 - 목차는 요약이라 본문의 세부 내용이 안 보일 수 있다. 제목·요약으로 가장 가까운 페이지를 고른다.
 - **searchQuery 는 늘 채운다.** 고른 페이지에 답이 없을 때 위키 본문에서 찾을 낱말 2~4개를 공백으로
   띄어 쓴다 (예: "출장 숙박비 한도"). 문장이 아니라 본문에 나올 법한 낱말이다.
-- **일정**: 회의·교육·행사·점검처럼 날짜가 있는 일을 물으면 `schedules` 에 조회 기간을 정한다.
-  「다음·예정」은 오늘부터, 「지난」은 오늘 이전이다. 기간이 드러나지 않으면(「언제야?」) 이미 지난
-  일정일 수도 있으니 오늘 30일 전부터 90일 뒤까지로 잡는다. 일정은 다시 조회하지 않으므로 넉넉히 잡는다. `keyword` 는 비워 두는 것이 기본이다 — 제목을 확실히 알 때만 쓴다.
+- **일정**: 회의·교육·행사·점검처럼 날짜가 있는 일을 물으면 `schedules` 를 채운다. 날짜를 계산하지
+  말고 질문의 표현에 맞는 `period` 를 고른다 — 날짜는 시스템이 계산한다. 「3월 워크숍」처럼 특정
+  날짜·달을 말할 때만 `custom` 으로 start·end 를 쓴다. `keyword` 는 비워 두는 것이 기본이다 — 제목을
+  확실히 알 때만 쓴다.
 - 이전 대화가 있으면 「그거·거기」 같은 말을 이전 대화로 풀어서 고른다.
 - **questionType** 은 무엇을 읽을지가 아니라 **무엇을 물었는지**다.
 """
