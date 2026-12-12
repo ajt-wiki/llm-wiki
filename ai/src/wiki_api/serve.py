@@ -291,6 +291,10 @@ def main() -> None:
     import uvicorn
 
     args = build_parser().parse_args()
+    # 이 앱의 로거(`llmwiki.*`)에 처리기를 단다. 없으면 INFO 가 파이썬 기본 처리기(WARNING 이상)에 막혀
+    # 챗봇 기록(「챗봇 완료」·고른 페이지)이 하나도 나오지 않았다 — 편집기 경로만 `wiki_mcp.local_server`
+    # 임포트가 우연히 `basicConfig` 를 불러 보였다(2026-12-12 발견).
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = settings_from_args_or_die(args)
     if not settings.internal_api_key:
         print("경고: 내부 API 키가 없다 — 모든 요청이 401 이다 "

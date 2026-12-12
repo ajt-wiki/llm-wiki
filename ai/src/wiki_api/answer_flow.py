@@ -98,6 +98,9 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
     async def plan(state: FlowState) -> dict:
         chosen = await planner.ainvoke([SystemMessage(plan_system),
                                         HumanMessage(state["question"])])
+        logger.info("고르기 — 페이지=%s 일정=%s 검색어=%r",
+                    [f"{p.scopeKey}:{p.wikiId}" for p in chosen.pages],
+                    chosen.schedules.model_dump() if chosen.schedules else None, chosen.searchQuery)
         return {"plan": chosen}
 
     def after_plan(state: FlowState) -> str:
@@ -163,6 +166,9 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         draft = await answerer.ainvoke([
             SystemMessage(answer_system),
             HumanMessage(materials_message(shown, state["question"]))])
+        logger.info("답 — 보여 준 자료=%s 글자=%d coverage=%s 쓴 위키=%s",
+                    [f"{m.kind}:{m.id}" for m in shown], sum(len(m.body) for m in shown),
+                    draft.coverage, draft.usedWikiIds)
         return {"draft": draft}
 
     def after_answer(state: FlowState) -> str:
