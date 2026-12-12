@@ -127,11 +127,48 @@ def period_range(period: str, today: date) -> tuple[date, date]:
             today + timedelta(days=DEFAULT_SCHEDULE_DAYS_AFTER))
 
 
-def schedule_range(chosen: ScheduleRange, today: date) -> tuple[str, str]:
-    """조회 기간. `custom` 이 아니면 코드가 계산한다. `custom` 인데 날짜가 아니면(「2026-12-32」,
-    빈칸) 기본 기간(`around`)으로 — Spring 이 400 을 내고 일정을 하나도 못 읽는 것보다 넓게 읽는 편이
-    낫다. 거꾸로 적었으면 뒤집는다."""
-    if chosen.period != "custom":
+# 질문에 그대로 적힌 상대 기간. 모델보다 먼저 본다 — 2026-12-12 qwen3.5:4b 는 period 를 두고도
+# 「이번 주」를 custom 12-15~12-21 로, 「이번 달」을 custom 12-14~12-31 로 골랐다.
+_PERIOD_WORDS = [
+    (re.compile(r"오늘"), "today"),
+    (re.compile(r"내일"), "tomorrow"),
+    (re.compile(r"이번\s*주|금주"), "this_week"),
+    (re.compile(r"다음\s*주|담주|차주"), "next_week"),
+    (re.compile(r"지난\s*주|저번\s*주"), "last_week"),
+    (re.compile(r"이번\s*달|이달|금월"), "this_month"),
+    (re.compile(r"다음\s*달|내달"), "next_month"),
+    (re.compile(r"지난\s*달|저번\s*달"), "last_month"),
+]
+_DIGIT = re.compile(r"\d")
+
+
+def question_periods(question: str) -> list[str]:
+    """질문에 적힌 상대 기간들(「오늘」·「다음 주」·「이번 달」 …)."""
+    return [period for pattern, period in _PERIOD_WORDS if pattern.search(question)]
+
+
+def schedule_range(chosen: ScheduleRange, today: date, question: str = "") -> tuple[str, str]:
+    """조회 기간. 순서:
+
+    1. 질문에 상대 기간이 적혀 있으면 그것들을 모두 덮는 기간 — 모델의 선택보다 앞선다.
+    2. 모델이 기간 종류를 골랐으면 코드가 계산한다.
+    3. `custom` 인데 질문에 숫자가 없으면 모델이 지어낸 날짜다 → 기본 기간(`around`).
+       2026-12-12 4B 가 「보안 점검의 날은 어디서 해?」에 custom 12-12~12-18 을 골라 지난 일정을 놓쳤다.
+    4. `custom` 인데 날짜가 아니면(「2026-12-32」, 빈칸) 기본 기간 — Spring 이 400 을 내고 일정을
+       하나도 못 읽는 것보다 넓게 읽는 편이 낫다. 거꾸로 적었으면 뒤집는다."""
+    named = question_periods(question)
+    if named:
+        ranges = [period_range(period, today) for period in named]
+        start, end = min(r[0] for r in ranges), max(r[1] for r in ranges)
+        if chosen.period not in named:
+            logger.info("질문의 기간 %s 로 읽는다 (모델: %s %s~%s)", named, chosen.period,
+                        chosen.start, chosen.end)
+        return start.isoformat(), end.isoformat()
+    if chosen.period == "custom" and question and not _DIGIT.search(question):
+        logger.info("질문에 날짜가 없는데 custom %s~%s — 기본 기간으로 읽는다",
+                    chosen.start, chosen.end)
+        start, end = period_range("around", today)
+    elif chosen.period != "custom":
         start, end = period_range(chosen.period, today)
     else:
         try:
@@ -143,6 +180,13 @@ def schedule_range(chosen: ScheduleRange, today: date) -> tuple[str, str]:
     if end < start:
         start, end = end, start
     return start.isoformat(), end.isoformat()
+
+
+def _wants_schedules(chosen: AnswerPlan) -> bool:
+    """일정을 읽을지. 위키를 물었으면(`questionType=wiki`) 기간을 적었어도 읽지 않는다 — 2026-12-12
+    qwen3.5:4b 는 엄격한 스키마에서 거의 모든 위키 질문에 기간을 채웠고(「출근 시간이 몇 시야?」에
+    custom 12-12~12-12), 그 일정이 답 단계 자료에 섞였다."""
+    return chosen.schedules is not None and chosen.questionType != "wiki"
 
 
 def _search_words(candidate: str, question: str) -> str:
@@ -172,28 +216,28 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
     async def plan(state: FlowState) -> dict:
         chosen = await planner.ainvoke([SystemMessage(plan_system),
                                         HumanMessage(state["question"])])
-        logger.info("고르기 — 페이지=%s 일정=%s 검색어=%r",
+        logger.info("고르기 — 유형=%s 페이지=%s 일정=%s 검색어=%r", chosen.questionType,
                     [f"{p.scopeKey}:{p.wikiId}" for p in chosen.pages],
                     chosen.schedules.model_dump() if chosen.schedules else None, chosen.searchQuery)
         return {"plan": chosen}
 
     def after_plan(state: FlowState) -> str:
         chosen = state["plan"]
-        return "fetch" if (_picked_pages(chosen, index_ids) or chosen.schedules) else "search"
+        return "fetch" if (_picked_pages(chosen, index_ids) or _wants_schedules(chosen)) else "search"
 
-    def _fetch(chosen: AnswerPlan) -> list[Material]:
+    def _fetch(chosen: AnswerPlan, question: str) -> list[Material]:
         picked = _picked_pages(chosen, index_ids)
         materials = [m for m in in_parallel(lambda pick: read_wiki(client, ledger, *pick), picked)
                      if m]
-        if chosen.schedules:
-            start, end = schedule_range(chosen.schedules, today)
+        if _wants_schedules(chosen):
+            start, end = schedule_range(chosen.schedules, today, question)
             materials += read_schedules(client, ledger, start=start, end=end,
                                         keyword=chosen.schedules.keyword,
                                         max_details=MAX_SCHEDULE_DETAILS)
         return materials
 
     async def fetch(state: FlowState) -> dict:
-        return {"materials": await asyncio.to_thread(_fetch, state["plan"])}
+        return {"materials": await asyncio.to_thread(_fetch, state["plan"], state["question"])}
 
     def after_fetch(state: FlowState) -> str:
         return "answer" if state.get("materials") else "search"

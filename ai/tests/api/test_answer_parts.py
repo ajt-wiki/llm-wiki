@@ -333,3 +333,26 @@ def test_the_plan_schema_offers_periods_and_allows_blank_dates():
     pattern = re.compile(props["start"]["pattern"])
     assert pattern.match("") and pattern.match("2026-12-18")
     assert not pattern.match("3006-12-12") and not pattern.match("-30d")
+
+
+def test_periods_written_in_the_question_win_over_the_model():
+    from wiki_api.answer_flow import schedule_range
+    from wiki_api.answer_guide import ScheduleRange
+    saturday = date(2026, 12, 12)
+    model = ScheduleRange(period="custom", start="2026-12-15", end="2026-12-21")
+    assert schedule_range(model, saturday, "이번 주 우리 팀 일정 알려줘") == ("2026-12-07", "2026-12-13")
+    assert schedule_range(model, saturday, "이번달 전사 일정") == ("2026-12-01", "2026-12-31")
+    # 둘 다 적혀 있으면 둘 다 덮는다.
+    assert schedule_range(model, saturday, "오늘이랑 다음 주 일정") == ("2026-12-12", "2026-12-20")
+
+
+def test_custom_dates_without_any_date_in_the_question_are_ignored():
+    from wiki_api.answer_flow import schedule_range
+    from wiki_api.answer_guide import ScheduleRange
+    saturday = date(2026, 12, 12)
+    invented = ScheduleRange(period="custom", start="2026-12-12", end="2026-12-18")
+    assert schedule_range(invented, saturday, "전사 보안 점검의 날 행사는 어디서 해?") \
+        == ("2026-11-12", "2027-03-12")
+    # 질문에 날짜가 있으면 모델의 날짜를 쓴다.
+    march = ScheduleRange(period="custom", start="2027-03-01", end="2027-03-31")
+    assert schedule_range(march, saturday, "3월 워크숍 언제야?") == ("2027-03-01", "2027-03-31")

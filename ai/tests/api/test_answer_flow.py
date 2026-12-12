@@ -44,6 +44,8 @@ REQUEST = {
 }
 
 WIKIS = {"101": "휴가 규정", "102": "출장", "103": "복리후생"}
+# 모델이 날짜를 직접 적는(custom) 길은 질문에 날짜가 있을 때만 그 날짜를 쓴다.
+AUGUST = {**REQUEST, "question": "8월 휴가 일정 알려줘"}
 
 
 def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=None,
@@ -269,7 +271,8 @@ def test_일정_기간을_고르면_목록과_내용을_읽고_시각은_KST_로
         draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
     ])
     response = _post(monkeypatch, runtime,
-                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen),
+          body=AUGUST)
     body = response.json()
     assert body["sources"] == [{"type": "schedule", "scheduleId": "31", "title": "8월 휴가 일정"}]
     assert body["questionType"] == "schedule"
@@ -324,6 +327,19 @@ def test_기간_종류를_고르면_날짜는_코드가_계산한다(monkeypatch
     assert (listing["from"], listing["to"]) == (str(monday), str(monday + timedelta(days=6)))
 
 
+def test_위키를_물었으면_기간을_적었어도_일정을_읽지_않는다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([
+        plan_call(pages=[("ALL", "101")], kind="wiki",
+                  schedules={"period": "today", "start": "", "end": "", "keyword": ""}),
+        draft_call(wikis=["101"]),
+    ])
+    response = _post(monkeypatch, runtime,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    assert response.status_code == 200
+    assert not [p for p, _ in seen if p.endswith("/schedules")]
+
+
 def test_거꾸로_적은_기간은_뒤집어_읽는다(monkeypatch):
     seen = []
     runtime = ScriptedAnswerRuntime([
@@ -331,7 +347,8 @@ def test_거꾸로_적은_기간은_뒤집어_읽는다(monkeypatch):
                   kind="schedule"),
         draft_call("8월 3일 10시예요", schedules=["31"], kind="schedule"),
     ])
-    _post(monkeypatch, runtime, transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen))
+    _post(monkeypatch, runtime, transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen),
+          body=AUGUST)
     listing = [params for p, params in seen if p.endswith("/schedules")][0]
     assert (listing["from"], listing["to"]) == ("2026-08-01", "2026-08-31")
 
