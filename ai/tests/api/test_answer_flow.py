@@ -43,12 +43,15 @@ REQUEST = {
 WIKIS = {"101": "휴가 규정", "102": "출장", "103": "복리후생"}
 
 
-def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=None):
+def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=None,
+          material_budget=None):
     use_fake_backend(monkeypatch, transport or wiki_and_schedule_backend(wikis=WIKIS))
     app = create_app(api_key=API_KEY, backend_base_url="http://backend")
     app.state.runtime = runtime
     if answer_timeout is not None:
         app.state.answer_timeout_seconds = answer_timeout
+    if material_budget is not None:
+        app.state.chat_material_budget_chars = material_budget
     client = TestClient(app, raise_server_exceptions=False)
     return client.post(PATH, json=body or REQUEST, headers={"X-Internal-API-Key": API_KEY})
 
@@ -104,6 +107,24 @@ def test_고른_페이지는_동시에_읽고_순서는_고른_순서다(monkeyp
     assert peak[0] == 2
     shown = runtime.model.seen[1][-1].content
     assert shown.index("위키 번호 101") < shown.index("위키 번호 102")
+
+
+def test_자료_상한을_주면_답_단계에는_질문과_겹치는_절만_간다(monkeypatch):
+    body = "## 연차\n\n연차는 15일이다.\n\n## 출장 숙박\n\n광역시 1박 10만 원.\n\n[^1]: a.md — \"x\""
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")], search="연차 일수"),
+                                     draft_call(wikis=["101"])])
+    transport = wiki_and_schedule_backend(wikis=WIKIS, bodies={"101": body})
+    assert _post(monkeypatch, runtime, transport=transport, material_budget=500).status_code == 200
+    shown = runtime.model.seen[1][-1].content
+    assert "연차는 15일이다" in shown and "광역시 1박" not in shown and "[^1]:" not in shown
+
+
+def test_자료_상한이_없으면_페이지를_통째로_넣는다(monkeypatch):
+    body = "## 연차\n\n연차는 15일이다.\n\n## 출장 숙박\n\n광역시 1박 10만 원."
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]), draft_call(wikis=["101"])])
+    transport = wiki_and_schedule_backend(wikis=WIKIS, bodies={"101": body})
+    assert _post(monkeypatch, runtime, transport=transport).status_code == 200
+    assert "광역시 1박" in runtime.model.seen[1][-1].content
 
 
 # ---- 기본 길: 고르고 → 읽고 → 답한다 ---------------------------------------

@@ -28,6 +28,8 @@ def build_router(app: FastAPI) -> APIRouter:
                                      backend_base_url=app.state.backend_base_url,
                                      api_key=app.state.api_key, request_id=rid,
                                      timeout_seconds=getattr(app.state, "answer_timeout_seconds",
-                                                             TIMEOUT_SECONDS))
+                                                             TIMEOUT_SECONDS),
+                                     material_budget_chars=getattr(
+                                         app.state, "chat_material_budget_chars", 0))
 
     return router

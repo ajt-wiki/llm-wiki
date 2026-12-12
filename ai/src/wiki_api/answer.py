@@ -109,7 +109,8 @@ def _model_of(runtime, tier: str, timeout: float = TIMEOUT_SECONDS):
 async def generate_answer(runtime, payload: AnswerRequest, *,
                           backend_base_url: str, api_key: str,
                           request_id: str = "",
-                          timeout_seconds: float = TIMEOUT_SECONDS) -> AnswerResponse:
+                          timeout_seconds: float = TIMEOUT_SECONDS,
+                          material_budget_chars: int = 0) -> AnswerResponse:
     """워크플로를 한 번 돌리고 응답을 조립한다. `timeout_seconds` 는 계약의 25초가 기본이다."""
     if not backend_base_url:
         raise InternalError(
@@ -132,7 +133,7 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
             client, ledger,
             plan_system=plan_system(history, indexes, today=today),
             answer_system=answer_system(history, today=today),
-            index_ids=index_wiki_ids(indexes))
+            index_ids=index_wiki_ids(indexes), material_budget=material_budget_chars)
         try:
             state = await asyncio.wait_for(
                 graph.ainvoke({"question": payload.question},

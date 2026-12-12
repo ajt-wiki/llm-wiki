@@ -65,6 +65,9 @@ class ServerSettings(BaseSettings):
     # 챗봇 모델의 `reasoning_effort`(OpenAI 호환). Qwen3.5 를 Ollama 로 띄우면 기본이 생각 모드라
     # 짧은 답에도 생각 토큰을 수천 개 낸다 — `none` 으로 끈다. 비우면 넘기지 않는다.
     chat_reasoning_effort: str = Field("", validation_alias="AI_CHAT_REASONING_EFFORT")
+    # 챗봇 답 단계에 넣을 위키 자료 글자 상한. 0 이면 페이지를 통째로 넣는다(기본). 작은 로컬 모델은 긴 입력 속
+    # 문장을 놓치므로 질문과 겹치는 절만 넣는다(`answer_tools.focus_materials`).
+    chat_material_budget_chars: int = Field(0, validation_alias="AI_CHAT_MATERIAL_BUDGET_CHARS")
 
     anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
     anthropic_base_url: str = Field("", validation_alias="ANTHROPIC_BASE_URL")

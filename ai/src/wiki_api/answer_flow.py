@@ -41,6 +41,7 @@ from .answer_guide import (
 from .answer_tools import (
     ChatQueryClient,
     ReadLedger,
+    focus_materials,
     in_parallel,
     read_schedules,
     read_wiki,
@@ -85,11 +86,12 @@ def _picked_pages(plan: AnswerPlan, index_ids: dict[str, set[str]]) -> list[tupl
 
 def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger: ReadLedger, *,
                        plan_system: str, answer_system: str,
-                       index_ids: dict[str, set[str]]):
+                       index_ids: dict[str, set[str]], material_budget: int = 0):
     """요청 하나의 그래프. 조회 클라이언트·장부·지침을 노드에 묶어 컴파일한다.
 
     고르기(`plan`)와 답(`answer`)은 다른 모델일 수 있다 — 고르기는 빠른 모델로 충분하다.
-    조회는 동시에 한다(`in_parallel`) — 차례로 읽으면 페이지 4장·일정 10건이 25초 예산을 잡아먹는다."""
+    조회는 동시에 한다(`in_parallel`) — 차례로 읽으면 페이지 4장·일정 10건이 25초 예산을 잡아먹는다.
+    `material_budget` 이 0 보다 크면 답 단계에 질문과 겹치는 절만 그만큼 넣는다(`focus_materials`, 작은 모델용)."""
     planner = plan_model.with_structured_output(AnswerPlan)
     answerer = answer_model.with_structured_output(AnswerDraft)
 
@@ -154,9 +156,13 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         return END if draft and draft.coverage == "partial" else "abstain"
 
     async def answer(state: FlowState) -> dict:
+        draft = state.get("draft")
+        focus = " ".join([state["question"], state["plan"].searchQuery if state.get("plan") else "",
+                          draft.searchQuery if draft else ""])
+        shown = focus_materials(state.get("materials") or [], focus, budget_chars=material_budget)
         draft = await answerer.ainvoke([
             SystemMessage(answer_system),
-            HumanMessage(materials_message(state.get("materials") or [], state["question"]))])
+            HumanMessage(materials_message(shown, state["question"]))])
         return {"draft": draft}
 
     def after_answer(state: FlowState) -> str:

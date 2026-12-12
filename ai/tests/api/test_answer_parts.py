@@ -195,3 +195,60 @@ def test_transient_error_is_found_in_the_cause_chain():
             raise RuntimeError("wrapped") from inner
     except RuntimeError as outer:
         assert is_transient_model_error(outer)
+
+
+# ---- 관련 절만 넣기 (작은 모델용, 2026-12-12) ------------------------------------
+#
+# 로컬 Qwen3.5 4B·9B 실패의 대부분이 「정답 페이지를 읽고도 틀림」이었다(25·15건). 답 단계에 페이지를 통째로
+# 넣으면 작은 모델이 긴 입력 속 문장을 놓친다 — 질문과 겹치는 절만 넣는다.
+
+from wiki_api.answer_tools import focus_materials  # noqa: E402
+
+LEAVE = """휴가 제도 전반을 안내한다.
+
+## 연차유급휴가
+
+연간 20일의 연차를 부여한다.[^1]
+
+## 반차
+
+### 신청
+
+반차는 사용일 전날까지 팀장 승인을 받는다.[^2]
+
+## 경조사 휴가
+
+본인 결혼 5일.[^3]
+
+[^1]: 03.md, 1조 — "연간 20일"
+[^2]: 01.md, 2조 — "전날까지"
+[^3]: 01.md, 3조 — "결혼 5일"
+"""
+
+
+def test_only_sections_that_share_words_with_the_question_are_kept():
+    kept = focus_materials([Material("wiki", "1", "휴가 제도", LEAVE)], "반차는 언제까지 신청해?",
+                           budget_chars=200)
+    body = kept[0].body
+    assert "전날까지 팀장 승인" in body and "## 반차" in body
+    assert "결혼 5일" not in body
+    assert "[^2]:" not in body          # 각주 정의 줄은 본문을 되풀이할 뿐이다
+
+
+def test_the_budget_spans_all_pages_and_page_order_is_kept():
+    pages = [Material("wiki", "1", "휴가 제도", LEAVE),
+             Material("wiki", "2", "출장", "## 숙박비\n\n광역시 1박 10만 원.\n\n## 반차 출장\n\n반차 사용 시 출장비 없음.")]
+    kept = focus_materials(pages, "반차", budget_chars=150)
+    assert [m.id for m in kept] == ["1", "2"]
+    assert sum(len(m.body) for m in kept) <= 150 + 80 * len(kept)
+
+
+def test_a_page_with_no_matching_section_is_dropped_but_schedules_stay():
+    pages = [Material("wiki", "1", "휴가 제도", LEAVE), Material("schedule", "9", "워크샵", "시작: 12-20")]
+    kept = focus_materials(pages, "출장 숙박비 한도", budget_chars=500)
+    assert [m.id for m in kept] == ["9"]
+
+
+def test_no_budget_means_untouched():
+    pages = [Material("wiki", "1", "휴가 제도", LEAVE)]
+    assert focus_materials(pages, "반차", budget_chars=0) == pages

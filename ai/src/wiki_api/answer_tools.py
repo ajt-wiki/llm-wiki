@@ -140,6 +140,74 @@ def read_wiki(client: ChatQueryClient, ledger: ReadLedger, scope_key: str,
                     body=str(body.get("contentMarkdown") or ""))
 
 
+_SECTION_HEADING_RE = re.compile(r"^(#{2,6})\s")
+_FOOTNOTE_DEF_LINE_RE = re.compile(r"^\s*\[\^[^\]]+\]:")
+
+
+def _bigrams(text: str) -> set[str]:
+    """공백·문장부호를 뺀 2글자 조각. 한국어는 조사가 붙어 낱말로 맞대기 어렵다 — 백엔드 검색(pg_bigm)과
+    같은 2글자 단위로 본다."""
+    flat = re.sub(r"[\W_]+", "", text.lower())
+    return {flat[i:i + 2] for i in range(len(flat) - 1)}
+
+
+def _sections(body: str) -> list[str]:
+    """`##` 이하 제목으로 나눈 절. 하위 절에는 상위 제목 줄을 앞에 붙인다(읽는 사람에게 하위 절은 상위
+    제목의 일부다). 각주 정의 줄은 원문 인용을 되풀이할 뿐이라 뺀다."""
+    lines = [line for line in body.splitlines() if not _FOOTNOTE_DEF_LINE_RE.match(line)]
+    sections: list[list[str]] = [[]]
+    stack: list[tuple[int, str]] = []
+    for line in lines:
+        heading = _SECTION_HEADING_RE.match(line)
+        if heading:
+            level = len(heading.group(1))
+            stack = [(lvl, text) for lvl, text in stack if lvl < level]
+            sections.append([text for _, text in stack] + [line])
+            stack.append((level, line))
+        else:
+            sections[-1].append(line)
+    return [text for text in ("\n".join(lines).strip() for lines in sections) if text]
+
+
+def focus_materials(materials: list[Material], query: str, *,
+                    budget_chars: int) -> list[Material]:
+    """위키 자료에서 `query` 와 2글자 조각이 겹치는 절만, 전체 `budget_chars` 안에서 남긴다.
+
+    로컬 Qwen3.5 4B·9B 의 실패 대부분이 「정답 페이지를 읽고도 틀림」이었다(2026-12-12, 25·15건) — 페이지를
+    통째로 최대 7장 넣으면 작은 모델이 긴 입력 속 문장을 놓친다. 업계 RAG 의 기본형(문서가 아니라 관련 조각)을
+    따른다. 겹침이 많은 절부터 고르고, 고른 절은 페이지 안의 원래 순서로 되돌린다. 고른 절이 없는 위키 자료는
+    빠지고, 일정은 짧아서 그대로 둔다. `budget_chars` 가 0 이면 손대지 않는다(Sonnet 기본 경로).
+    """
+    wanted = _bigrams(query)
+    if budget_chars <= 0 or not wanted:
+        return materials
+    candidates = []
+    for page, material in enumerate(materials):
+        if material.kind != "wiki":
+            continue
+        for position, section in enumerate(_sections(material.body)):
+            score = len(wanted & _bigrams(section))
+            if score:
+                candidates.append((-score, page, position, section))
+    chosen: dict[int, list[tuple[int, str]]] = {}
+    used = 0
+    for _, page, position, section in sorted(candidates):
+        if used >= budget_chars:
+            break
+        piece = section[:budget_chars - used]
+        chosen.setdefault(page, []).append((position, piece))
+        used += len(piece)
+    focused: list[Material] = []
+    for page, material in enumerate(materials):
+        if material.kind != "wiki":
+            focused.append(material)
+        elif page in chosen:
+            body = "\n\n".join(text for _, text in sorted(chosen[page]))
+            focused.append(Material(kind=material.kind, id=material.id, title=material.title,
+                                    body=body))
+    return focused
+
+
 PARALLEL_READS = 4
 
 
