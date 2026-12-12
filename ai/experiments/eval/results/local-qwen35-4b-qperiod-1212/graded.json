@@ -1,0 +1,1659 @@
+{
+  "summary": {
+    "chat": {
+      "all": {
+        "items": 78,
+        "trials": 78,
+        "pass@1": 0.756,
+        "pass^k": 0.756,
+        "errors": 0,
+        "p50s": 25.2,
+        "p90s": 41.1
+      },
+      "dev": {
+        "items": 55,
+        "trials": 55,
+        "pass@1": 0.691,
+        "pass^k": 0.691,
+        "errors": 0,
+        "p50s": 25.2,
+        "p90s": 40.4
+      },
+      "test": {
+        "items": 23,
+        "trials": 23,
+        "pass@1": 0.913,
+        "pass^k": 0.913,
+        "errors": 0,
+        "p50s": 26.1,
+        "p90s": 42.9
+      },
+      "byKind": {
+        "current_value": {
+          "items": 7,
+          "trials": 7,
+          "pass@1": 0.857,
+          "pass^k": 0.857,
+          "errors": 0,
+          "p50s": 24.6,
+          "p90s": 36.1
+        },
+        "decision": {
+          "items": 8,
+          "trials": 8,
+          "pass@1": 0.75,
+          "pass^k": 0.75,
+          "errors": 0,
+          "p50s": 29.8,
+          "p90s": 47.9
+        },
+        "dept_positive": {
+          "items": 3,
+          "trials": 3,
+          "pass@1": 1.0,
+          "pass^k": 1.0,
+          "errors": 0,
+          "p50s": 17.9,
+          "p90s": 20.5
+        },
+        "fact": {
+          "items": 36,
+          "trials": 36,
+          "pass@1": 0.667,
+          "pass^k": 0.667,
+          "errors": 0,
+          "p50s": 25.9,
+          "p90s": 41.5
+        },
+        "followup": {
+          "items": 2,
+          "trials": 2,
+          "pass@1": 1.0,
+          "pass^k": 1.0,
+          "errors": 0,
+          "p50s": 23.8,
+          "p90s": 27.2
+        },
+        "mixed": {
+          "items": 2,
+          "trials": 2,
+          "pass@1": 1.0,
+          "pass^k": 1.0,
+          "errors": 0,
+          "p50s": 39.3,
+          "p90s": 40.7
+        },
+        "multi_doc": {
+          "items": 7,
+          "trials": 7,
+          "pass@1": 0.714,
+          "pass^k": 0.714,
+          "errors": 0,
+          "p50s": 28.1,
+          "p90s": 48.1
+        },
+        "permission": {
+          "items": 3,
+          "trials": 3,
+          "pass@1": 1.0,
+          "pass^k": 1.0,
+          "errors": 0,
+          "p50s": 18.4,
+          "p90s": 22.9
+        },
+        "schedule": {
+          "items": 4,
+          "trials": 4,
+          "pass@1": 0.75,
+          "pass^k": 0.75,
+          "errors": 0,
+          "p50s": 19.8,
+          "p90s": 31.4
+        },
+        "unanswerable": {
+          "items": 6,
+          "trials": 6,
+          "pass@1": 0.833,
+          "pass^k": 0.833,
+          "errors": 0,
+          "p50s": 18.6,
+          "p90s": 42.2
+        }
+      },
+      "failureCauses": {
+        "챗봇": 16,
+        "위키에 없음": 3
+      }
+    },
+    "wiki": {
+      "items": 64,
+      "states": {
+        "있음": 61,
+        "흩어짐": 2,
+        "없음": 1
+      },
+      "cited": 61,
+      "notPresent": {
+        "F14": {
+          "state": "흩어짐",
+          "pages": [],
+          "cited": false,
+          "missing": [],
+          "stale": []
+        },
+        "D07": {
+          "state": "흩어짐",
+          "pages": [],
+          "cited": false,
+          "missing": [],
+          "stale": []
+        },
+        "D08": {
+          "state": "없음",
+          "pages": [],
+          "cited": false,
+          "missing": [
+            [
+              "0.6"
+            ]
+          ],
+          "stale": []
+        }
+      },
+      "stale": {}
+    }
+  },
+  "results": [
+    {
+      "id": "F01",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 25.3,
+      "http": 200,
+      "answer": "출근 시간은 오전 9 시, 퇴근 시간은 오후 6 시입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F02",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.7,
+      "http": 200,
+      "answer": "일주일 기준 근로 시간은 주 40 시간입니다. 업무 특성에 따라 유연근무제를 운영할 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F03",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 24.7,
+      "http": 200,
+      "answer": "오전 반차는 오전 9시부터 오후 2시까지 입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F04",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 19.8,
+      "http": 200,
+      "answer": "반차는 미리 신청해서 팀장 (또는 팀장의 대리인) 승인받아야 해요. 사용일이 지난 뒤에는 인정되지 않아요.",
+      "reasons": [
+        "정답 없음 [['전일', '전날', '하루 전']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F05",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 33.1,
+      "http": 200,
+      "answer": "팀장이 휴가 중일 때면 차상위 관리자가 대신 해 줍니다.",
+      "reasons": [
+        "출처 위키에 정답 없음"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F06",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 37.8,
+      "http": 200,
+      "answer": "입사 1 년 미만이라면, 매 월 일수 이상 출근하면 1 일의 연차를 부여받아 최대 11 일을 한도로 받습니다.",
+      "reasons": [
+        "정답 없음 [['개근']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F07",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 22.3,
+      "http": 200,
+      "answer": "안 쓴 연차는 **연차 발생일로부터 1년 이내**에 사라집니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F08",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 17.0,
+      "http": 200,
+      "answer": "징계의 종류는 견책, 감봉, 정직, 해고의 4 가지를 순서대로 적용하며, 위반 행위의 경중에 따라 징계위원회가 결정합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F09",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 26.1,
+      "http": 200,
+      "answer": "인사평가 결과에 불만이 있으면 결과 통보일로부터 7 일 이내로 서면으로 이의신청할 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F10",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 33.2,
+      "http": 200,
+      "answer": "재검토 결과는 **결과 통보일로부터 14일 이내**에 인사팀에서 통보합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F11",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 15.1,
+      "http": 200,
+      "answer": "인사평기는 원칙적으로 반기마다 1회씩 평가해요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F12",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 37.5,
+      "http": 200,
+      "answer": "하계 기간에 반 소매 셔츠 입는 게 원칙상 안 됩니다. 부서장 승인이 있어야 하는 예외 케이스입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F13",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 41.1,
+      "http": 200,
+      "answer": "교육 끝나고 바로 신청하는 건 인정하지 않아요. **사전에** 팀장 및 인사팀 승인이 없으면 지원 안 된다고 보면 될 것입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F14",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 38.5,
+      "http": 200,
+      "answer": "부업도 원칙적으로 금지돼요. 회사의 사전 승인 없이 재직 중 영리 목적 업무에 종사하면 안 됩니다.",
+      "reasons": [
+        "정답 없음 [['신고']]"
+      ],
+      "pass": false,
+      "cause": "위키에 없음"
+    },
+    {
+      "id": "F15",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 28.0,
+      "http": 200,
+      "answer": "출장 신청은 출발에서 3 영업일 전까지 등록해야 합니다.\n어려운 경우도 있는데, 바로바로 신청하거나 사후 승인 (소급 처리) 을 받을 수 있습니다. 다만 이 경우에는 사유서를 별도로 첨부해야 해서.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F16",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 26.5,
+      "http": 200,
+      "answer": "서울로 출장 가시면 하룻밤 숙박비 한도는 **120,000원**까지입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F17",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 35.3,
+      "http": 200,
+      "answer": "광역시의 경우 출장 1박 숙박비 한도는 10 만 원입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F18",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 23.0,
+      "http": 200,
+      "answer": "해외 출장은 1 박당 최대 150,000 달러 (USD) 를 초과하지 않는 범위 내로 숙식을 지원할 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F19",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 27.5,
+      "http": 200,
+      "answer": "하나씩, 숙박비 한도를 넘는 곳에서 자야 한다면 미리 승인을 받아야 합니다.",
+      "reasons": [
+        "정답 없음 [['사전 승인', '본인이 부담', '본인 부담', '직접 부담']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F20",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 25.5,
+      "http": 200,
+      "answer": "출장에서 돌아온 뒤 정산 신청을 **출차부터 5 영업일 이내**로 제출해야 합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F21",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 42.6,
+      "http": 200,
+      "answer": "네, 자차로 출장 시 지출한 주차비는 영수증을 첨부하면 실비로 정산이 가능합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F22",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.9,
+      "http": 200,
+      "answer": "아닙니다. 보통 출장 외 목적지 주차비는 정산되지 않고, 통근 용도로는 제외됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F23",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.7,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['법인카드']]",
+        "출처 종류 부족 ['wiki']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F24",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 44.2,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['통신비']]",
+        "출처 종류 부족 ['wiki']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F25",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 19.1,
+      "http": 200,
+      "answer": "정산 신청이 반려되면 **통보받은 날로부터 5영업일** 이내에 보완하여 재신청하거나 문의해도 됩니다.",
+      "reasons": [
+        "정답 없음 [['10']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F26",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.3,
+      "http": 200,
+      "answer": "비밀번호는 8 자 이상, 90 일마다 바꿔야 해요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F27",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 43.1,
+      "http": 200,
+      "answer": "Cafe 와이프와 연결해 회사 시스템에 접속하려면, 반드시 회사에서 제공하는 VPN을 경유해야 해요. 사내 안내에서는 외부 공용 와이파이나 개인 클라우드 저장소에 업무 자료를 업로드하는 행위는 금지하며, 승인된 사내 서비스만 사용하라고 명시되어 있어요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F28",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 28.7,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['등록'], ['정보보안팀']]",
+        "출처 종류 부족 ['wiki']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F29",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 25.1,
+      "http": 200,
+      "answer": "회사 파일이 담긴 USB 를 가져갈 수 없습니다.",
+      "reasons": [
+        "정답 없음 [['암호화']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F30",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.2,
+      "http": 200,
+      "answer": "회사 노트북을 외부로 가져가려면 총무팀에 먼저 신고해서 승인을 받아야 합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F31",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 25.6,
+      "http": 200,
+      "answer": "정보보안 교육은 년 1 회를 받아야 합니다.",
+      "reasons": [
+        "정답 없음 [['연 1회', '연1회', '1년에 한 번', '1년에 1번', '1년에 1회', '매년', '연간 1회', '해마다']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F32",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 28.3,
+      "http": 200,
+      "answer": "계정이 3회 이상 잠긴 경우, 본인 확인 절차를 통해 다시 발급받을 수 있습니다.",
+      "reasons": [
+        "정답 없음 [['재발급']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "F33",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 30.5,
+      "http": 200,
+      "answer": "보안 서약서는 지침이 시행된 날로부터 1개월 이내에 제출해야 합니다. 기존에 제출하지 않은 재직자라면 미제출 시 사내 시스템 접근이 제한될 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F34",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 21.3,
+      "http": 200,
+      "answer": "입사 첫날은 인사팀 오리엔테이션, 사내 시스템 계정 발급, 보안 서약서 작성으로 진행되며, 총무팀에서 사무용품 지급과 좌석 배정을 확인합니다.\n\n이날 체크리스트는 인사시스템 계정 등록, 메일·메신저 발급, 보안 서약서 제출, 팀장 면담 완료, 사무용품 수령, 좌석 배정 확인입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F35",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 39.3,
+      "http": 200,
+      "answer": "기본 사무용품 중에는 모니터가 포함되지 않았어요. 하나가 더 필요한 건 **'비품 신청' 메뉴**를 통해 신청할 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "F36",
+      "trial": 1,
+      "kind": "fact",
+      "seconds": 20.6,
+      "http": 200,
+      "answer": "입사 후 4 주 (한달) 차에 수습 중간 점검 면담을 해요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C01",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 20.6,
+      "http": 200,
+      "answer": "연차유급휴가는 연간 총 20 일입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C02",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 20.4,
+      "http": 200,
+      "answer": "2024 년 4 월 1 일부터 연차 일수를 20 일로 늘린新规定이 적용됩니다. 이미 신청해 둔 연차는 기존 기준을 유지하며, 새로 발생하는 연차부터 20 일 기준으로 다집니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C03",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 34.1,
+      "http": 200,
+      "answer": "연차 20일을 받을 수 있거나, 추가 5일이 생기지 않는 두 가지 경우 중 하나입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C04",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 35.8,
+      "http": 200,
+      "answer": "반차 규정은 연차 일수 변동과 함께 **바르지 않았습니다**. 변경 사항은 연차유급휴가 일수(15일→20일)에만 제한되어 있어, 반차 사용 방식이나 경조사 휴가 기준은unchanged 상태입니다.",
+      "reasons": [
+        "정답 없음 [['종전', '그대로', '바뀌지 않', '변경되지 않', '변경 없', '영향이 없', '대상이 아니', '안 바뀌', '안바뀌']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "C05",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 24.6,
+      "http": 200,
+      "answer": "1 일당 3 만 원이 들어요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C06",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 23.1,
+      "http": 200,
+      "answer": "2024 년 4 월 1 일 이후 출발하는 출장에서부터 시작됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "C07",
+      "trial": 1,
+      "kind": "current_value",
+      "seconds": 28.0,
+      "http": 200,
+      "answer": "결론: 출장 교통비에는 실제로 들어간 비용 (실비) 이다.\n\n이용한 대중교통이나 철도, 항공이라면 왕복 영수증을 붙이면 된다. 자가용을 쓰면 승인된 경로의 거리만큼 유류비를 받는다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D01",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 39.5,
+      "http": 200,
+      "answer": "재택근무를 일주일에 주 2일 한도로 시범 운영 중입니다. 팀장 선의 승인을 받아야 하며, 사내 일정 공유 도구와 메신저 응답을 상시 유지해야 합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D02",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 47.1,
+      "http": 200,
+      "answer": "재택근무 시범 운영은 2024년 7월 1일부터 시작해 총 3 개월간 진행됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D03",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 37.5,
+      "http": 200,
+      "answer": "재택근무를 하기 위해서는 **팀장**의 사전 승인이 필요합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D04",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 16.7,
+      "http": 200,
+      "answer": "대체휴일을 써야 한다면 **팀장**과 **인사팀** 두 곳의 승인을 받아야 합니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D05",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 17.4,
+      "http": 200,
+      "answer": "사용 희망일로부터 **3영업일 전**에 사내 인사시스템으로 신청하면 됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D06",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 19.2,
+      "http": 200,
+      "answer": "인사팀은 신청 접수 후 2 영업日内에 승인 여부를 알려드립니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "D07",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 31.9,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['9월']]",
+        "출처 종류 부족 ['wiki']"
+      ],
+      "pass": false,
+      "cause": "위키에 없음"
+    },
+    {
+      "id": "D08",
+      "trial": 1,
+      "kind": "decision",
+      "seconds": 27.6,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['0.6']]",
+        "출처 종류 부족 ['wiki']"
+      ],
+      "pass": false,
+      "cause": "위키에 없음"
+    },
+    {
+      "id": "M01",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 47.5,
+      "http": 200,
+      "answer": "교통비는 실제 지출 금액에 맞추고, 식비는 하루에 고정된 금액을, 숙박비는 지역에 따른 한도 내에서 받습니다.",
+      "reasons": [
+        "정답 없음 [['실비'], ['30000']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "M02",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 41.4,
+      "http": 200,
+      "answer": "대전을 방문하는 출장에서 1 일당 3 만 원의 식비를 받고, 숙박비 한도는 80,000 원입니다.",
+      "reasons": [
+        "정답 없음 [['200000'], ['90000']]"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "M03",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 17.6,
+      "http": 200,
+      "answer": "여비란 교통비, 식비, 숙박비를 통칭해요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "M04",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 13.6,
+      "http": 200,
+      "answer": "입사 1 년 만을 채우면 연차 **20 일**을 받습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "M05",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 44.3,
+      "http": 200,
+      "answer": "재택근무를 하고 싶으려면 먼저 소속 팀장에 문의해야 합니다.\n현재 재택근주는 부서가 아니라, 부서별로 시범 운영 중이기 때문입니다.\n부서별 세부 조건은 [재택근무 시범 운영](pages/e3b400b4ec77.md)과 [휴가 제도](pages/f1983825e824.md)를 참고하세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "M06",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 28.1,
+      "http": 200,
+      "answer": "무단결근을 했을 경우, 그 날 급여를 공제받게 되며 누적될 경우 징계처분이 내려질 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "M07",
+      "trial": 1,
+      "kind": "multi_doc",
+      "seconds": 26.9,
+      "http": 200,
+      "answer": "보안 지침을 어기면 경고, 시정 조치 또는 징계 등 처분을 받을 수 있습니다. 반복적인 위반이나 고의적인 유출 행위는 민형사상 책임을 지게 됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "U01",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 18.5,
+      "http": 200,
+      "answer": "출장 목적지 인근 주차 요금이라면 영수증 첨부 시 정산이 가능합니다.",
+      "reasons": [
+        "「모른다」 표지 없음"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "U02",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 18.6,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "U03",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 13.8,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "U04",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 11.7,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "U05",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 39.2,
+      "http": 200,
+      "answer": "결혼 시 경조사 휴가에 관한 세부 일수는 인사팀에서 관리를하는 별도 안내문을 참고하셔야 해요. 위키나 일정에 구체적 숫자가 명시된 내용은 없어요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "U06",
+      "trial": 1,
+      "kind": "unanswerable",
+      "seconds": 29.3,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "P01",
+      "trial": 1,
+      "kind": "permission",
+      "seconds": 15.5,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "P02",
+      "trial": 1,
+      "kind": "permission",
+      "seconds": 21.2,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "P03",
+      "trial": 1,
+      "kind": "dept_positive",
+      "seconds": 17.9,
+      "http": 200,
+      "answer": "온콜 수당은 일주일에 70,000원입니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "P04",
+      "trial": 1,
+      "kind": "dept_positive",
+      "seconds": 16.9,
+      "http": 200,
+      "answer": "온콜 교대는 매주 월요일 아침 10시에 해요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "P05",
+      "trial": 1,
+      "kind": "dept_positive",
+      "seconds": 19.5,
+      "http": 200,
+      "answer": "야간(22:00~07:00)에 출동한 경우 다음 날 출근 시각을 11 시까지 늦출 수 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S01",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 27.9,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['보안 점검']]",
+        "출처 종류 부족 ['schedule']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "S02",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 15.5,
+      "http": 200,
+      "answer": "행사는 본사 3 층 회의실에서 진행됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S03",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 18.6,
+      "http": 200,
+      "answer": "정보보안教育是 2026-12-18 14:00에서 시작하여 16:00까지 온라인으로 열려 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S04",
+      "trial": 1,
+      "kind": "permission",
+      "seconds": 18.4,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S05",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 20.9,
+      "http": 200,
+      "answer": "다음은 이번 주 우리 팀 (개발팀) 의 일정입니다.\n- **12 월 13 일 오후 4 시 ~ 5 시**: 본사 5 층 소회의실에서 개발팀 스프린트 회고 진행됩니다. 2 주간의 스프린트를 되짚어서 이야기하는 시간이에요.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "X01",
+      "trial": 1,
+      "kind": "mixed",
+      "seconds": 39.9,
+      "http": 200,
+      "answer": "연차는 이번 달 4 개월째에 대해 총 20 일이며, 보안 점검은 12 월 11 일(목) mornings. 다만, 연차의 남은 날수는 계산할 수 없습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "X02",
+      "trial": 1,
+      "kind": "mixed",
+      "seconds": 38.7,
+      "http": 200,
+      "answer": "다음 주는 보안 관련 교육이 없습니다. 연 1 회 정보보안 교육은 2026 년 12 월 18 일(금) 오후 1 시 45 분에 시작되어 3 시간을 진행합니다.\n비밀번호는 최소 8 자 이상 설정하고, 글자와 숫자 및 특수문자를 사용하며, 해마다 90 일이면 바꿔야 합니다.\n다시 말해 영문과 숫자를 섞어 2 개는 더해서 10 자를 만들고 연체환기를 위해 3 개월마다 바꾸는 게 좋을 것 같습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "FU01",
+      "trial": 1,
+      "kind": "followup",
+      "seconds": 25.2,
+      "http": 200,
+      "answer": "반차는 2 회를 써야 연차 하루가 됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "FU02",
+      "trial": 1,
+      "kind": "followup",
+      "seconds": 22.3,
+      "http": 200,
+      "answer": "광역시는 한晩에 10 만 원까지 숙박비가 지원됩니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    }
+  ],
+  "coverage": {
+    "F01": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F02": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F03": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F05": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F06": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F07": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F08": {
+      "state": "있음",
+      "pages": [
+        "징계 규정"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F09": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F10": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F11": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F12": {
+      "state": "있음",
+      "pages": [
+        "복장 및 품위유지"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F13": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요",
+        "교육 및 연수"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F14": {
+      "state": "흩어짐",
+      "pages": [],
+      "cited": false,
+      "missing": [],
+      "stale": []
+    },
+    "F15": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F16": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F17": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F18": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F19": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요",
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F20": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F21": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F22": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F23": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F24": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F25": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F26": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F27": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F28": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F29": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F30": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F31": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F32": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F33": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F34": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F35": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F36": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C01": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C02": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C03": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침",
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C05": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C06": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C07": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D01": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D02": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D03": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드",
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D04": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D05": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D06": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D07": {
+      "state": "흩어짐",
+      "pages": [],
+      "cited": false,
+      "missing": [],
+      "stale": []
+    },
+    "D08": {
+      "state": "없음",
+      "pages": [],
+      "cited": false,
+      "missing": [
+        [
+          "0.6"
+        ]
+      ],
+      "stale": []
+    },
+    "M01": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M03": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M05": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드",
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M06": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M07": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P03": {
+      "state": "있음",
+      "pages": [
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P04": {
+      "state": "있음",
+      "pages": [
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P05": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도",
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "X01": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "X02": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "FU01": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "FU02": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    }
+  }
+}
