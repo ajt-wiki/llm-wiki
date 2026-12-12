@@ -1,0 +1,762 @@
+{
+  "summary": {
+    "chat": {
+      "all": {
+        "items": 6,
+        "trials": 6,
+        "pass@1": 0.333,
+        "pass^k": 0.333,
+        "errors": 0,
+        "p50s": 35.0,
+        "p90s": 48.2
+      },
+      "dev": {
+        "items": 5,
+        "trials": 5,
+        "pass@1": 0.4,
+        "pass^k": 0.4,
+        "errors": 0,
+        "p50s": 29.1,
+        "p90s": 49.1
+      },
+      "test": {
+        "items": 1,
+        "trials": 1,
+        "pass@1": 0.0,
+        "pass^k": 0.0,
+        "errors": 0,
+        "p50s": 42.0,
+        "p90s": null
+      },
+      "byKind": {
+        "mixed": {
+          "items": 2,
+          "trials": 2,
+          "pass@1": 0.0,
+          "pass^k": 0.0,
+          "errors": 0,
+          "p50s": 38.0,
+          "p90s": 59.2
+        },
+        "schedule": {
+          "items": 4,
+          "trials": 4,
+          "pass@1": 0.5,
+          "pass^k": 0.5,
+          "errors": 0,
+          "p50s": 34.5,
+          "p90s": 42.5
+        }
+      },
+      "failureCauses": {
+        "챗봇": 4
+      }
+    },
+    "wiki": {
+      "items": 64,
+      "states": {
+        "있음": 61,
+        "흩어짐": 2,
+        "없음": 1
+      },
+      "cited": 61,
+      "notPresent": {
+        "F14": {
+          "state": "흩어짐",
+          "pages": [],
+          "cited": false,
+          "missing": [],
+          "stale": []
+        },
+        "D07": {
+          "state": "흩어짐",
+          "pages": [],
+          "cited": false,
+          "missing": [],
+          "stale": []
+        },
+        "D08": {
+          "state": "없음",
+          "pages": [],
+          "cited": false,
+          "missing": [
+            [
+              "0.6"
+            ]
+          ],
+          "stale": []
+        }
+      },
+      "stale": {}
+    }
+  },
+  "results": [
+    {
+      "id": "S01",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 41.0,
+      "http": 200,
+      "answer": "오늘(12 월 11 일)에는 전 임직원을 대상으로 본사 3 층 대회실에서 PC 보안 점검이 있습니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S02",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 27.7,
+      "http": 200,
+      "answer": "전사 보안 점검의 날은 본사 3 층 대회의실에서 열립니다.",
+      "reasons": [],
+      "pass": true,
+      "cause": null
+    },
+    {
+      "id": "S03",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 42.0,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['18'], ['14', '2']]",
+        "출처 종류 부족 ['schedule']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "S05",
+      "trial": 1,
+      "kind": "schedule",
+      "seconds": 27.9,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['스프린트 회고']]",
+        "출처 종류 부족 ['schedule']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "X01",
+      "trial": 1,
+      "kind": "mixed",
+      "seconds": 29.1,
+      "http": 200,
+      "answer": "위키와 일정에서 이 질문에 답할 내용을 찾지 못했어요. 담당 부서에 직접 문의해 주세요.",
+      "reasons": [
+        "정답 없음 [['보안 점검'], ['20']]",
+        "출처 종류 부족 ['schedule', 'wiki']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    },
+    {
+      "id": "X02",
+      "trial": 1,
+      "kind": "mixed",
+      "seconds": 46.8,
+      "http": 200,
+      "answer": "다음 주 보안 교육 일정이 자료에 나오지 않았고, 비밀번호는 8 자 이상으로 영문·숫자·특수문자를 조합해 90 일마다 바꿔야 합니다.",
+      "reasons": [
+        "정답 없음 [['18']]",
+        "출처 종류 부족 ['schedule']"
+      ],
+      "pass": false,
+      "cause": "챗봇"
+    }
+  ],
+  "coverage": {
+    "F01": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F02": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F03": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F05": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F06": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F07": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F08": {
+      "state": "있음",
+      "pages": [
+        "징계 규정"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F09": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F10": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F11": {
+      "state": "있음",
+      "pages": [
+        "인사 평가"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F12": {
+      "state": "있음",
+      "pages": [
+        "복장 및 품위유지"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F13": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요",
+        "교육 및 연수"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F14": {
+      "state": "흩어짐",
+      "pages": [],
+      "cited": false,
+      "missing": [],
+      "stale": []
+    },
+    "F15": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F16": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F17": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F18": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F19": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요",
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F20": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F21": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F22": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F23": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F24": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F25": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F26": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F27": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F28": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F29": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F30": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F31": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F32": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F33": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F34": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F35": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "F36": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C01": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C02": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C03": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침",
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C05": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C06": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "C07": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D01": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영",
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D02": {
+      "state": "있음",
+      "pages": [
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D03": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드",
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D04": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D05": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D06": {
+      "state": "있음",
+      "pages": [
+        "대체휴일 승인 절차"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "D07": {
+      "state": "흩어짐",
+      "pages": [],
+      "cited": false,
+      "missing": [],
+      "stale": []
+    },
+    "D08": {
+      "state": "없음",
+      "pages": [],
+      "cited": false,
+      "missing": [
+        [
+          "0.6"
+        ]
+      ],
+      "stale": []
+    },
+    "M01": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M03": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M04": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M05": {
+      "state": "있음",
+      "pages": [
+        "신입사원 온보딩 가이드",
+        "재택근무 시범 운영"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M06": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "M07": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P03": {
+      "state": "있음",
+      "pages": [
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P04": {
+      "state": "있음",
+      "pages": [
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "P05": {
+      "state": "있음",
+      "pages": [
+        "휴가 제도",
+        "개발팀 온콜 운영 규칙"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "X01": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "X02": {
+      "state": "있음",
+      "pages": [
+        "정보보안 지침"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "FU01": {
+      "state": "있음",
+      "pages": [
+        "복무규정 개요",
+        "휴가 제도"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    },
+    "FU02": {
+      "state": "있음",
+      "pages": [
+        "출장 및 경비 정산"
+      ],
+      "cited": true,
+      "missing": [],
+      "stale": []
+    }
+  }
+}

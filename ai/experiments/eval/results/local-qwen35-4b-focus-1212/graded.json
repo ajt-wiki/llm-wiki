@@ -4,8 +4,8 @@
       "all": {
         "items": 78,
         "trials": 78,
-        "pass@1": 0.603,
-        "pass^k": 0.603,
+        "pass@1": 0.615,
+        "pass^k": 0.615,
         "errors": 0,
         "p50s": 25.1,
         "p90s": 40.6
@@ -13,8 +13,8 @@
       "dev": {
         "items": 55,
         "trials": 55,
-        "pass@1": 0.564,
-        "pass^k": 0.564,
+        "pass@1": 0.582,
+        "pass^k": 0.582,
         "errors": 0,
         "p50s": 25.1,
         "p90s": 34.6
@@ -32,8 +32,8 @@
         "current_value": {
           "items": 7,
           "trials": 7,
-          "pass@1": 0.286,
-          "pass^k": 0.286,
+          "pass@1": 0.429,
+          "pass^k": 0.429,
           "errors": 0,
           "p50s": 30.2,
           "p90s": 46.4
@@ -121,7 +121,7 @@
         }
       },
       "failureCauses": {
-        "챗봇": 28,
+        "챗봇": 27,
         "위키에 없음": 3
       }
     },
@@ -644,11 +644,9 @@
       "seconds": 30.2,
       "http": 200,
       "answer": "출장에서 1 일당 식비가 3 만 원이 지급됩니다.",
-      "reasons": [
-        "정답 없음 [['30000']]"
-      ],
-      "pass": false,
-      "cause": "챗봇"
+      "reasons": [],
+      "pass": true,
+      "cause": null
     },
     {
       "id": "C06",
