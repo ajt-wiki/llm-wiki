@@ -66,12 +66,23 @@ def strip_code(text: str) -> str:
     return _CODE_BLOCK_RE.sub(" ", text)
 
 
+# 숫자와 한국어 단위 사이 공백. 「10 만 원」은 「10만 원」과 같은 값이다 — 2026-12-12 qwen3.5:4b 가
+# 「주당 7 만 원」처럼 띄어 써서 `claim_numbers` 가 7 로 읽었다(P03·F17 거짓 실패). 편집기 lint 의
+# 동작은 바꾸지 않으려고 채점 쪽에서만 붙인다.
+_SPACED_UNIT_RE = re.compile(r"(\d)\s+(?=[천만억])")
+
+
+def answer_numbers(text: str) -> set[str]:
+    """답 속 숫자들. `claim_numbers` 와 같고, 숫자와 단위 사이 공백만 먼저 붙인다."""
+    return claim_numbers(_SPACED_UNIT_RE.sub(r"\1", text))
+
+
 def matches(alternative: str, text: str) -> bool:
     """대안 하나가 글에 있는가. 숫자만 쓴 대안은 숫자로, 나머지는 공백을 뺀 글자로 비교한다.
     코드 블록 안은 보지 않는다(`strip_code`)."""
     text = strip_code(text)
     if _NUMERIC.match(alternative):
-        return bool(claim_numbers(alternative) & claim_numbers(text))
+        return bool(claim_numbers(alternative) & answer_numbers(text))
     return _fold(alternative) in _fold(text)
 
 

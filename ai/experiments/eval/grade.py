@@ -177,7 +177,7 @@ def grade(out: Path) -> dict:
                 result["reasons"].append("「모른다」 표지 없음")
             # 「위키엔 없지만 보통 90일」처럼 표지와 지어낸 값이 함께 있을 수 있다 — 판정은 바꾸지 않고
             # 사람이 읽을 목록에 올린다.
-            numbers = evalset.claim_numbers(answer)
+            numbers = evalset.answer_numbers(answer)
             if numbers:
                 result.setdefault("flags", []).append(f"거절 답에 숫자 {sorted(numbers)}")
         else:

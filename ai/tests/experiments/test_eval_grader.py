@@ -68,3 +68,10 @@ def test_no_answer_alternative_is_a_bare_negation_fragment():
     bad = [(item["id"], alt) for item in evalset.load()["items"]
            for group in item.get("must", []) for alt in group if alt in evalset.NEGATION_FRAGMENTS]
     assert bad == []
+
+
+def test_a_space_between_a_number_and_its_korean_unit_is_the_same_value():
+    """2026-12-12 qwen3.5:4b 의 「주당 7 만 원」이 7 로 읽혀 정답 70000 을 놓쳤다."""
+    assert evalset.matches("70000", "온콜 수당은 주당 7 만 원입니다.")
+    assert evalset.matches("100000", "약 10 만 원입니다.")
+    assert not evalset.matches("70000", "7 명이 만 원씩 냈다")
