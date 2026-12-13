@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -175,7 +176,7 @@ public class InternalWikiQueryService {
     @Transactional(readOnly = true)
     public WikiSearch search(String scopeKey, String query, int limit) {
         WikiScope scope = requireScope(scopeKey);
-        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, booleanTerms(query), limit).stream()
+        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, wordLikePatterns(query), query, limit).stream()
                 .map(chunk -> new WikiSearchItem(
                         String.valueOf(chunk.wikiId()), titleOf(chunk.wikiId()), chunk.breadcrumb(), chunk.content(),
                         chunk.chunkIndex(), chunk.contentHash()))
@@ -187,30 +188,27 @@ public class InternalWikiQueryService {
         return wikiRepository.findById(wikiId).map(Wiki::title).orElse("");
     }
 
+    /** 어절 = 글자·숫자 덩어리. 그 밖의 문자는 전부 경계로 본다. */
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
+
     /**
-     * 검색어를 MySQL boolean mode 식으로 바꾼다. 연산자만 걷어내고 어절은 그대로 둔다.
+     * 어절마다 pg_bigm 의 {@code LIKE '%어절%'} 패턴을 만들어 공백으로 잇습니다. 쿼리가
+     * {@code string_to_array(:patterns, ' ')} 로 되갈라 하나라도 맞는 청크를 냅니다.
      *
-     * <p>앞 판본은 질의를 통째로 큰따옴표로 감쌌다({@code "" + query + ""}). boolean mode 에서
-     * 큰따옴표는 <b>정확 구문</b>이고, 색인은 {@code WITH PARSER ngram}(2글자)이므로
-     * 어절이 둘 이상인 질의는 그 연속 문자열이 본문에 그대로 없으면 0건이 됐다. 「출장비(여비)
-     * 정산 안내」 페이지가 있는데도 {@code 출장비 정산} 이 0건이었다.
+     * <p>질의 전체를 한 패턴으로 묶으면 안 됩니다. 어절이 둘 이상이면 그 연속 문자열이 본문에
+     * 그대로 있어야만 맞아서, 「출장비(여비) 정산 안내」 페이지가 있는데도 {@code 출장비 정산}
+     * 이 0건이 됩니다 — MySQL 시절 S15P11B106-261(2026-08-05)에서 고친 결함이고, 수정 전
+     * 판본에서 출발한 PostgreSQL 이관이 {@code LIKE '%질의 전체%'} 로 되살렸던 것입니다.
+     * {@code ai/experiments/corpus-ko/evaluate_postgres.py} 실측(질의 40건)에서 이 방식이
+     * R@5 0.62 · 0건 4건, 질의 전체 한 패턴이 0.47 · 20건입니다.
      *
-     * <p>실측(2026-08-05, {@code ai/experiments/corpus-ko}, dev 20개):
-     * <pre>
-     *   phrase(앞 판본)  R@5 0.50  0건 10/20  정확어 1.00  자연어 0.00
-     *   terms(현행)      R@5 0.60  0건  5/20  정확어 1.00  자연어 0.20
-     *   어절 수별 0건 — 1어절 0/10, 2어절 이상 10/10
-     * </pre>
-     * 한 어절이면 두 방식이 같으므로 2026-08-01 실경로 검증(질의 {@code 연차}·{@code 이월}·
-     * {@code 블록체인})이 이 결함을 볼 수 없었다. 같은 결함을 AI 쪽에서는 이미 고쳤다
-     * (S15P11B106-143, 어절 여럿이 FTS5 기본 AND 로 읽혀 0건이던 것 → 2글자 분해 OR).
-     *
-     * <p>큰따옴표를 그냥 지우지 않는 이유: 그 따옴표가 <b>의도치 않게 boolean 연산자를
-     * 무해화</b>하고 있었다. 그것까지 없애면 {@code -} 가 든 질의가 NOT 으로 읽혀 결과가
-     * 조용히 뒤집힌다.
+     * <p>글자·숫자만 어절로 쓰므로 LIKE 메타문자({@code %}·{@code _}·{@code \})와 구분자인
+     * 공백이 패턴에 들어갈 수 없습니다. 따로 이스케이프할 것이 없습니다.
      */
-    private String booleanTerms(String query) {
-        return query.replaceAll("[+\\-><()~*\"@]", " ").trim();
+    private String wordLikePatterns(String query) {
+        return WORD.matcher(query).results()
+                .map(word -> "%" + word.group() + "%")
+                .collect(Collectors.joining(" "));
     }
 
     private long parseCursor(String cursor) {
