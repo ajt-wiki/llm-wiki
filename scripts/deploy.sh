@@ -12,6 +12,7 @@ COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ajt-prod}"
 BACKEND_IMAGE="${BACKEND_IMAGE:-ajt-backend}"
 FRONTEND_IMAGE="${FRONTEND_IMAGE:-ajt-frontend}"
 AI_IMAGE="${AI_IMAGE:-ajt-ai}"
+POSTGRES_IMAGE="${POSTGRES_IMAGE:-ajt-postgres}"
 DEPLOY_LOCK_FILE="${DEPLOY_LOCK_FILE:-/var/lib/jenkins/ajt-deploy/deploy.lock}"
 STATE_FILE="${DEPLOY_STATE_DIR}/current-image-tag"
 
@@ -44,6 +45,7 @@ compose_for_tag() {
 
   DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" IMAGE_TAG="$tag" \
     BACKEND_IMAGE="$BACKEND_IMAGE" FRONTEND_IMAGE="$FRONTEND_IMAGE" AI_IMAGE="$AI_IMAGE" \
+    POSTGRES_IMAGE="$POSTGRES_IMAGE" \
     docker compose \
       --project-name "$COMPOSE_PROJECT_NAME" \
       --env-file "$DEPLOY_ENV_FILE" \
@@ -97,7 +99,8 @@ fi
 for image in \
   "${BACKEND_IMAGE}:${IMAGE_TAG}" \
   "${FRONTEND_IMAGE}:${IMAGE_TAG}" \
-  "${AI_IMAGE}:${IMAGE_TAG}"
+  "${AI_IMAGE}:${IMAGE_TAG}" \
+  "${POSTGRES_IMAGE}:${IMAGE_TAG}"
 do
   docker image inspect "$image" >/dev/null \
     || die_config "deploy image not found: $image"
@@ -123,7 +126,8 @@ printf 'Rolling back to previous image tag: %s\n' "$previous_tag" >&2
 for image in \
   "${BACKEND_IMAGE}:${previous_tag}" \
   "${FRONTEND_IMAGE}:${previous_tag}" \
-  "${AI_IMAGE}:${previous_tag}"
+  "${AI_IMAGE}:${previous_tag}" \
+  "${POSTGRES_IMAGE}:${previous_tag}"
 do
   if ! docker image inspect "$image" >/dev/null; then
     printf 'ERROR: rollback image not found: %s\n' "$image" >&2

@@ -59,7 +59,7 @@ public class Inquiry {
     private InquiryStatus status;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "attachment_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "attachment_refs", nullable = false)
     private List<InquiryAttachment> attachmentRefs = List.of();
 
     @Column(name = "created_at", nullable = false)

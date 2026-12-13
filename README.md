@@ -206,7 +206,7 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 | **Java 21 + Spring Boot 4.1** | 역할·범위 기반 접근 제어가 요구사항의 핵심이라 Spring Security의 필터·인증 모델을 활용 |
 | **Spring Security (JWT + HttpOnly 쿠키)** | XSS로 토큰이 유출되지 않게 JS에서 읽을 수 없는 쿠키로 인증, 상태 변경 요청은 CSRF 토큰 검증 |
 | **Spring Data JPA** | 문서·위키·일정·권한 등 관계형 도메인이 많고 `scope_key` 단위 조회가 반복됨 |
-| **MySQL 8.4** | `docs/db/erd.sql`을 스키마 SSOT로 두고 **컨테이너 초기화 스크립트로 그대로 사용** |
+| **PostgreSQL 17 + pg_bigm** | `docs/db/erd.sql`을 스키마 SSOT로 두고 **컨테이너 초기화 스크립트로 그대로 사용**. 한국어 검색은 `pg_bigm` 2-gram 색인 |
 | **Spring Mail (SMTP)** | 비밀번호 재설정 인증번호 발송 |
 | **Actuator** | 컨테이너 헬스체크와 운영 상태 확인 |
 
@@ -225,7 +225,7 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 
 | 기술 | 선택 이유 |
 | --- | --- |
-| **Docker Compose** | frontend·backend·ai·mysql 4개 컨테이너를 한 호스트에서 기동하고, **외부 노출은 443 하나로 제한** |
+| **Docker Compose** | frontend·backend·ai·postgres 4개 컨테이너를 한 호스트에서 기동하고, **외부 노출은 443 하나로 제한** |
 | **nginx (alpine)** | React 정적 파일 서빙 + TLS 종단 + `/api/` 리버스 프록시 |
 | **Jenkins** | Build/Test → Docker Build → **배포 승인** → Deploy 파이프라인. `master`(운영) / `develop`(검증) 스택을 볼륨까지 분리 |
 | **Let's Encrypt** | HTTPS 인증서 |
@@ -245,7 +245,7 @@ flowchart LR
         F["frontend<br/>nginx:alpine<br/>React 정적파일 + TLS 종단"]
         B["backend<br/>Spring Boot 4.1<br/>내장 Tomcat :8080"]
         A["ai<br/>FastAPI (Python 3.12)<br/>:8000"]
-        M[("mysql:8.4<br/>:3306")]
+        M[("postgres:17 + pg_bigm<br/>:5432")]
     end
 
     F -->|"/api/ 프록시"| B
@@ -263,7 +263,7 @@ flowchart LR
 | `frontend` | **443 → 호스트 공개** | React 빌드 산출물 서빙, TLS 종단, `/api/` 리버스 프록시 |
 | `backend` | 8080 (내부) | REST API, 인증·권한, 파일 저장, AI 오케스트레이션, 범위 단위 직렬 큐 |
 | `ai` | 8000 (내부) | 문서 파싱·OCR, 위키 편집 에이전트, 일정 추출, 챗봇 응답 |
-| `mysql` | 3306 (내부) | 데이터 저장 |
+| `postgres` | 5432 (내부) | 데이터 저장 |
 
 원본문서·파싱 Markdown·위키 본문·문의 첨부는 DB가 아닌 **파일 저장소(`/data/ajt`)** 에 두고,
 경로와 메타데이터만 업무 테이블에 저장합니다. 상세는 [포팅 매뉴얼](exec/README.md)을 참고하세요.
@@ -388,8 +388,8 @@ bash scripts/bootstrap-admin.sh
 curl -k https://127.0.0.1/api/v1/health
 ```
 
-필수 비밀값: `AJT_ACCESS_TOKEN_SECRET`, `AJT_PASSWORD_RESET_SECRET`, `MYSQL_ROOT_PASSWORD`,
-`MYSQL_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, `AI_INTERNAL_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`
+필수 비밀값: `AJT_ACCESS_TOKEN_SECRET`, `AJT_PASSWORD_RESET_SECRET`,
+`POSTGRES_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, `AI_INTERNAL_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`
 
 ---
 
