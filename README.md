@@ -19,6 +19,8 @@
 
 </div>
 
+> 원본은 SSAFY 교육용 GitLab이고, 이 저장소는 그 미러다.
+
 ---
 
 ## 목차
@@ -420,6 +422,15 @@ curl -k https://127.0.0.1/api/v1/health
 | **이선형** | Infra · Frontend | Docker Compose 배포와 nginx TLS(443) 적용, Jenkins CI/CD 승인 분기, 시연용 H2 데모 compose, 프론트 공통 인프라·디자인 시스템·인증 화면, 통합 달력·개인 일정·관리자 일정 초안 검수 화면 | [@LeeSeonHyeong](https://github.com/LeeSeonHyeong) |
 | **장윤우** | Frontend · 영상 | AI 챗봇 드로어와 질의응답, 사원 문의 등록·첨부 이미지·문의 관리 화면, 직원·부서 관리 화면, 내 정보 조회·비밀번호 변경 | [@JangYunwoo](https://github.com/JangYunwoo) |
 | **최민서** | Backend · AI | 원본문서 라이프사이클(업로드·교체·삭제·공개 범위 변경 시 위키 재처리), AI 작업 오케스트레이션(범위 단위 직렬 큐·상태 전이·중단·문서별 결과 기록), 위키 변환 결과 반영과 본문 링크 검증·검색 색인, 챗봇 질문 오케스트레이션 | [@commoner-choi](https://github.com/commoner-choi) |
+
+---
+
+## 데모 데이터에 관하여
+
+`sample-docs/`, `ai/experiments/`, `exec/db/`의 문서·회원·일정은 전부 **합성 데이터**다.
+가상 회사 `AJT`와 가상 인물로 만들었고 실제 조직·개인의 자료가 아니다.
+측정에 쓴 코퍼스도 합성 한국어 위키 100장과 영어 문서 12건이라, 수치는 절대 성능이 아니라
+방식 사이의 상대 비교로만 읽어야 한다.
 
 ---
 
