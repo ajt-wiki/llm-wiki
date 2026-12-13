@@ -25,7 +25,7 @@ public class WikiScope {
     private WikiScopeVisibilityType visibilityType;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "department_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "department_refs", nullable = false)
     private List<Long> departmentRefs = List.of();
 
     @Column(name = "index_path", nullable = false, length = 500)

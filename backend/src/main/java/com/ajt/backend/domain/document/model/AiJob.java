@@ -39,11 +39,11 @@ public class AiJob {
     private AiJobStatus status;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_ids", nullable = false, columnDefinition = "json")
+    @Column(name = "document_ids", nullable = false)
     private List<Long> documentIds = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_results", columnDefinition = "json")
+    @Column(name = "document_results")
     private List<DocumentParseResult> documentResults;
 
     /**
@@ -57,7 +57,7 @@ public class AiJob {
      * 뜻을 아는 쪽(서비스)이 변환한다.
      */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_change_types", columnDefinition = "json")
+    @Column(name = "document_change_types")
     private Map<String, String> documentChangeTypes;
 
     @Column(name = "failure_reason", length = 1000)
