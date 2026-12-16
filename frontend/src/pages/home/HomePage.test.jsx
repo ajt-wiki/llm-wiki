@@ -31,7 +31,7 @@ describe('HomePage', () => {
       items: [{ wikiId: '101', title: '휴가 규정', scopeKey: 'S-hr', updatedAt: new Date().toISOString() }],
     }
     const html = render()
-    expect(html.indexOf('무엇을 찾으세요?')).toBeLessThan(html.indexOf('휴가 규정'))
+    expect(html.indexOf('무엇이 궁금하세요?')).toBeLessThan(html.indexOf('휴가 규정'))
     expect(html).toContain('href="/wiki/101"')
     expect(html).toContain('인사 규정, ')
   })
