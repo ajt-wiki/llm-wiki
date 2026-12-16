@@ -11,8 +11,10 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentApproval;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.DocumentVersion;
+import com.ajt.backend.domain.document.model.VersionRetention;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
+import com.ajt.backend.domain.document.repository.VersionRetentionRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
@@ -44,6 +46,7 @@ public class DocumentVersionService {
     private final MemberRepository memberRepository;
     private final CurrentMemberProvider currentMemberProvider;
     private final ActivityLogService activityLog;
+    private final VersionRetentionRepository retentionRepository;
 
     public DocumentVersionService(
             DocumentManagementService management,
@@ -53,7 +56,8 @@ public class DocumentVersionService {
             DocumentEraser eraser,
             MemberRepository memberRepository,
             CurrentMemberProvider currentMemberProvider,
-            ActivityLogService activityLog
+            ActivityLogService activityLog,
+            VersionRetentionRepository retentionRepository
     ) {
         this.management = management;
         this.documentRepository = documentRepository;
@@ -63,6 +67,7 @@ public class DocumentVersionService {
         this.memberRepository = memberRepository;
         this.currentMemberProvider = currentMemberProvider;
         this.activityLog = activityLog;
+        this.retentionRepository = retentionRepository;
     }
 
     /** 지금 버전부터 처음 버전까지 최신순으로 보여 줍니다. */
@@ -79,21 +84,38 @@ public class DocumentVersionService {
         for (DocumentVersion version : past) {
             items.addFirst(new DocumentVersionListResponse.Item(
                     version.versionNo(), false, version.originalFileName(), version.mimeType(), version.fileSize(),
-                    uploader(uploadedBy, names), uploadedAt,
-                    "/api/v1/documents/%d/versions/%d/file".formatted(documentId, version.versionNo())));
+                    uploader(uploadedBy, names), uploadedAt, version.isFileRemoved(),
+                    version.isFileRemoved() ? null
+                            : "/api/v1/documents/%d/versions/%d/file".formatted(documentId, version.versionNo())));
             uploadedBy = version.replacedBy();
             uploadedAt = version.replacedAt();
         }
         items.addFirst(new DocumentVersionListResponse.Item(
                 document.versionNo(), true, document.originalFileName(), document.mimeType(), document.fileSize(),
-                uploader(uploadedBy, names), uploadedAt, "/api/v1/documents/%d/file".formatted(documentId)));
-        return new DocumentVersionListResponse(items);
+                uploader(uploadedBy, names), uploadedAt, false, "/api/v1/documents/%d/file".formatted(documentId)));
+        return new DocumentVersionListResponse(
+                document.keepsAllVersions(),
+                retentionRepository.find().map(VersionRetention::keepCount).orElse(null),
+                items);
+    }
+
+    /** 보관 설정과 관계없이 이 자료의 옛 버전을 모두 남길지 정합니다. */
+    @Transactional
+    public void changeKeepAll(long documentId, boolean keepAll) {
+        Document document = management.findManageableEvenInProgressForUpdate(documentId);
+        if (document.keepsAllVersions() == keepAll) {
+            return;
+        }
+        activityLog.record(currentMemberProvider.currentMember().memberId(),
+                ActivityAction.DOCUMENT_RETENTION_CHANGED, document.scopeKey(), document.originalFileName(),
+                keepAll ? "모든 버전 보관 켬" : "모든 버전 보관 끔");
+        documentRepository.changeKeepAllVersions(documentId, keepAll);
     }
 
     @Transactional(readOnly = true)
     public DocumentFileDownload downloadVersion(long documentId, int versionNo) {
         management.findReadableDocument(documentId);
-        DocumentVersion version = findVersion(documentId, versionNo);
+        DocumentVersion version = findVersionWithFile(documentId, versionNo);
         Resource resource = fileStorage.load(version.originalPath());
         if (!resource.isReadable()) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -110,7 +132,7 @@ public class DocumentVersionService {
     @Transactional
     public DocumentFileReplaceResponse restore(long documentId, int versionNo) {
         Document document = management.findManageableForUpdate(documentId);
-        DocumentVersion version = findVersion(documentId, versionNo);
+        DocumentVersion version = findVersionWithFile(documentId, versionNo);
         return management.replaceWithStoredFile(document, new DocumentManagementService.StoredFile(
                 version.originalPath(), version.parsedPath(), version.originalFileName(),
                 version.mimeType(), version.fileSize(), version.contentHash(),
@@ -209,9 +231,13 @@ public class DocumentVersionService {
         }
     }
 
-    private DocumentVersion findVersion(long documentId, int versionNo) {
-        return versionRepository.findByDocumentIdAndVersionNo(documentId, versionNo)
+    private DocumentVersion findVersionWithFile(long documentId, int versionNo) {
+        DocumentVersion version = versionRepository.findByDocumentIdAndVersionNo(documentId, versionNo)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (version.isFileRemoved()) {
+            throw new BusinessException(ErrorCode.VERSION_FILE_REMOVED);
+        }
+        return version;
     }
 
     private Map<Long, String> memberNames(Document document, List<DocumentVersion> past) {

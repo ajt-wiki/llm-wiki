@@ -276,6 +276,56 @@ const contracts = {
       message: "가입이 승인된 활성 사용자만 공간에 넣을 수 있습니다.",
     },
   },
+  "GET /api/v1/version-retention": {
+    success: {
+      httpStatus: 200,
+      body: {
+        keepCount: 10,
+        minimumAgeDays: 30,
+        stored: { count: 214, bytes: 1288490188 },
+        updatedByName: "김관리",
+        updatedAt: timestamp,
+      },
+    },
+    error: {
+      httpStatus: 403,
+      errorCode: "ADMIN_PERMISSION_REQUIRED",
+      message: "옛 버전 보관은 최고관리자만 정할 수 있습니다.",
+    },
+  },
+  "GET /api/v1/version-retention/preview": {
+    success: { httpStatus: 200, body: { count: 37, bytes: 440401920 } },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "남길 개수는 1개에서 100개까지 정할 수 있습니다.",
+    },
+  },
+  "PUT /api/v1/version-retention": {
+    success: {
+      httpStatus: 200,
+      body: {
+        keepCount: 10,
+        minimumAgeDays: 30,
+        stored: { count: 214, bytes: 1288490188 },
+        updatedByName: "김관리",
+        updatedAt: timestamp,
+      },
+    },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "남길 개수는 1개에서 100개까지 정할 수 있습니다.",
+    },
+  },
+  "PUT /api/v1/documents/:documentId/version-retention": {
+    success: { httpStatus: 204 },
+    error: {
+      httpStatus: 403,
+      errorCode: "FORBIDDEN",
+      message: "접근 권한이 없습니다.",
+    },
+  },
   "GET /api/v1/activity-logs": {
     success: {
       httpStatus: 200,

@@ -120,6 +120,8 @@ CREATE TABLE document (
     content_hash VARCHAR(64) NULL,
     -- 지금 파일이 몇 번째 버전인지. 지난 버전은 document_version 에 있다.
     version_no INT NOT NULL DEFAULT 1,
+    -- 보관 설정(version_retention)과 관계없이 옛 버전의 파일을 모두 남긴다. 공간 관리자가 켠다.
+    keep_all_versions BOOLEAN NOT NULL DEFAULT FALSE,
     description VARCHAR(1000) NULL,
     document_wiki_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
     status VARCHAR(30) NOT NULL,
@@ -178,6 +180,8 @@ CREATE TABLE document_version (
     -- 다음 버전의 파일을 올린 사람과, 이 버전이 다음 버전으로 바뀐 시각.
     replaced_by BIGINT NOT NULL,
     replaced_at TIMESTAMP(6) NOT NULL,
+    -- 보관 설정에 따라 파일을 지운 시각. NULL 이면 파일이 있다. 올린 사람을 알 수 있게 행은 남긴다.
+    file_removed_at TIMESTAMP(6) NULL,
     PRIMARY KEY (document_version_id),
     CONSTRAINT uk_document_version_no UNIQUE (document_id, version_no),
     CONSTRAINT fk_document_version_document
@@ -185,6 +189,21 @@ CREATE TABLE document_version (
         ON UPDATE RESTRICT ON DELETE RESTRICT,
     CONSTRAINT fk_document_version_replaced_by
         FOREIGN KEY (replaced_by) REFERENCES member (member_id)
+        ON UPDATE RESTRICT ON DELETE RESTRICT
+);
+
+-- 옛 버전의 파일을 자료마다 몇 개까지 남길지. 회사에 하나뿐이라 한 행만 둔다. 행이 없거나 keep_count 가 NULL 이면
+-- 모두 남긴다.
+CREATE TABLE version_retention (
+    setting_id SMALLINT NOT NULL,
+    keep_count INT NULL,
+    updated_by BIGINT NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    PRIMARY KEY (setting_id),
+    CONSTRAINT chk_version_retention_single CHECK (setting_id = 1),
+    CONSTRAINT chk_version_retention_keep_count CHECK (keep_count BETWEEN 1 AND 100),
+    CONSTRAINT fk_version_retention_updated_by
+        FOREIGN KEY (updated_by) REFERENCES member (member_id)
         ON UPDATE RESTRICT ON DELETE RESTRICT
 );
 CREATE INDEX idx_document_uploader ON document (uploader_id);
