@@ -8,16 +8,17 @@ import { restOfWeek, upcomingSchedules } from './thisWeek'
 
 const ROW = 'focus-ring flex items-baseline gap-3 border-b border-slate-200 py-2.5 text-sm'
 
-// 홈. 이 제품에 들어오는 이유는 대부분 찾기라서 찾기 칸을 가운데에 둔다.
+// 홈. 이 제품에 들어오는 이유는 대부분 찾기라서 찾기 칸을 화면 한가운데에 둔다(위 여백이 화면
+// 높이를 따라간다). 목록은 그 아래에 둔다.
 // 달력은 따로 화면이 있고(/calendar) 여기에는 이번 주에 남은 일정만 보여 준다.
 export default function HomePage() {
   return (
-    <div className="mx-auto w-full max-w-[760px] pt-6 lg:pt-16">
-      <h1 className="mb-5 text-[1.75rem] leading-tight font-bold tracking-tight text-slate-900 sm:text-[1.875rem]">
+    <div className="mx-auto w-full max-w-[720px] pt-[10vh] lg:pt-[22vh]">
+      <h1 className="mb-7 text-center text-[1.75rem] leading-tight font-bold tracking-tight text-slate-900 sm:text-[2rem]">
         무엇을 찾으세요?
       </h1>
       <BigSearch />
-      <div className="mt-12 grid gap-x-11 gap-y-10 md:grid-cols-[1.25fr_1fr]">
+      <div className="mt-14 grid gap-x-11 gap-y-10 md:grid-cols-[1.25fr_1fr]">
         <RecentWikis />
         <ThisWeek />
       </div>
