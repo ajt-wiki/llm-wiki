@@ -34,7 +34,7 @@ class AiJobStartServiceTest {
     void startsWaitingJob() throws Exception {
         givenAdmin();
         AiJob job = waitingJob(42L);
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
 
         AiJobStartResponse response = service.start(42L);
 
@@ -52,7 +52,7 @@ class AiJobStartServiceTest {
         givenAdmin();
         AiJob job = waitingJob(42L);
         job.start();
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
 
         assertThatThrownBy(() -> service.start(42L))
                 .isInstanceOf(BusinessException.class)
@@ -65,7 +65,7 @@ class AiJobStartServiceTest {
     @DisplayName("존재하지 않는 작업은 시작할 수 없다")
     void rejectsUnknownJob() {
         givenAdmin();
-        given(aiJobRepository.findById(42L)).willReturn(Optional.empty());
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.start(42L))
                 .isInstanceOf(BusinessException.class)

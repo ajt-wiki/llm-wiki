@@ -6,6 +6,7 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,13 +56,20 @@ public class StuckAiJobRecoveryService {
     /** 마감한 작업 수를 반환합니다. */
     @Transactional
     public int failInterruptedJobs() {
-        List<AiJob> interrupted = aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.PROCESSING));
+        List<AiJob> interrupted = new ArrayList<>(aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.PROCESSING)));
+        aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.WAITING)).stream()
+                .filter(job -> job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst()))
+                .forEach(interrupted::add);
         if (interrupted.isEmpty()) {
             return 0;
         }
 
         for (AiJob job : interrupted) {
-            job.fail(FAILURE_REASON);
+            if (job.status() == AiJobStatus.WAITING) {
+                job.failBeforeStart(FAILURE_REASON);
+            } else {
+                job.fail(FAILURE_REASON);
+            }
             aiJobRepository.save(job);
             releaseDocuments(job);
             log.warn("중단된 AI 작업을 실패로 마감했습니다: jobId={}, scopeKey={}, 문서 {}건",
@@ -83,6 +91,8 @@ public class StuckAiJobRecoveryService {
                 document.failParsing(FAILURE_REASON);
             } else if (document.status() == DocumentStatus.PROCESSING) {
                 document.failProcessing(FAILURE_REASON);
+            } else if (document.status() == DocumentStatus.UPLOADED && DocumentReplacement.isReplacement(job, document.id())) {
+                document.failReplace(FAILURE_REASON);
             }
         }
     }

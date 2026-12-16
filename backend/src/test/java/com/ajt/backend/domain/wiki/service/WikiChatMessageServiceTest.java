@@ -86,7 +86,8 @@ class WikiChatMessageServiceTest {
             applier,
             wikiScopeRepository,
             wikiCapabilityService,
-            departmentScopePolicy
+            departmentScopePolicy,
+            mock(jakarta.persistence.EntityManager.class)
     );
 
     // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
@@ -102,6 +103,7 @@ class WikiChatMessageServiceTest {
     void setUp() {
         given(adminInstructionDocumentService.create(anyLong(), anyLong(), anyString())).willReturn(817L);
         given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(WikiScope.all()));
+        given(wikiScopeRepository.findCurrentVersionForUpdate(SCOPE_KEY)).willReturn(Optional.of(0L));
         given(wikiCapabilityService.issue(eq(SCOPE_KEY), eq(0L), any(Duration.class))).willReturn("capability");
         given(wikiChatMessageRepository.save(any(WikiChatMessage.class))).willAnswer(invocation -> {
             WikiChatMessage message = invocation.getArgument(0);

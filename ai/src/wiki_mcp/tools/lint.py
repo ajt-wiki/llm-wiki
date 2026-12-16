@@ -395,13 +395,13 @@ class LintHandler:
             problem = await self._check_page(target, parsed)
             if problem:
                 issues.append(LintIssue("error", "citation-location-not-found", address,
-                                        f"각주 `^{footnote}`: {problem}"))
+                                        f"각주 `^{footnote}`: {problem}", footnote=footnote))
                 continue
             if self._location_missing(parsed["location"], source_text):
                 issues.append(LintIssue(
                     "error", "citation-location-not-found", address,
                     f"각주 `^{footnote}`: `{parsed['name']}`에서 `{parsed['location']}`을 "
-                    "찾을 수 없다",
+                    "찾을 수 없다", footnote=footnote,
                 ))
             if self._quote_missing(parsed["quote"], source_text):
                 # warn, not error: 위치(`citation-location-not-found`)가 이미 날조를 막는
@@ -412,7 +412,7 @@ class LintHandler:
                 issues.append(LintIssue(
                     "warn", "citation-quote-not-found", address,
                     f"각주 `^{footnote}`: 인용문 \"{parsed['quote'][:40]}\"이 "
-                    f"`{parsed['name']}` 원문에 없다",
+                    f"`{parsed['name']}` 원문에 없다", footnote=footnote,
                 ))
         return issues
 

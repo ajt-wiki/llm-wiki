@@ -3,6 +3,7 @@ package com.ajt.backend.domain.document.service;
 import com.ajt.backend.domain.document.api.AiJobCreateResponse;
 import com.ajt.backend.domain.document.api.AiJobCreatedJob;
 import com.ajt.backend.domain.document.model.AiJob;
+import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
@@ -15,7 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,15 +68,25 @@ public class AiJobCreateService {
         }
 
         List<Long> distinctIds = documentIds.stream().distinct().toList();
-        List<Document> documents = documentRepository.findAllById(distinctIds);
+        List<Document> documents = documentRepository.findAllByIdForUpdate(distinctIds);
         if (documents.size() != distinctIds.size()) {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
 
         ScopeAccess access = departmentScopePolicy.resolve(currentMember.memberId());
+        Set<Long> activeDocumentIds = aiJobRepository.findAllByStatusIn(
+                        List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING)).stream()
+                .flatMap(job -> job.documentIds().stream())
+                .collect(Collectors.toSet());
         Map<String, List<Long>> idsByScope = new LinkedHashMap<>();
-        for (Document document : documents) {
+        Map<Long, Document> byId = new LinkedHashMap<>();
+        documents.forEach(document -> byId.put(document.id(), document));
+        for (Long id : distinctIds) {
+            Document document = byId.get(id);
             validate(document, access);
+            if (activeDocumentIds.contains(id)) {
+                throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+            }
             idsByScope.computeIfAbsent(document.scopeKey(), key -> new ArrayList<>()).add(document.id());
         }
 

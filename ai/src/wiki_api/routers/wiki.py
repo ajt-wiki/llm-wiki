@@ -100,14 +100,12 @@ def build_router(app: FastAPI) -> APIRouter:
             **_session_args(app, payload),
         ) as session:
             affected: list[dict] = []
-            # 각주는 파일명으로 문서를 가리키는데 요청은 파일명을 싣지 않는다 — 조회 API 에서
-            # 따로 받아 온다 (S15P11B106-245). 못 얻으면 `None` 이고 `stage_source` 의
-            # 폴백(`document-{id}`)으로 떨어진다.
+            # 현재 공개 원본의 이름으로 이전 본문에 걸린 각주를 찾는다.
             file_name = await session.original_file_name_for(payload.documentId)
             if payload.changeType == "document_added":
                 address = await session.load_source(payload.documentId,
                                                     payload.parsedMarkdown,
-                                                    file_name)
+                                                    payload.replacementFileName or file_name)
                 instruction = ingest_instruction(address, payload.scopeKey)
                 limit = time_limit_seconds(len(payload.parsedMarkdown))
             else:
@@ -131,7 +129,7 @@ def build_router(app: FastAPI) -> APIRouter:
 
             result = await session.run_agent(instruction, limit)
             session.assert_the_agent_looked_at_the_wiki(result)
-            await session.assert_lint_clean()
+            await session.assert_lint_clean(affected if payload.replacementFileName else ())
             response = await _assemble(
                 session, summary=result.text.strip() or "변경이 없습니다.",
                 current_categories=_category_map(session.fs.categories))
@@ -185,11 +183,10 @@ async def _restage_replacement(session: WikiSession, payload: TransformRequest,
     없고, 새 내용을 근거로 쓴 인용은 `lint` 원문 대조에서 error 가 된다 — 교체 재조정이
     성립하지 않는다.
 
-    원래 파일명은 유지한다. 각주가 파일명으로 문서를 가리키므로 이름이 바뀌면 방금 풀린
-    각주가 다시 미해결이 된다.
+    이전 파일명으로 찾은 각주는 호출부가 수집했다. 새 인용에는 공개될 후보 파일명을 쓴다.
     """
     if payload.changeType != "document_replaced" or not payload.parsedMarkdown:
         return
     row = await session.fs.get(session.scope_id, address)
     await session.stage_source(payload.documentId, payload.parsedMarkdown,
-                               (row or {}).get("original_file_name"))
+                               payload.replacementFileName or (row or {}).get("original_file_name"))

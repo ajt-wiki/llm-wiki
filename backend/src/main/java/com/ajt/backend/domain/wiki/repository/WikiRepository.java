@@ -14,6 +14,9 @@ import org.springframework.data.repository.query.Param;
  */
 public interface WikiRepository extends JpaRepository<Wiki, Long>, JpaSpecificationExecutor<Wiki> {
 
+    boolean existsByWikiPath(String wikiPath);
+
+
     List<Wiki> findAllByScopeKey(String scopeKey);
 
     List<Wiki> findAllByScopeKeyAndIdIn(String scopeKey, List<Long> ids);

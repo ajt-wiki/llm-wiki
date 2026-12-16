@@ -54,7 +54,7 @@ class AiJobCreateServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         Document first = classifiedDocument(15L, "D1");
         Document second = classifiedDocument(16L, "D1");
-        given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L, 16L))).willReturn(List.of(first, second));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
             AiJob job = invocation.getArgument(0);
             if (job.id() == null) {
@@ -77,7 +77,7 @@ class AiJobCreateServiceTest {
     @DisplayName("공개 범위가 섞여 있으면 범위별로 작업을 나눠 만든다")
     void splitsJobsByScope() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findAllById(List.of(15L, 16L)))
+        given(documentRepository.findAllByIdForUpdate(List.of(15L, 16L)))
                 .willReturn(List.of(classifiedDocument(15L, "D1"), classifiedDocument(16L, "ALL")));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> invocation.getArgument(0));
 
@@ -93,7 +93,7 @@ class AiJobCreateServiceTest {
     void rejectsUnclassifiedDocument() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         Document unclassified = document(15L, null, "ALL");
-        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(unclassified));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(unclassified));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
                 .isInstanceOf(BusinessException.class)
@@ -109,7 +109,7 @@ class AiJobCreateServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         Document document = classifiedDocument(15L, "ALL");
         document.startParsing();
-        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(document));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
                 .isInstanceOf(BusinessException.class)
@@ -118,10 +118,25 @@ class AiJobCreateServiceTest {
     }
 
     @Test
+    void rejectsGenericJobWhileReplacementIsWaiting() throws Exception {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
+        AiJob pending = AiJob.waiting(10L, "ALL", "wiki/ALL/sources/15/versions/next/original.md", List.of(15L));
+        given(aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING)))
+                .willReturn(List.of(pending));
+
+        assertThatThrownBy(() -> service.create(List.of(15L)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+        verify(aiJobRepository, never()).save(any(AiJob.class));
+    }
+
+    @Test
     @DisplayName("없는 문서 ID가 섞여 있으면 404다")
     void rejectsMissingDocument() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findAllById(List.of(15L, 99L)))
+        given(documentRepository.findAllByIdForUpdate(List.of(15L, 99L)))
                 .willReturn(List.of(classifiedDocument(15L, "ALL")));
 
         assertThatThrownBy(() -> service.create(List.of(15L, 99L)))
@@ -135,7 +150,7 @@ class AiJobCreateServiceTest {
     void departmentManagerCannotUseOtherScope() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(departmentScopePolicy.resolve(10L)).willReturn(ScopeAccess.departmentManager(2L));
-        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "D1")));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "D1")));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
                 .isInstanceOf(BusinessException.class)
@@ -193,7 +208,7 @@ class AiJobCreateServiceTest {
     @DisplayName("만들어진 작업은 WAITING으로 저장된 뒤 PROCESSING으로 시작된다")
     void startsCreatedJob() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
         List<AiJobStatus> savedStatuses = new ArrayList<>();
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
             AiJob job = invocation.getArgument(0);

@@ -66,6 +66,10 @@ public class DocumentParseWorker {
     }
 
     public void parse(AiJob job, DocumentReprocessPlan plan) {
+        if (job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst())) {
+            transactionService.startReplacement(job.id()).ifPresent(document -> parseReplacement(job, document));
+            return;
+        }
         // 관리자가 시작한 작업(AiJobStartService)은 중복 시작을 막기 위해 요청 트랜잭션에서 이미
         // PROCESSING으로 넘어와 있다. 재처리·교체·삭제처럼 워커가 직접 여는 작업만 여기서 시작한다.
         if (job.status() == com.ajt.backend.domain.document.model.AiJobStatus.WAITING) {
@@ -128,6 +132,44 @@ public class DocumentParseWorker {
                 .stream()
                 .collect(Collectors.toMap(Document::id, Function.identity()));
     }
+
+    private void parseReplacement(AiJob job, Document document) {
+        String candidatePath = job.workspacePath();
+        try {
+            DocumentReplacement replacement = DocumentReplacement.read(fileStorage, candidatePath);
+            if (!replacement.previousOriginalPath().equals(document.originalPath())
+                    || !java.util.Objects.equals(replacement.previousParsedPath(), document.parsedPath())) {
+                throw new IllegalStateException("교체를 준비하는 동안 원본문서가 변경되었습니다.");
+            }
+            String previousMarkdown = replacement.previousParsedPath() == null
+                    ? null : fileStorage.readText(replacement.previousParsedPath());
+            String parsedMarkdown = parseReplacementCandidate(document, replacement);
+            if (!transactionService.startReplacementTransformation(job.id(), document.id())) {
+                return;
+            }
+
+            var versioned = wikiTransformationService.requestForReplacement(
+                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName());
+            var prepared = transactionService.prepareReplacement(job.scopeKey(), versioned);
+            transactionService.publishReplacement(job.id(), document.id(), job.scopeKey(), replacement, versioned, prepared);
+        } catch (AiClientException exception) {
+            transactionService.failReplacement(job.id(), document.id(), failureReason(exception), exception.failureStage());
+        } catch (IOException | RuntimeException exception) {
+            transactionService.failReplacement(job.id(), document.id(), exception.getMessage(), null);
+        }
+    }
+
+    private String parseReplacementCandidate(Document document, DocumentReplacement replacement) throws IOException {
+        if (fileStorage.load(replacement.parsedPath()).isReadable()) {
+            return fileStorage.readText(replacement.parsedPath());
+        }
+        SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+                UUID.randomUUID().toString(), SourceType.WIKI, String.valueOf(document.id()),
+                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType()));
+        fileStorage.writeText(replacement.parsedPath(), response.parsedMarkdown());
+        return response.parsedMarkdown();
+    }
+
 
     /**
      * 원본문서를 파싱해 Wiki에 반영합니다. 추가({@code DOCUMENT_ADDED})와 교체
@@ -397,6 +439,11 @@ public class DocumentParseWorker {
 
     private String storeParsedMarkdown(Document document, String parsedMarkdown) {
         try {
+            if (DocumentReplacement.isVersionedSource(document.scopeKey(), document.id(), document.originalPath())) {
+                String path = DocumentReplacement.parsedPathOf(document.originalPath());
+                fileStorage.writeText(path, parsedMarkdown);
+                return path;
+            }
             return fileStorage.storeParsedMarkdown(document.scopeKey(), document.id(), parsedMarkdown);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);

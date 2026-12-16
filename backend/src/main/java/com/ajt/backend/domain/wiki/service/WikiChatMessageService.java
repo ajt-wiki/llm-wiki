@@ -26,12 +26,16 @@ import com.ajt.backend.global.ai.client.WikiEditResponse;
 import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.time.Duration;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +69,7 @@ public class WikiChatMessageService {
     private final WikiScopeRepository wikiScopeRepository;
     private final WikiCapabilityService wikiCapabilityService;
     private final DepartmentScopePolicy departmentScopePolicy;
+    private final EntityManager entityManager;
 
     public WikiChatMessageService(
             CurrentMemberProvider currentMemberProvider,
@@ -79,7 +84,8 @@ public class WikiChatMessageService {
             WikiTransformationApplier applier,
             WikiScopeRepository wikiScopeRepository,
             WikiCapabilityService wikiCapabilityService,
-            DepartmentScopePolicy departmentScopePolicy
+            DepartmentScopePolicy departmentScopePolicy,
+            EntityManager entityManager
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.adminInstructionDocumentService = adminInstructionDocumentService;
@@ -94,6 +100,7 @@ public class WikiChatMessageService {
         this.wikiScopeRepository = wikiScopeRepository;
         this.wikiCapabilityService = wikiCapabilityService;
         this.departmentScopePolicy = departmentScopePolicy;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
@@ -116,16 +123,18 @@ public class WikiChatMessageService {
         requireWikiScope(currentMember, wiki);
         String instruction = requireContent(content);
         requireNoUnfinishedJob(wiki.scopeKey());
+        long scopeVersion = wikiScopeRepository.findById(wiki.scopeKey())
+                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND))
+                .scopeVersion();
 
         long adminInstructionDocumentId = adminInstructionDocumentService.create(
                 wiki.id(), currentMember.memberId(), instruction);
-        // create()는 REQUIRES_NEW라 바깥 영속성 컨텍스트의 wiki에는 커밋된 document_refs가
-        // 보이지 않는다. 응답 누락과 이후 dirty flush의 덮어쓰기를 모두 막도록 같은 ID를
-        // 바깥 관리 엔티티에도 멱등하게 합친다.
-        wiki.addDocumentRefs(List.of(adminInstructionDocumentId));
         List<WikiChatMessage> history = chatHistoryForScope(wiki.scopeKey());
-        WikiEditResponse response = requestEdit(wiki, instruction, history, adminInstructionDocumentId);
+        WikiEditResponse response = requestEdit(wiki, instruction, history, adminInstructionDocumentId, scopeVersion);
+        requireUnchangedWikiForEdit(wiki, scopeVersion);
         requireAdminInstructionEvidence(response, adminInstructionDocumentId);
+        // 지시 원본은 이미 별도 트랜잭션에서 연결됐다. 현재 연결을 유지하며 반영한다.
+        wiki.addDocumentRefs(List.of(adminInstructionDocumentId));
         // 지시가 아무 변경으로도 이어지지 않으면(거부·무변경) 하이드레이션용으로 선제 연결한
         // 지시 문서를 근거에서 회수한다. 본문 변경은 requireAdminInstructionEvidence 가 인용을
         // 보장하고, 관계·카테고리 변경은 지시가 이행된 것이라 변경 이력으로서 연결을 남긴다.
@@ -199,11 +208,9 @@ public class WikiChatMessageService {
             Wiki wiki,
             String instruction,
             List<WikiChatMessage> history,
-            long adminInstructionDocumentId
+            long adminInstructionDocumentId,
+            long scopeVersion
     ) {
-        long scopeVersion = wikiScopeRepository.findById(wiki.scopeKey())
-                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND))
-                .scopeVersion();
         String capability = wikiCapabilityService.issue(wiki.scopeKey(), scopeVersion, Duration.ofMinutes(30));
         try {
             return aiClient.editWiki(new WikiEditRequest(
@@ -223,6 +230,24 @@ public class WikiChatMessageService {
             throw new BusinessException(ErrorCode.WIKI_EDIT_FAILED);
         } finally {
             wikiCapabilityService.revoke(capability);
+        }
+    }
+
+    private void requireUnchangedWikiForEdit(Wiki wiki, long expectedScopeVersion) {
+        // 스칼라 잠금 조회로 외부 호출 전 영속성 컨텍스트의 값을 피한다.
+        long version = wikiScopeRepository.findCurrentVersionForUpdate(wiki.scopeKey()).orElse(-1L);
+        if (version != expectedScopeVersion) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Wiki가 변경되었습니다. 다시 시도해주세요.");
+        }
+        String previousPath = wiki.wikiPath();
+        try {
+            // REQUIRES_NEW에서 선제 연결한 지시 문서까지 다시 읽어야 무변경 응답에서 실제 DB 연결을 회수한다.
+            entityManager.refresh(wiki, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException exception) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Wiki가 변경되었습니다. 다시 시도해주세요.");
+        }
+        if (!Objects.equals(previousPath, wiki.wikiPath())) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Wiki가 변경되었습니다. 다시 시도해주세요.");
         }
     }
 
