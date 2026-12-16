@@ -11,9 +11,12 @@ export const ACTIVITY_LABELS = {
   signup_rejected: '가입 거부',
   user_role_changed: '역할 바꿈',
   user_status_changed: '계정 상태 바꿈',
+  version_retention_changed: '보관 설정 바꿈',
   document_approved: '자료 승인',
   document_rejected: '자료 반려',
   document_merged: '새 버전으로 합침',
   document_moved: '자료 옮김',
   document_deleted: '자료 삭제',
+  document_retention_changed: '자료 보관 바꿈',
+  document_versions_cleaned: '옛 버전 정리',
 }

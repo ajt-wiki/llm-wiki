@@ -347,9 +347,15 @@ public class DocumentManagementService {
 
     /** 관리하는 공간의 문서를 잠가서 읽습니다. 처리 중이면 거절한다. */
     Document findManageableForUpdate(long documentId) {
+        Document document = findManageableEvenInProgressForUpdate(documentId);
+        ensureNotInProgress(document);
+        return document;
+    }
+
+    /** 관리하는 공간의 문서를 잠가서 읽습니다. 파일과 위키를 건드리지 않는 일에만 쓴다. */
+    Document findManageableEvenInProgressForUpdate(long documentId) {
         Document document = findDocumentForUpdate(documentId);
         requireManageable(currentMemberProvider.currentMember(), document);
-        ensureNotInProgress(document);
         return document;
     }
 
