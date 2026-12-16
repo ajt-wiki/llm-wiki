@@ -175,7 +175,7 @@ CREATE TABLE document_version (
     mime_type VARCHAR(100) NOT NULL,
     file_size BIGINT NOT NULL,
     content_hash VARCHAR(64) NULL,
-    -- 이 버전을 다음 버전으로 바꾼 사람과 시각. 다음 버전을 올린 기록이기도 하다.
+    -- 다음 버전의 파일을 올린 사람과, 이 버전이 다음 버전으로 바뀐 시각.
     replaced_by BIGINT NOT NULL,
     replaced_at TIMESTAMP(6) NOT NULL,
     PRIMARY KEY (document_version_id),

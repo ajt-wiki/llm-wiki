@@ -48,7 +48,7 @@ public class DocumentVersion {
     @Column(name = "content_hash", length = 64)
     private String contentHash;
 
-    /** 이 버전을 다음 버전으로 바꾼 사람입니다. 다음 버전을 올린 사람이기도 하다. */
+    /** 다음 버전의 파일을 올린 사람입니다. 관리자가 남의 파일을 합쳤으면 관리자가 아니라 그 파일을 올린 사람이다. */
     @Column(name = "replaced_by", nullable = false)
     private long replacedBy;
 

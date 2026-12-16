@@ -1031,7 +1031,7 @@ const publicFolders = [
           "`keyword`: 파일명 또는 문서 검색어",
           "`fileType`: txt, md, pdf 또는 docx",
           "`approvalStatus`: `pending`, `approved` 또는 `rejected`. 공간 관리자의 승인 대기 목록이 `pending`으로 조회합니다",
-          "`uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 볼 수 있는 문서 안에서만 좁혀집니다",
+          "`uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 새 버전의 파일을 올린 문서도 포함합니다. 볼 수 있는 문서 안에서만 좁혀집니다",
           "`uploadedFrom`, `uploadedTo`: 업로드 기간",
         ],
         policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다."],
