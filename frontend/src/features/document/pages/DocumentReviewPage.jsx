@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
 import { Card, EmptyState, Spinner } from '@/components/ui'
-import { DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/shared/lib/cn'
 import { useDocuments } from '../queries'
+import { PENDING_REVIEWS } from '../usePendingReviewCount'
 import DocumentReviewPanel from '../components/DocumentReviewPanel'
 
 const formatDate = (iso) =>
@@ -14,11 +14,7 @@ const formatDate = (iso) =>
 export default function DocumentReviewPage() {
   const { canManageSpace } = useAuth()
   const [selectedId, setSelectedId] = useState(null)
-  const { data, isLoading } = useDocuments({
-    approvalStatus: DOCUMENT_APPROVAL.PENDING,
-    size: 100,
-    sort: 'createdAt,asc',
-  })
+  const { data, isLoading } = useDocuments(PENDING_REVIEWS)
   // 목록에는 내가 다른 공간에 올리고 승인을 기다리는 자료도 섞여 온다.
   const documents = (data?.items ?? []).filter((document) => canManageSpace(document.scopeKey))
   // 처리한 자료는 목록에서 빠진다. 그러면 다음 자료를 이어서 보여 준다.

@@ -7,6 +7,11 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ logout: vi.fn(), isSuperAdmin: true, managesAnySpace: true }),
 }))
 
+const review = vi.hoisted(() => ({ count: 0 }))
+vi.mock('@/features/document/usePendingReviewCount', () => ({
+  usePendingReviewCount: () => review.count,
+}))
+
 const render = (props) =>
   renderToStaticMarkup(
     <MemoryRouter initialEntries={['/wiki']}>
@@ -17,7 +22,10 @@ const render = (props) =>
 const saved = (values) =>
   vi.stubGlobal('localStorage', { getItem: (key) => values[key] ?? null, setItem: () => {} })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  review.count = 0
+  vi.unstubAllGlobals()
+})
 
 describe('Sidebar', () => {
   it('처음 들어온 사람에게는 메뉴 이름이 보이게 펼쳐서 시작한다', () => {
@@ -47,5 +55,17 @@ describe('Sidebar', () => {
   it('접혀 있어도 메뉴 이름을 화면 낭독기가 읽을 수 있다', () => {
     saved({ 'sidebar-collapsed': 'true' })
     expect(render()).toContain('aria-label="자료 승인"')
+  })
+
+  it('승인을 기다리는 자료가 있으면 「자료 승인」 옆에 개수를 적는다', () => {
+    saved({})
+    review.count = 3
+    expect(render()).toContain('자료 승인</span><span class="sr-only">, 기다리는 자료</span>')
+    expect(render()).toMatch(/>3<\/span>/)
+  })
+
+  it('기다리는 자료가 없으면 숫자를 적지 않는다', () => {
+    saved({})
+    expect(render()).not.toContain('기다리는 자료')
   })
 })

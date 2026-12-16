@@ -4,6 +4,7 @@ import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/hooks/useAuth'
 import Logo from '@/components/ui/Logo'
+import { usePendingReviewCount } from '@/features/document/usePendingReviewCount'
 import { navGroupsFor } from './navConfig'
 
 // 사용자가 직접 접거나 편 상태만 저장한다. 예전 키(sidebar-expanded)는 아무것도 누르지 않은
@@ -27,7 +28,7 @@ function loadChoice() {
 const ITEM = 'focus-ring flex h-9 items-center rounded-lg text-sm transition-colors'
 const IDLE = 'font-medium text-slate-700 hover:bg-white/60 hover:text-slate-900'
 
-function NavItem({ item, collapsed, onNavigate }) {
+function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
   const Icon = item.icon
   const { pathname } = useLocation()
   const isRelatedPath = item.activePaths?.some(
@@ -52,6 +53,14 @@ function NavItem({ item, collapsed, onNavigate }) {
     >
       <Icon className="size-[18px] shrink-0" />
       {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && waiting > 0 && (
+        <>
+          <span className="sr-only">, 기다리는 자료</span>
+          <span className="ml-auto rounded-full bg-primary-600 px-1.5 text-xs leading-[18px] font-bold text-white tabular-nums">
+            {waiting}
+          </span>
+        </>
+      )}
     </NavLink>
   )
 }
@@ -60,6 +69,7 @@ export default function Sidebar({ collapsible = false, compact = false, mobileOp
   const navigate = useNavigate()
   const { logout, isSuperAdmin, managesAnySpace } = useAuth()
   const groups = navGroupsFor({ isSuperAdmin, managesAnySpace })
+  const pendingReviews = usePendingReviewCount()
 
   const [choice, setChoice] = useState(loadChoice)
   const choose = (value) => {
@@ -158,7 +168,13 @@ export default function Sidebar({ collapsible = false, compact = false, mobileOp
                 <p className="px-2.5 pt-4 pb-1 text-xs text-slate-500">{label}</p>
               ))}
             {items.map((item) => (
-              <NavItem key={item.to} item={item} collapsed={isCollapsed} onNavigate={onNavigate} />
+              <NavItem
+                key={item.to}
+                item={item}
+                waiting={item.to === '/admin/reviews' ? pendingReviews : 0}
+                collapsed={isCollapsed}
+                onNavigate={onNavigate}
+              />
             ))}
           </div>
         ))}
