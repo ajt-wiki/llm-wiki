@@ -192,9 +192,9 @@ export default function DepartmentManagementPage() {
             <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead className="border-y border-slate-100 bg-slate-50 text-xs text-slate-500">
                 <tr>
-                  <th className="px-5 py-3 text-center">부서명</th>
-                  <th className="px-5 py-3 text-center">인원 수</th>
-                  <th className="px-5 py-3 text-center">관리</th>
+                  <th className="px-5 py-3 text-left">부서명</th>
+                  <th className="px-5 py-3 text-left">인원 수</th>
+                  <th className="px-5 py-3 text-left">관리</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -208,9 +208,9 @@ export default function DepartmentManagementPage() {
                           <span className="font-semibold text-slate-800">{department.name}</span>
                         </div>
                       </td>
-                      <td className="px-5 py-3 text-center font-semibold text-slate-700">{count}명</td>
-                      <td className="px-5 py-3 text-center">
-                        <div className="flex flex-nowrap items-center justify-center gap-2">
+                      <td className="px-5 py-3 font-semibold text-slate-700">{count}명</td>
+                      <td className="px-5 py-3">
+                        <div className="flex flex-nowrap items-center gap-2">
                           {/* 기본 부서는 이름을 바꿀 수 없다 — 눌러도 실패하는 버튼을 두지 않는다. */}
                           {!isDefaultDepartment(department) && (
                             <Button

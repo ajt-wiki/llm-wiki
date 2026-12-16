@@ -37,7 +37,7 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
       onClick={() => navigate(`/wiki/${wikiId}`)}
       disabled={isCurrent}
       className={cn(
-        'mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+        'mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
         isCurrent
           ? 'cursor-default border-slate-200 text-slate-400'
           : 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100',
@@ -74,12 +74,12 @@ export default function WikiAgentChat({ wikiId }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-4 py-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-white">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white">
           <Sparkles className="size-5" />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-800">AI 문서 편집 에이전트</h2>
-          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-400">
+          <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-400">
             <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
             {scopeLabel ? `${scopeLabel} 공유 중` : '문서 편집 도우미'}
           </p>
@@ -103,7 +103,7 @@ export default function WikiAgentChat({ wikiId }) {
           </div>
         ) : messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 text-white">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-600 text-white">
               <Sparkles className="size-6" />
             </span>
             <p className="mt-4 text-sm font-semibold text-slate-700">수정할 내용을 알려주세요.</p>
@@ -115,8 +115,8 @@ export default function WikiAgentChat({ wikiId }) {
             return (
               <div key={message.messageId} className={cn('flex gap-2', agent ? 'justify-start' : 'justify-end')}>
                 {agent && (
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-                    <span className="text-[10px] font-bold">AI</span>
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white">
+                    <span className="text-xs font-bold">AI</span>
                   </span>
                 )}
                 <div className="max-w-[78%]">
@@ -137,7 +137,7 @@ export default function WikiAgentChat({ wikiId }) {
                       currentWikiId={wikiId}
                     />
                   )}
-                  <span className="mt-1 block text-right text-[11px] text-slate-300">
+                  <span className="mt-1 block text-right text-xs text-slate-400">
                     {formatTime(message.createdAt)}
                   </span>
                 </div>
@@ -148,8 +148,8 @@ export default function WikiAgentChat({ wikiId }) {
 
         {sending && (
           <div className="flex justify-start gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-              <span className="text-[10px] font-bold">AI</span>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white">
+              <span className="text-xs font-bold">AI</span>
             </span>
             <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3">
               <i className="size-1.5 animate-bounce rounded-full bg-slate-400" />

@@ -185,7 +185,7 @@ function JobCard({ job, docById, onOpenSummary }) {
     <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
         <div className="flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-600 text-white">
             <Sparkles className="size-5" />
           </span>
           <div className="flex items-center gap-2">
@@ -205,62 +205,67 @@ function JobCard({ job, docById, onOpenSummary }) {
         </p>
       )}
 
-      <div className="grid grid-cols-[minmax(0,2fr)_1fr_1fr_minmax(0,1.4fr)_110px_100px] gap-3 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-500">
-        <span className="text-center">파일명</span>
-        <span className="text-center">공간</span>
-        <span className="text-center">카테고리</span>
-        <span className="text-center">생성·변경된 위키 문서</span>
-        <span className="text-center">상태</span>
-        <span className="text-center">관리</span>
-      </div>
+      {/* 좁은 화면에서는 열을 찌그러뜨리지 않고 표만 옆으로 민다. */}
+      <div className="overflow-x-auto">
+        <div className="min-w-[760px]">
+          <div className="grid grid-cols-[minmax(0,2fr)_1fr_1fr_minmax(0,1.4fr)_110px_100px] gap-3 border-b border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-500">
+            <span>파일명</span>
+            <span>공간</span>
+            <span>카테고리</span>
+            <span>생성·변경된 위키 문서</span>
+            <span>상태</span>
+            <span>관리</span>
+          </div>
 
-      <ul className="divide-y divide-slate-100">
-        {job.documentResults.map((result) => {
-          const document = docById[result.documentId]
-          // 문서가 하드 삭제되면 상세 조회가 404다. 파일명은 작업 결과의 스냅샷이 들고
-          // 있으므로(S15P11B106-202) 나머지 칸만 「삭제된 문서」로 읽히게 한다.
-          const deleted = !document
-          const fileName = result.originalFileName ?? document?.originalFileName
-          const affectedWikis = affectedWikisFor(result, document)
-          return (
-            <li
-              key={result.documentId}
-              className="grid grid-cols-[minmax(0,2fr)_1fr_1fr_minmax(0,1.4fr)_110px_100px] items-center gap-3 px-5 py-3 text-sm"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
-                  <FileText className="size-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-800">
-                    {fileName ?? `문서 ${result.documentId}`}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    {deleted ? '삭제된 문서' : formatFileSize(document?.fileSize)}
-                  </p>
-                </div>
-              </div>
-              <span className="truncate text-center text-slate-500">
-                {document?.spaceName ?? '-'}
-              </span>
-              <span className="truncate text-center text-slate-500">
-                {deleted ? '-' : (document.documentCategoryName ?? '미분류')}
-              </span>
-              <AffectedWikiDisplay wikis={affectedWikis} />
-              <div className="flex justify-center">
-                <Badge tone={DOC_STATUS_TONE[result.status] ?? 'neutral'}>
-                  {DOC_STATUS_LABEL[result.status] ?? result.status}
-                </Badge>
-              </div>
-              <div className="flex justify-center">
-                <Button size="sm" variant="outline" onClick={() => onOpenSummary({ job, result })}>
-                  요약 보기
-                </Button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+          <ul className="divide-y divide-slate-100">
+            {job.documentResults.map((result) => {
+              const document = docById[result.documentId]
+              // 문서가 하드 삭제되면 상세 조회가 404다. 파일명은 작업 결과의 스냅샷이 들고
+              // 있으므로(S15P11B106-202) 나머지 칸만 「삭제된 문서」로 읽히게 한다.
+              const deleted = !document
+              const fileName = result.originalFileName ?? document?.originalFileName
+              const affectedWikis = affectedWikisFor(result, document)
+              return (
+                <li
+                  key={result.documentId}
+                  className="grid grid-cols-[minmax(0,2fr)_1fr_1fr_minmax(0,1.4fr)_110px_100px] items-center gap-3 px-5 py-3 text-sm"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
+                      <FileText className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-800">
+                        {fileName ?? `문서 ${result.documentId}`}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {deleted ? '삭제된 문서' : formatFileSize(document?.fileSize)}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="truncate text-slate-500">
+                    {document?.spaceName ?? '-'}
+                  </span>
+                  <span className="truncate text-slate-500">
+                    {deleted ? '-' : (document.documentCategoryName ?? '미분류')}
+                  </span>
+                  <AffectedWikiDisplay wikis={affectedWikis} />
+                  <div>
+                    <Badge tone={DOC_STATUS_TONE[result.status] ?? 'neutral'}>
+                      {DOC_STATUS_LABEL[result.status] ?? result.status}
+                    </Badge>
+                  </div>
+                  <div>
+                    <Button size="sm" variant="outline" onClick={() => onOpenSummary({ job, result })}>
+                      요약 보기
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      </div>
     </article>
   )
 }

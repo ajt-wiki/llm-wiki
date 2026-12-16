@@ -178,7 +178,7 @@ function DeleteProgressDialog({ open, document, onBackground }) {
       }
     >
       <div className="flex flex-col items-center pt-2 text-center">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-lg shadow-violet-200">
+        <span className="flex size-14 items-center justify-center rounded-2xl bg-primary-600 text-white">
           <Sparkles className="size-7" fill="currentColor" />
         </span>
         <h2 className="mt-4 text-xl font-bold text-slate-900">
@@ -198,11 +198,11 @@ function DeleteProgressDialog({ open, document, onBackground }) {
           badgeClassName="bg-emerald-50 text-emerald-600"
         />
         <ProgressStep
-          icon={<span className="size-2 rounded-full bg-blue-500" />}
-          iconClassName="border border-blue-400 bg-blue-50"
+          icon={<span className="size-2 rounded-full bg-primary-500" />}
+          iconClassName="border border-primary-400 bg-primary-50"
           label="위키 내용 정리"
           badge="진행 중"
-          badgeClassName="bg-blue-50 text-blue-600"
+          badgeClassName="bg-primary-50 text-primary-600"
         />
         <ProgressStep
           icon={<Circle className="size-4" />}
@@ -214,9 +214,9 @@ function DeleteProgressDialog({ open, document, onBackground }) {
         />
       </ol>
 
-      <div className="mt-3 flex items-center gap-3 rounded-xl bg-violet-50 px-4 py-3 text-xs text-slate-500">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-violet-500">
-          <span className="size-2.5 rounded-sm bg-violet-400" />
+      <div className="mt-3 flex items-center gap-3 rounded-xl bg-primary-50 px-4 py-3 text-xs text-slate-500">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-primary-600">
+          <span className="size-2.5 rounded-sm bg-primary-400" />
         </span>
         <p className="truncate">{relatedWikiTitle} · 원본 기반 내용 정리 중</p>
       </div>
@@ -292,8 +292,8 @@ function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onR
             onClick={() => onViewWiki?.(firstWiki.wikiId)}
             className="focus-ring flex w-full items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-left hover:bg-primary-50"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-violet-500">
-              <span className="size-2.5 rounded-sm bg-violet-400" />
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary-600">
+              <span className="size-2.5 rounded-sm bg-primary-400" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-bold text-slate-800">
@@ -350,7 +350,7 @@ function ProgressStep({
         {icon}
       </span>
       <span className={`flex-1 text-left text-sm font-semibold ${labelClassName}`}>{label}</span>
-      <span className={`rounded-md px-2 py-1 text-[11px] font-semibold ${badgeClassName}`}>
+      <span className={`rounded-md px-2 py-1 text-xs font-semibold ${badgeClassName}`}>
         {badge}
       </span>
     </li>
@@ -359,7 +359,7 @@ function ProgressStep({
 
 function DeleteNotice({ tone, children }) {
   const styles = {
-    info: 'bg-blue-50 text-blue-700',
+    info: 'bg-primary-50 text-primary-700',
     warning: 'bg-amber-50 text-amber-700',
     danger: 'bg-rose-50 text-rose-700',
   }

@@ -1,19 +1,51 @@
 @import 'tailwindcss';
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 
-/* 브랜드 디자인 토큰. primary = 인디고/보라 계열(화면 프레임 기준).
-   유틸리티에서 bg-primary-600, text-primary-700 처럼 사용한다. */
+/* 화면 전체의 색과 글자 크기를 여기 한곳에서 정한다. 색을 바꾸려면 이 값만 고치면 된다.
+   primary = 남색. 누르는 곳과 지금 보고 있는 곳에만 쓴다. */
 @theme {
-  --color-primary-50: #eef2ff;
-  --color-primary-100: #e0e7ff;
-  --color-primary-200: #c7d2fe;
-  --color-primary-300: #a5b4fc;
-  --color-primary-400: #818cf8;
-  --color-primary-500: #6366f1;
-  --color-primary-600: #4f46e5;
-  --color-primary-700: #4338ca;
-  --color-primary-800: #3730a3;
-  --color-primary-900: #312e81;
-  --color-primary-950: #1e1b4b;
+  --font-sans:
+    'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic',
+    'Noto Sans KR', sans-serif;
+
+  --color-primary-50: #f1f4fa;
+  --color-primary-100: #e3eaf6;
+  --color-primary-200: #c8d5ec;
+  --color-primary-300: #a1b6db;
+  --color-primary-400: #6f8cc4;
+  --color-primary-500: #4567a8;
+  --color-primary-600: #27447f;
+  --color-primary-700: #1f3769;
+  --color-primary-800: #1c2f55;
+  --color-primary-900: #172642;
+  --color-primary-950: #0f1a2f;
+
+  /* 회색은 남색이 살짝 섞인 값이다. 400 은 보조 글씨로 많이 쓰여, 흰 바탕과
+     slate-50 바탕에서 모두 4.5:1 이상으로 읽히게 기본값보다 진하게 잡았다. */
+  --color-slate-50: #f7f8fb;
+  --color-slate-100: #eef0f5;
+  --color-slate-200: #e1e5ec;
+  --color-slate-300: #bfc7d4;
+  --color-slate-400: #667085;
+  --color-slate-500: #586176;
+  --color-slate-600: #465066;
+  --color-slate-700: #364053;
+  --color-slate-800: #232b3b;
+  --color-slate-900: #161d2b;
+
+  /* 상태를 알리는 글씨(완료·미처리·실패·진행 중). 기본값은 연한 바탕 위에서 흐려
+     모두 4.5:1 이상으로 읽히게 진하게 잡았다. */
+  --color-emerald-600: #047857;
+  --color-amber-600: #a74b08;
+  --color-rose-600: #c8102e;
+
+  /* 메뉴 바탕과 본문 바탕 */
+  --color-rail: #e7eaf0;
+  --color-ground: #fbfcfd;
+
+  /* 가장 작은 글씨를 12px 에서 13px 로 올린다. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
 }
 
 html,
@@ -24,11 +56,20 @@ body,
 
 body {
   margin: 0;
-  background-color: var(--color-slate-50);
+  background-color: var(--color-ground);
   color: var(--color-slate-900);
-  font-family:
-    'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  font-family: var(--font-sans);
+  /* 한국어는 낱말 중간에서 줄을 바꾸지 않는다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 입력칸의 안내 글씨. 기본값(글자색의 절반)은 흐려서 읽기 어렵다. */
+@layer base {
+  ::placeholder {
+    color: var(--color-slate-400);
+    opacity: 1;
+  }
 }
 
 /* 공통 포커스 링 유틸: 키보드 접근성용 */
@@ -80,5 +121,30 @@ body {
   }
   &::-webkit-scrollbar-corner {
     background: transparent;
+  }
+}
+
+/* 지금 보는 메뉴. 서류철의 색인 탭처럼 오른쪽이 본문 바탕과 이어지고, 위아래 모서리는
+   안쪽으로 둥글게 파인다. 이 항목과 부모(nav)의 오른쪽 여백이 0 이어야 이어져 보인다. */
+@utility nav-tab {
+  position: relative;
+  border-radius: 8px 0 0 8px;
+  background-color: var(--color-ground);
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    width: 8px;
+    height: 8px;
+    pointer-events: none;
+  }
+  &::before {
+    top: -8px;
+    background: radial-gradient(circle at 0 0, transparent 7.6px, var(--color-ground) 8px);
+  }
+  &::after {
+    bottom: -8px;
+    background: radial-gradient(circle at 0 100%, transparent 7.6px, var(--color-ground) 8px);
   }
 }

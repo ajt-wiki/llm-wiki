@@ -122,11 +122,11 @@ export default function EmployeeListPage() {
         </div>
       ),
     },
-    { key: 'employeeNo', header: '사번', width: '12%' },
-    { key: 'email', header: '이메일', width: '18%' },
-    { key: 'department', header: '부서', width: '12%', render: (employee) => employee.department?.name ?? '-' },
+    { key: 'employeeNo', header: '사번', width: '15%' },
+    { key: 'email', header: '이메일', width: '19%' },
+    { key: 'department', header: '부서', width: '10%', render: (employee) => employee.department?.name ?? '-' },
     ...(isSuperAdmin
-      ? [{ key: 'spaces', header: '공간', width: '20%', render: (employee) => <SpaceBadges spaces={employee.spaces} /> }]
+      ? [{ key: 'spaces', header: '공간', width: '18%', render: (employee) => <SpaceBadges spaces={employee.spaces} /> }]
       : []),
     { key: 'role', header: '역할', width: '10%', render: (employee) => <RoleBadge role={employee.role} /> },
     { key: 'accountStatus', header: '상태', width: '8%', render: (employee) => <AccountBadge status={employee.accountStatus} /> },
@@ -182,7 +182,7 @@ export default function EmployeeListPage() {
         />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-end justify-between gap-4 px-5 py-4">
           <div>
             <div className="flex items-center gap-2">

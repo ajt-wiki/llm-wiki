@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest'
+import { navGroupsFor } from './navConfig'
+
+const labelsOf = (groups) => groups.map((group) => [group.label, group.items.map((item) => item.label)])
+
+describe('navGroupsFor', () => {
+  it('관리하는 공간이 없으면 이름 없는 공통 메뉴만 보인다', () => {
+    const groups = navGroupsFor({ isSuperAdmin: false, managesAnySpace: false })
+    expect(labelsOf(groups)).toEqual([[null, ['홈', '위키', '내 자료', '공간', '문의하기']]])
+  })
+
+  it('공간 관리자에게는 「관리」 묶음이 더해진다', () => {
+    const groups = navGroupsFor({ isSuperAdmin: false, managesAnySpace: true })
+    expect(groups.map((group) => group.label)).toEqual([null, '관리'])
+  })
+
+  it('최고관리자만 쓰는 메뉴는 「회사 설정」으로 따로 묶는다', () => {
+    const groups = navGroupsFor({ isSuperAdmin: true, managesAnySpace: true })
+    expect(groups.map((group) => group.label)).toEqual([null, '관리', '회사 설정'])
+    expect(groups[2].items.map((item) => item.label)).toEqual(['부서 관리', '저장 공간'])
+  })
+})

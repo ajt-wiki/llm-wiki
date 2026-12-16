@@ -171,7 +171,7 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
       </div>
 
       {selectedSpace && (
-        <p className="mt-2 px-2 text-[11px] leading-4 text-slate-400">
+        <p className="mt-2 px-2 text-xs leading-4 text-slate-400">
           「{selectedSpace.name}」 공간의 위키만 표시됩니다
         </p>
       )}

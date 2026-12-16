@@ -115,7 +115,7 @@ export default function DocumentCategoryPage() {
         문서 관리
       </Link>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <header className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
           <div>
             <div className="flex items-center gap-2">
@@ -135,7 +135,7 @@ export default function DocumentCategoryPage() {
 
         <div className="mx-5 mb-4 flex min-w-0 items-center gap-2 rounded-xl border border-primary-200 bg-primary-50/40 p-3">
           <span className="flex shrink-0 items-center gap-2 text-sm font-bold text-slate-700">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 text-white">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-primary-600 text-white">
               <Plus className="size-4" />
             </span>
             카테고리 추가
@@ -213,9 +213,9 @@ export default function DocumentCategoryPage() {
             <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
               <tr>
                 <th className="w-[30%] px-5 py-3 text-left">카테고리명</th>
-                <th className="w-[20%] px-3 py-3 text-center">문서 수</th>
-                <th className="w-[30%] px-3 py-3 text-center">공간</th>
-                <th className="w-[20%] px-5 py-3 text-center">관리</th>
+                <th className="w-[20%] px-3 py-3 text-left">문서 수</th>
+                <th className="w-[30%] px-3 py-3 text-left">공간</th>
+                <th className="w-[20%] px-5 py-3 text-left">관리</th>
               </tr>
             </thead>
             <tbody>
@@ -245,14 +245,14 @@ export default function DocumentCategoryPage() {
                           </span>
                         </div>
                       </td>
-                      <td className={`px-4 py-3 text-center text-sm font-semibold ${count ? 'text-slate-700' : 'text-slate-400'}`}>
+                      <td className={`px-3 py-3 text-sm font-semibold ${count ? 'text-slate-700' : 'text-slate-400'}`}>
                         {count}건
                       </td>
-                      <td className="px-3 py-3 text-center text-sm font-medium text-slate-700">
+                      <td className="px-3 py-3 text-sm font-medium text-slate-700">
                         {spaceNames.get(category.scopeKey)}
                       </td>
                       <td className="px-5 py-3">
-                        <div className="flex flex-nowrap justify-center gap-2">
+                        <div className="flex flex-nowrap gap-2">
                           <Button
                             size="sm"
                             variant="outline"
