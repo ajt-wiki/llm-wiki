@@ -1,5 +1,5 @@
-// 목차(우측 패널)와 본문(WikiMarkdown)이 같은 헤딩 id·번호를 만들도록 공유한다.
-// 두 곳이 다른 규칙을 쓰면 목차 클릭이 본문과 어긋나거나 번호가 달라지므로, 반드시 함께 쓴다.
+// 목차와 본문(WikiMarkdown)이 같은 헤딩 id를 만들도록 공유한다.
+// 두 곳이 다른 규칙을 쓰면 목차 클릭이 본문과 어긋나므로, 반드시 함께 쓴다.
 export function headingId(text) {
   const slug = String(text ?? '')
     .trim()
@@ -28,29 +28,12 @@ export function extractHeadings(markdown = '') {
   return headings
 }
 
-// A안 계층 번호: 문서 제목 격인 최상위(레벨 1, H1)에는 번호를 매기지 않고,
-// 레벨 2를 최상위 번호로 본다. 구분자는 ".". 예) H2 → "1", "2";  H3 → "1.1".
-// 상위 레벨이 나오면 그보다 깊은 카운터는 초기화한다.
-export function numberHeadings(headings) {
-  const counters = {}
-  return headings.map((heading) => {
-    counters[heading.level] = (counters[heading.level] ?? 0) + 1
-    Object.keys(counters).forEach((level) => {
-      if (Number(level) > heading.level) delete counters[level]
-    })
-    const parts = []
-    for (let level = 2; level <= heading.level; level += 1) {
-      if (counters[level] != null) parts.push(counters[level])
-    }
-    return { ...heading, number: parts.join('.') }
-  })
-}
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/
 
-// 본문 헤딩 렌더 시 id → 번호를 바로 찾도록 맵으로 만든다. 번호 없는 H1은 제외한다.
-export function headingNumberMap(markdown = '') {
-  const map = {}
-  for (const heading of numberHeadings(extractHeadings(markdown))) {
-    if (heading.number) map[heading.id] = heading.number
-  }
-  return map
+// AI가 쓴 본문은 첫 줄에 제목을 한 번 더 적는다. 화면 위에 이미 제목이 있으므로 같은 제목이면 뺀다.
+export function withoutTitleHeading(markdown = '', title) {
+  const body = String(markdown).replace(FRONTMATTER, '').trimStart()
+  const match = /^#\s+(.+?)\s*(?:\n|$)/.exec(body)
+  if (!match || match[1].trim() !== String(title ?? '').trim()) return markdown
+  return body.slice(match[0].length).trimStart()
 }

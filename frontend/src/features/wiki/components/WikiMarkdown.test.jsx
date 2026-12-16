@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./MermaidBlock', () => ({ default: () => null }))
 
+import { EvidenceContext } from './EvidenceContext'
 import WikiMarkdown from './WikiMarkdown'
 
 function render(markdown, wikiIdByPageKey) {
@@ -38,5 +39,37 @@ describe('WikiMarkdown 내부 링크', () => {
 
     expect(html).not.toContain('href="/wiki/')
     expect(html).toContain('line-through')
+  })
+})
+
+describe('WikiMarkdown 근거', () => {
+  const markdown = '연차는 15일입니다.[^1] 3일 전까지 신청합니다.[^2]\n\n[^1]: 가.pdf, 제32조 — "15일"\n[^2]: 나.docx'
+  const byLabel = {
+    1: { number: 1, documentId: '1', source: '가.pdf', location: '제32조', quote: '15일' },
+    2: { number: 2, documentId: '2', source: '나.docx' },
+  }
+  const renderWith = (value) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <EvidenceContext value={value}>
+          <WikiMarkdown markdown={markdown} />
+        </EvidenceContext>
+      </MemoryRouter>,
+    )
+
+  it('고른 근거 문서에서 나온 문장만 칠한다', () => {
+    const html = renderWith({ byLabel, activeId: '2', onSelect: () => {} })
+    expect(html).toMatch(/<mark data-active="true"[^>]*>3일 전까지 신청합니다\.<\/mark>/)
+    expect(html.match(/data-active/g)).toHaveLength(1)
+  })
+
+  it('위키 화면에서는 인용문 목록을 접어 둔다', () => {
+    expect(renderWith({ byLabel, activeId: null, onSelect: () => {} })).toContain('인용한 원문 모두 보기')
+  })
+
+  it('근거 문서 목록이 없는 미리보기에서는 각주 번호와 목록을 그대로 보여 준다', () => {
+    const html = renderWith(null)
+    expect(html).not.toContain('인용한 원문 모두 보기')
+    expect(html).toContain('<section data-footnotes')
   })
 })
