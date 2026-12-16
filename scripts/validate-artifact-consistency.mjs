@@ -365,7 +365,8 @@ expect(
 // 60 은 S15P11B106-192 의 `GET /api/v1/ai-jobs` 신설분이다.
 // 61 은 S15P11B106-231 의 `GET /api/v1/wikis/{wikiId}/file`(Wiki 파일 다운로드) 신설분이다.
 // 62 는 S15P11B106-276 의 `POST /api/v1/ai-jobs`(작업 생성·시작) 신설분이다.
-expect(publicRequests.length === 62, `공개 API 수가 62개가 아님: ${publicRequests.length}`);
+// 67 은 문서 버전 목록·다운로드·되돌리기·합치기와 비슷한 문서 찾기 신설분이다.
+expect(publicRequests.length === 67, `공개 API 수가 67개가 아님: ${publicRequests.length}`);
 // Spring → FastAPI 6개 + Wiki 조회 API 8개 + 일정 조회 API 2개. 뒤의 10개는 FastAPI 가
 // Spring Boot 를 호출하는 반대 방향이라 같은 내부 컬렉션에 있지만 baseVariable 이
 // backendBaseUrl 이다.

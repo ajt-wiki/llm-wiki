@@ -49,6 +49,14 @@ public class Document {
     @Column(name = "file_size", nullable = false)
     private long fileSize;
 
+    /** 파일 내용의 SHA-256 입니다. 한 공간에 같은 파일이 두 번 등록되지 않게 하는 데 쓴다. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    /** 지금 파일이 몇 번째 버전인지입니다. 교체가 위키까지 반영된 순간에만 늘어난다. */
+    @Column(name = "version_no", nullable = false)
+    private int versionNo = 1;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -160,12 +168,14 @@ public class Document {
     }
 
     public void publishReplacement(
-            String fileName, String originalPath, String mimeType, long fileSize,
+            String fileName, String originalPath, String mimeType, long fileSize, String contentHash,
             String parsedPath, List<Long> affectedWikiIds
     ) {
         completeProcessing(affectedWikiIds);
         replaceFile(fileName, originalPath, mimeType, fileSize);
+        this.contentHash = contentHash;
         this.parsedPath = parsedPath;
+        this.versionNo++;
     }
 
     /**
@@ -253,6 +263,10 @@ public class Document {
         }
         this.failureReason = failureReason;
         this.status = DocumentStatus.FAILED;
+    }
+
+    public void recordContentHash(String contentHash) {
+        this.contentHash = contentHash;
     }
 
     public void changeOriginalPath(String originalPath) {
@@ -363,6 +377,14 @@ public class Document {
 
     public long fileSize() {
         return fileSize;
+    }
+
+    public String contentHash() {
+        return contentHash;
+    }
+
+    public int versionNo() {
+        return versionNo;
     }
 
     public DocumentStatus status() {

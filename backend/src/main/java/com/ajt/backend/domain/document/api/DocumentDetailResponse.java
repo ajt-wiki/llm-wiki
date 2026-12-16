@@ -13,6 +13,7 @@ public record DocumentDetailResponse(
         String originalFileName,
         String mimeType,
         long fileSize,
+        int versionNo,
         String documentCategoryId,
         String documentCategoryName,
         String scopeKey,

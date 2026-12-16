@@ -30,8 +30,6 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 public class DocumentParseWorker {
@@ -54,6 +52,7 @@ public class DocumentParseWorker {
     private final WikiTransformationService wikiTransformationService;
     private final DocumentWikiTransformationTransactionService transactionService;
     private final AiJobProgressRecorder progress;
+    private final DocumentEraser eraser;
 
     public DocumentParseWorker(
             DocumentRepository documentRepository,
@@ -61,7 +60,8 @@ public class DocumentParseWorker {
             AiClient aiClient,
             WikiTransformationService wikiTransformationService,
             DocumentWikiTransformationTransactionService transactionService,
-            AiJobProgressRecorder progress
+            AiJobProgressRecorder progress,
+            DocumentEraser eraser
     ) {
         this.documentRepository = documentRepository;
         this.fileStorage = fileStorage;
@@ -69,6 +69,7 @@ public class DocumentParseWorker {
         this.wikiTransformationService = wikiTransformationService;
         this.transactionService = transactionService;
         this.progress = progress;
+        this.eraser = eraser;
     }
 
     /**
@@ -398,28 +399,7 @@ public class DocumentParseWorker {
             if (document.status() != DocumentStatus.DELETING) {
                 return;
             }
-            String originalPath = document.originalPath();
-            String parsedPath = document.parsedPath();
-            documentRepository.delete(document);
-            documentRepository.flush();
-            // 파일은 되돌릴 수 없으므로 행 삭제가 커밋된 뒤에 지운다.
-            afterCommit(() -> {
-                deleteQuietly(originalPath);
-                deleteQuietly(parsedPath);
-            });
-        });
-    }
-
-    private static void afterCommit(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            action.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                action.run();
-            }
+            eraser.erase(document);
         });
     }
 
@@ -434,17 +414,6 @@ public class DocumentParseWorker {
             document.failDeleting(failureReason);
             documentRepository.save(document);
         });
-    }
-
-    private void deleteQuietly(String storedPath) {
-        if (storedPath == null || storedPath.isBlank()) {
-            return;
-        }
-        try {
-            fileStorage.delete(storedPath);
-        } catch (IOException exception) {
-            log.warn("원본문서 파일 삭제 실패(무시하고 진행): {}", storedPath);
-        }
     }
 
     /**

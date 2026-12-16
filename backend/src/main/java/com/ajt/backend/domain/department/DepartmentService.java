@@ -9,6 +9,7 @@ import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
@@ -35,6 +36,7 @@ public class DepartmentService {
     private final ScheduleRepository scheduleRepository;
     private final WikiScopeRepository wikiScopeRepository;
     private final DocumentRepository documentRepository;
+    private final DocumentVersionRepository documentVersionRepository;
     private final DocumentCategoryRepository documentCategoryRepository;
     private final AiJobRepository aiJobRepository;
     private final WikiRepository wikiRepository;
@@ -48,6 +50,7 @@ public class DepartmentService {
             ScheduleRepository scheduleRepository,
             WikiScopeRepository wikiScopeRepository,
             DocumentRepository documentRepository,
+            DocumentVersionRepository documentVersionRepository,
             DocumentCategoryRepository documentCategoryRepository,
             AiJobRepository aiJobRepository,
             WikiRepository wikiRepository,
@@ -60,6 +63,7 @@ public class DepartmentService {
         this.scheduleRepository = scheduleRepository;
         this.wikiScopeRepository = wikiScopeRepository;
         this.documentRepository = documentRepository;
+        this.documentVersionRepository = documentVersionRepository;
         this.documentCategoryRepository = documentCategoryRepository;
         this.aiJobRepository = aiJobRepository;
         this.wikiRepository = wikiRepository;
@@ -209,6 +213,7 @@ public class DepartmentService {
 
     /** FK가 RESTRICT인 자식부터 지우고 각 단계에서 flush해 실제 DB 삭제 순서를 고정합니다. */
     private void deleteExclusiveWikiScope(String scopeKey) {
+        documentVersionRepository.deleteAllInScope(scopeKey);
         documentRepository.deleteAllByScopeKey(scopeKey);
         documentRepository.flush();
         documentCategoryRepository.deleteAllByScopeKey(scopeKey);

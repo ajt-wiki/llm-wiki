@@ -34,6 +34,7 @@ public class DocumentUploadService {
     private final DocumentRepository documentRepository;
     private final DocumentFileStorage fileStorage;
     private final DepartmentScopePolicy departmentScopePolicy;
+    private final DocumentDuplicates duplicates;
 
     public DocumentUploadService(
             CurrentMemberProvider currentMemberProvider,
@@ -41,7 +42,8 @@ public class DocumentUploadService {
             DocumentCategoryRepository documentCategoryRepository,
             DocumentRepository documentRepository,
             DocumentFileStorage fileStorage,
-            DepartmentScopePolicy departmentScopePolicy
+            DepartmentScopePolicy departmentScopePolicy,
+            DocumentDuplicates duplicates
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.wikiScopeRepository = wikiScopeRepository;
@@ -49,6 +51,7 @@ public class DocumentUploadService {
         this.documentRepository = documentRepository;
         this.fileStorage = fileStorage;
         this.departmentScopePolicy = departmentScopePolicy;
+        this.duplicates = duplicates;
     }
 
     @Transactional
@@ -124,7 +127,7 @@ public class DocumentUploadService {
     ) {
         List<Document> documents = new ArrayList<>();
         for (MultipartFile file : request.files()) {
-            Document document = documentRepository.save(Document.uploaded(
+            Document uploaded = Document.uploaded(
                     uploaderId,
                     documentCategoryId,
                     scopeKey,
@@ -132,7 +135,12 @@ public class DocumentUploadService {
                     "pending",
                     file.getContentType(),
                     file.getSize()
-            ));
+            );
+            uploaded.recordContentHash(ContentHash.of(file));
+            if (uploaded.isClassified()) {
+                duplicates.requireAbsent(scopeKey, uploaded.originalFileName(), uploaded.contentHash(), null);
+            }
+            Document document = duplicates.rejectingRace(() -> documentRepository.save(uploaded));
             String storedPath = storeOriginal(scopeKey, document.id(), file);
             storedPaths.add(storedPath);
             document.changeOriginalPath(storedPath);

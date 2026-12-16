@@ -34,6 +34,7 @@ import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.document.storage.DocumentFileMutation;
@@ -78,6 +79,7 @@ class DocumentManagementServiceTest {
     private final DepartmentRepository departmentRepository = mock(DepartmentRepository.class);
     private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
     private final WikiRepository wikiRepository = mock(WikiRepository.class);
+    private final DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
     private final DocumentManagementService service = new DocumentManagementService(
             currentMemberProvider,
             documentRepository,
@@ -89,7 +91,10 @@ class DocumentManagementServiceTest {
             wikiScopeRepository,
             departmentRepository,
             departmentScopePolicy,
-            wikiRepository
+            wikiRepository,
+            versionRepository,
+            new DocumentDuplicates(documentRepository),
+            new DocumentEraser(documentRepository, versionRepository, documentFileStorage)
     );
 
     @org.junit.jupiter.api.BeforeEach

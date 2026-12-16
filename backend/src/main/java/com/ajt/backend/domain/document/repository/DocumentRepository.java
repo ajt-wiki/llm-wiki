@@ -26,5 +26,15 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
 
     List<Document> findByScopeKey(String scopeKey);
 
+    /** 분류가 끝난 자료만 읽습니다. 분류 전 자료는 임시 공간에 있을 뿐이다. */
+    List<Document> findByScopeKeyAndDocumentCategoryIdIsNotNull(String scopeKey);
+
+    Optional<Document> findFirstByScopeKeyAndContentHashAndDocumentCategoryIdIsNotNullAndIdNot(
+            String scopeKey, String contentHash, long id);
+
+    /** 내용 값을 아직 계산하지 않은 자료입니다. */
+    @Query("select d.id from Document d where d.contentHash is null order by d.id")
+    List<Long> findIdsWithoutContentHash();
+
     void deleteAllByScopeKey(String scopeKey);
 }
