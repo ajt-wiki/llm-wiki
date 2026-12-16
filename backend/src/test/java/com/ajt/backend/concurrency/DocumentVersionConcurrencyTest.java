@@ -283,7 +283,7 @@ class DocumentVersionConcurrencyTest {
             assertThat(item.match()).isEqualTo("same_name");
         });
 
-        versions.mergeAsNewVersion(id, uploaded);
+        versions.mergeAsNewVersion(id, uploaded, null);
         assertThat(documents.findById(uploaded)).isEmpty();
         runNext();
 
@@ -301,7 +301,8 @@ class DocumentVersionConcurrencyTest {
             long second = upload("안내_최종.md", "본문 나 " + round);
 
             List<Object> results = together(List.of(
-                    () -> versions.mergeAsNewVersion(first, second), () -> versions.mergeAsNewVersion(second, first)));
+                    () -> versions.mergeAsNewVersion(first, second, null),
+                    () -> versions.mergeAsNewVersion(second, first, null)));
 
             assertThat(results).filteredOn(BusinessException.class::isInstance).as("%d번째", round).singleElement()
                     .satisfies(error -> assertThat(((BusinessException) error).errorCode())
@@ -317,7 +318,7 @@ class DocumentVersionConcurrencyTest {
         long id = processed("취업규칙.md", "본문 가");
         long other = processed("취업규칙_최종.md", "본문 나");
 
-        assertThatThrownBy(() -> versions.mergeAsNewVersion(id, other))
+        assertThatThrownBy(() -> versions.mergeAsNewVersion(id, other, null))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS));
         assertThat(documents.count()).isEqualTo(2);
