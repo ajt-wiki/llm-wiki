@@ -124,8 +124,11 @@ function toListItem(doc) {
     rejectionReason: doc.rejectionReason ?? null,
     failureReason: doc.failureReason,
     wikiCount: doc.documentWikiRefs.length,
+    relatedWikis: relatedWikisOf(doc),
+    versionNo: doc.versionNo ?? 1,
     uploadedBy: uploader ? { userId: uploader.userId, name: uploader.name } : null,
     uploadedAt: doc.uploadedAt,
+    updatedAt: doc.updatedAt ?? doc.uploadedAt,
   }
 }
 
@@ -139,11 +142,9 @@ function toDetail(doc) {
   const reviewer = findUserById(doc.reviewerId)
   return {
     ...toListItem(doc),
-    versionNo: doc.versionNo ?? 1,
     contentHash: contentHashOf(doc),
     reviewedBy: reviewer ? { userId: reviewer.userId, name: reviewer.name } : null,
     reviewedAt: doc.reviewedAt ?? null,
-    relatedWikis: relatedWikisOf(doc),
     downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
   }
 }
@@ -226,7 +227,7 @@ export const documentHandlers = [
     const approvalStatus = url.searchParams.get('approvalStatus')
     const uploaderId = url.searchParams.get('uploaderId')
     const classified = url.searchParams.get('classified')
-    const ascending = url.searchParams.get('sort') === 'createdAt,asc'
+    const [sortKey, direction] = (url.searchParams.get('sort') ?? 'createdAt,desc').split(',')
 
     let filtered = documents.filter(canRead)
     if (scopeKey) filtered = filtered.filter((d) => d.scopeKey === scopeKey)
@@ -237,9 +238,11 @@ export const documentHandlers = [
     if (uploaderId) filtered = filtered.filter((d) => d.uploaderId === uploaderId)
     if (classified) filtered = filtered.filter((d) => isClassified(d) === (classified === 'true'))
     if (keyword) filtered = filtered.filter((d) => d.originalFileName.includes(keyword))
-    filtered.sort(
-      (left, right) => (new Date(left.uploadedAt) - new Date(right.uploadedAt)) * (ascending ? 1 : -1),
-    )
+    const sortValue = (doc) =>
+      sortKey === 'originalFileName'
+        ? doc.originalFileName
+        : (sortKey === 'updatedAt' && doc.updatedAt) || doc.uploadedAt
+    filtered.sort((left, right) => sortValue(left).localeCompare(sortValue(right), 'ko') * (direction === 'asc' ? 1 : -1))
 
     const totalCount = filtered.length
     const totalPages = Math.max(1, Math.ceil(totalCount / size))
