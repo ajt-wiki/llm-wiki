@@ -8,6 +8,10 @@ import {
   fetchDocument,
   updateDocument,
   replaceDocumentFile,
+  fetchDocumentVersions,
+  restoreDocumentVersion,
+  fetchSimilarDocuments,
+  mergeDocumentAsVersion,
   deleteDocument,
   retryDocument,
   fetchDocumentCategories,
@@ -104,6 +108,49 @@ export function useReplaceDocumentFile(documentId) {
     onSuccess: (response) => {
       trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+export function useDocumentVersions(documentId) {
+  return useQuery({
+    queryKey: qk.documents.versions(documentId),
+    queryFn: () => fetchDocumentVersions(documentId),
+    enabled: Boolean(documentId),
+  })
+}
+
+export function useRestoreDocumentVersion(documentId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (versionNo) => restoreDocumentVersion(documentId, versionNo),
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+// 공간이 정해져야 어느 자료와 견줄지 알 수 있다. 공개 부서를 고르기 전에는 묻지 않는다.
+export function useSimilarDocuments(documentId, scopeKey, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: qk.documents.similar(documentId, scopeKey),
+    queryFn: () => fetchSimilarDocuments(documentId, scopeKey),
+    enabled: enabled && Boolean(documentId && scopeKey),
+    // 아직 만들어지지 않은 공간이면 404다. 비슷한 자료가 없는 것과 같다.
+    retry: false,
+  })
+}
+
+export function useMergeDocumentAsVersion() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: mergeDocumentAsVersion,
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })

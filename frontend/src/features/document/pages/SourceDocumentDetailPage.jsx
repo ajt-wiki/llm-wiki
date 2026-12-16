@@ -7,6 +7,7 @@ import { fetchDocumentFile } from '../api'
 import { useDocument } from '../queries'
 import DocumentDeleteDialog from '../components/DocumentDeleteDialog'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
+import DocumentVersionHistory from '../components/DocumentVersionHistory'
 import { DocumentPreview } from '../preview'
 import { readPreviewSourceDocuments, removePreviewDocument } from '../previewStorage'
 
@@ -153,7 +154,7 @@ export default function SourceDocumentDetailPage() {
               삭제
             </Button>
           </div>
-          <p className="text-xs text-slate-400">삭제하면 위키 반영이 먼저 정리되고, 완료된 뒤 원본이 삭제됩니다.</p>
+          <p className="text-xs text-slate-400">삭제하면 위키 반영이 먼저 정리되고, 완료된 뒤 원본과 지난 버전이 모두 삭제됩니다.</p>
         </div>
       </div>
 
@@ -215,6 +216,15 @@ export default function SourceDocumentDetailPage() {
             <p className="text-sm text-slate-400">이 문서로 반영된 위키가 없습니다.</p>
           )}
         </div>
+
+        {!doc.previewOnly && (
+          <DocumentVersionHistory
+            documentId={doc.documentId}
+            onRestoreStarted={(result) => {
+              if (result?.jobId) navigate(`/admin/documents/jobs/${result.jobId}/progress`)
+            }}
+          />
+        )}
       </aside>
       </div>
 
