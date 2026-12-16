@@ -1455,7 +1455,7 @@
               "query": [],
               "variable": []
             },
-            "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음",
+            "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `409 Conflict`: 공개 범위를 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 함께 올린 파일도 모두 저장하지 않습니다.",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -1514,7 +1514,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음",
+                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `409 Conflict`: 공개 범위를 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 함께 올린 파일도 모두 저장하지 않습니다.",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -1588,7 +1588,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음",
+                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n관리자 Wiki 원본문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.\n- `departmentIds`: 부서 공개일 때 선택한 부서 ID 목록\n\n### 정책\n- 부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.\n- 카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `409 Conflict`: 공개 범위를 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 함께 올린 파일도 모두 저장하지 않습니다.",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -1782,7 +1782,7 @@
                 }
               ]
             },
-            "description": "Wiki 원본문서의 상세 정보와 연결 Wiki를 조회합니다.\n원본문서 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 조회할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문서 메타데이터(mimeType·fileSize·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공개 범위(visibilityType·departments)와 처리 상태\n- `relatedWikis`: 반영 완료된 연결 Wiki 목록\n- `downloadUrl`: 권한 검증이 적용된 다운로드 URL\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문서가 없거나 접근 권한이 없음"
+            "description": "Wiki 원본문서의 상세 정보와 연결 Wiki를 조회합니다.\n원본문서 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 조회할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문서 메타데이터(mimeType·fileSize·versionNo·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공개 범위(visibilityType·departments)와 처리 상태\n- `relatedWikis`: 반영 완료된 연결 Wiki 목록\n- `downloadUrl`: 권한 검증이 적용된 다운로드 URL\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문서가 없거나 접근 권한이 없음"
           },
           "response": [],
           "event": [
@@ -1833,7 +1833,7 @@
                 }
               ]
             },
-            "description": "관리자가 문서 카테고리 또는 공개 범위를 수정합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 수정할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `documentCategoryId`: 새 카테고리 ID\n- `visibilityType`: `all` 또는 `department`\n- `departmentIds`: 부서 공개일 때 새 부서 목록\n\n### 정책\n- 공개 범위가 바뀌면 새 scopeKey 카테고리를 지정해야 합니다.\n- 기존 범위와 새 범위 Wiki를 각각 최신 문서 기준으로 재처리합니다.\n- 아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).\n\n### Response\n- `202 Accepted`와 새 scope 재처리 `jobId`\n- `jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.\n- `reprocessJobs`: 공개 범위가 바뀐 경우 이전·새 scope별 재처리 job 목록\n- 수정된 문서 정보\n\n### Error\n- `400 Bad Request`: 카테고리와 공개 범위 조합 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서",
+            "description": "관리자가 문서 카테고리 또는 공개 범위를 수정합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 수정할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `documentCategoryId`: 새 카테고리 ID\n- `visibilityType`: `all` 또는 `department`\n- `departmentIds`: 부서 공개일 때 새 부서 목록\n\n### 정책\n- 공개 범위가 바뀌면 새 scopeKey 카테고리를 지정해야 합니다.\n- 기존 범위와 새 범위 Wiki를 각각 최신 문서 기준으로 재처리합니다.\n- 아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).\n\n### Response\n- `202 Accepted`와 새 scope 재처리 `jobId`\n- `jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.\n- `reprocessJobs`: 공개 범위가 바뀐 경우 이전·새 scope별 재처리 job 목록\n- 수정된 문서 정보\n\n### Error\n- `400 Bad Request`: 카테고리와 공개 범위 조합 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서이거나, 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"documentCategoryId\": \"{{allCategoryId}}\",\n  \"visibilityType\": \"all\",\n  \"departmentIds\": []\n}",
@@ -1933,7 +1933,7 @@
                 }
               ]
             },
-            "description": "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 파일을 교체할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `file`: 새 원본문서 파일\n\n### 정책\n- 기존 파일은 새 처리 결과가 정상 반영될 때까지만 임시 유지합니다.\n- 교체 후 해당 scopeKey의 최신 Wiki 기준으로 재처리합니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `400 Bad Request`: 파일 형식 또는 용량 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서",
+            "description": "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 파일을 교체할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `file`: 새 원본문서 파일\n\n### 정책\n- 새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.\n- 반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.\n- 교체 후 해당 scopeKey의 최신 Wiki 기준으로 재처리합니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `400 Bad Request`: 파일 형식 또는 용량 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -2364,7 +2364,7 @@
                 }
               ]
             },
-            "description": "Wiki 원본문서와 관련 파일을 하드 삭제합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 삭제할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- **Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서 행과 파일이 지워집니다.\n- 그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 즉시 지운 경우에만 `true`입니다.\n- 걷어내기가 실패하면 문서는 `failed`로 남고 원본 파일도 그대로 유지됩니다. 관리자가 같은 삭제 요청을 다시 보내면 재시도됩니다 — 별도 재시도 API는 없습니다.\n- 삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 즉시 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).\n- 삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.\n- 프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.\n- 삭제 복구와 과거 버전 조회는 제공하지 않습니다.\n\n### Response\n- `202 Accepted`\n- `deleted`: **이 응답 시점에** 실제로 지워졌는지. 걷어낼 내용이 없어 즉시 지운 경우만 `true`\n- `reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부\n- `jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.\n- `scopeKey`: 삭제 대상 문서의 공개 범위 키\n- `status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 즉시 지웠으면 `skipped`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서"
+            "description": "Wiki 원본문서와 관련 파일을 하드 삭제합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 삭제할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- **Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서 행과 파일이 지워집니다.\n- 그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 즉시 지운 경우에만 `true`입니다.\n- 걷어내기가 실패하면 문서는 `failed`로 남고 원본 파일도 그대로 유지됩니다. 관리자가 같은 삭제 요청을 다시 보내면 재시도됩니다 — 별도 재시도 API는 없습니다.\n- 삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 즉시 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).\n- 삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.\n- 프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.\n- 지난 버전의 파일도 함께 지웁니다. 삭제 복구는 제공하지 않습니다.\n\n### Response\n- `202 Accepted`\n- `deleted`: **이 응답 시점에** 실제로 지워졌는지. 걷어낼 내용이 없어 즉시 지운 경우만 `true`\n- `reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부\n- `jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.\n- `scopeKey`: 삭제 대상 문서의 공개 범위 키\n- `status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 즉시 지웠으면 `skipped`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서"
           },
           "response": [],
           "event": [
@@ -2375,6 +2375,264 @@
                 "exec": [
                   "pm.test(\"Wiki 원본문서 삭제\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"200/202/204\" + ')', function () {",
                   "  pm.expect([200,202,204]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wiki 원본문서 버전 목록",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/documents/:documentId/versions",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                ":documentId",
+                "versions"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                }
+              ]
+            },
+            "description": "문서의 현재 버전과 지난 버전을 최신순으로 조회합니다.\n원본문서 상세 화면의 버전 기록에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 조회할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 버전 번호(versionNo), 현재 버전인지(current), 파일명, MIME 타입, 파일 크기, 올린 사람(uploadedBy), 올린 시각(uploadedAt), `downloadUrl`\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문서가 없거나 접근 권한이 없음"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Wiki 원본문서 버전 목록\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"200\" + ')', function () {",
+                  "  pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wiki 원본문서 지난 버전 다운로드",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/documents/:documentId/versions/:versionNo/file",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                ":documentId",
+                "versions",
+                ":versionNo",
+                "file"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                },
+                {
+                  "key": "versionNo",
+                  "value": "{{versionNo}}",
+                  "description": "versionNo 경로 변수"
+                }
+              ]
+            },
+            "description": "지난 버전의 원본 파일을 다운로드합니다.\n원본문서 상세 화면의 버전 기록에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 문서 ID\n- `versionNo`: 지난 버전 번호\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 현재 버전은 `GET /api/v1/documents/{documentId}/file`로 받습니다.\n\n### Response\n- 그 버전의 파일 스트림과 파일명\n\n### Error\n- `404 Not Found`: 문서나 버전이 없거나 접근 권한이 없음"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Wiki 원본문서 지난 버전 다운로드\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"200/404\" + ')', function () {",
+                  "  pm.expect([200,404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wiki 원본문서 지난 버전으로 되돌리기",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/documents/:documentId/versions/:versionNo/restore",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                ":documentId",
+                "versions",
+                ":versionNo",
+                "restore"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                },
+                {
+                  "key": "versionNo",
+                  "value": "{{versionNo}}",
+                  "description": "versionNo 경로 변수"
+                }
+              ]
+            },
+            "description": "지난 버전의 파일을 새 버전으로 다시 올립니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 문서 ID\n- `versionNo`: 되돌릴 버전 번호\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 기록을 지우지 않습니다. 3번째 버전에서 1번째로 되돌리면 4번째 버전이 생깁니다.\n- 파일 교체와 같은 작업이 만들어지고, 반영되면 Wiki도 그 내용으로 맞춰집니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 문서나 버전이 없음\n- `409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Wiki 원본문서 지난 버전으로 되돌리기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"202/404/409\" + ')', function () {",
+                  "  pm.expect([202,404,409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "비슷한 원본문서 찾기",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/documents/:documentId/similar?scopeKey=ALL",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                ":documentId",
+                "similar"
+              ],
+              "query": [
+                {
+                  "key": "scopeKey",
+                  "value": "ALL",
+                  "description": "찾아볼 공간. 비우면 문서가 지금 있는 공간"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                }
+              ]
+            },
+            "description": "같은 자료의 다른 버전으로 보이는 문서를 찾습니다.\n올린 문서의 공개 범위를 정할 때 새 버전으로 합칠지 묻는 데 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 기준이 되는 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 파일명에서 `최종`·`v2`·`(1)`·날짜 같은 버전 표시를 빼고 비교한 짐작입니다. 서버가 자동으로 합치지 않습니다.\n- 분류가 끝난 문서만 최대 5건, 가까운 순서로 반환합니다.\n\n### Response\n- `items`: 문서 ID, 파일명, `match`(`same_file` 내용이 같음 / `same_name` 버전 표시만 다름 / `similar_name` 이름이 비슷함), versionNo, 상태, 수정 시각\n\n### Error\n- `404 Not Found`: 문서나 공간이 없거나 접근 권한이 없음"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"비슷한 원본문서 찾기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"200\" + ')', function () {",
+                  "  pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "올린 문서를 기존 문서의 새 버전으로 합치기",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/documents/:documentId/versions",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "documents",
+                ":documentId",
+                "versions"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                }
+              ]
+            },
+            "description": "따로 올린 문서를 기존 문서의 새 버전으로 만들고, 올린 문서는 없앱니다.\n비슷한 원본문서 안내에서 「새 버전으로」를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 남길 기존 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `uploadedDocumentId`: 합쳐져 사라질 문서 ID\n\n### 정책\n- 아직 Wiki에 반영하지 않은 문서만 합칠 수 있습니다.\n- 파일 교체와 같은 작업이 만들어집니다. 작업이 실패하면 기존 문서에서 재처리할 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`(남는 문서), `status`\n\n### Error\n- `400 Bad Request`: 같은 문서를 지정함\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 또는 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uploadedDocumentId\": \"16\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"올린 문서를 기존 문서의 새 버전으로 합치기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"202/404/409\" + ')', function () {",
+                  "  pm.expect([202,404,409]).to.include(pm.response.code);",
                   "});"
                 ]
               }

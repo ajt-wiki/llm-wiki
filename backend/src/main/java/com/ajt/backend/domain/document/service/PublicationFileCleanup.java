@@ -1,6 +1,7 @@
 package com.ajt.backend.domain.document.service;
 
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentStorageProperties;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
@@ -31,17 +32,20 @@ class PublicationFileCleanup {
     private final Path root;
     private final Path queue;
     private final DocumentRepository documents;
+    private final DocumentVersionRepository versions;
     private final WikiRepository wikis;
     private final WikiScopeRepository scopes;
     private final TransactionTemplate transaction;
 
     PublicationFileCleanup(
-            DocumentStorageProperties properties, DocumentRepository documents, WikiRepository wikis,
+            DocumentStorageProperties properties, DocumentRepository documents, DocumentVersionRepository versions,
+            WikiRepository wikis,
             WikiScopeRepository scopes, PlatformTransactionManager transactionManager
     ) {
         this.root = properties.rootPath().toAbsolutePath().normalize();
         this.queue = root.resolve(".retired-publications");
         this.documents = documents;
+        this.versions = versions;
         this.wikis = wikis;
         this.scopes = scopes;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -92,6 +96,7 @@ class PublicationFileCleanup {
         transaction.executeWithoutResult(status -> {
             scopes.findByIdForUpdate(parts[1]);
             if (!documents.existsByOriginalPathOrParsedPath(storedPath, storedPath)
+                    && !versions.existsByOriginalPathOrParsedPath(storedPath, storedPath)
                     && !wikis.existsByWikiPath(storedPath)
                     && !scopes.existsByIndexPath(storedPath)) {
                 try {

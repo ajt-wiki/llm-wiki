@@ -15,6 +15,7 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.wiki.service.WikiScopeChangedException;
 import com.ajt.backend.domain.wiki.service.WikiTransformationService;
@@ -133,7 +134,9 @@ class DocumentParseWorkerTest {
             aiClient,
             wikiTransformationService,
             transactionService,
-            new AiJobProgressRecorder(aiJobRepository, documentRepository)
+            new AiJobProgressRecorder(aiJobRepository, documentRepository),
+            new DocumentEraser(
+                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage)
     );
 
     @Test

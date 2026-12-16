@@ -47,4 +47,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 시험용 PostgreSQL 이 이 파일들로 만들어진다. 알려 주지 않으면 스키마만 고쳤을 때 시험을 다시 돌리지 않는다.
+	inputs.files('../docs/db/erd.sql', '../docker/postgres/Dockerfile').withPathSensitivity(PathSensitivity.NONE)
 }

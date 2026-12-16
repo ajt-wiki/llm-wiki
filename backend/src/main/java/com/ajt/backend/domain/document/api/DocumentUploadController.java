@@ -84,7 +84,10 @@ public class DocumentUploadController {
     // 작업(DOC-06): 원본문서 파일 다운로드. 권한 검사는 서비스가 하고, 여기선 파일명·타입 헤더만 구성한다.
     @GetMapping("/api/v1/documents/{documentId}/file")
     public ResponseEntity<Resource> downloadFile(@PathVariable long documentId) {
-        DocumentFileDownload download = documentManagementService.downloadFile(documentId);
+        return toResponse(documentManagementService.downloadFile(documentId));
+    }
+
+    static ResponseEntity<Resource> toResponse(DocumentFileDownload download) {
         MediaType mediaType;
         try {
             mediaType = MediaType.parseMediaType(download.contentType());
