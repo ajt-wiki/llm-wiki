@@ -119,9 +119,7 @@ public class DocumentManagementService {
 
     @Transactional(readOnly = true)
     public DocumentDetailResponse getDocument(long documentId) {
-        CurrentMember currentMember = requireAdmin();
-        Document document = findDocument(documentId);
-        requireDocumentScope(currentMember, document);
+        Document document = findReadableDocument(documentId);
         // 확정 전 업로드는 카테고리가 없다(S15P11B106-276). findById(null)은 예외를 던지므로 건너뛴다.
         DocumentCategory category = document.documentCategoryId() == null
                 ? null
@@ -131,12 +129,10 @@ public class DocumentManagementService {
         return toDetail(document, category);
     }
 
-    /** 관리 범위 내 문서의 공개 원본과 파일명·MIME을 반환합니다. */
+    /** 볼 수 있는 문서의 공개 원본과 파일명·MIME을 반환합니다. */
     @Transactional(readOnly = true)
     public DocumentFileDownload downloadFile(long documentId) {
-        CurrentMember currentMember = requireAdmin();
-        Document document = findDocument(documentId);
-        requireDocumentScope(currentMember, document);
+        Document document = findReadableDocument(documentId);
         // 교체 상태와 별개로, 마지막 공개에 성공한 원본의 경로를 읽는다.
         Resource resource = documentFileStorage.load(document.originalPath());
         // 작업: DB엔 경로가 있으나 실제 파일이 없으면(유실) 500 대신 404로 안전하게 처리한다.
@@ -159,7 +155,7 @@ public class DocumentManagementService {
     public DocumentRetryResponse retry(long documentId) {
         CurrentMember currentMember = requireAdmin();
         Document document = findDocumentForUpdate(documentId);
-        requireDocumentScope(currentMember, document);
+        requireManageable(currentMember, document);
         ensureNotInProgress(document);
 
         Optional<AiJob> lastJob = lastJobOf(document);
@@ -262,7 +258,7 @@ public class DocumentManagementService {
     public DocumentFileReplaceResponse replaceFile(long documentId, MultipartFile file) {
         CurrentMember admin = requireAdmin();
         Document document = findDocumentForUpdate(documentId);
-        requireDocumentScope(admin, document);
+        requireManageable(admin, document);
         DocumentUploadRequest.validateReplacementFile(file);
         ensureNotInProgress(document);
 
@@ -335,6 +331,7 @@ public class DocumentManagementService {
     public DocumentUpdateResponse update(long documentId, DocumentMetadataUpdateRequest request) {
         CurrentMember admin = requireAdmin();
         Document document = findDocumentForUpdate(documentId);
+        requireManageable(admin, document);
         ensureNotInProgress(document);
 
         if (request.documentCategoryId() == null) {
@@ -347,13 +344,8 @@ public class DocumentManagementService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
         }
         String newScopeKey = newScope.value();
-        // 수정(S15P11B106-199): 부서관리자는 담당 부서 scope 문서만, 담당 부서 scope로만 수정할 수 있다.
-        //   대상 문서(기존 범위)가 담당 밖이면 존재를 숨겨 404, 담당 밖 범위로의 이동은 403으로 막는다.
-        ScopeAccess updateScope = departmentScopePolicy.resolve(admin.memberId());
-        if (!updateScope.canAccessScopeKey(document.scopeKey())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
-        if (!updateScope.canAccessScopeKey(newScopeKey)) {
+        // 자료를 올릴 수 없는 범위로는 옮길 수도 없다(S15P11B106-199).
+        if (!departmentScopePolicy.resolve(admin.memberId()).canAccessScopeKey(newScopeKey)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
@@ -553,7 +545,7 @@ public class DocumentManagementService {
     public DocumentDeleteResponse delete(long documentId) {
         CurrentMember admin = requireAdmin();
         Document document = findDocumentForUpdate(documentId);
-        requireDocumentScope(admin, document);
+        requireManageable(admin, document);
         ensureNotInProgress(document);
         discardPendingReplacementAfterCommit(document);
         String scopeKey = document.scopeKey();
@@ -782,16 +774,19 @@ public class DocumentManagementService {
 
         // 접근 가능한 공개범위(scopeKey) 제한을 계산한다. null이면 제한 없음(관리자이면서 부서 필터도 없는 경우).
         Set<String> allowedScopeKeys = null;
-        // 조회 범위(S15P11B106-289): 최고관리자만 제한이 없다. 부서관리자는 사원과 같은 범위를 본다 —
-        // 전체 공개(ALL) + 소속 부서가 포함된 공개 범위.
+        Set<String> managedScopeKeys = null;
+        // 조회 범위(S15P11B106-289): 최고관리자만 제한이 없다. 부서관리자는 사원과 같은 범위에 담당
+        // 부서를 더해 본다 — 전체 공개(ALL) + 소속 부서와 담당 부서가 포함된 공개 범위.
         //
         // 예전에는(S15P11B106-199) 부서관리자를 담당 부서 단일 scope 로 좁혔는데, 그러면 전체 공개
         // 문서가 목록에서 사라져 같은 부서 사원보다 덜 보였고 재처리에도 닿을 수 없었다. Wiki 는
-        // S15P11B106-229 에서 이미 같은 이유로 넓혔다. 쓰기 제한(담당 부서 + 전체 공개)은 그대로다.
-        boolean unrestricted = currentMember.isAdmin()
-                && departmentScopePolicy.resolve(currentMember.memberId()).isSuperAdmin();
-        if (!unrestricted) {
+        // S15P11B106-229 에서 이미 같은 이유로 넓혔다. 고치는 권한은 requireManageable 이 따로 본다.
+        ScopeAccess access = adminAccess(currentMember);
+        if (access == null || !access.isSuperAdmin()) {
             allowedScopeKeys = accessibleScopeKeys(memberDepartmentId(currentMember.memberId()));
+            managedScopeKeys = access == null || access.managedDepartmentId() == null
+                    ? Set.of() : scopeKeysContaining(access.managedDepartmentId());
+            allowedScopeKeys.addAll(managedScopeKeys);
         }
         if (departmentId != null) {
             // departmentId 필터(계약): 해당 부서를 department_refs에 포함하는 공개범위로 좁힌다. 사원이면 기존 접근권한과 교집합.
@@ -814,7 +809,7 @@ public class DocumentManagementService {
                 : Set.of();
         Specification<Document> specification = documentSpecification(
                 allowedScopeKeys, scopeKey, categoryId, status, keyword, fileType, uploadedFrom, uploadedTo,
-                classified, excludedIds);
+                classified, excludedIds).and(classifiedOrManagedBy(currentMember.memberId(), managedScopeKeys));
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 
         // 카테고리명·업로더명·공개범위 부서명을 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
@@ -1024,20 +1019,58 @@ public class DocumentManagementService {
         return currentMember;
     }
 
-    /**
-     * 부서관리자 스코프 가드입니다(S15P11B106-199).
-     * 부서관리자는 담당 부서 scope 문서에만 접근할 수 있고, 담당 밖(전체·타부서) 문서는 존재를 숨겨 404로 처리한다.
-     * 최고관리자는 제한이 없다.
-     */
-    private void requireDocumentScope(CurrentMember currentMember, Document document) {
-        if (!departmentScopePolicy.resolve(currentMember.memberId()).canAccessScopeKey(document.scopeKey())) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
+    /** 관리자의 담당 범위입니다. 사원이면 담당이 없으므로 {@code null}입니다. */
+    private ScopeAccess adminAccess(CurrentMember member) {
+        return member.isAdmin() ? departmentScopePolicy.resolve(member.memberId()) : null;
     }
 
-    private Document findDocument(long documentId) {
-        return documentRepository.findById(documentId)
+    /** 목록에 나오는 문서만 열 수 있습니다. 목록({@link #findDocuments})과 같은 기준이어야 합니다. */
+    private Document findReadableDocument(long documentId) {
+        CurrentMember member = currentMemberProvider.currentMember();
+        Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (!isReadable(member, adminAccess(member), document)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return document;
+    }
+
+    /**
+     * 볼 수 있는 문서인지 판정합니다. 전체 공개이거나 소속·담당 부서의 문서여야 합니다.
+     *
+     * <p>분류하기 전의 문서는 올린 사람과 그 공간을 맡은 관리자만 본다. 공개 부서를 고르기 전까지 임시
+     * 범위에 두는데, 최고관리자의 임시 범위가 전체 공개라서 그대로 두면 모두에게 보인다.
+     */
+    private boolean isReadable(CurrentMember member, ScopeAccess access, Document document) {
+        boolean owner = document.uploaderId() == member.memberId();
+        if (access != null && access.canManage(document.scopeKey(), owner)) {
+            return true;
+        }
+        if (!document.isClassified()) {
+            return owner;
+        }
+        ScopeKey scope = ScopeKey.parse(document.scopeKey());
+        return scope.isAll() || scope.departmentIds().contains(memberDepartmentId(member.memberId()));
+    }
+
+    /** 고치거나 지울 수 있는 문서인지 확인합니다. 볼 수도 없는 문서는 404 로 숨깁니다. */
+    private void requireManageable(CurrentMember member, Document document) {
+        ScopeAccess access = departmentScopePolicy.resolve(member.memberId());
+        if (access.canManage(document.scopeKey(), document.uploaderId() == member.memberId())) {
+            return;
+        }
+        throw new BusinessException(
+                isReadable(member, access, document) ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND);
+    }
+
+    /** 분류 전 문서를 올린 사람과 맡은 관리자에게만 보이게 합니다. {@code null}이면 제한하지 않습니다. */
+    private static Specification<Document> classifiedOrManagedBy(long memberId, Set<String> managedScopeKeys) {
+        return (root, query, criteriaBuilder) -> managedScopeKeys == null
+                ? criteriaBuilder.conjunction()
+                : criteriaBuilder.or(
+                        criteriaBuilder.isNotNull(root.get("documentCategoryId")),
+                        criteriaBuilder.equal(root.get("uploaderId"), memberId),
+                        root.get("scopeKey").in(managedScopeKeys));
     }
 
     private Document findDocumentForUpdate(long documentId) {

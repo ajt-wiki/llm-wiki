@@ -1,10 +1,14 @@
 package com.ajt.backend.domain.document.service;
 
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.api.AiJobCancelResponse;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
@@ -27,10 +31,18 @@ class AiJobCancelServiceTest {
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final AiJobCancelService service = new AiJobCancelService(
-            currentMemberProvider,
+            new AiJobAccessPolicy(
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository, mock(WikiScopeRepository.class)),
             aiJobRepository,
             documentRepository
     );
+
+    /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
+    private static DepartmentScopePolicy superAdminPolicy() {
+        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
+        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+        return policy;
+    }
 
     @Test
     @DisplayName("관리자는 아직 시작하지 않은 문서를 취소하고 작업 상태를 취소로 바꾼다")

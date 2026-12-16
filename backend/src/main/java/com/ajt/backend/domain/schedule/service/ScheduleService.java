@@ -88,7 +88,7 @@ public class ScheduleService {
         Schedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
         ScopeAccess adminScope = loginMember.isAdmin() ? departmentScopePolicy.resolve(loginMember.memberId()) : null;
-        Long memberDepartmentId = loginMember.isAdmin() ? null : currentDepartmentId(loginMember);
+        Long memberDepartmentId = homeDepartmentId(loginMember, adminScope);
         if (!canAccess(loginMember, schedule, adminScope, memberDepartmentId)) {
             throw new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND);
         }
@@ -123,7 +123,7 @@ public class ScheduleService {
 
         boolean admin = loginMember.isAdmin();
         ScopeAccess adminScope = admin ? departmentScopePolicy.resolve(loginMember.memberId()) : null;
-        Long memberDepartmentId = admin ? null : currentDepartmentId(loginMember);
+        Long memberDepartmentId = homeDepartmentId(loginMember, adminScope);
 
         // 수정(S15P11B106-146): status=draft이면서 startDate/endDate가 둘 다 비어 있으면 기간 필터를 생략하고
         //   전체 draft를 조회한다. 저장 정책(start_at/end_at 필수, 엔티티 nullable=false)은 그대로이며 조회 조건만 완화한다.
@@ -266,7 +266,10 @@ public class ScheduleService {
         requireAdmin(loginMember);
         Schedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
-        if (!schedule.hasSourceDocument()) {
+        // 일정을 볼 수 없으면 원본도 볼 수 없다. 원본에는 일정보다 더 많은 내용이 들어 있다.
+        ScopeAccess adminScope = departmentScopePolicy.resolve(loginMember.memberId());
+        if (!schedule.hasSourceDocument()
+                || !canAccess(loginMember, schedule, adminScope, homeDepartmentId(loginMember, adminScope))) {
             throw new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND);
         }
         Resource resource = scheduleSourceFileStorage.load(schedule.sourceOriginalPath());
@@ -349,7 +352,8 @@ public class ScheduleService {
      * 일정 접근(조회) 권한입니다.
      * personal 일정은 작성자 본인만 접근합니다(관리자도 타인의 personal 일정은 조회할 수 없습니다).
      * 전체(ALL) 일정은 최고관리자가 draft 포함 전체를, 부서관리자·사원은 승인된 것을 조회합니다(S15P11B106-240).
-     * 부서(DEPARTMENT) 일정은 최고관리자가 전체를, 부서관리자는 담당 부서 단독(draft 포함), 사원은 승인된 소속 부서만 접근합니다.
+     * 부서(DEPARTMENT) 일정은 최고관리자가 전체를, 부서관리자는 담당 부서 일정을 draft 까지 봅니다. 그 밖의
+     * 일정은 관리자도 사원과 똑같이 소속 부서의 승인된 것만 봅니다 — 관리자라고 사원보다 덜 보이면 안 됩니다.
      */
     private boolean canAccess(
             AuthenticatedMember loginMember,
@@ -363,16 +367,18 @@ public class ScheduleService {
             // 수정(S15P11B106-240): 전체(ALL) 일정은 최고관리자가 draft 포함 전체를, 그 외(부서관리자·사원)는 승인된
             //   것만 조회한다. 부서관리자도 승인된 전체 공개 일정을 볼 수 있어야 한다(조회만 — 생성·수정·삭제는
             //   requireManageableScope/requireManageableSchedule가 담당 부서로 계속 제한한다).
-            case ALL -> superAdmin || schedule.status() == ScheduleStatus.APPROVED;
+            case ALL -> superAdmin
+                    || schedule.status() == ScheduleStatus.APPROVED
+                    || (adminScope != null && schedule.authorId() == loginMember.memberId());
             case DEPARTMENT -> {
                 if (superAdmin) {
                     yield true;
                 }
-                if (adminScope != null) {
-                    // 부서관리자: 담당 부서 단독 일정만(타부서·복수부서 제외, draft 포함).
-                    yield adminScope.canManageDepartmentScope(schedule.departmentIds());
+                // 부서관리자: 담당 부서가 들어간 일정(draft 포함).
+                if (adminScope != null && adminScope.canManageDepartmentScope(schedule.departmentIds())) {
+                    yield true;
                 }
-                // 사원: 승인된 소속 부서 일정만.
+                // 소속 부서의 승인된 일정.
                 yield schedule.status() == ScheduleStatus.APPROVED
                         && memberDepartmentId != null
                         && schedule.departmentIds().contains(memberDepartmentId);
@@ -415,7 +421,7 @@ public class ScheduleService {
     /**
      * 기존 일정에 대한 부서관리자 스코프 가드(수정·삭제·승인 대상, S15P11B106-199·296).
      * 부서관리자가 담당 부서가 없는 일정을 다루려 하면 존재를 숨겨 SCHEDULE_NOT_FOUND로 처리한다.
-     * 전체 공개(ALL) 일정은 공용이라 허용한다 — 문서·Wiki 와 같은 기준이다.
+     * 전체 공개(ALL) 일정은 만든 사람과 최고관리자만 다룬다 — 전체 공개 문서와 같은 기준이다.
      */
     private void requireManageableSchedule(AuthenticatedMember loginMember, Schedule schedule) {
         if (schedule.visibilityType() == ScheduleVisibility.PERSONAL) {
@@ -426,6 +432,10 @@ public class ScheduleService {
             return;
         }
         if (schedule.visibilityType() == ScheduleVisibility.ALL) {
+            if (schedule.authorId() != loginMember.memberId()) {
+                throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                        "전체 공개 일정은 만든 사람과 최고관리자만 관리할 수 있습니다.");
+            }
             return;
         }
         if (!scope.canManageDepartmentScope(schedule.departmentIds())) {
@@ -455,6 +465,11 @@ public class ScheduleService {
         return (root, query, cb) -> visibilityFilter == null
                 ? cb.conjunction()
                 : cb.equal(root.get("visibilityType"), visibilityFilter);
+    }
+
+    /** 소속 부서입니다. 최고관리자는 모든 일정을 보므로 조회하지 않는다. */
+    private Long homeDepartmentId(AuthenticatedMember loginMember, ScopeAccess adminScope) {
+        return adminScope != null && adminScope.isSuperAdmin() ? null : currentDepartmentId(loginMember);
     }
 
     private Long currentDepartmentId(AuthenticatedMember loginMember) {

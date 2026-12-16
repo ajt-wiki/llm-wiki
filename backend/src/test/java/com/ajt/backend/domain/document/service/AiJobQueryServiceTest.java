@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
@@ -7,6 +8,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.api.AiJobListResponse;
 import com.ajt.backend.domain.document.api.AiJobResponse;
 import com.ajt.backend.domain.document.model.AiJob;
@@ -32,10 +36,18 @@ class AiJobQueryServiceTest {
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final AiJobQueryService service = new AiJobQueryService(
-            currentMemberProvider,
+            new AiJobAccessPolicy(
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository, mock(WikiScopeRepository.class)),
             aiJobRepository,
             documentRepository
     );
+
+    /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
+    private static DepartmentScopePolicy superAdminPolicy() {
+        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
+        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+        return policy;
+    }
 
     @Test
     @DisplayName("관리자는 AI 작업의 전체 상태와 문서별 처리 결과를 조회할 수 있다")

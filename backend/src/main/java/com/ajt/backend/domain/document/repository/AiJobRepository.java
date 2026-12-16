@@ -34,6 +34,17 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
      */
     Page<AiJob> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 
+    /** 맡은 공간의 작업과 본인이 시작한 전체 공개 작업을 최신순으로 조회합니다. */
+    @Query("""
+            select j from AiJob j
+            where j.scopeKey in :managedScopeKeys or (j.scopeKey = 'ALL' and j.requesterId = :requesterId)
+            order by j.createdAt desc, j.id desc
+            """)
+    Page<AiJob> findAllManagedBy(
+            @Param("managedScopeKeys") Collection<String> managedScopeKeys,
+            @Param("requesterId") long requesterId,
+            Pageable pageable);
+
     /**
      * 아직 끝나지 않은 작업들입니다(S15P11B106-284).
      *

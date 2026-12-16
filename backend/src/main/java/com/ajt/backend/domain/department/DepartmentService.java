@@ -109,11 +109,11 @@ public class DepartmentService {
 
     /**
      * DEPT-02 부서 생성 요구사항입니다.
-     * 관리자는 중복되지 않는 이름으로 부서를 만들고, 선택적으로 관리자를 지정할 수 있습니다.
+     * 최고관리자는 중복되지 않는 이름으로 부서를 만들고, 선택적으로 관리자를 지정할 수 있습니다.
      */
     @Transactional
     public DepartmentResponse createDepartment(AuthenticatedMember loginMember, DepartmentCreateRequest request) {
-        requireAdmin(loginMember);
+        requireSuperAdmin(loginMember);
         String name = normalizeName(request.name());
         validateDuplicateName(name);
 
@@ -139,7 +139,7 @@ public class DepartmentService {
             Long departmentId,
             DepartmentUpdateRequest request
     ) {
-        requireAdmin(loginMember);
+        requireSuperAdmin(loginMember);
         Department department = findDepartment(departmentId);
 
         if (request.name() != null) {
@@ -171,7 +171,7 @@ public class DepartmentService {
     /** DEPT-04: 소속 직원이 없으면 일정 연결과 Wiki 범위 데이터를 정리한 뒤 부서를 삭제합니다. */
     @Transactional
     public void deleteDepartment(AuthenticatedMember loginMember, Long departmentId) {
-        requireAdmin(loginMember);
+        requireSuperAdmin(loginMember);
         Department department = findDepartment(departmentId);
         // 수정(S15P11B106-146): 시스템 기본 부서('미지정')은 최고관리자라도 삭제할 수 없다(항상 존재 보장).
         if (department.isDefault()) {
@@ -228,9 +228,14 @@ public class DepartmentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.DEPARTMENT_RESOURCE_NOT_FOUND));
     }
 
-    private void requireAdmin(AuthenticatedMember loginMember) {
-        if (loginMember == null || !loginMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+    /**
+     * 부서를 바꾸는 것은 권한을 바꾸는 것이다 — 부서관리자로 지정되면 그 부서 자료를 모두 보고, 부서를
+     * 지우면 문서와 위키가 함께 사라진다. 그래서 최고관리자만 할 수 있다.
+     */
+    private void requireSuperAdmin(AuthenticatedMember loginMember) {
+        if (loginMember == null
+                || !superAdminChecker.isSuperAdmin(loginMember.email(), loginMember.isAdmin())) {
+            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "부서 관리는 최고관리자만 할 수 있습니다.");
         }
     }
 
