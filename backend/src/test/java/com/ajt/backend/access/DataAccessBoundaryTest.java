@@ -132,7 +132,7 @@ class DataAccessBoundaryTest {
     }
 
     String listedFiles() {
-        return documents.findDocuments(1, 100, null, null, null, null, null, null, null, null, null, null).toString();
+        return documents.findDocuments(1, 100, null, null, null, null, null, null, null, null, null, null, null).toString();
     }
 
     String listedWikis() {
@@ -241,6 +241,19 @@ class DataAccessBoundaryTest {
         login(hrManager);
         assertThat(listedFiles()).contains("희망퇴직안.md");
         assertThat(documents.getDocument(draft)).isNotNull();
+    }
+
+    @Test @DisplayName("올린 사람으로 골라도 볼 수 있는 자료 안에서만 좁혀진다")
+    void uploaderFilterOnlyNarrows() {
+        document(salesMember, sales, "내가올린것.md");
+        login(salesMember);
+        assertThat(filesUploadedBy(salesMember)).contains("내가올린것.md").doesNotContain("영업계획.md", "사내규정.md");
+        assertThat(filesUploadedBy(hrManager)).doesNotContain("2026_연봉조정안.md");
+    }
+
+    String filesUploadedBy(Member uploader) {
+        return documents.findDocuments(1, 100, null, null, null, null, null, null, null, null, null,
+                uploader.getId(), null).toString();
     }
 
     @Test @DisplayName("AI 작업은 그 공간의 관리자만 보고 멈춘다")

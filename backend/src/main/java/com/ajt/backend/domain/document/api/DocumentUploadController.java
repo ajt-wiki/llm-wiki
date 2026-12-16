@@ -67,11 +67,12 @@ public class DocumentUploadController {
             // 분류 완료 여부(S15P11B106-276). true면 카테고리가 지정된 문서만, false면 확정 전 문서만.
             @RequestParam(name = "classified", required = false) Boolean classified,
             @RequestParam(name = "approvalStatus", required = false) String approvalStatus,
+            @RequestParam(name = "uploaderId", required = false) Long uploaderId,
             @RequestParam(name = "sort", required = false) String sort
     ) {
         return documentManagementService.findDocuments(
                 page, size, scopeKey, categoryId, status, keyword, fileType,
-                uploadedFrom, uploadedTo, classified, approvalStatus, sort);
+                uploadedFrom, uploadedTo, classified, approvalStatus, uploaderId, sort);
     }
 
     @GetMapping("/api/v1/documents/{documentId}")

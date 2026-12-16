@@ -173,7 +173,7 @@ class InquiryServiceTest {
         inquiryService.create(login(other), request(assignee.getId(), List.of()));
 
         InquiryListResponse response = inquiryService.findInquiries(
-                login(author), null, null, null, null, null, null, null, null, null);
+                login(author), null, null, null, null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.items().getFirst().author().name()).isEqualTo("홍길동");
@@ -191,10 +191,35 @@ class InquiryServiceTest {
         inquiryService.create(login(author), request(otherAdmin.getId(), List.of()));
 
         InquiryListResponse response = inquiryService.findInquiries(
-                login(assignee), null, null, null, null, null, null, null, null, null);
+                login(assignee), null, null, null, null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.items().getFirst().assignee().name()).isEqualTo("김관리");
+    }
+
+    @Test
+    @DisplayName("공간 관리자는 자기가 쓴 문의와 맡은 문의를 나눠 볼 수 있다")
+    void findInquiriesSeparatesWrittenAndAssigned() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member manager = spaceManager(department, "admin@ajt.com", "김관리");
+        Member otherManager = spaceManager(department, "admin2@ajt.com", "이관리");
+        inquiryService.create(login(author), request(manager.getId(), List.of()));
+        inquiryService.create(login(manager), request(otherManager.getId(), List.of()));
+        String me = String.valueOf(manager.getId());
+
+        InquiryListResponse written = inquiryService.findInquiries(
+                login(manager), null, null, null, null, me, null, null, null, null, null);
+        InquiryListResponse assigned = inquiryService.findInquiries(
+                login(manager), null, null, null, null, null, me, null, null, null, null);
+
+        assertThat(written.items()).singleElement()
+                .satisfies(item -> assertThat(item.assignee().name()).isEqualTo("이관리"));
+        assertThat(assigned.items()).singleElement()
+                .satisfies(item -> assertThat(item.author().name()).isEqualTo("홍길동"));
+        // 남이 맡은 문의를 담당자로 골라도 볼 수 있는 범위는 넓어지지 않는다.
+        assertThat(inquiryService.findInquiries(login(author), null, null, null, null, null,
+                String.valueOf(otherManager.getId()), null, null, null, null).totalCount()).isZero();
     }
 
     @Test
@@ -211,18 +236,18 @@ class InquiryServiceTest {
 
         // status 없이 조회하면 담당 문의 둘 다 보인다.
         assertThat(inquiryService.findInquiries(
-                login(assignee), null, null, null, null, null, null, null, null, null).totalCount())
+                login(assignee), null, null, null, null, null, null, null, null, null, null).totalCount())
                 .isEqualTo(2);
 
         // 미처리(pending)만 — 답변하지 않은 문의 1건.
         InquiryListResponse pendingOnly = inquiryService.findInquiries(
-                login(assignee), null, null, "pending", null, null, null, null, null, null);
+                login(assignee), null, null, "pending", null, null, null, null, null, null, null);
         assertThat(pendingOnly.totalCount()).isEqualTo(1);
         assertThat(pendingOnly.items().getFirst().status()).isEqualTo("pending");
 
         // 처리완료(done)만 — 답변한 문의 1건.
         InquiryListResponse doneOnly = inquiryService.findInquiries(
-                login(assignee), null, null, "done", null, null, null, null, null, null);
+                login(assignee), null, null, "done", null, null, null, null, null, null, null);
         assertThat(doneOnly.totalCount()).isEqualTo(1);
         assertThat(doneOnly.items().getFirst().status()).isEqualTo("done");
     }
@@ -240,19 +265,19 @@ class InquiryServiceTest {
 
         // 제목 부분 일치 — '출장비 정산 문의' 1건.
         InquiryListResponse byTitle = inquiryService.findInquiries(
-                login(assignee), null, null, null, null, null, null, null, null, "출장비");
+                login(assignee), null, null, null, null, null, null, null, null, null, "출장비");
         assertThat(byTitle.totalCount()).isEqualTo(1);
         assertThat(byTitle.items().getFirst().title()).isEqualTo("출장비 정산 문의");
 
         // 요청자 이름 부분 일치 — 홍길동이 등록한 1건.
         InquiryListResponse byAuthor = inquiryService.findInquiries(
-                login(assignee), null, null, null, null, null, null, null, null, "홍길");
+                login(assignee), null, null, null, null, null, null, null, null, null, "홍길");
         assertThat(byAuthor.totalCount()).isEqualTo(1);
         assertThat(byAuthor.items().getFirst().author().name()).isEqualTo("홍길동");
 
         // 어느 쪽에도 없는 검색어는 0건이다.
         assertThat(inquiryService.findInquiries(
-                login(assignee), null, null, null, null, null, null, null, null, "없는검색어").totalCount())
+                login(assignee), null, null, null, null, null, null, null, null, null, "없는검색어").totalCount())
                 .isZero();
     }
 
@@ -406,7 +431,7 @@ class InquiryServiceTest {
 
         // 최고관리자는 어느 문의의 담당자도 아니지만 전체(2건)를 조회한다.
         InquiryListResponse response = inquiryService.findInquiries(
-                login(superAdmin), null, null, null, null, null, null, null, null, null);
+                login(superAdmin), null, null, null, null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(2);
     }
