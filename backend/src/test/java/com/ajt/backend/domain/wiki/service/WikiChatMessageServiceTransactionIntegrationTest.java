@@ -15,10 +15,9 @@ import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
@@ -27,11 +26,11 @@ import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.RelationChange;
-import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,7 +74,7 @@ class WikiChatMessageServiceTransactionIntegrationTest {
     @MockitoBean
     private CurrentMemberProvider currentMemberProvider;
     @MockitoBean
-    private DepartmentScopePolicy departmentScopePolicy;
+    private SpaceAccessPolicy spaceAccessPolicy;
     @MockitoBean
     private AiClient aiClient;
     @MockitoBean
@@ -105,8 +104,8 @@ class WikiChatMessageServiceTransactionIntegrationTest {
         targetWiki = persistWiki(wikiCategory.id(), "근태 관리");
 
         given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(ADMIN_ID, CurrentMemberRole.ADMIN));
-        given(departmentScopePolicy.resolve(ADMIN_ID)).willReturn(ScopeAccess.superAdmin());
+                .willReturn(new CurrentMember(ADMIN_ID));
+        given(spaceAccessPolicy.resolve(ADMIN_ID)).willReturn(TestSpaces.superAdmin());
         given(wikiCapabilityService.issue(eq(SCOPE_KEY), anyLong(), any(Duration.class)))
                 .willReturn("capability");
         given(documentFileStorage.storeSynthesizedOriginal(eq(SCOPE_KEY), anyLong(), anyString()))

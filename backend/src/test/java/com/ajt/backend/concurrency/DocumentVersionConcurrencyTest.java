@@ -8,7 +8,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.ajt.backend.domain.department.DepartmentService;
 import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
@@ -28,15 +27,15 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
 import com.ajt.backend.domain.document.service.DocumentContentHashBackfill;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.service.DocumentVersionService;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
 import com.ajt.backend.domain.member.Role;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceService;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.SourceParseRequest;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
@@ -98,11 +97,11 @@ class DocumentVersionConcurrencyTest {
     @Autowired private DocumentVersionRepository versionRows;
     @Autowired private DocumentCategoryRepository categories;
     @Autowired private WikiScopeRepository scopes;
-    @Autowired private DepartmentService departments;
+    @Autowired private SpaceService spaces;
     @Autowired private JdbcTemplate jdbc;
 
     @MockitoBean private CurrentMemberProvider currentMember;
-    @MockitoBean private DepartmentScopePolicy scopePolicy;
+    @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
@@ -131,15 +130,15 @@ class DocumentVersionConcurrencyTest {
         jdbc.update("insert into department (name) values ('인사부')");
         jdbc.update("""
                 insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
-                values (1, 'kim@example.test', '김관리', 'x', 'ADMIN', 'APPROVED', 'ACTIVE'),
-                       (1, 'lee@example.test', '이관리', 'x', 'ADMIN', 'APPROVED', 'ACTIVE')
+                values (1, 'kim@example.test', '김관리', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE'),
+                       (1, 'lee@example.test', '이관리', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
                 """);
         scopes.save(WikiScope.all());
-        scopes.save(WikiScope.department(List.of(1L)));
+        scopes.save(TestSpaces.space(1L));
         categoryOfAll = categories.save(DocumentCategory.create("ALL", "규정", null)).id();
         categoryOfD1 = categories.save(DocumentCategory.create("D1", "규정", null)).id();
         actAs(1);
-        when(scopePolicy.resolve(anyLong())).thenReturn(ScopeAccess.superAdmin());
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
         when(aiClient.parseSource(any())).thenAnswer(invocation -> {
             SourceParseRequest request = invocation.getArgument(0);
             return new SourceParseResponse("parse", SourceType.WIKI, request.sourceId(),
@@ -188,7 +187,7 @@ class DocumentVersionConcurrencyTest {
     void sameFileMayLiveInAnotherScope() {
         upload("취업규칙.md", "본문");
         long inDepartment = uploadedId(DocumentUploadRequest.of(
-                List.of(file("취업규칙.md", "본문")), categoryOfD1, "department", List.of(1L)));
+                List.of(file("취업규칙.md", "본문")), categoryOfD1, "D1"));
 
         assertThatThrownBy(() -> classify(inDepartment))
                 .isInstanceOfSatisfying(BusinessException.class, DocumentVersionConcurrencyTest::assertDuplicate);
@@ -341,20 +340,18 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
-    @DisplayName("부서를 지우면 그 공간 자료의 옛 버전 기록도 함께 지운다")
-    void deletingDepartmentRemovesOldVersions() throws Exception {
+    @DisplayName("공간을 지우면 그 자료의 옛 버전 기록도 함께 지운다")
+    void deletingSpaceRemovesOldVersions() throws Exception {
         long kept = processed("취업규칙.md", "본문 가");
         management.replaceFile(kept, file("취업규칙_v2.md", "본문 나"));
         runNext();
         long inDepartment = uploadedId(DocumentUploadRequest.of(
-                List.of(file("인사 안내.md", "본문 다")), categoryOfD1, "department", List.of(1L)));
+                List.of(file("인사 안내.md", "본문 다")), categoryOfD1, "D1"));
         management.replaceFile(inDepartment, file("인사 안내_v2.md", "본문 라"));
         runNext();
         assertThat(versionRows.count()).isEqualTo(2);
-        jdbc.update("insert into department (name) values ('다른 부서')");
-        jdbc.update("update member set department_id = 2");
 
-        departments.deleteDepartment(new AuthenticatedMember(1L, "superadmin@ajt.com", Role.ADMIN), 1L);
+        spaces.delete(new AuthenticatedMember(1L, "kim@example.test", Role.SUPER_ADMIN), "D1");
 
         assertThat(documents.findAll()).extracting(Document::id).containsExactly(kept);
         assertThat(versionRows.findAll()).extracting(DocumentVersion::documentId).containsExactly(kept);
@@ -378,15 +375,15 @@ class DocumentVersionConcurrencyTest {
     }
 
     private void actAs(long memberId) {
-        when(currentMember.currentMember()).thenReturn(new CurrentMember(memberId, CurrentMemberRole.ADMIN));
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(memberId));
     }
 
     private long upload(String name, String text) {
-        return uploadedId(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "all", List.of()));
+        return uploadedId(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "ALL"));
     }
 
     private long uploadUnclassified(String name, String text) {
-        return uploadedId(DocumentUploadRequest.of(List.of(file(name, text)), null, null, List.of()));
+        return uploadedId(DocumentUploadRequest.of(List.of(file(name, text)), null, null));
     }
 
     private long uploadedId(DocumentUploadRequest request) {
@@ -394,7 +391,7 @@ class DocumentVersionConcurrencyTest {
     }
 
     private Object classify(long documentId) {
-        return management.update(documentId, new DocumentMetadataUpdateRequest(categoryOfAll, "all", List.of()));
+        return management.update(documentId, new DocumentMetadataUpdateRequest(categoryOfAll, "ALL"));
     }
 
     private long processed(String name, String text) throws Exception {

@@ -13,7 +13,8 @@ import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.member.SignupStatus;
-import com.ajt.backend.domain.member.SuperAdminChecker;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
@@ -21,6 +22,8 @@ import jakarta.persistence.criteria.Fetch;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
@@ -61,31 +64,25 @@ public class InquiryService {
     private final InquiryReplyRepository inquiryReplyRepository;
     private final MemberRepository memberRepository;
     private final InquiryFileStorage fileStorage;
-    // 수정(S15P11B106-146): 최고관리자(설정 이메일 기준)는 담당자가 아니어도 전체 문의 조회·상세·답변이 가능하다.
-    private final SuperAdminChecker superAdminChecker;
+    private final InquiryAssigneePolicy assigneePolicy;
 
     public InquiryService(
             InquiryRepository inquiryRepository,
             InquiryReplyRepository inquiryReplyRepository,
             MemberRepository memberRepository,
             InquiryFileStorage fileStorage,
-            SuperAdminChecker superAdminChecker
+            InquiryAssigneePolicy assigneePolicy
     ) {
         this.inquiryRepository = inquiryRepository;
         this.inquiryReplyRepository = inquiryReplyRepository;
         this.memberRepository = memberRepository;
         this.fileStorage = fileStorage;
-        this.superAdminChecker = superAdminChecker;
-    }
-
-    /** 최고관리자(설정 이메일) 여부. role=ADMIN만으로 판단하지 않고 기존 SuperAdminChecker 기준을 재사용한다. */
-    private boolean isSuperAdmin(AuthenticatedMember loginMember) {
-        return superAdminChecker.isSuperAdmin(loginMember.email(), loginMember.isAdmin());
+        this.assigneePolicy = assigneePolicy;
     }
 
     /**
      * INQ-09 문의 담당자 후보 조회입니다.
-     * 부서 관리자 지정 여부와 무관하게 승인·활성 상태의 모든 관리자를 반환합니다.
+     * 승인·활성 상태의 최고관리자와 공간 관리자를 반환합니다.
      */
     @Transactional(readOnly = true)
     public InquiryAssigneeListResponse findAssignees(AuthenticatedMember loginMember, String keyword) {
@@ -105,10 +102,7 @@ public class InquiryService {
     public InquiryResponse create(AuthenticatedMember loginMember, InquiryCreateRequest request) {
         requireLogin(loginMember);
         Member author = findMember(loginMember.memberId());
-        // TODO(크로스 도메인, 스코프 밖): spec 4.3에 따라 미처리 담당 문의가 남은 관리자의
-        //  계정 비활성화·역할 해제는 409로 거부해야 한다. 이는 member/부서 도메인 로직이므로
-        //  담당자·회원 관리 작업 시 함께 반영한다. (본 8개 엔드포인트 범위 밖)
-        Member assignee = findEligibleAssignee(request.assigneeId());
+        Member assignee = assigneePolicy.requireEligible(request.assigneeId());
 
         Inquiry inquiry;
         try {
@@ -155,7 +149,7 @@ public class InquiryService {
         requireLogin(loginMember);
         Pageable pageable = createPageable(page, size, sort);
         Specification<Inquiry> specification = inquirySpecification(
-                loginMember, isSuperAdmin(loginMember), status, priority, memberId, createdFrom, createdTo, keyword);
+                loginMember, loginMember.isSuperAdmin(), status, priority, memberId, createdFrom, createdTo, keyword);
         Page<InquirySummaryResponse> result = inquiryRepository.findAll(specification, pageable)
                 .map(InquirySummaryResponse::from);
         return InquiryListResponse.from(result);
@@ -340,17 +334,6 @@ public class InquiryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     }
 
-    private Member findEligibleAssignee(long assigneeId) {
-        Member assignee = memberRepository.findById(assigneeId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE));
-        if (assignee.getRole() != Role.ADMIN
-                || assignee.getSignupStatus() != SignupStatus.APPROVED
-                || assignee.getAccountStatus() != AccountStatus.ACTIVE) {
-            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE);
-        }
-        return assignee;
-    }
-
     private Inquiry findInquiry(long inquiryId) {
         return inquiryRepository.findById(inquiryId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
@@ -360,7 +343,7 @@ public class InquiryService {
         Inquiry inquiry = findInquiry(inquiryId);
         // 수정(S15P11B106-146): 최고관리자는 작성자·담당자가 아니어도 상세를 조회할 수 있다.
         //   권한 없는 사용자에게는 기존처럼 문의 존재를 숨기기 위해 404(INQUIRY_NOT_FOUND)로 응답한다.
-        if (!isSuperAdmin(loginMember) && !isAuthor(loginMember, inquiry) && !isAssignee(loginMember, inquiry)) {
+        if (!loginMember.isSuperAdmin() && !isAuthor(loginMember, inquiry) && !isAssignee(loginMember, inquiry)) {
             throw new BusinessException(ErrorCode.INQUIRY_NOT_FOUND);
         }
         return inquiry;
@@ -371,7 +354,7 @@ public class InquiryService {
      * 최고관리자는 담당자가 아니어도 허용하고, 그 외에는 기존처럼 지정 담당자(assignee)만 허용한다.
      */
     private void requireAnswerPermission(AuthenticatedMember loginMember, Inquiry inquiry) {
-        if (!isSuperAdmin(loginMember) && !isAssignee(loginMember, inquiry)) {
+        if (!loginMember.isSuperAdmin() && !isAssignee(loginMember, inquiry)) {
             throw new BusinessException(ErrorCode.INQUIRY_FORBIDDEN);
         }
     }
@@ -393,15 +376,15 @@ public class InquiryService {
     private Specification<Member> assigneeSpecification(String keyword) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(criteriaBuilder.equal(root.get("role"), Role.ADMIN));
+            Subquery<Long> managers = query.subquery(Long.class);
+            Root<SpaceMember> spaceMember = managers.from(SpaceMember.class);
+            managers.select(spaceMember.get("memberId"))
+                    .where(criteriaBuilder.equal(spaceMember.get("role"), SpaceRole.MANAGER));
+            predicates.add(criteriaBuilder.or(
+                    criteriaBuilder.equal(root.get("role"), Role.SUPER_ADMIN),
+                    root.get("id").in(managers)));
             predicates.add(criteriaBuilder.equal(root.get("signupStatus"), SignupStatus.APPROVED));
             predicates.add(criteriaBuilder.equal(root.get("accountStatus"), AccountStatus.ACTIVE));
-            // 수정(S15P11B106-146): 최고관리자(설정 이메일)는 담당자로 지정하지 않아도 답변할 수 있으므로 후보에서 제외한다.
-            String superAdminEmail = superAdminChecker.superAdminEmail();
-            if (superAdminEmail != null && !superAdminEmail.isBlank()) {
-                predicates.add(criteriaBuilder.notEqual(
-                        criteriaBuilder.lower(root.get("email")), superAdminEmail.toLowerCase(Locale.ROOT)));
-            }
             if (keyword != null && !keyword.isBlank()) {
                 String likeKeyword = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
                 predicates.add(criteriaBuilder.like(criteriaBuilder.lower(root.get("name")), likeKeyword));
@@ -443,14 +426,11 @@ public class InquiryService {
                 assigneeJoin = (Join<Inquiry, Member>) assigneeFetch;
             }
 
-            // 수정(S15P11B106-146): 최고관리자는 전체 문의를 조회한다(작성자·담당자 제한 없음).
-            //   그 외 관리자(부서관리자)는 본인이 담당자인 문의만, 사원은 본인이 작성한 문의만 조회한다.
-            if (superAdmin) {
-                // 전체 조회: 작성자/담당자 범위 제한을 추가하지 않는다.
-            } else if (loginMember.isAdmin()) {
-                predicates.add(criteriaBuilder.equal(assigneeJoin.get("id"), loginMember.memberId()));
-            } else {
-                predicates.add(criteriaBuilder.equal(authorJoin.get("id"), loginMember.memberId()));
+            // 최고관리자는 전체 문의를, 그 밖에는 본인이 쓴 문의와 본인이 맡은 문의를 본다.
+            if (!superAdmin) {
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.equal(authorJoin.get("id"), loginMember.memberId()),
+                        criteriaBuilder.equal(assigneeJoin.get("id"), loginMember.memberId())));
             }
             if (status != null && !status.isBlank()) {
                 predicates.add(criteriaBuilder.equal(root.get("status"), parseStatus(status)));

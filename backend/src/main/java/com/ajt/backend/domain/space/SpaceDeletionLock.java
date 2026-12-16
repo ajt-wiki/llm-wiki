@@ -1,0 +1,52 @@
+package com.ajt.backend.domain.space;
+
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 공간을 지우는 동안 그 공간에 새 자료가 들어오지 못하게 막습니다.
+ *
+ * <p>JPA 의 쓰기 잠금은 PostgreSQL 에서 {@code FOR NO KEY UPDATE} 라서 외래 키 검사
+ * ({@code FOR KEY SHARE})와 부딪히지 않는다. 그것으로 잠그면 삭제 도중에 올린 문서가 그대로 들어와
+ * 삭제가 외래 키 오류로 끝난다. 그래서 {@code FOR UPDATE} 를 직접 쓴다.
+ *
+ * <p>순서도 중요하다. 올리기·옮기기·구성원 바꾸기는 사람이나 문서를 먼저 잠근 뒤 외래 키로 공간을 기다린다.
+ * 삭제가 공간부터 잠그면 서로를 기다리다 멈추므로 같은 순서로 잠그고 공간을 맨 마지막에 잠근다.
+ */
+@Component
+class SpaceDeletionLock {
+
+    private static final List<String> CONTENT_FIRST = List.of(
+            """
+            select member_id from member
+            where member_id in (select member_id from space_member where scope_key = ? and role = 'MANAGER')
+            order by member_id for update
+            """,
+            """
+            select schedule_id from schedule
+            where schedule_id in (select schedule_id from schedule_space where scope_key = ?)
+            order by schedule_id for update
+            """,
+            "select document_id from document where scope_key = ? order by document_id for update",
+            """
+            select document_category_id from document_category where scope_key = ?
+            order by document_category_id for update
+            """);
+
+    private final JdbcTemplate jdbcTemplate;
+
+    SpaceDeletionLock(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /** @return 기다리는 동안 다른 사람이 먼저 지웠으면 {@code false} */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean acquire(String scopeKey) {
+        CONTENT_FIRST.forEach(sql -> jdbcTemplate.queryForList(sql, scopeKey));
+        return !jdbcTemplate.queryForList(
+                "select scope_key from wiki_scope where scope_key = ? for update", scopeKey).isEmpty();
+    }
+}

@@ -28,7 +28,7 @@ public class AiJobCancelService {
 
     @Transactional
     public AiJobCancelResponse cancel(long jobId) {
-        accessPolicy.requireAdmin();
+        accessPolicy.requireAnyManager();
         AiJob job = aiJobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         accessPolicy.requireManageable(job);

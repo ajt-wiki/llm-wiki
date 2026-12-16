@@ -19,11 +19,10 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.AiJobCancelService;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
@@ -36,9 +35,9 @@ import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationRequest;
-import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.support.PostgresTestDatabase;
 import java.io.IOException;
@@ -100,7 +99,7 @@ class WikiPublicationConcurrencyTest {
     @Autowired private JdbcTemplate jdbc;
 
     @MockitoBean private CurrentMemberProvider currentMember;
-    @MockitoBean private DepartmentScopePolicy scopePolicy;
+    @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
@@ -128,7 +127,7 @@ class WikiPublicationConcurrencyTest {
         jdbc.update("insert into department (name) values ('인사부')");
         jdbc.update("""
                 insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
-                values (1, 'admin@example.test', '관리자', 'x', 'ADMIN', 'APPROVED', 'ACTIVE')
+                values (1, 'admin@example.test', '관리자', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
                 """);
         adminId = 1L;
         scopes.save(WikiScope.all());
@@ -141,8 +140,8 @@ class WikiPublicationConcurrencyTest {
         wikiFiles.storeWikiMarkdown(WIKI_PATH, "# 연차 규정\n처음 내용");
         wiki = wikis.save(wiki);
 
-        when(currentMember.currentMember()).thenReturn(new CurrentMember(adminId, CurrentMemberRole.ADMIN));
-        when(scopePolicy.resolve(anyLong())).thenReturn(ScopeAccess.superAdmin());
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(adminId));
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
         when(aiClient.parseSource(any())).thenAnswer(invocation -> new SourceParseResponse(
                 "parse", SourceType.WIKI, "1", "# 원본\n문서에서 온 내용", List.of()));
     }

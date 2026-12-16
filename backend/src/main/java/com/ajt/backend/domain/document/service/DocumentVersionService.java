@@ -1,9 +1,9 @@
 package com.ajt.backend.domain.document.service;
 
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
+import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
 import com.ajt.backend.domain.document.api.SimilarDocumentListResponse;
-import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.DocumentVersion;

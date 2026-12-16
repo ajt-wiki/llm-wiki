@@ -16,6 +16,9 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
 
     boolean existsByOriginalPathOrParsedPath(String originalPath, String parsedPath);
 
+    @Query("select v from DocumentVersion v where v.documentId in (select d.id from Document d where d.scopeKey = :scopeKey)")
+    List<DocumentVersion> findAllInScope(@Param("scopeKey") String scopeKey);
+
     /** 공간을 통째로 지울 때 씁니다. 문서보다 먼저 지워야 한다. */
     @Modifying
     @Query("delete from DocumentVersion v where v.documentId in (select d.id from Document d where d.scopeKey = :scopeKey)")

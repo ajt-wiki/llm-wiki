@@ -75,7 +75,7 @@ class InquiryControllerTest {
     void assigneesReturnsCandidates() throws Exception {
         // 사원이 담당자 후보(승인·활성 관리자) 목록을 조회할 수 있어야 한다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
 
         mockMvc.perform(get("/api/v1/inquiry-assignees").cookie(accessTokenCookie(employee)))
@@ -99,7 +99,7 @@ class InquiryControllerTest {
     void createInquiryReturnsCreated() throws Exception {
         // 첨부 이미지 한 장과 함께 문의를 등록하면 201과 pending 상태 응답이 온다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         MockMultipartFile image = new MockMultipartFile("attachments", "photo.png", "image/png", new byte[]{1, 2, 3});
 
@@ -124,8 +124,8 @@ class InquiryControllerTest {
     void createInquiryRejectsIneligibleAssignee() throws Exception {
         // 사원을 담당자로 지정하면 409 오류가 나야 한다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
-        Member notAdmin = memberRepository.save(approvedEmployee(department, "other@ajt.com", "박사원", "AJT-2026-0002"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member notAdmin = memberRepository.save(approvedMember(department, "other@ajt.com", "박사원", "AJT-2026-0002"));
 
         mockMvc.perform(multipart("/api/v1/inquiries")
                         .param("assigneeId", String.valueOf(notAdmin.getId()))
@@ -144,7 +144,7 @@ class InquiryControllerTest {
     void createInquiryRejectsBlankTitle() throws Exception {
         // 제목 없이 등록하면 입력값 오류로 막힌다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
 
         mockMvc.perform(multipart("/api/v1/inquiries")
@@ -164,7 +164,7 @@ class InquiryControllerTest {
     void inquiriesReturnsPagedList() throws Exception {
         // 사원이 등록한 문의가 목록에 페이지 정보와 함께 나온다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         inquiryService.create(login(employee), request(admin.getId()));
 
@@ -182,7 +182,7 @@ class InquiryControllerTest {
     @DisplayName("GET /api/v1/inquiries/{inquiryId}는 작성자 부서를 포함해 상세를 반환한다(S15P11B106-190)")
     void inquiryDetailIncludesAuthorDepartment() throws Exception {
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
 
@@ -198,7 +198,7 @@ class InquiryControllerTest {
     void inquiryDetailReturnsNotFound() throws Exception {
         // 없는 문의 ID로 상세 조회하면 404가 나야 한다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
 
         mockMvc.perform(get("/api/v1/inquiries/{inquiryId}", 999999).cookie(accessTokenCookie(employee)))
                 .andExpect(status().isNotFound())
@@ -210,7 +210,7 @@ class InquiryControllerTest {
     void upsertAnswerSavesReply() throws Exception {
         // 담당자가 답변을 작성하면 답변 내용이 응답으로 돌아온다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
 
@@ -230,15 +230,15 @@ class InquiryControllerTest {
     @Test
     @DisplayName("PUT /api/v1/inquiries/{inquiryId}/answer는 지정 담당자가 아니면 403을 반환한다")
     void upsertAnswerRejectsNonAssignee() throws Exception {
-        // 담당자가 아닌 다른 관리자가 답변을 시도하면 403이 나야 한다.
+        // 담당자가 아닌 다른 사람이 답변을 시도하면 403이 나야 한다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
-        Member otherAdmin = memberRepository.save(approvedAdmin(department, "admin2@ajt.com", "이관리"));
+        Member stranger = memberRepository.save(approvedMember(department, "other@ajt.com", "이사원", "AJT-2026-0002"));
         InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
 
         mockMvc.perform(put("/api/v1/inquiries/{inquiryId}/answer", created.inquiryId())
-                        .cookie(accessTokenCookie(otherAdmin))
+                        .cookie(accessTokenCookie(stranger))
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -254,7 +254,7 @@ class InquiryControllerTest {
     void upsertAnswerRejectsBlankContent() throws Exception {
         // 빈 답변은 검증에서 걸러진다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
 
@@ -274,7 +274,7 @@ class InquiryControllerTest {
     void deleteInquiryReturnsNoContent() throws Exception {
         // 작성자가 자신의 문의를 삭제하면 204가 나야 한다.
         Department department = departmentRepository.save(new Department("인사부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
         InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
 
@@ -303,10 +303,10 @@ class InquiryControllerTest {
 
     private Member approvedAdmin(Department department, String email, String name) {
         return Member.approved(department, email, name, passwordEncoder.encode("password123!"),
-                "AJT-2026-" + Math.abs(email.hashCode() % 10000), Role.ADMIN);
+                "AJT-2026-" + Math.abs(email.hashCode() % 10000), Role.SUPER_ADMIN);
     }
 
-    private Member approvedEmployee(Department department, String email, String name, String employeeNo) {
-        return Member.approvedEmployee(department, email, name, passwordEncoder.encode("password123!"), employeeNo);
+    private Member approvedMember(Department department, String email, String name, String employeeNo) {
+        return Member.approvedMember(department, email, name, passwordEncoder.encode("password123!"), employeeNo);
     }
 }

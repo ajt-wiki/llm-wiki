@@ -77,7 +77,7 @@ class AuthControllerTest {
                                 """.formatted(department.getId())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.email").value("employee@ajt.com"))
-                .andExpect(jsonPath("$.role").value("employee"))
+                .andExpect(jsonPath("$.role").value("member"))
                 .andExpect(jsonPath("$.departmentId").value(String.valueOf(department.getId())))
                 .andExpect(jsonPath("$.employeeNo").doesNotExist())
                 .andExpect(jsonPath("$.signupStatus").value("pending"))
@@ -161,7 +161,7 @@ class AuthControllerTest {
     @DisplayName("POST /api/v1/auth/login 요청은 accessToken을 HttpOnly 쿠키로 발급한다")
     void loginReturnsAccessTokenCookie() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        memberRepository.save(Member.approvedEmployee(
+        memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -185,8 +185,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.expiresIn").value(3600))
                 .andExpect(jsonPath("$.user.email").value("employee@ajt.com"))
                 .andExpect(jsonPath("$.user.department.name").value("개발부"))
-                // 신규: 로그인 응답 user에 isSuperAdmin(boolean)이 내려온다(사원이므로 false)
-                .andExpect(jsonPath("$.user.isSuperAdmin").value(false));
+                .andExpect(jsonPath("$.user.role").value("member"))
+                .andExpect(jsonPath("$.user.spaces").isEmpty());
     }
 
     @Test
@@ -203,7 +203,7 @@ class AuthControllerTest {
     @DisplayName("POST /api/v1/auth/logout 요청은 인증 쿠키와 CSRF 토큰이 맞으면 인증 쿠키를 만료한다")
     void logoutExpiresAccessTokenCookie() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -225,7 +225,7 @@ class AuthControllerTest {
     @DisplayName("POST /api/v1/auth/logout 요청은 CSRF 토큰이 없으면 403 오류를 반환한다")
     void logoutRejectsMissingCsrfToken() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -244,7 +244,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 현재 비밀번호가 맞으면 204로 비밀번호를 변경한다")
     void changeMyPasswordReturnsNoContent() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -282,7 +282,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 현재 비밀번호가 틀리면 400 INVALID_CURRENT_PASSWORD를 반환한다")
     void changeMyPasswordRejectsWrongCurrentPassword() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -306,7 +306,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 새 비밀번호 형식이 정책에 맞지 않으면 400을 반환한다")
     void changeMyPasswordRejectsInvalidNewPasswordFormat() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -330,7 +330,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 CSRF 토큰이 없으면 403을 반환한다")
     void changeMyPasswordRejectsMissingCsrf() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
 

@@ -1,20 +1,20 @@
 package com.ajt.backend.domain.wiki.service;
 
-import com.ajt.backend.domain.wiki.model.Wiki;
-import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
+import com.ajt.backend.domain.wiki.model.Wiki;
+import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
-import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.CategoryChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.IndexEntry;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.RelationChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.text.Normalizer;
@@ -30,9 +30,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 

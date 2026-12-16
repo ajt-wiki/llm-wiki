@@ -24,12 +24,11 @@ import com.ajt.backend.domain.document.service.AiJobQueueRunner;
 import com.ajt.backend.domain.document.service.AiJobTakenOverException;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.SourceParseRequest;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
@@ -95,7 +94,7 @@ class AiJobQueueConcurrencyTest {
     @Autowired private PlatformTransactionManager transactionManager;
 
     @MockitoBean private CurrentMemberProvider currentMember;
-    @MockitoBean private DepartmentScopePolicy scopePolicy;
+    @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
@@ -121,13 +120,13 @@ class AiJobQueueConcurrencyTest {
         jdbc.update("insert into department (name) values ('인사부'), ('영업부')");
         jdbc.update("""
                 insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
-                values (1, 'admin@example.test', '관리자', 'x', 'ADMIN', 'APPROVED', 'ACTIVE')
+                values (1, 'admin@example.test', '관리자', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
                 """);
         scopes.save(WikiScope.all());
-        scopes.save(WikiScope.department(List.of(1L)));
-        scopes.save(WikiScope.department(List.of(2L)));
-        when(currentMember.currentMember()).thenReturn(new CurrentMember(1L, CurrentMemberRole.ADMIN));
-        when(scopePolicy.resolve(anyLong())).thenReturn(ScopeAccess.superAdmin());
+        scopes.save(TestSpaces.space(1L));
+        scopes.save(TestSpaces.space(2L));
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(1L));
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
         when(aiClient.parseSource(any())).thenAnswer(invocation -> parsed(invocation.getArgument(0)));
         when(aiClient.transformWiki(any())).thenAnswer(invocation -> transformed(invocation.getArgument(0)));
     }

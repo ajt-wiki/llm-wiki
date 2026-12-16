@@ -1,20 +1,20 @@
 package com.ajt.backend.domain.document.api;
 
 import com.ajt.backend.domain.document.service.DocumentFileDownload;
-import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
+import com.ajt.backend.domain.document.service.DocumentUploadService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,14 +42,12 @@ public class DocumentUploadController {
     public DocumentUploadResponse upload(
             @RequestParam(name = "files", required = false) List<MultipartFile> files,
             @RequestParam(name = "documentCategoryId", required = false) Long documentCategoryId,
-            @RequestParam(name = "visibilityType", required = false) String visibilityType,
-            @RequestParam(name = "departmentIds", required = false) List<Long> departmentIds
+            @RequestParam(name = "scopeKey", required = false) String scopeKey
     ) {
         DocumentUploadRequest request = DocumentUploadRequest.of(
                 files,
                 documentCategoryId,
-                visibilityType,
-                departmentIds == null ? List.of() : departmentIds
+                scopeKey
         );
         return documentUploadService.upload(request);
     }
@@ -64,7 +62,6 @@ public class DocumentUploadController {
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "fileType", required = false) String fileType,
-            @RequestParam(name = "departmentId", required = false) Long departmentId,
             @RequestParam(name = "uploadedFrom", required = false) String uploadedFrom,
             @RequestParam(name = "uploadedTo", required = false) String uploadedTo,
             // 분류 완료 여부(S15P11B106-276). true면 카테고리가 지정된 문서만, false면 확정 전 문서만.
@@ -72,7 +69,7 @@ public class DocumentUploadController {
             @RequestParam(name = "sort", required = false) String sort
     ) {
         return documentManagementService.findDocuments(
-                page, size, scopeKey, categoryId, status, keyword, fileType, departmentId,
+                page, size, scopeKey, categoryId, status, keyword, fileType,
                 uploadedFrom, uploadedTo, classified, sort);
     }
 

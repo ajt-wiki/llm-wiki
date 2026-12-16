@@ -8,8 +8,8 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.util.ArrayList;
@@ -41,26 +41,27 @@ public class AiJobCreateService {
     private final DocumentRepository documentRepository;
     private final AiJobRepository aiJobRepository;
     private final DocumentParseJobLauncher parseJobLauncher;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
 
     public AiJobCreateService(
             CurrentMemberProvider currentMemberProvider,
             DocumentRepository documentRepository,
             AiJobRepository aiJobRepository,
             DocumentParseJobLauncher parseJobLauncher,
-            DepartmentScopePolicy departmentScopePolicy
+            SpaceAccessPolicy spaceAccessPolicy
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.documentRepository = documentRepository;
         this.aiJobRepository = aiJobRepository;
         this.parseJobLauncher = parseJobLauncher;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
     }
 
     @Transactional
     public AiJobCreateResponse create(List<Long> documentIds) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
+        if (!access.managesAnySpace()) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         if (documentIds == null || documentIds.isEmpty()) {
@@ -73,7 +74,6 @@ public class AiJobCreateService {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
 
-        ScopeAccess access = departmentScopePolicy.resolve(currentMember.memberId());
         Set<Long> activeDocumentIds = aiJobRepository.findAllByStatusIn(
                         List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING)).stream()
                 .flatMap(job -> job.documentIds().stream())
@@ -83,7 +83,7 @@ public class AiJobCreateService {
         documents.forEach(document -> byId.put(document.id(), document));
         for (Long id : distinctIds) {
             Document document = byId.get(id);
-            validate(document, access, currentMember.memberId());
+            validate(document, access);
             if (activeDocumentIds.contains(id)) {
                 throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
             }
@@ -111,15 +111,14 @@ public class AiJobCreateService {
         return new AiJobCreateResponse(createdJobs);
     }
 
-    private void validate(Document document, ScopeAccess access, long memberId) {
-        // 맡은 공간의 문서이거나 전체 공개에 본인이 올린 문서만 다룰 수 있다. 그 밖은 존재를 숨겨 404다
-        // (DocumentManagementService와 같은 규칙).
-        if (!access.canManage(document.scopeKey(), document.uploaderId() == memberId)) {
-            throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
-        }
+    private void validate(Document document, SpaceAccess access) {
         if (!document.isClassified()) {
             throw new BusinessException(
                     ErrorCode.INVALID_REQUEST, "카테고리가 지정되지 않은 문서는 AI 작업을 시작할 수 없습니다.");
+        }
+        // 관리하는 공간의 문서만 위키에 반영할 수 있다. 그 밖은 존재를 숨긴다.
+        if (!access.canManage(document.scopeKey())) {
+            throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
         // 이미 처리 중이거나 끝난 문서는 다시 넣지 않는다. 재처리는 retry·PATCH 경로가 담당한다.
         if (document.status() != DocumentStatus.UPLOADED) {

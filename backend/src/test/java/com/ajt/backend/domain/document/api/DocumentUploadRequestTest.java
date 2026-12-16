@@ -19,19 +19,18 @@ class DocumentUploadRequestTest {
         DocumentUploadRequest request = DocumentUploadRequest.of(
                 List.of(file("rules.pdf", "application/pdf", 10)),
                 3L,
-                "department",
-                List.of(2L, 1L, 2L)
+                " D1-D2 "
         );
 
         assertThat(request.documentCategoryId()).isEqualTo(3L);
-        assertThat(request.scopeKey().value()).isEqualTo("D1-D2");
+        assertThat(request.scopeKey()).isEqualTo("D1-D2");
         assertThat(request.files()).hasSize(1);
     }
 
     @Test
     @DisplayName("파일이 없으면 업로드 요청을 거부한다")
     void rejectsEmptyFiles() {
-        assertThatThrownBy(() -> DocumentUploadRequest.of(List.of(), 3L, "all", List.of()))
+        assertThatThrownBy(() -> DocumentUploadRequest.of(List.of(), 3L, "ALL"))
                 .isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("파일을 하나 이상 업로드해야 합니다.");
     }
@@ -42,8 +41,7 @@ class DocumentUploadRequestTest {
         assertThatThrownBy(() -> DocumentUploadRequest.of(
                 List.of(file("rules.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 10)),
                 3L,
-                "all",
-                List.of()
+                "ALL"
         )).isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.");
     }
@@ -54,8 +52,7 @@ class DocumentUploadRequestTest {
         assertThatThrownBy(() -> DocumentUploadRequest.of(
                 List.of(file("rules.pdf", "image/png", 10)),
                 3L,
-                "all",
-                List.of()
+                "ALL"
         )).isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.");
     }
@@ -66,8 +63,7 @@ class DocumentUploadRequestTest {
         assertThatThrownBy(() -> DocumentUploadRequest.of(
                 List.of(file("rules.pdf", "application/pdf", 20 * 1024 * 1024 + 1)),
                 3L,
-                "all",
-                List.of()
+                "ALL"
         )).isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("파일당 최대 크기는 20MB입니다.");
     }
@@ -79,7 +75,7 @@ class DocumentUploadRequestTest {
                 .mapToObj(index -> file("rules-" + index + ".txt", "text/plain", 1))
                 .toList();
 
-        assertThatThrownBy(() -> DocumentUploadRequest.of(files, 3L, "all", List.of()))
+        assertThatThrownBy(() -> DocumentUploadRequest.of(files, 3L, "ALL"))
                 .isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("파일은 최대 20개까지 업로드할 수 있습니다.");
     }
@@ -96,7 +92,7 @@ class DocumentUploadRequestTest {
                 file("six.pdf", "application/pdf", 1)
         );
 
-        assertThatThrownBy(() -> DocumentUploadRequest.of(files, 3L, "all", List.of()))
+        assertThatThrownBy(() -> DocumentUploadRequest.of(files, 3L, "ALL"))
                 .isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("요청 전체 파일 크기는 최대 100MB입니다.");
     }

@@ -1,8 +1,10 @@
 package com.ajt.backend.domain.document.repository;
 
 import com.ajt.backend.domain.document.model.DocumentCategory;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 /**
@@ -12,6 +14,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface DocumentCategoryRepository extends JpaRepository<DocumentCategory, Long> {
 
     List<DocumentCategory> findAllByScopeKeyOrderByNameAsc(String scopeKey);
+
+    List<DocumentCategory> findAllByScopeKeyIn(Collection<String> scopeKeys, Sort sort);
 
     boolean existsByScopeKeyAndName(String scopeKey, String name);
 

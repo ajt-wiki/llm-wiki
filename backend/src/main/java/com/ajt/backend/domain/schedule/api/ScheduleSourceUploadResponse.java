@@ -24,7 +24,7 @@ public record ScheduleSourceUploadResponse(
             String targetText,
             String location,
             String visibilityType,
-            List<String> departmentIds,
+            List<String> scopeKeys,
             Instant startAt,
             Instant endAt,
             String status
@@ -38,7 +38,7 @@ public record ScheduleSourceUploadResponse(
                     schedule.targetText(),
                     schedule.location(),
                     schedule.visibilityType().apiValue(),
-                    schedule.departmentIds().stream().map(String::valueOf).toList(),
+                    schedule.scopeKeys(),
                     schedule.startAt(),
                     schedule.endAt(),
                     schedule.status().apiValue()

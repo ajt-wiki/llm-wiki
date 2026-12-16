@@ -1,25 +1,23 @@
 package com.ajt.backend.domain.document.service;
 
-import java.time.Instant;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.ajt.backend.domain.member.ScopeAccess;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.api.AiJobStartResponse;
 import com.ajt.backend.domain.document.model.AiJob;
-import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -33,12 +31,13 @@ class AiJobStartServiceTest {
     private final DocumentParseJobLauncher parseJobLauncher = mock(DocumentParseJobLauncher.class);
     private final AiJobStartService service = new AiJobStartService(
             new AiJobAccessPolicy(
-                    currentMemberProvider, superAdminPolicy(), aiJobRepository, mock(WikiScopeRepository.class)), aiJobRepository, parseJobLauncher);
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository), aiJobRepository, parseJobLauncher);
 
     /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
-    private static DepartmentScopePolicy superAdminPolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminPolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
+        given(policy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
         return policy;
     }
 
@@ -95,10 +94,10 @@ class AiJobStartServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 작업을 시작할 수 없다")
+    @DisplayName("관리하는 공간이 없으면 작업을 시작할 수 없다")
     void rejectsNonAdmin() {
         given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(10L, CurrentMemberRole.EMPLOYEE));
+                .willReturn(new CurrentMember(20L));
 
         assertThatThrownBy(() -> service.start(42L))
                 .isInstanceOf(BusinessException.class)
@@ -109,7 +108,7 @@ class AiJobStartServiceTest {
 
     private void givenAdmin() {
         given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+                .willReturn(new CurrentMember(10L));
     }
 
     private AiJob waitingJob(long jobId) throws ReflectiveOperationException {

@@ -20,7 +20,7 @@ class ScheduleDetailResponseTest {
     private Schedule scheduleWithSource() {
         Schedule schedule = Schedule.draft(
                 1L, "프로젝트 회의", "내용", "개발부", "3층",
-                ScheduleVisibility.DEPARTMENT, START, END);
+                ScheduleVisibility.SPACE, START, END);
         schedule.linkSource(
                 "sg-1",
                 "schedule-sources/sg-1/original/source.pdf",
