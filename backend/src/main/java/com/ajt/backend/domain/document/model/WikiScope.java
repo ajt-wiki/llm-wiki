@@ -25,7 +25,7 @@ public class WikiScope {
     private WikiScopeVisibilityType visibilityType;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "department_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "department_refs", nullable = false)
     private List<Long> departmentRefs = List.of();
 
     @Column(name = "index_path", nullable = false, length = 500)
@@ -70,11 +70,26 @@ public class WikiScope {
         return indexPath;
     }
 
+    public boolean hasVersionedIndex() {
+        return !indexPath.equals("wiki/" + scopeKey + "/index.md");
+    }
+
+    public void changeIndexPath(String indexPath) {
+        this.indexPath = indexPath;
+    }
+
     public long scopeVersion() {
         return scopeVersion;
     }
 
     public void incrementScopeVersion() {
         scopeVersion++;
+    }
+
+    /** 부서 삭제 시 공유 공간은 유지하면서 삭제 대상 부서의 접근 참조만 제거합니다. */
+    public void removeDepartmentRef(long departmentId) {
+        departmentRefs = departmentRefs.stream()
+                .filter(ref -> ref != departmentId)
+                .toList();
     }
 }

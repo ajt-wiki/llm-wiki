@@ -202,21 +202,21 @@ class InternalWikiQueryServiceTest {
     }
 
     @Test
-    void searchesOnlyTheRequestedScopeWithBooleanPhrase() {
+    void searchesOnlyTheRequestedScopeWithWordLikePatterns() {
         WikiScope scope = mock(WikiScope.class);
         Wiki wiki = mock(Wiki.class);
         WikiSearchChunk chunk = WikiSearchChunk.create(
                 101L, "D1-D2", 0L, "휴가 > 연차", "연차는 15일입니다.", "hash");
         given(scope.scopeVersion()).willReturn(47L);
         given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(scope));
-        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "\"연차 규정\"", 10))
+        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "%연차% %규정%", "연차 규정", 10))
                 .willReturn(List.of(chunk));
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wiki.title()).willReturn("휴가 규정");
 
         InternalWikiQueryService.WikiSearch response = service.search("D1-D2", "연차 규정", 10);
 
-        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "\"연차 규정\"", 10);
+        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "%연차% %규정%", "연차 규정", 10);
         assertThat(response.scopeVersion()).isEqualTo(47L);
         assertThat(response.items()).singleElement().satisfies(item -> {
             assertThat(item.wikiId()).isEqualTo("101");
@@ -224,6 +224,40 @@ class InternalWikiQueryServiceTest {
             assertThat(item.breadcrumb()).isEqualTo("휴가 > 연차");
             assertThat(item.snippet()).isEqualTo("연차는 15일입니다.");
         });
+    }
+
+    @Test
+    void doesNotWrapAMultiWordQueryIntoAnExactPhrase() {
+        // 앞 판본은 질의를 통째로 큰따옴표로 감쌌다. boolean mode 에서 그것은 정확 구문이고,
+        // 색인이 ngram(2글자)이라 어절이 둘 이상인 질의는 그 연속 문자열이 본문에 그대로
+        // 없으면 0건이 됐다 — 「출장비(여비) 정산 안내」가 있는데 `출장비 정산`이 0건이었다.
+        // 실측(2026-08-05, corpus-ko dev): 1어절 0/10 0건, 2어절 이상 10/10 0건.
+        // PostgreSQL 이관(2026-09-19)은 이 수정 전 판본을 옮겨 `LIKE '%질의 전체%'` 로 같은
+        // 결함을 되살렸다 — 어절마다 패턴을 따로 만들어 하나라도 맞으면 낸다.
+        WikiScope scope = mock(WikiScope.class);
+        given(scope.scopeVersion()).willReturn(47L);
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
+
+        service.search("ALL", "출장비 정산 안내", 10);
+
+        then(wikiSearchChunkRepository).should()
+                .searchByScopeKey("ALL", "%출장비% %정산% %안내%", "출장비 정산 안내", 10);
+    }
+
+    @Test
+    void keepsOnlyLettersAndDigitsSoNoSymbolReachesThePattern() {
+        // MySQL 시절에는 boolean mode 연산자(`-` 는 NOT)를 걸러야 했다. LIKE 에서 위험한 것은
+        // `%`·`_`·`\` 다 — 하나라도 패턴에 들어가면 전체 일치나 임의 한 글자가 된다.
+        // 글자·숫자 덩어리만 어절로 쓰므로 둘 다 패턴에 닿지 않는다. 괄호 속 어절도 살린다.
+        WikiScope scope = mock(WikiScope.class);
+        given(scope.scopeVersion()).willReturn(47L);
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
+
+        service.search("ALL", "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
+
+        then(wikiSearchChunkRepository).should()
+                .searchByScopeKey("ALL", "%연차% %이월% %부여% %출장비% %여비% %100% %기준%",
+                        "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
     }
 
     @Test

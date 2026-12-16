@@ -45,6 +45,11 @@ public class LocalWikiFileStorage implements WikiFileStorage {
     }
 
     @Override
+    public boolean isReadable(String wikiPath) {
+        return Files.isReadable(resolve(wikiPath));
+    }
+
+    @Override
     public void deleteWikiMarkdown(String wikiPath) throws IOException {
         Files.deleteIfExists(resolve(wikiPath));
     }

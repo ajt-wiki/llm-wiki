@@ -27,8 +27,9 @@ public class Document {
     @Column(name = "uploader_id", nullable = false)
     private long uploaderId;
 
-    @Column(name = "document_category_id", nullable = false)
-    private long documentCategoryId;
+    // 확정 전 업로드는 카테고리가 없다(S15P11B106-276). 확정(PATCH)에서 채워진다.
+    @Column(name = "document_category_id")
+    private Long documentCategoryId;
 
     @Column(name = "scope_key", nullable = false, length = 255)
     private String scopeKey;
@@ -49,7 +50,7 @@ public class Document {
     private long fileSize;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_wiki_refs", nullable = false, columnDefinition = "json")
+    @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
 
     @Enumerated(EnumType.STRING)
@@ -70,7 +71,7 @@ public class Document {
 
     private Document(
             long uploaderId,
-            long documentCategoryId,
+            Long documentCategoryId,
             String scopeKey,
             String originalFileName,
             String originalPath,
@@ -89,7 +90,7 @@ public class Document {
 
     public static Document uploaded(
             long uploaderId,
-            long documentCategoryId,
+            Long documentCategoryId,
             String scopeKey,
             String originalFileName,
             String originalPath,
@@ -121,22 +122,49 @@ public class Document {
         status = DocumentStatus.CANCELLED;
     }
 
+    public void cancelReplacement() {
+        if (status == DocumentStatus.UPLOADED || status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            status = DocumentStatus.CANCELLED;
+        }
+    }
+
     public void completeParsing(String parsedPath) {
         completeParsing(parsedPath, List.of());
     }
 
     public void completeParsing(String parsedPath, List<Long> documentWikiRefs) {
-        ensureParsing();
+        startWikiProcessing();
         this.parsedPath = parsedPath;
         this.documentWikiRefs = List.copyOf(documentWikiRefs);
+    }
+
+    public void startWikiProcessing() {
+        ensureParsing();
         this.failureReason = null;
         this.status = DocumentStatus.PROCESSING;
+    }
+
+    public void publishReplacement(
+            String fileName, String originalPath, String mimeType, long fileSize,
+            String parsedPath, List<Long> affectedWikiIds
+    ) {
+        completeProcessing(affectedWikiIds);
+        replaceFile(fileName, originalPath, mimeType, fileSize);
+        this.parsedPath = parsedPath;
     }
 
     /**
      * Wiki 변환 결과까지 반영된 문서를 완료 처리합니다.
      * 변환으로 생성·수정된 Wiki가 문서의 참조 목록이 됩니다.
      */
+    /**
+     * 관리자 지시가 아무 위키 변경으로도 이어지지 않아 근거 연결을 회수할 때, 문서 상세의
+     * 「연결 Wiki」(역참조)도 사실과 맞춥니다. (S15P11B106-303)
+     */
+    public void clearWikiRefs() {
+        this.documentWikiRefs = List.of();
+    }
+
     public void completeProcessing(List<Long> documentWikiRefs) {
         if (status != DocumentStatus.PROCESSING) {
             throw new IllegalStateException("PROCESSING 상태의 문서만 완료할 수 있습니다.");
@@ -284,8 +312,14 @@ public class Document {
         return uploaderId;
     }
 
-    public long documentCategoryId() {
+    /** 확정 전 업로드는 null이다(S15P11B106-276). */
+    public Long documentCategoryId() {
         return documentCategoryId;
+    }
+
+    /** 카테고리와 공개 범위가 모두 정해져 AI 작업에 넣을 수 있는 문서인지. */
+    public boolean isClassified() {
+        return documentCategoryId != null;
     }
 
     public String scopeKey() {

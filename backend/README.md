@@ -11,7 +11,7 @@ Spring Boot 기반 AJT 백엔드 애플리케이션입니다.
 - Spring Security
 - Spring Data JPA
 - Validation
-- MySQL Connector
+- PostgreSQL JDBC Driver
 - H2 Database for local/test
 - Actuator
 

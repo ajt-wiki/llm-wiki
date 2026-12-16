@@ -14,6 +14,9 @@ import org.springframework.data.repository.query.Param;
  */
 public interface WikiRepository extends JpaRepository<Wiki, Long>, JpaSpecificationExecutor<Wiki> {
 
+    boolean existsByWikiPath(String wikiPath);
+
+
     List<Wiki> findAllByScopeKey(String scopeKey);
 
     List<Wiki> findAllByScopeKeyAndIdIn(String scopeKey, List<Long> ids);
@@ -32,6 +35,8 @@ public interface WikiRepository extends JpaRepository<Wiki, Long>, JpaSpecificat
     List<ScopeWikiCount> countByScopeKeys(@Param("scopeKeys") Collection<String> scopeKeys);
 
     boolean existsByWikiCategoryId(long wikiCategoryId);
+
+    void deleteAllByScopeKey(String scopeKey);
 
     /**
      * 공간별 Wiki 개수 집계 결과 프로젝션입니다.

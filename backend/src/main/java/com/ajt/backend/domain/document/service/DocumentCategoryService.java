@@ -11,11 +11,15 @@ import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.domain.member.MemberRepository;
+import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +48,25 @@ public class DocumentCategoryService {
         return DocumentCategoryListResponse.from(
                 documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(normalizedScopeKey)
         );
+    }
+
+    /**
+     * CAT-01b 문서 카테고리 전체 목록 조회입니다(S15P11B106-290).
+     * scopeKey 없이 요청하면, 로그인 관리자가 접근할 수 있는 모든 공개 범위의 카테고리를 반환한다.
+     * 최고관리자=전체, 부서관리자=담당 부서 범위만. 응답 항목에 scopeKey가 있어 프론트가 부서별로 묶는다.
+     * 카테고리 관리 화면(부서별 카드 조회)이 사용한다 — scopeKey 하나로만 조회하던 한계를 없앤다.
+     */
+    @Transactional(readOnly = true)
+    public DocumentCategoryListResponse findAccessibleCategories(AuthenticatedMember loginMember) {
+        requireAdmin(loginMember);
+        ScopeAccess scope = departmentScopePolicy.resolve(loginMember.memberId());
+        List<DocumentCategory> categories = documentCategoryRepository.findAll(Sort.by("scopeKey", "name"));
+        if (!scope.isSuperAdmin()) {
+            categories = categories.stream()
+                    .filter(category -> scope.canAccessScopeKey(category.scopeKey()))
+                    .toList();
+        }
+        return DocumentCategoryListResponse.from(categories);
     }
 
     /**
@@ -153,9 +176,20 @@ public class DocumentCategoryService {
      * 카테고리 생성/수정/삭제용 스코프 가드(관리자 전용, S15P11B106-199).
      * 부서관리자는 담당 부서 단일 범위만 관리할 수 있고, 그 외 범위는 {@code denyCode}로 거절한다
      * (생성=FORBIDDEN, 수정·삭제=DOCUMENT_CATEGORY_NOT_FOUND로 존재 숨김). 최고관리자는 제한이 없다.
+     *
+     * <p>전체 공개(ALL)만 여기서 제외한다(S15P11B106-289). 부서관리자가 전체 공개 문서를 <b>다루는</b>
+     * 것과 전사 카테고리 체계를 <b>바꾸는</b> 것은 다른 무게다 — 전사 분류는 모든 부서가 함께 쓰므로
+     * 최고관리자만 만들고 고친다. 조회(canReadScope)는 넓혀서 전체 공개 카테고리를 골라 문서를
+     * 올릴 수 있다.
+     *
+     * <p>부서 범위는 담당 부서가 포함되면 관리할 수 있다 — "개발부+인사부"(D2-D5) 공간의 카테고리는
+     * 그 두 부서장이 함께 관리한다.
      */
     private void requireManageableScope(AuthenticatedMember loginMember, String scopeKey, ErrorCode denyCode) {
-        if (!departmentScopePolicy.resolve(loginMember.memberId()).canAccessScopeKey(scopeKey)) {
+        ScopeAccess access = departmentScopePolicy.resolve(loginMember.memberId());
+        boolean manageable = access.isSuperAdmin()
+                || (!"ALL".equals(scopeKey) && access.canAccessScopeKey(scopeKey));
+        if (!manageable) {
             throw new BusinessException(denyCode);
         }
     }

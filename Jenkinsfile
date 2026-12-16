@@ -12,6 +12,7 @@ pipeline {
         BACKEND_IMAGE = 'ajt-backend'
         FRONTEND_IMAGE = 'ajt-frontend'
         AI_IMAGE = 'ajt-ai'
+        POSTGRES_IMAGE = 'ajt-postgres'
         DEPLOY_LOCK_FILE = '/var/lib/jenkins/ajt-deploy/deploy.lock'
     }
 
@@ -118,6 +119,7 @@ pipeline {
                             docker build --tag "${BACKEND_IMAGE}:${IMAGE_TAG}" backend
                             docker build --tag "${FRONTEND_IMAGE}:${IMAGE_TAG}" frontend
                             docker build --target runtime --tag "${AI_IMAGE}:${IMAGE_TAG}" ai
+                            docker build --tag "${POSTGRES_IMAGE}:${IMAGE_TAG}" docker/postgres
                         '''
                     }
                 }
@@ -177,6 +179,7 @@ pipeline {
                     BACKEND_IMAGE="${BACKEND_IMAGE}" \
                     FRONTEND_IMAGE="${FRONTEND_IMAGE}" \
                     AI_IMAGE="${AI_IMAGE}" \
+                    POSTGRES_IMAGE="${POSTGRES_IMAGE}" \
                     bash scripts/deploy.sh "${IMAGE_TAG}"
                 '''
             }

@@ -14,6 +14,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { ACCOUNT_STATUS, ROLES, SIGNUP_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { cn } from '@/shared/lib/cn'
+import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
 import { updateUser } from '@/features/member/api'
 import {
   createDepartment,
@@ -35,6 +36,7 @@ const AVATAR_TONES = [
 
 const SYSTEM_DEPARTMENT_NAMES = new Set(['최고관리자'])
 const KEEP_CURRENT_MANAGER = '__keep_current_manager__'
+const DEPARTMENT_NAME_MAX_LENGTH = 20
 
 function DepartmentAvatar({ department, index }) {
   return (
@@ -64,13 +66,18 @@ export default function DepartmentManagementPage() {
     queryFn: fetchDepartmentMembers,
   })
 
-  const departments = useMemo(
-    () =>
-      (departmentsQuery.data ?? []).filter(
-        (department) => !SYSTEM_DEPARTMENT_NAMES.has(department.name?.trim()),
-      ),
-    [departmentsQuery.data],
-  )
+  // 기본 부서('미지정')를 맨 위에 둔다 (S15P11B106-250). 부서 없는 사람이 모이는 자리라
+  // 관리자가 가장 먼저 확인해야 하고, 다른 부서와 성격이 달라 섞여 있으면 눈에 띄지 않는다.
+  // 나머지 순서는 서버가 준 그대로 유지한다.
+  const departments = useMemo(() => {
+    const visible = (departmentsQuery.data ?? []).filter(
+      (department) => !SYSTEM_DEPARTMENT_NAMES.has(department.name?.trim()),
+    )
+    return [
+      ...visible.filter(isDefaultDepartment),
+      ...visible.filter((department) => !isDefaultDepartment(department)),
+    ]
+  }, [departmentsQuery.data])
   const members = useMemo(
     () => membersQuery.data ?? [],
     [membersQuery.data],
@@ -106,9 +113,18 @@ export default function DepartmentManagementPage() {
     0,
   )
 
+  // 부서를 추가·삭제하면 부서에서 파생되는 캐시도 같이 버려야 한다.
+  // 위키 사이드바의 「부서」 공간 목록(wiki-spaces)과 그 아래 카테고리는 `departments` 접두 밖에
+  // 있는 별도 키라, 예전에는 부서를 지우고 위키로 넘어가도 삭제 전 개수가 그대로 남아 있었다
+  // (staleTime 30초 안에는 재요청도 안 하므로 새로고침 말고는 갱신될 길이 없었다).
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: qk.departments.all })
-    await queryClient.invalidateQueries({ queryKey: qk.users.all })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: qk.departments.all }),
+      queryClient.invalidateQueries({ queryKey: qk.users.all }),
+      queryClient.invalidateQueries({ queryKey: qk.wikis.spaces }),
+      queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll }),
+      queryClient.invalidateQueries({ queryKey: qk.wikis.listAll }),
+    ])
   }
 
   const createMutation = useMutation({
@@ -248,12 +264,21 @@ export default function DepartmentManagementPage() {
             </span>
             부서 추가
           </div>
-          <input
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            placeholder="추가할 부서명 입력"
-            className="focus-ring h-10 min-w-56 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm"
-          />
+          <div className="min-w-56 flex-1">
+            <input
+              value={newName}
+              maxLength={DEPARTMENT_NAME_MAX_LENGTH}
+              onChange={(event) => setNewName(sanitizePlainName(event.target.value))}
+              placeholder="추가할 부서명 입력"
+              aria-invalid={newName.length >= DEPARTMENT_NAME_MAX_LENGTH}
+              className="focus-ring h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+            />
+            {newName.length >= DEPARTMENT_NAME_MAX_LENGTH && (
+              <p className="mt-1 text-xs text-rose-600">
+                * 부서명은 최대 {DEPARTMENT_NAME_MAX_LENGTH}자까지 입력할 수 있습니다.
+              </p>
+            )}
+          </div>
           <Button type="submit" loading={createMutation.isPending}>부서 추가</Button>
         </form>}
 
@@ -401,8 +426,14 @@ export default function DepartmentManagementPage() {
             label="부서명"
             required
             value={editName}
-            onChange={(event) => setEditName(event.target.value)}
+            maxLength={DEPARTMENT_NAME_MAX_LENGTH}
+            onChange={(event) => setEditName(sanitizePlainName(event.target.value))}
             placeholder="부서명"
+            error={
+              editName.length >= DEPARTMENT_NAME_MAX_LENGTH
+                ? `* 부서명은 최대 ${DEPARTMENT_NAME_MAX_LENGTH}자까지 입력할 수 있습니다.`
+                : undefined
+            }
           />
           <Field label="부서 관리자" error={editManagerError}>
             <select

@@ -29,9 +29,10 @@ import {
 import CalendarGrid from '@/components/calendar/CalendarGrid'
 import AdminScheduleFormModal from '@/components/calendar/AdminScheduleFormModal'
 import ScheduleDraftDetailModal from '@/components/calendar/ScheduleDraftDetailModal'
-import { Button, Card, EmptyState, Badge, Tabs, DataTable } from '@/components/ui'
+import { Button, Card, EmptyState, Badge, Spinner, Tabs, DataTable } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
 import { useSchedules } from '@/features/schedule/useSchedules'
+import { useAiJobQueue } from '@/features/document/useAiJobQueue'
 import { useDepartments } from '@/features/department/useDepartments'
 import { filterByDepartmentTab } from '@/features/schedule/adminFilters'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
@@ -137,6 +138,55 @@ function blockGeometry(event, date) {
   }
 }
 
+// 하루치 일정을 시간 겹침에 따라 열로 나눈다.
+// 서로(간접적으로) 겹치는 일정들을 한 묶음으로 보고, 묶음 안에서 열을 최소 개수로 배정해
+// 각 블록에 열 인덱스(col)와 묶음의 총 열 수(colCount)를 매긴다. 겹치면 좌우로 나란히 표시된다.
+function layoutDayEvents(events, date) {
+  const items = events
+    .map((event) => {
+      const geo = blockGeometry(event, date)
+      return geo ? { event, top: geo.top, height: geo.height, bottom: geo.top + geo.height } : null
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.top - b.top || a.bottom - b.bottom)
+
+  const positioned = []
+  let cluster = []
+  let clusterEnd = -Infinity
+
+  const flush = () => {
+    if (cluster.length === 0) return
+    // 각 열이 마지막으로 채운 bottom을 들고, 겹치지 않는 첫 열에 배정한다.
+    const columnEnds = []
+    cluster.forEach((item) => {
+      let col = columnEnds.findIndex((end) => item.top >= end)
+      if (col === -1) {
+        col = columnEnds.length
+        columnEnds.push(item.bottom)
+      } else {
+        columnEnds[col] = item.bottom
+      }
+      item.col = col
+    })
+    cluster.forEach((item) => {
+      item.colCount = columnEnds.length
+      positioned.push(item)
+    })
+    cluster = []
+    clusterEnd = -Infinity
+  }
+
+  items.forEach((item) => {
+    // 현재 묶음의 어떤 일정과도 겹치지 않으면(시작이 묶음의 끝 이상) 묶음을 마감한다.
+    if (item.top >= clusterEnd) flush()
+    cluster.push(item)
+    clusterEnd = Math.max(clusterEnd, item.bottom)
+  })
+  flush()
+
+  return positioned
+}
+
 // 주 뷰. 요일 헤더 + 시간대 그리드에 일정을 시간 위치대로 블록으로 배치한다.
 function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
   const now = new Date()
@@ -239,15 +289,18 @@ function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
                 </div>
               )}
 
-              {/* 일정 블록 */}
-              {dayEvents.map((event) => {
-                const geo = blockGeometry(event, date)
-                if (!geo) return null
+              {/* 일정 블록. 겹치는 일정은 좌우 열로 나눠 나란히 표시한다. */}
+              {layoutDayEvents(dayEvents, date).map(({ event, top, height, col, colCount }) => {
                 return (
                   <div
                     key={event.id}
-                    style={{ top: geo.top, height: geo.height }}
-                    className="pointer-events-none absolute inset-x-1"
+                    style={{
+                      top,
+                      height,
+                      left: `calc(${(col / colCount) * 100}% + 2px)`,
+                      width: `calc(${100 / colCount}% - 4px)`,
+                    }}
+                    className="pointer-events-none absolute"
                   >
                     <div
                       className={cn(
@@ -296,8 +349,17 @@ export default function AdminSchedulePage() {
   )
 
   const { data: departments = [] } = useDepartments()
+  // 문서 관리에서 시작한 일정 추출이 아직 돌고 있으면 여기서도 알려준다(S15P11B106-287).
+  // 셸이 들고 있는 값이라 화면을 옮겨도 유지된다 — 추출은 브라우저가 붙잡은 요청이라 서버에
+  // 물어볼 진행 상태가 없다.
+  const { extractingSchedules } = useAiJobQueue()
   const approvedQuery = useSchedules({ ...range, status: 'approved' })
-  const draftQuery = useSchedules({ ...range, status: 'draft' })
+  // 승인 대기 목록은 달 범위를 걸지 않는다.
+  //
+  // 검수할 초안이 어느 달에 있는지 관리자가 미리 알 수 없다. 문서에서 추출된 일정은 과거·미래
+  // 어디로든 흩어지므로, 보고 있는 달로 걸면 「추출 완료」가 떴는데 목록이 비어 실패로 보이고
+  // (S15P11B106-276 확인) 검수를 놓친 초안이 다른 달에 묻힌다. 캘린더만 달 단위로 둔다.
+  const draftQuery = useSchedules({ status: 'draft' })
 
   const deptId = deptTab === ALL_TAB ? null : deptTab
   const approvedEvents = useMemo(
@@ -366,37 +428,41 @@ export default function AdminSchedulePage() {
     ...departments.map((d) => ({ value: d.departmentId, label: d.name })),
   ]
 
+  // width 를 주면 표가 table-fixed 로 그려진다 — 부서 탭을 바꿔 행이 달라져도 열이 밀리지 않는다.
+  // 제목·파일명·장소는 길이가 제각각이라 줄바꿈 대신 '…'로 줄이고 전체 값은 title 로 남긴다.
   const draftColumns = [
     {
       key: 'title',
       header: '제목',
+      width: '28%',
       render: (row) => (
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
               'size-2 shrink-0 rounded-full',
               ACCENT[row.visibilityType] ?? 'bg-slate-400',
             )}
           />
-          <span className="font-medium text-slate-800">{row.title}</span>
+          <span className="truncate font-medium text-slate-800" title={row.title}>{row.title}</span>
         </div>
       ),
     },
     {
       key: 'source',
       header: '출처 문서',
+      width: '26%',
       render: (row) => {
         const fileName = sourceFileName(row)
         if (fileName) {
           return (
-            <span className="flex items-center gap-1.5 text-slate-600">
+            <span className="flex min-w-0 items-center gap-1.5 text-slate-600">
               <FileText className="size-4 shrink-0 text-primary-500" />
-              {fileName}
+              <span className="truncate" title={fileName}>{fileName}</span>
             </span>
           )
         }
         return (
-          <span className="flex items-center gap-1.5 text-slate-400">
+          <span className="flex min-w-0 items-center gap-1.5 text-slate-400">
             <FileText className="size-4 shrink-0 text-slate-300" />
             {row.sourceGroupKey ? 'AI 추출 문서' : '—'}
           </span>
@@ -406,16 +472,18 @@ export default function AdminSchedulePage() {
     {
       key: 'location',
       header: '장소',
+      width: '18%',
       render: (row) => (
-        <span className={cn('flex items-center gap-1.5', row.location ? 'text-slate-600' : 'text-slate-400')}>
+        <span className={cn('flex min-w-0 items-center gap-1.5', row.location ? 'text-slate-600' : 'text-slate-400')}>
           <MapPin className="size-4 shrink-0 text-slate-300" />
-          {row.location || '미정'}
+          <span className="truncate" title={row.location || '미정'}>{row.location || '미정'}</span>
         </span>
       ),
     },
     {
       key: 'time',
       header: '시간',
+      width: '16%',
       render: (row) => (
         <div>
           <p className="font-medium text-slate-800">
@@ -430,6 +498,7 @@ export default function AdminSchedulePage() {
     {
       key: 'actions',
       header: '관리',
+      width: '12%',
       align: 'right',
       headerAlign: 'right',
       render: (row) => (
@@ -456,21 +525,21 @@ export default function AdminSchedulePage() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMonth(startOfMonth(new Date()))
-                setSelectedDate(new Date())
-              }}
-              className="focus-ring rounded-lg px-2.5 py-1 text-sm text-slate-600 hover:bg-slate-100"
-            >
-              오늘
-            </button>
-            <button
-              type="button"
               onClick={() => movePeriod(1)}
               className="focus-ring rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
               aria-label={viewMode === 'week' ? '다음 주' : '다음 달'}
             >
               <ChevronRight className="size-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMonth(startOfMonth(new Date()))
+                setSelectedDate(new Date())
+              }}
+              className="focus-ring ml-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm text-slate-600 shadow-sm hover:bg-slate-50"
+            >
+              오늘
             </button>
           </div>
         </div>
@@ -588,6 +657,15 @@ export default function AdminSchedulePage() {
             <p className="mt-0.5 text-sm text-slate-400">
               AI가 문서에서 추출한 일정입니다. 승인해야 캘린더에 반영됩니다
             </p>
+            {extractingSchedules.length > 0 && (
+              <div className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                <Spinner size="sm" />
+                <span>
+                  일정 파일 {extractingSchedules.length}개에서 일정을 추출하고 있습니다. 끝나면 이
+                  목록에 나타납니다
+                </span>
+              </div>
+            )}
           </div>
           <Button onClick={openCreate}>
             <Plus className="size-4" />
@@ -615,6 +693,10 @@ export default function AdminSchedulePage() {
             rowKey="id"
             loading={draftQuery.isLoading}
             emptyState={<EmptyState title="검수할 초안이 없어요" />}
+            // 초안은 모든 달을 모아 보여주므로 많아질 수 있다. 목록 안에서만 스크롤해
+            // 아래 내용이 화면 밖으로 밀려나지 않게 한다. 헤더는 고정한다.
+            scrollClassName="max-h-[28rem]"
+            stickyHeader
           />
         )}
       </Card>
