@@ -203,6 +203,15 @@ public class Wiki {
         return wikiPath;
     }
 
+    /** AI와 UI 링크에는 실제 파일 버전과 무관한 페이지 주소를 제공합니다. */
+    public String logicalPath() {
+        String prefix = "wiki/" + scopeKey + "/pages/";
+        if (wikiPath.startsWith(prefix + ".versions/")) {
+            return prefix + pageKey() + ".md";
+        }
+        return wikiPath;
+    }
+
     /**
      * 본문 파일명에서 확장자를 뺀 페이지 키입니다. 에이전트가 본문 내부 링크를
      * {@code pages/{pageKey}.md} 로 쓰므로, 화면이 링크를 wiki_id 로 되돌릴 때 이 값이 필요합니다.

@@ -2,6 +2,7 @@ package com.ajt.backend.domain.wiki.service;
 
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
+import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
@@ -26,9 +27,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -42,6 +46,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Component
 public class WikiTransformationApplier {
+
+    private static final Logger log = LoggerFactory.getLogger(WikiTransformationApplier.class);
 
     private static final String ACTION_CREATE = "create";
     private static final String ACTION_UPDATE = "update";
@@ -82,9 +88,66 @@ public class WikiTransformationApplier {
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
-                response.indexEntries()
+                response.indexEntries(), null, null
         );
     }
+
+    public PreparedPublication prepareReplacement(String scopeKey, long scopeVersion, WikiTransformationResponse response) {
+        String version = UUID.randomUUID().toString();
+        String prefix = "wiki/" + scopeKey + "/pages/.versions/" + version + "/";
+        Map<WikiChange, String> paths = new LinkedHashMap<>();
+        try {
+            for (WikiChange change : nullSafe(response.wikiChanges())) {
+                String action = action(change.action());
+                String logicalPath;
+                if (ACTION_CREATE.equals(action)) {
+                    logicalPath = requireCreateWikiPath(change);
+                    String address = wikiAddress(scopeKey, logicalPath);
+                    if (!address.matches("pages/[^/\\\\]+\\.md") || address.contains("..")) {
+                        throw new IllegalArgumentException("새 Wiki 페이지 주소가 유효하지 않습니다: " + address);
+                    }
+                } else if (ACTION_UPDATE.equals(action) && isPresent(change.contentMarkdown())) {
+                    logicalPath = findWiki(scopeKey, change.wikiId()).logicalPath();
+                } else {
+                    continue;
+                }
+                String path = prefix + logicalPath.substring(logicalPath.lastIndexOf('/') + 1);
+                paths.put(change, path);
+                wikiFileStorage.storeWikiMarkdown(path, requireContent(change));
+            }
+            return new PreparedPublication(scopeVersion, version, Map.copyOf(paths));
+        } catch (IOException exception) {
+            discardPreparedPaths(paths.values());
+            throw new UncheckedIOException(exception);
+        } catch (RuntimeException exception) {
+            discardPreparedPaths(paths.values());
+            throw exception;
+        }
+    }
+
+    public void discardPreparedReplacement(PreparedPublication publication) {
+        discardPreparedPaths(publication.paths().values());
+    }
+
+    private void discardPreparedPaths(Iterable<String> paths) {
+        for (String path : paths) {
+            try {
+                wikiFileStorage.deleteWikiMarkdown(path);
+            } catch (IOException exception) {
+                log.warn("공개되지 않은 Wiki 파일을 정리하지 못했습니다: {}", path, exception);
+            }
+        }
+    }
+
+    public List<Long> applyPreparedReplacement(
+            String scopeKey, long documentId, WikiTransformationResponse response,
+            PreparedPublication publication, Set<String> retiredFiles
+    ) {
+        return apply(scopeKey, documentId, response.categoryChanges(), response.wikiChanges(),
+                response.relationChanges(), response.indexEntries(), publication, retiredFiles);
+    }
+
+    public record PreparedPublication(long scopeVersion, String version, Map<WikiChange, String> paths) {}
 
     /**
      * 원본문서가 이 범위에서 빠진 결과를 반영합니다. (FR-DOC-008 범위 변경, DR-014 삭제)
@@ -102,6 +165,7 @@ public class WikiTransformationApplier {
             long documentId,
             WikiTransformationResponse response
     ) {
+        lockScope(scopeKey);
         long referencingWikiCount = wikiRepository.findAllByScopeKey(scopeKey).stream()
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
                 .count();
@@ -111,7 +175,7 @@ public class WikiTransformationApplier {
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
-                response.indexEntries()
+                response.indexEntries(), null, null
         );
         for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
             if (wiki.documentRefs().contains(documentId)) {
@@ -148,6 +212,7 @@ public class WikiTransformationApplier {
      * 원인이던 dangling-link 를 여기서 원천 제거해야 남은 수술을 에이전트에게 맡길 수 있다.
      */
     public PruneResult pruneFullyDependentWikis(String scopeKey, long documentId, String originalFileName) {
+        WikiScope scope = lockScope(scopeKey);
         List<Wiki> scopeWikis = wikiRepository.findAllByScopeKey(scopeKey);
         List<Wiki> fullyDependent = scopeWikis.stream()
                 .filter(wiki -> !wiki.documentRefs().isEmpty())
@@ -172,7 +237,7 @@ public class WikiTransformationApplier {
         }
         if (fullyDependent.isEmpty()) {
             if (!staleRefWikis.isEmpty()) {
-                incrementScopeVersion(scopeKey);
+                scope.incrementScopeVersion();
             }
             return new PruneResult(List.of(), 0, staleRefWikis.size(), remainingReferencingWikis);
         }
@@ -193,9 +258,9 @@ public class WikiTransformationApplier {
             }
             removeDanglingWikiRefs(scopeKey, deletedWikiIds);
             int flattenedLinkPages = flattenLinksToDeletedPages(scopeKey, deletedPageFiles, fileMutation);
-            storeIndex(fileMutation, scopeKey, WikiIndex.render(liveEntries(scopeKey)));
-            incrementScopeVersion(scopeKey);
-            completeFileMutationAfterTransaction(fileMutation);
+            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), null, null);
+            scope.incrementScopeVersion();
+            completeFileMutationAfterTransaction(fileMutation, false);
             return new PruneResult(deletedWikis, flattenedLinkPages,
                     staleRefWikis.size(), remainingReferencingWikis);
         } catch (RuntimeException exception) {
@@ -219,10 +284,9 @@ public class WikiTransformationApplier {
         return markdown.contains(fileName);
     }
 
-    private void incrementScopeVersion(String scopeKey) {
-        wikiScopeRepository.findById(scopeKey)
-                .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey))
-                .incrementScopeVersion();
+    private WikiScope lockScope(String scopeKey) {
+        return wikiScopeRepository.findByIdForUpdate(scopeKey)
+                .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey));
     }
 
     /**
@@ -306,7 +370,7 @@ public class WikiTransformationApplier {
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
-                response.indexEntries()
+                response.indexEntries(), null, null
         );
     }
 
@@ -316,8 +380,14 @@ public class WikiTransformationApplier {
             List<CategoryChange> categoryChanges,
             List<WikiChange> wikiChanges,
             List<RelationChange> relationChanges,
-            List<IndexEntry> indexEntries
+            List<IndexEntry> indexEntries,
+            PreparedPublication publication,
+            Set<String> retiredFiles
     ) {
+        WikiScope scope = lockScope(scopeKey);
+        if (publication != null && scope.scopeVersion() != publication.scopeVersion()) {
+            throw new IllegalStateException("Wiki 공간이 변경되었습니다. 변경안을 다시 생성해야 합니다.");
+        }
         WikiFileMutation fileMutation = beginFileMutation();
         try {
             Map<String, Long> categoryIdsByRef = applyCategoryChanges(scopeKey, categoryChanges);
@@ -328,7 +398,7 @@ public class WikiTransformationApplier {
                     nullSafe(wikiChanges),
                     categoryIdsByRef,
                     allowedWikiAddresses,
-                    fileMutation
+                    fileMutation, publication, retiredFiles
             );
             applyRelationChanges(
                     scopeKey,
@@ -336,32 +406,18 @@ public class WikiTransformationApplier {
                     wikiResult.wikiIdsByRef(),
                     wikiResult.deletedWikiIds()
             );
-            writeIndex(scopeKey, nullSafe(indexEntries), wikiResult, fileMutation);
-            incrementScopeVersionIfChanged(scopeKey, categoryChanges, wikiChanges, relationChanges, indexEntries);
-            completeFileMutationAfterTransaction(fileMutation);
+            applySummaries(scopeKey, nullSafe(indexEntries), wikiResult.wikiIdsByRef());
+            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), publication, retiredFiles);
+            if (publication != null || !nullSafe(categoryChanges).isEmpty() || !nullSafe(wikiChanges).isEmpty()
+                    || !nullSafe(relationChanges).isEmpty() || !nullSafe(indexEntries).isEmpty()) {
+                scope.incrementScopeVersion();
+            }
+            completeFileMutationAfterTransaction(fileMutation, publication != null);
             return List.copyOf(wikiResult.affectedWikiIds());
         } catch (RuntimeException exception) {
             rollbackFileMutation(fileMutation, exception);
             throw exception;
         }
-    }
-
-    private void incrementScopeVersionIfChanged(
-            String scopeKey,
-            List<CategoryChange> categoryChanges,
-            List<WikiChange> wikiChanges,
-            List<RelationChange> relationChanges,
-            List<IndexEntry> indexEntries
-    ) {
-        if (nullSafe(categoryChanges).isEmpty()
-                && nullSafe(wikiChanges).isEmpty()
-                && nullSafe(relationChanges).isEmpty()
-                && nullSafe(indexEntries).isEmpty()) {
-            return;
-        }
-        wikiScopeRepository.findById(scopeKey)
-                .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey))
-                .incrementScopeVersion();
     }
 
     private Map<String, Long> applyCategoryChanges(String scopeKey, List<CategoryChange> changes) {
@@ -400,7 +456,9 @@ public class WikiTransformationApplier {
             List<WikiChange> changes,
             Map<String, Long> categoryIdsByRef,
             Set<String> allowedWikiAddresses,
-            WikiFileMutation fileMutation
+            WikiFileMutation fileMutation,
+            PreparedPublication publication,
+            Set<String> retiredFiles
     ) {
         Map<String, Long> wikiIdsByRef = new LinkedHashMap<>();
         Set<Long> affectedWikiIds = new LinkedHashSet<>();
@@ -412,10 +470,10 @@ public class WikiTransformationApplier {
                     long categoryId = resolveCategoryId(scopeKey, change.wikiCategoryRef(), categoryIdsByRef);
                     Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, change.title()));
                     created.assignStoragePath(requireCreateWikiPath(change));
-                    created.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    created.addDocumentRefs(evidenceDocumentIds(publication == null ? originDocumentId : null, change.evidence()));
                     String contentMarkdown = requireContent(change);
                     validateWikiLinks(contentMarkdown, allowedWikiAddresses);
-                    storeContent(fileMutation, created.wikiPath(), contentMarkdown);
+                    applyContent(fileMutation, created, change, contentMarkdown, publication);
                     wikiSearchIndexer.replace(created, contentMarkdown);
                     wikiRepository.save(created);
                     if (change.tempWikiId() != null && !change.tempWikiId().isBlank()) {
@@ -433,15 +491,27 @@ public class WikiTransformationApplier {
                     }
                     if (isPresent(change.contentMarkdown())) {
                         validateWikiLinks(change.contentMarkdown(), allowedWikiAddresses);
-                        storeContent(fileMutation, wiki.wikiPath(), change.contentMarkdown());
+                        if (publication != null) {
+                            retiredFiles.add(wiki.wikiPath());
+                        }
+                        applyContent(fileMutation, wiki, change, change.contentMarkdown(), publication);
                         wikiSearchIndexer.replace(wiki, change.contentMarkdown());
                     }
-                    wiki.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    if (publication == null) {
+                        wiki.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    } else if (isPresent(change.contentMarkdown())) {
+                        wiki.removeDocumentRef(originDocumentId);
+                        wiki.addDocumentRefs(evidenceDocumentIds(null, change.evidence()));
+                    }
                     affectedWikiIds.add(wiki.id());
                 }
                 case ACTION_DELETE -> {
                     Wiki wiki = findWiki(scopeKey, change.wikiId());
-                    deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                    if (publication == null) {
+                        deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                    } else {
+                        retiredFiles.add(wiki.wikiPath());
+                    }
                     wikiSearchIndexer.deleteByWikiId(wiki.id());
                     wikiRepository.delete(wiki);
                     deletedWikiIds.add(wiki.id());
@@ -454,6 +524,20 @@ public class WikiTransformationApplier {
         }
         removeDanglingWikiRefs(scopeKey, deletedWikiIds);
         return new WikiChangeResult(wikiIdsByRef, affectedWikiIds, deletedWikiIds);
+    }
+
+    private void applyContent(
+            WikiFileMutation fileMutation, Wiki wiki, WikiChange change, String markdown, PreparedPublication publication
+    ) {
+        if (publication == null) {
+            storeContent(fileMutation, wiki.wikiPath(), markdown);
+        } else {
+            String path = java.util.Objects.requireNonNull(publication.paths().get(change));
+            if (!wikiFileStorage.isReadable(path)) {
+                throw new IllegalStateException("준비한 Wiki 파일을 읽을 수 없습니다.");
+            }
+            wiki.assignStoragePath(path);
+        }
     }
 
     /**
@@ -521,16 +605,6 @@ public class WikiTransformationApplier {
         target.removeWikiRef(source.id());
     }
 
-    private void writeIndex(
-            String scopeKey,
-            List<IndexEntry> indexEntries,
-            WikiChangeResult wikiResult,
-            WikiFileMutation fileMutation
-    ) {
-        applySummaries(scopeKey, indexEntries, wikiResult.wikiIdsByRef());
-        storeIndex(fileMutation, scopeKey, WikiIndex.render(liveEntries(scopeKey)));
-    }
-
     /**
      * AI 가 준 항목은 목차의 모양이 아니라 <b>요약의 제안</b>이다. 목차 파일 자체는
      * DB 로 그린다({@link #liveEntries}) — AI 가 언급하지 않은 Wiki 가 빠지거나, AI 가 항목을
@@ -568,7 +642,7 @@ public class WikiTransformationApplier {
                                 categoryNames.getOrDefault(wiki.wikiCategoryId(), ""))
                         .thenComparing(Wiki::title))
                 .map(wiki -> new WikiIndex.Entry(
-                        indexLinkTarget(scopeKey, wiki.wikiPath()), wiki.title(), wiki.summary()))
+                        indexLinkTarget(scopeKey, wiki.logicalPath()), wiki.title(), wiki.summary()))
                 .toList();
     }
 
@@ -662,7 +736,7 @@ public class WikiTransformationApplier {
 
     private Set<String> allowedWikiAddresses(String scopeKey, List<WikiChange> changes) {
         Set<String> addresses = wikiRepository.findAllByScopeKey(scopeKey).stream()
-                .map(Wiki::wikiPath)
+                .map(Wiki::logicalPath)
                 .map(path -> wikiAddress(scopeKey, path))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         for (WikiChange change : changes) {
@@ -713,15 +787,27 @@ public class WikiTransformationApplier {
         }
     }
 
-    private void storeIndex(WikiFileMutation fileMutation, String scopeKey, String indexMarkdown) {
+    private void storeIndex(
+            WikiFileMutation fileMutation, WikiScope scope, String indexMarkdown,
+            PreparedPublication publication, Set<String> retiredFiles
+    ) {
         try {
-            fileMutation.storeIndex(scopeKey, indexMarkdown);
+            if (publication != null) {
+                retiredFiles.add(scope.indexPath());
+                String path = "wiki/" + scope.scopeKey() + "/.versions/" + publication.version() + "/index.md";
+                fileMutation.storeWikiMarkdown(path, indexMarkdown);
+                scope.changeIndexPath(path);
+            } else if (scope.hasVersionedIndex()) {
+                fileMutation.storeWikiMarkdown(scope.indexPath(), indexMarkdown);
+            } else {
+                fileMutation.storeIndex(scope.scopeKey(), indexMarkdown);
+            }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
     }
 
-    private void completeFileMutationAfterTransaction(WikiFileMutation fileMutation) {
+    private void completeFileMutationAfterTransaction(WikiFileMutation fileMutation, boolean keepOnUnknown) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             fileMutation.discardBackup();
             return;
@@ -729,7 +815,7 @@ public class WikiTransformationApplier {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) {
+                if (status == STATUS_COMMITTED || (keepOnUnknown && status == STATUS_UNKNOWN)) {
                     fileMutation.discardBackup();
                     return;
                 }

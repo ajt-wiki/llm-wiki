@@ -265,16 +265,14 @@ public class QuestionAskService {
     private List<AnswerGenerationRequest.WikiIndex> wikiIndexes(Set<String> scopeKeys) {
         List<AnswerGenerationRequest.WikiIndex> indexes = new ArrayList<>();
         for (String scopeKey : scopeKeys.stream().sorted().toList()) {
-            String indexMarkdown = readIndexQuietly(scopeKey);
-            if (indexMarkdown == null || indexMarkdown.isBlank()) {
-                // 목차가 없는 공간은 고를 것도 없어 후보에서 빼 요청 크기를 줄인다.
-                continue;
-            }
-            // WikiScope의 식별자가 scopeKey다(JpaRepository<WikiScope, String>).
             WikiScope scope = wikiScopeRepository.findById(scopeKey).orElse(null);
             if (scope == null) {
                 // 목차 파일은 있는데 공간이 없다. 허가값을 발급할 근거(범위 버전)가 없으므로 뺀다.
                 log.warn("Wiki 공간을 찾지 못해 목차에서 제외합니다: scopeKey={}", scopeKey);
+                continue;
+            }
+            String indexMarkdown = readIndexQuietly(scope);
+            if (indexMarkdown == null || indexMarkdown.isBlank()) {
                 continue;
             }
             String capability = wikiCapabilityService.issue(
@@ -326,11 +324,12 @@ public class QuestionAskService {
         return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds);
     }
 
-    private String readIndexQuietly(String scopeKey) {
+    private String readIndexQuietly(WikiScope scope) {
         try {
-            return wikiFileStorage.readIndex(scopeKey);
+            return scope.hasVersionedIndex()
+                    ? wikiFileStorage.readWikiMarkdown(scope.indexPath()) : wikiFileStorage.readIndex(scope.scopeKey());
         } catch (IOException exception) {
-            log.warn("목차를 읽지 못해 문맥 후보에서 제외합니다: scopeKey={}", scopeKey);
+            log.warn("목차를 읽지 못해 문맥 후보에서 제외합니다: scopeKey={}", scope.scopeKey());
             return null;
         }
     }

@@ -100,6 +100,8 @@ class WikiTransformationApplierTest {
     @BeforeEach
     void setUpRepositories() throws Exception {
         given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(WikiScope.all()));
+        given(wikiScopeRepository.findByIdForUpdate(SCOPE_KEY))
+                .willAnswer(invocation -> wikiScopeRepository.findById(SCOPE_KEY));
         given(wikiFileStorage.readIndex(SCOPE_KEY)).willReturn("# 목차");
         given(wikiFileStorage.beginMutation()).willReturn(wikiFileMutation);
         given(wikiRepository.saveAndFlush(any(Wiki.class))).willAnswer(invocation -> {

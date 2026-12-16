@@ -23,6 +23,8 @@ public interface WikiFileStorage {
      */
     String readWikiMarkdown(String wikiPath) throws IOException;
 
+    boolean isReadable(String wikiPath);
+
     void deleteWikiMarkdown(String wikiPath) throws IOException;
 
     /**

@@ -74,6 +74,28 @@ public class WikiTransformationService {
             String removedParsedMarkdown
     ) {
         long scopeVersion = wikiScopeRepository.findById(scopeKey).orElseThrow().scopeVersion();
+        return requestChange(jobId, documentId, scopeKey, changeType, parsedMarkdown, removedParsedMarkdown,
+                scopeVersion, null);
+    }
+
+    public VersionedTransformation requestForReplacement(
+            long jobId, long documentId, String scopeKey, String parsedMarkdown, String previousMarkdown,
+            String replacementFileName
+    ) {
+        long scopeVersion = wikiScopeRepository.findById(scopeKey).orElseThrow().scopeVersion();
+        WikiDocumentChangeType changeType = previousMarkdown == null || previousMarkdown.isBlank()
+                ? WikiDocumentChangeType.DOCUMENT_ADDED : WikiDocumentChangeType.DOCUMENT_REPLACED;
+        return new VersionedTransformation(scopeVersion, requestChange(
+                jobId, documentId, scopeKey, changeType, parsedMarkdown, previousMarkdown, scopeVersion,
+                replacementFileName));
+    }
+
+    public record VersionedTransformation(long scopeVersion, WikiTransformationResponse response) {}
+
+    private WikiTransformationResponse requestChange(
+            long jobId, long documentId, String scopeKey, WikiDocumentChangeType changeType,
+            String parsedMarkdown, String removedParsedMarkdown, long scopeVersion, String replacementFileName
+    ) {
         String capability = wikiCapabilityService.issue(scopeKey, scopeVersion, Duration.ofMinutes(30));
         try {
             return aiClient.transformWiki(new WikiTransformationRequest(
@@ -84,7 +106,8 @@ public class WikiTransformationService {
                     parsedMarkdown,
                     removedParsedMarkdown,
                     capability,
-                    scopeVersion
+                    scopeVersion,
+                    replacementFileName
             ));
         } finally {
             wikiCapabilityService.revoke(capability);

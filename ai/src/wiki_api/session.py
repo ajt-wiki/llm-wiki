@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import shutil
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from agent_runtime.base import runs_tools_in_process
@@ -498,7 +499,7 @@ class WikiSession:
             raise _promote_gateway_call(
                 exc, self.error_code, "인용 관계를 불러오지 못했습니다") from exc
 
-    async def assert_lint_clean(self) -> None:
+    async def assert_lint_clean(self, replacement_backlinks: Iterable[dict] = ()) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
         한 번만 돌린다. 앞 판본이 주소별로 나눠 돌린 것은 보고서 절단(`_MAX_PER_GROUP`)을
@@ -536,8 +537,15 @@ class WikiSession:
             raise InternalError(self.error_code, str(exc),
                                 FailureStage.AGENT_ERROR) from exc
 
+        replacement_footnotes = {(edge["address"], edge["footnote"]) for edge in replacement_backlinks}
         blocking: list[LintIssue] = []
         for issue in issues:
+            if (issue.address, issue.footnote) in replacement_footnotes and issue.code in {
+                "unresolved-citation-legacy", "unresolved-citation",
+                "citation-location-not-found", "citation-quote-not-found",
+            }:
+                blocking.append(issue)
+                continue
             if issue.severity != "error" or issue.code == "uncited-source":
                 continue
             if issue.address in work_addresses:
