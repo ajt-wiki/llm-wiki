@@ -35,7 +35,7 @@ function SourceCard({ source, onNavigate }) {
     <span className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
       <span>
         <span className="block text-xs font-semibold text-primary-700">{source.title}</span>
-        <span className="text-[11px] text-slate-400">{source.type === 'wiki' ? '위키 출처' : '일정 출처'}</span>
+        <span className="text-xs text-slate-400">{source.type === 'wiki' ? '위키 출처' : '일정 출처'}</span>
       </span>
       {isWiki && <ArrowUpRight className="size-3.5 shrink-0 text-slate-400" />}
     </span>
@@ -54,7 +54,7 @@ function MessageBubble({ message, onNavigate }) {
   const mine = message.role === 'user'
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start gap-2'}`}>
-      {!mine && <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-violet-600 text-white"><Sparkles className="size-4" /></span>}
+      {!mine && <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white"><Sparkles className="size-4" /></span>}
       <div className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-6 ${mine ? 'rounded-br-md bg-slate-200 text-slate-800' : 'rounded-bl-md border border-slate-200 bg-white text-slate-700 shadow-sm'}`}>
         <ChatMarkdown markdown={message.content} tone="agent" />
         {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
@@ -165,7 +165,7 @@ export default function ChatAssistant() {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="AI 검색 어시스턴트 열기"
-        className={`focus-ring fixed bottom-7 right-7 z-30 flex size-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-lg transition duration-300 hover:scale-105 ${open ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'}`}
+        className={`focus-ring fixed bottom-7 right-7 z-30 flex size-14 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg transition duration-300 hover:scale-105 ${open ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'}`}
       >
         <Sparkles className="size-6" />
       </button>
@@ -180,7 +180,7 @@ export default function ChatAssistant() {
         aria-label="AI 검색 어시스턴트"
         aria-hidden={!open}
         style={{ width }}
-        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[50vw] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl transition-transform duration-300 ease-out ${open ? 'translate-x-0' : 'translate-x-[calc(100%+2rem)]'}`}
+        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[50vw] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 transition-transform duration-300 ease-out ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-[calc(100%+2rem)]'}`}
       >
         <ColumnResizer
           label="어시스턴트 폭 조절"
@@ -194,7 +194,7 @@ export default function ChatAssistant() {
           className="absolute inset-y-0 left-0 z-10"
         />
         <header className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white"><Sparkles className="size-5" /></span>
+          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-600 text-white"><Sparkles className="size-5" /></span>
           <div className="min-w-0 flex-1">
             <h2 className="font-bold text-slate-900">AI 검색 어시스턴트</h2>
             <p className="text-xs text-slate-400">사내 위키와 일정 기반으로 답변해요</p>
@@ -202,7 +202,7 @@ export default function ChatAssistant() {
           <button type="button" onClick={() => setOpen(false)} className="focus-ring rounded-full bg-slate-100 p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-600" aria-label="AI 어시스턴트 닫기"><X className="size-4" /></button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-blue-50/80 via-indigo-50/70 to-violet-50/80 p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4">
           {/* 출처를 누르면 위키로 넘어간다. 패널이 z-50 으로 화면을 덮고 있어 닫아 주지
               않으면 넘어간 위키가 가려진다. */}
           {messages.map((message) => (
@@ -225,7 +225,7 @@ export default function ChatAssistant() {
               placeholder="질문을 입력하세요..."
               className="focus-ring min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
             />
-            <button type="button" onClick={submit} disabled={!question.trim() || mutation.isPending} className="focus-ring flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white disabled:opacity-40" aria-label="질문 보내기"><Send className="size-5" /></button>
+            <button type="button" onClick={submit} disabled={!question.trim() || mutation.isPending} className="focus-ring flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white disabled:opacity-40" aria-label="질문 보내기"><Send className="size-5" /></button>
           </div>
         </div>
       </aside>

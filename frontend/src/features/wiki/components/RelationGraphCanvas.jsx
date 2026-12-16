@@ -346,7 +346,7 @@ export default function RelationGraphCanvas({
           라벨이 없으면 그 규칙이 읽히지 않는다. */}
       {showAxisLabels && (
         <div
-          className="pointer-events-none absolute inset-x-3 top-2 flex justify-between text-[11px]"
+          className="pointer-events-none absolute inset-x-3 top-2 flex justify-between text-xs"
           style={{ color: AXIS_LABEL }}
         >
         </div>

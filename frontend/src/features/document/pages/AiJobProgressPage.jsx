@@ -52,7 +52,6 @@ export default function AiJobProgressPage() {
       key: 'summary',
       header: '',
       width: '22%',
-      align: 'right',
       // 아직 처리 중인 문서는 보여줄 결과가 없다. 끝난 것(완료·실패·취소)만 열 수 있다.
       render: (r) =>
         SETTLED.has(r.status) ? (
@@ -61,7 +60,7 @@ export default function AiJobProgressPage() {
           </Button>
         ) : null,
     },
-  ].map((column, index) => ({ ...column, align: column.align ?? (index === 0 ? 'left' : 'center') }))
+  ]
 
   if (!job) {
     return (
@@ -106,7 +105,7 @@ export default function AiJobProgressPage() {
         </div>
       </div>
 
-      <DataTable columns={columns} rows={documentResults} rowKey="documentId" headerAlign="center" />
+      <DataTable columns={columns} rows={documentResults} rowKey="documentId" />
 
       <div className="flex justify-end">
         <Button variant="outline" onClick={() => setCancelOpen(true)}>

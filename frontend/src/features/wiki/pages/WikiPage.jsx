@@ -61,7 +61,7 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
       <div
         role="dialog"
         aria-label={title}
-        className={`absolute inset-y-0 flex flex-col gap-3 bg-[#eef4ff] p-3 shadow-xl ${width} ${
+        className={`absolute inset-y-0 flex flex-col gap-3 bg-ground p-3 shadow-xl ${width} ${
           side === 'left' ? 'left-0' : 'right-0'
         }`}
       >
@@ -170,7 +170,7 @@ export default function WikiPage() {
         className="hidden lg:flex"
       />
 
-      <section className="thin-scroll min-w-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-white px-5 pb-6 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_rgba(15,23,42,0.05)] sm:px-6">
+      <section className="thin-scroll min-w-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-white px-5 pb-6 sm:px-6">
         {wikiId ? (
           <>
             <WikiArticleBar

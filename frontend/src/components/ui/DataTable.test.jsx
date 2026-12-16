@@ -57,4 +57,30 @@ describe('DataTable 열 너비', () => {
     expect(html).not.toContain('table-fixed')
     expect(html).not.toContain('<colgroup>')
   })
+
+  it('표는 왼쪽으로 맞춰 위아래로 훑어볼 수 있게 한다', () => {
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={[
+          { key: 'name', header: '이름' },
+          { key: 'status', header: '상태', render: () => <span>활성</span> },
+        ]}
+        rows={[{ name: '김민수', status: 'active' }]}
+        rowKey="name"
+      />,
+    )
+    expect(html).not.toContain('text-center')
+    expect(html).not.toContain('justify-center')
+  })
+
+  it('열 너비를 고정한 표는 좁은 화면에서 찌그러지지 않고 옆으로 밀린다', () => {
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={[{ key: 'name', header: '이름', width: '50%' }]}
+        rows={[{ name: '김민수' }]}
+        rowKey="name"
+      />,
+    )
+    expect(html).toMatch(/<table class="[^"]*min-w-/)
+  })
 })

@@ -46,7 +46,7 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
             key={label}
             className={cn(
               'py-2 text-center text-xs font-medium',
-              i === 0 ? 'text-rose-500' : i === 6 ? 'text-sky-500' : 'text-slate-500',
+              i === 0 ? 'text-rose-600' : i === 6 ? 'text-sky-700' : 'text-slate-500',
             )}
           >
             {label}
@@ -84,8 +84,8 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
                       'absolute left-1.5 top-1 inline-flex size-6 items-center justify-center rounded-full text-xs',
                       isToday && 'bg-primary-600 font-semibold text-white',
                       !isToday && !isCurrentMonth && 'text-slate-300',
-                      !isToday && isCurrentMonth && dow === 0 && 'text-rose-500',
-                      !isToday && isCurrentMonth && dow === 6 && 'text-sky-500',
+                      !isToday && isCurrentMonth && dow === 0 && 'text-rose-600',
+                      !isToday && isCurrentMonth && dow === 6 && 'text-sky-700',
                       !isToday && isCurrentMonth && dow !== 0 && dow !== 6 && 'text-slate-600',
                     )}
                   >
@@ -108,7 +108,7 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
                 } : undefined}
                 title={seg.event.title}
                 className={cn(
-                  'absolute flex h-5 items-center truncate px-1.5 text-[11px] font-medium',
+                  'absolute flex h-5 items-center truncate px-1.5 text-xs font-medium',
                   onEventClick && 'pointer-events-auto',
                   VIS_STYLES[seg.event.visibilityType] ?? 'bg-slate-500 text-white',
                   seg.isStart ? 'rounded-l-md' : 'rounded-l-none',
@@ -129,7 +129,7 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
               count > 0 ? (
                 <span
                   key={ci}
-                  className="absolute text-[10px] font-medium text-slate-400"
+                  className="absolute text-xs font-medium text-slate-400"
                   style={{ left: `calc(${pct(ci)} + 4px)`, top: MAX_LANES * (LANE_H + LANE_GAP) }}
                 >
                   +{count}

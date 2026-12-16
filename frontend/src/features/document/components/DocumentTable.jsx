@@ -113,7 +113,6 @@ export default function DocumentTable({
     {
       key: 'manage',
       header: '관리',
-      align: 'right',
       render: (doc) => (
         <Button size="sm" variant="outline" onClick={() => (onDetailClick ?? onRowClick)?.(doc)}>
           상세
@@ -151,7 +150,7 @@ export default function DocumentTable({
       className: 'w-[22%]',
       headerClassName: 'w-[22%]',
       render: (doc) => (
-        <div className="flex justify-center">
+        <div className="flex">
           {doc.uploadKind === 'schedule' ? (
             <QueueScheduleScopeButton
               item={doc}
@@ -200,7 +199,6 @@ export default function DocumentTable({
       ? [{
           key: 'actions',
           header: '',
-          align: 'right',
           className: 'w-[5%]',
           headerClassName: 'w-[5%]',
           render: renderAction,
@@ -208,13 +206,7 @@ export default function DocumentTable({
       : []),
   ]
 
-  const baseColumns =
-    variant === 'queue' ? queueColumns : sourceColumns
-  // 문서 목록은 파일명 열만 왼쪽 정렬하고 나머지 데이터는 중앙 정렬한다.
-  const columns = baseColumns.map((column, index) => ({
-    ...column,
-    align: index === 0 ? 'left' : 'center',
-  }))
+  const columns = variant === 'queue' ? queueColumns : sourceColumns
 
   // queue는 퍼센트 너비 + table-fixed라 표가 컨테이너를 절대 넘지 않는다. min-w가 없으면
   // 창을 줄일 때 가로 스크롤 대신 열이 계속 찌그러져 파일명·드롭다운이 잘린다.
@@ -228,7 +220,6 @@ export default function DocumentTable({
       loading={loading}
       onRowClick={onRowClick}
       emptyState={emptyState}
-      headerAlign="center"
       tableClassName={queueTableClassName}
     />
   )
