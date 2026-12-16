@@ -82,9 +82,27 @@ public class WikiTransformationApplier {
      * 변환 결과를 반영하고 생성·수정된 Wiki ID를 반환합니다. 반환값은 문서의 document_wiki_refs가 됩니다.
      */
     public List<Long> apply(String scopeKey, long documentId, WikiTransformationResponse response) {
+        return applyResponse(scopeKey, documentId, null, response);
+    }
+
+    /**
+     * AI 가 읽은 시점의 공간 버전과 같을 때만 반영합니다.
+     *
+     * @throws WikiScopeChangedException 그 사이 같은 공간의 위키가 바뀐 경우. 아무것도 반영하지 않는다
+     */
+    public List<Long> apply(
+            String scopeKey, long documentId, long expectedScopeVersion, WikiTransformationResponse response
+    ) {
+        return applyResponse(scopeKey, documentId, expectedScopeVersion, response);
+    }
+
+    private List<Long> applyResponse(
+            String scopeKey, Long documentId, Long expectedScopeVersion, WikiTransformationResponse response
+    ) {
         return apply(
                 scopeKey,
                 documentId,
+                expectedScopeVersion,
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
@@ -143,8 +161,8 @@ public class WikiTransformationApplier {
             String scopeKey, long documentId, WikiTransformationResponse response,
             PreparedPublication publication, Set<String> retiredFiles
     ) {
-        return apply(scopeKey, documentId, response.categoryChanges(), response.wikiChanges(),
-                response.relationChanges(), response.indexEntries(), publication, retiredFiles);
+        return apply(scopeKey, documentId, publication.scopeVersion(), response.categoryChanges(),
+                response.wikiChanges(), response.relationChanges(), response.indexEntries(), publication, retiredFiles);
     }
 
     public record PreparedPublication(long scopeVersion, String version, Map<WikiChange, String> paths) {}
@@ -165,18 +183,21 @@ public class WikiTransformationApplier {
             long documentId,
             WikiTransformationResponse response
     ) {
-        lockScope(scopeKey);
+        return applyRemovedDocument(scopeKey, documentId, null, response);
+    }
+
+    /** AI 가 읽은 시점의 공간 버전과 같을 때만 걷어내기를 반영합니다. */
+    public RemovedDocumentResult applyRemovedDocument(
+            String scopeKey,
+            long documentId,
+            Long expectedScopeVersion,
+            WikiTransformationResponse response
+    ) {
+        requireScopeVersion(lockScope(scopeKey), expectedScopeVersion);
         long referencingWikiCount = wikiRepository.findAllByScopeKey(scopeKey).stream()
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
                 .count();
-        List<Long> affectedWikiIds = apply(
-                scopeKey,
-                null,
-                response.categoryChanges(),
-                response.wikiChanges(),
-                response.relationChanges(),
-                response.indexEntries(), null, null
-        );
+        List<Long> affectedWikiIds = applyResponse(scopeKey, null, expectedScopeVersion, response);
         for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
             if (wiki.documentRefs().contains(documentId)) {
                 wiki.removeDocumentRef(documentId);
@@ -284,6 +305,12 @@ public class WikiTransformationApplier {
         return markdown.contains(fileName);
     }
 
+    private static void requireScopeVersion(WikiScope scope, Long expectedScopeVersion) {
+        if (expectedScopeVersion != null && scope.scopeVersion() != expectedScopeVersion) {
+            throw new WikiScopeChangedException();
+        }
+    }
+
     private WikiScope lockScope(String scopeKey) {
         return wikiScopeRepository.findByIdForUpdate(scopeKey)
                 .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey));
@@ -367,6 +394,7 @@ public class WikiTransformationApplier {
         return apply(
                 scopeKey,
                 null,
+                null,
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
@@ -377,6 +405,7 @@ public class WikiTransformationApplier {
     private List<Long> apply(
             String scopeKey,
             Long originDocumentId,
+            Long expectedScopeVersion,
             List<CategoryChange> categoryChanges,
             List<WikiChange> wikiChanges,
             List<RelationChange> relationChanges,
@@ -385,9 +414,7 @@ public class WikiTransformationApplier {
             Set<String> retiredFiles
     ) {
         WikiScope scope = lockScope(scopeKey);
-        if (publication != null && scope.scopeVersion() != publication.scopeVersion()) {
-            throw new IllegalStateException("Wiki 공간이 변경되었습니다. 변경안을 다시 생성해야 합니다.");
-        }
+        requireScopeVersion(scope, expectedScopeVersion);
         WikiFileMutation fileMutation = beginFileMutation();
         try {
             Map<String, Long> categoryIdsByRef = applyCategoryChanges(scopeKey, categoryChanges);

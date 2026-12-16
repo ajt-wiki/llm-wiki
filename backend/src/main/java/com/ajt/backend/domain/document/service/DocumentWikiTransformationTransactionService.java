@@ -162,11 +162,12 @@ public class DocumentWikiTransformationTransactionService {
     public WikiTransformationResult applyAddedDocument(
             long documentId,
             String scopeKey,
-            WikiTransformationResponse response
+            VersionedTransformation transformation
     ) {
+        WikiTransformationResponse response = transformation.response();
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("문서를 찾을 수 없습니다: " + documentId));
-        List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, response);
+        List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, transformation.scopeVersion(), response);
         document.completeProcessing(affectedWikiIds);
         return new WikiTransformationResult(affectedWikiIds, affectedWikisOf(affectedWikiIds), response.summary());
     }
@@ -181,10 +182,11 @@ public class DocumentWikiTransformationTransactionService {
     public WikiTransformationResult applyRemovedDocument(
             long documentId,
             String scopeKey,
-            WikiTransformationResponse response
+            VersionedTransformation transformation
     ) {
-        WikiTransformationApplier.RemovedDocumentResult removed =
-                applier.applyRemovedDocument(scopeKey, documentId, response);
+        WikiTransformationResponse response = transformation.response();
+        WikiTransformationApplier.RemovedDocumentResult removed = applier.applyRemovedDocument(
+                scopeKey, documentId, transformation.scopeVersion(), response);
         return new WikiTransformationResult(
                 removed.affectedWikiIds(),
                 affectedWikisOf(removed.affectedWikiIds()),
