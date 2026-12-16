@@ -194,7 +194,6 @@ export default function DocumentListPage() {
         </div>
 
         <DocumentTable
-          variant="queue"
           documents={waitingDocuments}
           loading={approvedQuery.isLoading || unclassifiedQuery.isLoading}
           // 서버에 있는 문서는 지정 즉시 PATCH로 저장한다 — 그래야 새로고침해도 남는다.
