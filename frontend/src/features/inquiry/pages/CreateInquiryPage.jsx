@@ -90,7 +90,7 @@ export default function CreateInquiryPage() {
   return (
     <div className="space-y-5">
       <Link to="/inquiries" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500"><ChevronLeft className="size-4" /> 문의사항</Link>
-      <section className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-8">
         <h2 className="text-xl font-bold">어떤 도움이 필요하신가요?</h2>
         <p className="mt-1 text-sm text-slate-500">문의 내용을 남겨주시면 담당자가 확인 후 빠르게 답변드릴게요.</p>
         <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)]">

@@ -214,7 +214,7 @@ function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
               onClick={() => onSelectDate(date)}
               className="focus-ring flex flex-1 flex-col items-center gap-1 rounded-lg py-1"
             >
-              <span className={cn('text-xs', sunday ? 'text-rose-500' : 'text-slate-400')}>
+              <span className={cn('text-xs', sunday ? 'text-rose-600' : 'text-slate-400')}>
                 {format(date, 'EEE', { locale: ko })}
               </span>
               <span
@@ -223,7 +223,7 @@ function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
                   selected
                     ? 'bg-primary-600 text-white'
                     : sunday
-                      ? 'text-rose-500'
+                      ? 'text-rose-600'
                       : 'text-slate-700',
                 )}
               >
@@ -285,7 +285,7 @@ function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
               {nowVisible && isNowColumn && (
                 <div className="pointer-events-none absolute inset-x-0" style={{ top: nowTop }}>
                   <div className="absolute inset-x-0 z-20 border-t-2 border-rose-500" />
-                  <span className="absolute -left-9 top-0 z-40 flex h-5 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-rose-500 text-[10px] font-semibold text-white">
+                  <span className="absolute -left-9 top-0 z-40 flex h-5 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-rose-500 text-xs font-semibold text-white">
                     현재
                   </span>
                 </div>
@@ -317,7 +317,7 @@ function WeekGrid({ weekDays, events, selectedDate, onSelectDate }) {
                       )}
                     >
                       <p className="truncate text-xs font-semibold leading-tight">{event.title}</p>
-                      <p className="truncate text-[11px] leading-tight opacity-80">
+                      <p className="truncate text-xs leading-tight opacity-80">
                         {format(event.start, 'HH:mm')} – {format(event.end, 'HH:mm')}
                       </p>
                     </div>
@@ -504,8 +504,6 @@ export default function AdminSchedulePage() {
       key: 'actions',
       header: '관리',
       width: '12%',
-      align: 'right',
-      headerAlign: 'right',
       render: (row) => (
         <Button size="sm" variant="outline" onClick={() => setDraftDetail(row)}>
           상세 보기

@@ -206,10 +206,12 @@ public class WikiQueryService {
                 predicates.add(criteriaBuilder.equal(root.get("wikiCategoryId"), wikiCategoryId));
             }
             if (keyword != null && !keyword.isBlank()) {
-                // 리뷰: 본문은 파일(wiki_path)에 있어 목록 쿼리에서 검색이 어렵다. 지금은 제목만 검색한다.
-                //       본문 검색은 요약 컬럼(TODO(DB)) 또는 전문색인 도입 후 확장 대상.
+                // 본문은 파일(wiki_path)에 있어 목록 쿼리로는 찾지 못한다. 제목과 요약에서 찾는다 —
+                // 「연차」로 찾을 때 제목이 「휴가 규정」인 위키도 나와야 한다.
                 String pattern = "%" + escapeLike(keyword.trim().toLowerCase(Locale.ROOT)) + "%";
-                predicates.add(criteriaBuilder.like(criteriaBuilder.lower(root.get("title")), pattern, '\\'));
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("title")), pattern, '\\'),
+                        criteriaBuilder.like(criteriaBuilder.lower(root.get("summary")), pattern, '\\')));
             }
             return criteriaBuilder.and(predicates.toArray(Predicate[]::new));
         };

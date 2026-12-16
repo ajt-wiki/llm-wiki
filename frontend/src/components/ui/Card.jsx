@@ -4,7 +4,7 @@ import { cn } from '@/shared/lib/cn'
 export default function Card({ className, children, ...props }) {
   return (
     <div
-      className={cn('rounded-xl border border-slate-200 bg-white shadow-sm', className)}
+      className={cn('rounded-xl border border-slate-200 bg-white', className)}
       {...props}
     >
       {children}

@@ -172,9 +172,12 @@ class DocumentUploadControllerTest {
                                 null,
                                 "approved",
                                 null,
-                                0,
+                                1,
+                                List.of(new DocumentDetailResponse.RelatedWikiResponse("101", "휴가 규정")),
+                                2,
                                 new DocumentUploaderResponse("10", "김관리"),
-                                Instant.parse("2026-07-28T05:00:00Z")
+                                Instant.parse("2026-07-28T05:00:00Z"),
+                                Instant.parse("2026-07-29T05:00:00Z")
                         )),
                         1,
                         20,

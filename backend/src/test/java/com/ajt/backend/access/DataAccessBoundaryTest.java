@@ -156,6 +156,17 @@ class DataAccessBoundaryTest {
         assertError(ErrorCode.FORBIDDEN, () -> documents.delete(allDoc));
     }
 
+    @Test @DisplayName("위키는 제목뿐 아니라 요약에서도 찾되, 들어가 있지 않은 공간의 요약은 나오지 않는다")
+    void findsWikisBySummaryWithinReadableSpaces() {
+        wikiRepo.findById(salesWiki).orElseThrow().changeSummary("인센티브 지급 기준과 정산일");
+        wikiRepo.findById(hrWiki).orElseThrow().changeSummary("인센티브 포함 총보상표");
+        wikiRepo.flush();
+        login(salesMember);
+        assertThat(wikis.findWikis(1, 100, null, null, "인센티브", null).toString())
+                .contains("영업 안내").doesNotContain("연봉 안내");
+        assertThat(wikis.findWikis(1, 100, null, null, "영업", null).toString()).contains("영업 안내");
+    }
+
     @Test @DisplayName("들어가 있지 않은 공간의 자료는 주소를 알아도 없는 것으로 보인다")
     void outsideSpaceLooksAbsent() {
         for (Member other : List.of(salesManager, salesMember, outsider)) {

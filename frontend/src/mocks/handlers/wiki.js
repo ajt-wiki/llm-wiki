@@ -84,9 +84,11 @@ export const wikiHandlers = [
     if (wikiCategoryId) filtered = filtered.filter((w) => w.wikiCategoryId === wikiCategoryId)
     if (keyword) {
       filtered = filtered.filter(
-        (w) => w.title.includes(keyword) || w.contentMarkdown.includes(keyword),
+        (w) => w.title.includes(keyword) || w.summary.includes(keyword),
       )
     }
+    // 서버 기본값과 같이 최근에 바뀐 것부터.
+    filtered = [...filtered].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 
     const totalCount = filtered.length
     const totalPages = Math.max(1, Math.ceil(totalCount / size))

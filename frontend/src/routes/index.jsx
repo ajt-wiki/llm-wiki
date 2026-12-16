@@ -10,6 +10,8 @@ import SignupPage from '@/pages/auth/SignupPage'
 import PasswordFindPage from '@/pages/auth/PasswordFindPage'
 import PasswordResetPage from '@/pages/auth/PasswordResetPage'
 import HomePage from '@/pages/home/HomePage'
+import CalendarPage from '@/pages/calendar/CalendarPage'
+import SearchPage from '@/features/search/pages/SearchPage'
 import AdminSchedulePage from '@/pages/admin/AdminSchedulePage'
 import ForbiddenPage from '@/pages/ForbiddenPage'
 import NotFoundPage from '@/pages/NotFoundPage'
@@ -66,6 +68,8 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <HomePage /> },
+          { path: 'search', element: <SearchPage /> },
+          { path: 'calendar', element: <CalendarPage /> },
           { path: 'wiki', element: <WikiPage /> },
           { path: 'wiki/:wikiId', element: <WikiPage /> },
           { path: 'me', element: <MyProfilePage /> },

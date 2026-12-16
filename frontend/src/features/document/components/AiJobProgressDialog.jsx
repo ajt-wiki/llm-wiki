@@ -29,7 +29,7 @@ export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], docume
           </Button>
         ) : (
           <>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs text-slate-400">
               창을 닫아도 처리는 계속되며, 완료되면 알림으로 알려드립니다
             </p>
             <Button variant="outline" onClick={onBackground} className="shrink-0">
@@ -40,7 +40,7 @@ export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], docume
       }
     >
       <div className="pt-2 text-center">
-        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-lg shadow-primary-200">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary-600 text-white">
           <Sparkles className="size-6" fill="currentColor" />
         </span>
 
@@ -57,7 +57,7 @@ export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], docume
           {current ? (
             <>
               <div className="border-b border-slate-100 bg-slate-50 px-4 py-3">
-                <p className="text-[11px] font-semibold tracking-wide text-slate-400">현재 처리 중 · {current.scopeLabel}</p>
+                <p className="text-xs font-semibold tracking-wide text-slate-400">현재 처리 중 · {current.scopeLabel}</p>
                 <p className="mt-1 truncate text-sm font-bold text-slate-800">{current.originalFileName ?? '이름 없는 문서'}</p>
               </div>
               <div className="space-y-1 p-3">
@@ -84,7 +84,7 @@ export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], docume
                 {groups.map((group) => (
                   <div key={group.jobId} className="flex items-center justify-between gap-3 text-xs">
                     <span className="truncate font-medium text-slate-600">{group.label}</span>
-                    <span className={group.state === 'processing' ? 'font-semibold text-blue-600' : group.failed ? 'font-semibold text-rose-600' : 'font-semibold text-emerald-600'}>
+                    <span className={group.state === 'processing' ? 'font-semibold text-primary-600' : group.failed ? 'font-semibold text-rose-600' : 'font-semibold text-emerald-600'}>
                       {group.completed}/{group.total} 완료{group.failed ? ` · ${group.failed} 실패` : ''}{group.pending ? ' · 진행 중' : ''}
                     </span>
                   </div>
@@ -102,16 +102,16 @@ function DocumentStage({ label, status }) {
   const active = status === 'processing'
   const completed = status === 'completed'
   return (
-    <div className={`flex items-center gap-3 rounded-lg px-2 py-2 ${active ? 'bg-blue-50' : ''}`}>
+    <div className={`flex items-center gap-3 rounded-lg px-2 py-2 ${active ? 'bg-primary-50' : ''}`}>
       {completed ? (
         <span className="flex size-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><Check className="size-3.5" strokeWidth={3} /></span>
       ) : (
-        <span className={`flex size-6 items-center justify-center rounded-full ${active ? 'border-2 border-blue-500 text-blue-500' : 'text-slate-300'}`}>
-          {active ? <span className="size-2 rounded-full bg-blue-500" /> : <Circle className="size-4" />}
+        <span className={`flex size-6 items-center justify-center rounded-full ${active ? 'border-2 border-primary-500 text-primary-500' : 'text-slate-300'}`}>
+          {active ? <span className="size-2 rounded-full bg-primary-500" /> : <Circle className="size-4" />}
         </span>
       )}
       <span className={`text-sm font-semibold ${active || completed ? 'text-slate-700' : 'text-slate-400'}`}>{label}</span>
-      <span className={`ml-auto rounded-md px-2 py-1 text-[10px] font-semibold ${completed ? 'bg-emerald-50 text-emerald-600' : active ? 'bg-blue-100 text-blue-600' : 'bg-slate-50 text-slate-400'}`}>
+      <span className={`ml-auto rounded-md px-2 py-1 text-xs font-semibold ${completed ? 'bg-emerald-50 text-emerald-600' : active ? 'bg-primary-100 text-primary-600' : 'bg-slate-50 text-slate-400'}`}>
         {completed ? '완료' : active ? '진행 중' : '대기'}
       </span>
     </div>

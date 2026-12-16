@@ -3,8 +3,8 @@
 // 폭 계산을 컴포넌트 밖으로 뺀 이유: 끌기 중에는 1초에 수십 번 불리는 계산이고, "본문이
 // 최소 폭보다 좁아지지 않는다" 같은 조건은 눈으로 확인하기 어려워 테스트가 필요하다.
 
-export const TREE = { key: 'tree', min: 176, max: 420, default: 240 }
-export const CHAT = { key: 'chat', min: 272, max: 560, default: 336 }
+export const TREE = { key: 'tree', min: 176, max: 420, default: 224 }
+export const CHAT = { key: 'chat', min: 272, max: 560, default: 296 }
 
 // 본문이 이보다 좁아지면 표가 찌그러지고 각주가 줄바꿈으로 깨진다(예전 300px 에서 겪었다).
 export const ARTICLE_MIN = 420

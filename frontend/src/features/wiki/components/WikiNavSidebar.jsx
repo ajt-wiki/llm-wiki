@@ -1,31 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
-import { SearchBar, Select } from '@/components/ui'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { Search } from 'lucide-react'
+import { Select } from '@/components/ui'
+import { SpaceTab } from '@/components/ui/SpaceName'
 import { cn } from '@/shared/lib/cn'
+import { groupByCategory } from '../wikiGroups'
 import { useWiki, useWikiCategories, useWikis, useWikiSpaces } from '../queries'
 
+// 위키 화면 왼쪽의 목록. 공간을 고르면 그 공간의 위키가 카테고리별로 펼쳐져 있다.
 export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
   // 사이드바는 항상 공간 하나를 보여준다.
   const [scopeKey, setScopeKey] = useState('')
   const [keyword, setKeyword] = useState('')
-  const [expanded, setExpanded] = useState(() => new Set())
-  const initializedScope = useRef(null)
   const syncedWikiId = useRef(null)
 
   const { data: spaces = [] } = useWikiSpaces()
   const { data: selectedWiki, isPending: wikiPending } = useWiki(selectedWikiId)
-  const { data: scopeCategories = [] } = useWikiCategories(scopeKey)
-  const filters = useMemo(
-    () => ({ scopeKey, keyword: keyword || undefined, size: 100 }),
-    [scopeKey, keyword],
-  )
+  const { data: categories = [] } = useWikiCategories(scopeKey)
+  const filters = useMemo(() => ({ scopeKey, size: 100 }), [scopeKey])
   // 공간이 정해지기 전에 조회하면 전 범위 목록을 한 번 받아 트리가 깜빡인다.
   const { data: wikiPage, isLoading } = useWikis(filters, { enabled: Boolean(scopeKey) })
-  const wikis = wikiPage?.items ?? []
-  const firstWikiId = wikis[0]?.wikiId
-  const searching = keyword.trim().length > 0
-  const selectedSpace = spaces.find((space) => space.scopeKey === scopeKey)
-  const categories = scopeCategories
+  const firstWikiId = wikiPage?.items?.[0]?.wikiId
+  // 공간에 위키가 100개를 넘으면 받아 온 목록에 없는 위키가 있으므로 서버에서 찾는다.
+  const overflow = (wikiPage?.totalCount ?? 0) > (wikiPage?.items?.length ?? 0)
+  const term = useDeferredValue(keyword.trim())
+  const { data: foundPage } = useWikis({ scopeKey, keyword: term, size: 100 }, { enabled: overflow && term.length > 0 })
+  const groups = useMemo(() => {
+    const all = (overflow && term ? foundPage?.items : wikiPage?.items) ?? []
+    const named = term ? all.filter((wiki) => wiki.title.toLowerCase().includes(term.toLowerCase())) : all
+    return groupByCategory(named, categories)
+  }, [overflow, term, foundPage, wikiPage, categories])
 
   // 보고 있는 위키의 공간을 따라간다. 다른 화면에서 /wiki/:id 로 바로 들어오면(예: 문서 상세의
   // 「갱신된 위키 보기」) 그 위키가 속한 공간을 열어야 목록에서 찾을 수 있다.
@@ -41,141 +44,79 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
   // 지워진 위키로 들어온 경우까지 기다리면 사이드바가 빈 채로 남는다.
   useEffect(() => {
     if (scopeKey || !spaces.length) return
-    if (selectedWikiId && wikiPending) return
+    // 위키가 이미 있으면 위 효과가 공간을 정한다. 여기서도 정하면 첫 공간으로 덮어쓴다.
+    if (selectedWiki || (selectedWikiId && wikiPending)) return
     setScopeKey(spaces[0].scopeKey)
-  }, [scopeKey, selectedWikiId, spaces, wikiPending])
+  }, [scopeKey, selectedWiki, selectedWikiId, spaces, wikiPending])
 
   useEffect(() => {
-    if (!categories.length || initializedScope.current === scopeKey) return
-    setExpanded(new Set(categories.map((category) => category.wikiCategoryId)))
-    initializedScope.current = scopeKey
-  }, [categories, scopeKey])
-
-  useEffect(() => {
-    if (!selectedWikiId && !searching && firstWikiId) {
-      onSelectWiki(firstWikiId)
-    }
-  }, [firstWikiId, onSelectWiki, searching, selectedWikiId])
-
-  function toggleCategory(categoryId) {
-    setExpanded((previous) => {
-      const next = new Set(previous)
-      if (next.has(categoryId)) next.delete(categoryId)
-      else next.add(categoryId)
-      return next
-    })
-  }
+    if (!selectedWikiId && firstWikiId) onSelectWiki(firstWikiId)
+  }, [firstWikiId, onSelectWiki, selectedWikiId])
 
   return (
-    <aside
-      className="flex h-full w-full min-h-0 flex-col rounded-2xl border border-slate-200 bg-white p-3"
-    >
-      <div className="flex items-center justify-between px-2 py-2">
-        <h2 className="text-base font-bold text-slate-800">공간</h2>
-        <span className="text-xs font-semibold text-slate-400">{spaces.length}</span>
+    <nav aria-label="위키 목록" className="flex h-full min-h-0 w-full flex-col pt-[18px]">
+      <div className="space-y-2.5 px-4">
+        <div className="relative">
+          <Select
+            aria-label="공간 고르기"
+            value={scopeKey}
+            onChange={(event) => {
+              setScopeKey(event.target.value)
+              setKeyword('')
+            }}
+            className="h-9 pl-8 font-semibold"
+          >
+            {spaces.map((space) => (
+              <option key={space.scopeKey} value={space.scopeKey}>
+                {space.name}
+              </option>
+            ))}
+          </Select>
+          {scopeKey && <SpaceTab scopeKey={scopeKey} className="pointer-events-none absolute inset-y-0 left-3 my-auto" />}
+        </div>
+        <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 focus-within:border-primary-600 focus-within:shadow-[0_0_0_3px_var(--color-primary-100)]">
+          <Search className="size-4 shrink-0 text-slate-500" />
+          <input
+            type="text"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            aria-label="위키 이름으로 찾기"
+            placeholder="위키 이름으로 찾기"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          />
+        </label>
       </div>
 
-      <Select
-        aria-label="공간 고르기"
-        value={scopeKey}
-        onChange={(event) => setScopeKey(event.target.value)}
-        className="text-xs"
-      >
-        {spaces.map((space) => (
-          <option key={space.scopeKey} value={space.scopeKey}>
-            {space.name}
-          </option>
-        ))}
-      </Select>
-
-      <div className="mt-3 flex items-center justify-between border-t border-slate-100 px-2 pt-3 pb-2">
-        <h2 className="text-base font-bold text-slate-800">위키 목록</h2>
-        <span className="text-xs font-semibold text-slate-400">
-          {wikiPage?.totalCount ?? wikis.length}
-        </span>
-      </div>
-
-      <SearchBar
-        placeholder="위키 문서명으로 검색"
-        defaultValue={keyword}
-        onSearch={setKeyword}
-        className="mb-2"
-      />
-
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div className="thin-scroll mt-1.5 min-h-0 flex-1 overflow-y-auto px-4 pb-6">
         {isLoading ? (
-          <div className="animate-pulse space-y-1 px-2 py-1">
-            {Array.from({ length: 7 }, (_, index) => (
-              <div key={index} className="h-8 rounded-lg bg-slate-100" style={{ width: `${85 - (index % 3) * 12}%` }} />
+          <div className="animate-pulse space-y-3 px-2 pt-4" aria-label="불러오는 중">
+            {[80, 62, 70, 55, 74].map((width) => (
+              <div key={width} className="h-4 rounded bg-slate-100" style={{ width: `${width}%` }} />
             ))}
           </div>
-        ) : searching ? (
-          <ul className="space-y-1">
-            {wikis.length === 0 && (
-              <li className="px-2 py-8 text-center text-sm text-slate-400">검색 결과가 없습니다.</li>
-            )}
-            {wikis.map((wiki) => (
-              <WikiItem
-                key={wiki.wikiId}
-                wiki={wiki}
-                active={String(wiki.wikiId) === String(selectedWikiId)}
-                onSelect={onSelectWiki}
-              />
-            ))}
-          </ul>
+        ) : groups.length === 0 ? (
+          <p className="px-2 pt-4 text-sm leading-6 text-slate-500">
+            {term ? '이 이름의 위키가 없습니다.' : '이 공간에는 아직 위키가 없습니다.'}
+          </p>
         ) : (
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-slate-600">
-              <ChevronDown className="size-4 text-slate-400" />
-              위키
-            </div>
-            <ul className="space-y-1 pl-3">
-              {categories.map((category) => {
-                const open = expanded.has(category.wikiCategoryId)
-                const categoryWikis = wikis.filter(
-                  (wiki) => String(wiki.wikiCategoryId) === String(category.wikiCategoryId),
-                )
-                return (
-                  <li key={category.wikiCategoryId}>
-                    <button
-                      type="button"
-                      onClick={() => toggleCategory(category.wikiCategoryId)}
-                      className="focus-ring flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-slate-600 hover:bg-slate-50"
-                    >
-                      {open ? (
-                        <ChevronDown className="size-4 shrink-0 text-slate-400" />
-                      ) : (
-                        <ChevronRight className="size-4 shrink-0 text-slate-400" />
-                      )}
-                      <span className="truncate">{category.name}</span>
-                      <span className="ml-auto text-xs text-slate-400">{categoryWikis.length}</span>
-                    </button>
-                    {open && (
-                      <ul className="space-y-0.5 pl-5">
-                        {categoryWikis.map((wiki) => (
-                          <WikiItem
-                            key={wiki.wikiId}
-                            wiki={wiki}
-                            active={String(wiki.wikiId) === String(selectedWikiId)}
-                            onSelect={onSelectWiki}
-                          />
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
+          groups.map((group) => (
+            <section key={group.id}>
+              <h2 className="px-2 pt-3.5 pb-1 text-xs font-semibold text-slate-500">{group.name}</h2>
+              <ul>
+                {group.wikis.map((wiki) => (
+                  <WikiItem
+                    key={wiki.wikiId}
+                    wiki={wiki}
+                    active={String(wiki.wikiId) === String(selectedWikiId)}
+                    onSelect={onSelectWiki}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
         )}
       </div>
-
-      {selectedSpace && (
-        <p className="mt-2 px-2 text-[11px] leading-4 text-slate-400">
-          「{selectedSpace.name}」 공간의 위키만 표시됩니다
-        </p>
-      )}
-    </aside>
+    </nav>
   )
 }
 
@@ -184,16 +125,15 @@ function WikiItem({ wiki, active, onSelect }) {
     <li>
       <button
         type="button"
+        aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(wiki.wikiId)}
         className={cn(
-          'focus-ring flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors',
-          active
-            ? 'bg-primary-50 font-semibold text-primary-600'
-            : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700',
+          'focus-ring block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
+          active ? 'bg-primary-100 font-bold text-slate-900' : 'font-medium text-slate-700 hover:bg-slate-100',
         )}
+        title={wiki.title}
       >
-        <span className={cn('size-1.5 shrink-0 rounded-full', active ? 'bg-primary-500' : 'bg-slate-300')} />
-        <span className="truncate">{wiki.title}</span>
+        {wiki.title}
       </button>
     </li>
   )

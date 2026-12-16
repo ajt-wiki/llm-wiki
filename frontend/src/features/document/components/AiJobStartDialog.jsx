@@ -39,7 +39,7 @@ export default function AiJobStartDialog({
             variant="primary"
             onClick={onConfirm}
             disabled={pending}
-            className="min-w-28 shadow-lg shadow-primary-200"
+            className="min-w-28"
           >
             {pending ? (percent === null ? '시작 중…' : `업로드 중 ${percent}%`) : 'AI 작업 시작'}
           </Button>
@@ -47,7 +47,7 @@ export default function AiJobStartDialog({
       }
     >
       <div className="pt-1">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-primary-600">
           <span className="size-4 rounded-[5px] bg-white" />
         </span>
 
@@ -66,7 +66,7 @@ export default function AiJobStartDialog({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-800">{doc.originalFileName}</p>
-                <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                <p className="mt-0.5 truncate text-xs text-slate-400">
                   {doc.uploadKind === 'schedule'
                     ? '일정 파일'
                     : `${doc.documentCategoryName ?? '미분류'} · ${doc.spaceName ?? '공간 미지정'}`}
@@ -78,13 +78,13 @@ export default function AiJobStartDialog({
 
         {percent !== null && (
           <div className="mt-3">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>파일 업로드 중</span>
               <span className="text-primary-600">{percent}%</span>
             </div>
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-600 transition-[width]"
+                className="h-full rounded-full bg-primary-600 transition-[width]"
                 style={{ width: `${percent}%` }}
               />
             </div>
