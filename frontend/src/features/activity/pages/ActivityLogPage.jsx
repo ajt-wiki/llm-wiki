@@ -10,15 +10,24 @@ import { ACTIVITY_LABELS } from '../activityLabels'
 const PAGE_SIZE = 30
 
 const formatDateTime = (iso) =>
-  new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
+  new Date(iso).toLocaleString('ko-KR', {
+    year: '2-digit',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+
+// 반려 이유와 합친 파일 이름은 잘리면 뜻을 알 수 없어 줄을 바꿔 모두 보여 준다.
+const wrapped = (text) => <p className="text-left leading-5 break-keep whitespace-normal">{text ?? '-'}</p>
 
 const COLUMNS = [
-  { key: 'createdAt', header: '언제', width: '18%', render: (log) => formatDateTime(log.createdAt) },
-  { key: 'actorName', header: '누가', width: '11%' },
-  { key: 'action', header: '한 일', width: '15%', render: (log) => ACTIVITY_LABELS[log.action] ?? log.action },
-  { key: 'target', header: '대상', width: '24%' },
+  { key: 'createdAt', header: '언제', width: '19%', render: (log) => formatDateTime(log.createdAt) },
+  { key: 'actorName', header: '누가', width: '13%' },
+  { key: 'action', header: '한 일', width: '16%', render: (log) => ACTIVITY_LABELS[log.action] ?? log.action },
+  { key: 'target', header: '대상', width: '20%', render: (log) => wrapped(log.target) },
   { key: 'spaceName', header: '공간', width: '12%', render: (log) => log.spaceName ?? '-' },
-  { key: 'detail', header: '설명', width: '20%', render: (log) => log.detail ?? '-' },
+  { key: 'detail', header: '설명', width: '20%', render: (log) => wrapped(log.detail) },
 ]
 
 // 권한을 바꾸거나 자료를 승인·삭제한 기록. 지우거나 고칠 수 없다.

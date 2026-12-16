@@ -399,8 +399,8 @@ export const documentHandlers = [
     }
     recordActivity('document_merged', {
       scopeKey: doc.scopeKey,
-      target: uploaded.originalFileName,
-      detail: `${doc.originalFileName}의 새 버전`,
+      target: doc.originalFileName,
+      detail: `${findUserById(uploaded.uploaderId)?.name} 님이 올린 '${uploaded.originalFileName}' 을(를) 새 버전으로 합침`,
     })
     Object.assign(doc, {
       originalFileName: uploaded.originalFileName,
@@ -493,7 +493,7 @@ export const documentHandlers = [
 
   // ── 원본문서 카테고리 ──────────────────────────────────────────
   http.get('/api/v1/document-categories', ({ request }) => {
-    const scopeKey = new URL(request.url).searchParams.get('scopeKey')
+    const scopeKey = new URL(request.url).searchParams.get('scopeKey') ?? ALL_SCOPE_KEY
     if (!canReadSpace(scopeKey)) return forbidden()
     return HttpResponse.json({ items: documentCategories.filter((item) => item.scopeKey === scopeKey) })
   }),
