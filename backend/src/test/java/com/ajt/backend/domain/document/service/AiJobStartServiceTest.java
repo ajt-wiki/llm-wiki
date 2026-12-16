@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,6 +9,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.api.AiJobStartResponse;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
@@ -27,7 +31,15 @@ class AiJobStartServiceTest {
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentParseJobLauncher parseJobLauncher = mock(DocumentParseJobLauncher.class);
     private final AiJobStartService service = new AiJobStartService(
-            currentMemberProvider, aiJobRepository, parseJobLauncher);
+            new AiJobAccessPolicy(
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository, mock(WikiScopeRepository.class)), aiJobRepository, parseJobLauncher);
+
+    /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
+    private static DepartmentScopePolicy superAdminPolicy() {
+        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
+        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+        return policy;
+    }
 
     @Test
     @DisplayName("관리자가 대기 작업을 시작하면 처리 중으로 전환하고 워커를 띄운다")

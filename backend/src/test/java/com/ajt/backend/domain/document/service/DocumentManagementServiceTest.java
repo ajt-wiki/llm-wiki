@@ -133,11 +133,15 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 문서 관리 기능을 사용할 수 없다")
+    @DisplayName("관리자가 아니면 문서를 고치거나 지울 수 없다")
     void rejectsNonAdmin() {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
 
-        assertThatThrownBy(() -> service.getDocument(15L))
+        assertThatThrownBy(() -> service.delete(15L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> service.retry(15L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.FORBIDDEN);
@@ -204,17 +208,6 @@ class DocumentManagementServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("관리자가 아니면 파일을 다운로드할 수 없다")
-    void rejectsNonAdminDownload() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
-
-        assertThatThrownBy(() -> service.downloadFile(15L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test
