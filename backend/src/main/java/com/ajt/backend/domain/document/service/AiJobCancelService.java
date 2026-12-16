@@ -14,25 +14,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AiJobCancelService {
 
-    private final CurrentMemberProvider currentMemberProvider;
+    private final AiJobAccessPolicy accessPolicy;
     private final AiJobRepository aiJobRepository;
     private final DocumentRepository documentRepository;
 
-    public AiJobCancelService(CurrentMemberProvider currentMemberProvider,
+    public AiJobCancelService(AiJobAccessPolicy accessPolicy,
                               AiJobRepository aiJobRepository,
                               DocumentRepository documentRepository) {
-        this.currentMemberProvider = currentMemberProvider;
+        this.accessPolicy = accessPolicy;
         this.aiJobRepository = aiJobRepository;
         this.documentRepository = documentRepository;
     }
 
     @Transactional
     public AiJobCancelResponse cancel(long jobId) {
-        if (!currentMemberProvider.currentMember().isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        accessPolicy.requireAnyManager();
         AiJob job = aiJobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
+        accessPolicy.requireManageable(job);
         if (job.status() != AiJobStatus.WAITING && job.status() != AiJobStatus.PROCESSING) {
             throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
         }

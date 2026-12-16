@@ -20,6 +20,9 @@ import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
@@ -49,7 +52,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * local H2 개발/시연용 기본 데이터를 넣습니다.
  * 실제 배포 환경에서는 실행되지 않고(local 프로필 + ajt.local-data.enabled=true에서만),
- * 팀이 동일한 부서·회원·카테고리로 API를 확인·소통할 수 있게 코드로 관리합니다.
+ * 팀이 동일한 부서·회원·공간으로 API를 확인·소통할 수 있게 코드로 관리합니다.
  *
  * <p>각 항목은 이미 있으면 건너뛰므로 재실행해도 중복되지 않습니다(idempotent).
  * 비밀번호는 모두 {@code password123!} 입니다.
@@ -70,6 +73,7 @@ public class LocalDataInitializer {
             MemberRepository memberRepository,
             PasswordEncoder passwordEncoder,
             WikiScopeRepository wikiScopeRepository,
+            SpaceMemberRepository spaceMemberRepository,
             DocumentCategoryRepository documentCategoryRepository,
             DocumentRepository documentRepository,
             DocumentFileStorage documentFileStorage,
@@ -92,26 +96,16 @@ public class LocalDataInitializer {
             // 이 부서에는 어떤 계정도 manager로 지정하지 않는다.
             Department superAdminDept = findOrCreateDepartment(departmentRepository, Department.NOMINAL_DEPARTMENT_NAME);
 
-            // 2) 승인된 회원 (부서별 관리자 1 + 사원 1). admin@ajt.com / employee@ajt.com은 기존 계정 유지.
-            Member devAdmin = createAdmin(memberRepository, passwordEncoder, dev, "admin@ajt.com", "관리자", "AJT-2026-0002");
-            Member devEmployee = createEmployee(memberRepository, passwordEncoder, dev, "employee@ajt.com", "홍길동", "AJT-2026-0001");
-            Member planningAdmin = createAdmin(memberRepository, passwordEncoder, planning, "planning.admin@ajt.com", "김기획", "AJT-2026-0003");
-            createEmployee(memberRepository, passwordEncoder, planning, "planning.emp@ajt.com", "이기획", "AJT-2026-0004");
-            Member designAdmin = createAdmin(memberRepository, passwordEncoder, design, "design.admin@ajt.com", "박디자인", "AJT-2026-0005");
-            createEmployee(memberRepository, passwordEncoder, design, "design.emp@ajt.com", "최디자인", "AJT-2026-0006");
-            Member hrAdmin = createAdmin(memberRepository, passwordEncoder, hr, "hr.admin@ajt.com", "정인사", "AJT-2026-0007");
-            createEmployee(memberRepository, passwordEncoder, hr, "hr.emp@ajt.com", "강인사", "AJT-2026-0008");
-
-            // 최고관리자(super-admin): 설정값 ajt.super-admin.email(기본 superadmin@ajt.com)로 고정 식별한다(S15P11B106-146).
-            // 이메일 기준이므로 어느 부서의 manager로 지정돼도 최고관리자 자격을 잃지 않는다(부서 지정 자체는 API에서 차단됨).
-            // 소속 부서는 명목상 부서('최고관리자')로 두며, 사용자 응답에서 부서명은 노출되지 않는다. (manager로는 지정하지 않는다.)
-            createAdmin(memberRepository, passwordEncoder, superAdminDept, "superadmin@ajt.com", "최고관리자", "AJT-2026-9999");
-
-            // 3) 부서장 지정 (각 부서 admin을 자기 부서의 관리자로 — 부서장 표시 테스트용)
-            assignManager(departmentRepository, dev, devAdmin);
-            assignManager(departmentRepository, planning, planningAdmin);
-            assignManager(departmentRepository, design, designAdmin);
-            assignManager(departmentRepository, hr, hrAdmin);
+            // 2) 승인된 회원. 부서마다 공간 관리자로 쓸 사람과 구성원으로 쓸 사람을 하나씩 둔다.
+            Member devAdmin = createMember(memberRepository, passwordEncoder, dev, "admin@ajt.com", "관리자", "AJT-2026-0002");
+            Member devEmployee = createMember(memberRepository, passwordEncoder, dev, "employee@ajt.com", "홍길동", "AJT-2026-0001");
+            Member planningAdmin = createMember(memberRepository, passwordEncoder, planning, "planning.admin@ajt.com", "김기획", "AJT-2026-0003");
+            Member planningEmployee = createMember(memberRepository, passwordEncoder, planning, "planning.emp@ajt.com", "이기획", "AJT-2026-0004");
+            Member designAdmin = createMember(memberRepository, passwordEncoder, design, "design.admin@ajt.com", "박디자인", "AJT-2026-0005");
+            Member designEmployee = createMember(memberRepository, passwordEncoder, design, "design.emp@ajt.com", "최디자인", "AJT-2026-0006");
+            Member hrAdmin = createMember(memberRepository, passwordEncoder, hr, "hr.admin@ajt.com", "정인사", "AJT-2026-0007");
+            Member hrEmployee = createMember(memberRepository, passwordEncoder, hr, "hr.emp@ajt.com", "강인사", "AJT-2026-0008");
+            createSuperAdmin(memberRepository, passwordEncoder, superAdminDept, "superadmin@ajt.com", "최고관리자", "AJT-2026-9999");
 
             // 4) 가입 신청 — 승인 대기 + 거절됨 (가입요청 목록의 상태별 확인용)
             createPendingSignup(memberRepository, passwordEncoder, dev, "pending1@ajt.com", "신입일");
@@ -119,13 +113,15 @@ public class LocalDataInitializer {
             createRejectedSignup(memberRepository, passwordEncoder, design, "rejected1@ajt.com", "거절일");
             createRejectedSignup(memberRepository, passwordEncoder, hr, "rejected2@ajt.com", "거절이");
 
-            // 5) Wiki 공간(scope) + 문서 카테고리
-            seedScopeWithCategories(wikiScopeRepository, documentCategoryRepository,
+            // 5) 공간 + 구성원 + 문서 카테고리. 한 공간에 여러 부서 사람이 함께 들어가는 예도 하나 둔다.
+            seedCategories(wikiScopeRepository, documentCategoryRepository,
                     WikiScope.all(), List.of("사규", "복지제도", "공지사항"));
-            seedDepartmentScope(wikiScopeRepository, documentCategoryRepository, dev, List.of("개발 가이드", "API 문서"));
-            seedDepartmentScope(wikiScopeRepository, documentCategoryRepository, planning, List.of("기획 문서", "회의록"));
-            seedDepartmentScope(wikiScopeRepository, documentCategoryRepository, design, List.of("디자인 가이드", "브랜드"));
-            seedDepartmentScope(wikiScopeRepository, documentCategoryRepository, hr, List.of("인사 규정", "채용 공고"));
+            SpaceSeeder spaces = new SpaceSeeder(wikiScopeRepository, spaceMemberRepository, documentCategoryRepository);
+            String devSpace = spaces.seed("개발부", devAdmin, List.of(devEmployee), List.of("개발 가이드", "API 문서"));
+            spaces.seed("기획부", planningAdmin, List.of(planningEmployee), List.of("기획 문서", "회의록"));
+            spaces.seed("디자인부", designAdmin, List.of(designEmployee), List.of("디자인 가이드", "브랜드"));
+            spaces.seed("인사부", hrAdmin, List.of(hrEmployee), List.of("인사 규정", "채용 공고"));
+            spaces.seed("신제품 출시", planningAdmin, List.of(devEmployee, designAdmin), List.of("회의록", "일정"));
 
             // 6~7) 시연용 샘플 문서·위키 ([샘플] 접두사로 표시 → 나중에 실제 데이터로 교체 시 식별·삭제 용이).
             //      파일 I/O가 얽혀 있어 실패해도 로컬 기동은 계속되도록 방어적으로 감싼다.
@@ -145,7 +141,7 @@ public class LocalDataInitializer {
             seedSampleInquiries(inquiryRepository, inquiryReplyRepository, devEmployee, devAdmin);
 
             // 9) 시연용 샘플 일정 (일정 관리 달력·공개범위·검수대기 확인용)
-            seedSampleSchedules(scheduleRepository, devAdmin.getId(), devEmployee.getId(), dev.getId());
+            seedSampleSchedules(scheduleRepository, devAdmin.getId(), devEmployee.getId(), devSpace);
         };
     }
 
@@ -157,7 +153,7 @@ public class LocalDataInitializer {
                 .orElseGet(() -> departmentRepository.save(new Department(name)));
     }
 
-    private Member createAdmin(
+    private void createSuperAdmin(
             MemberRepository memberRepository,
             PasswordEncoder passwordEncoder,
             Department department,
@@ -165,12 +161,13 @@ public class LocalDataInitializer {
             String name,
             String employeeNo
     ) {
-        return memberRepository.findByEmail(email)
-                .orElseGet(() -> memberRepository.save(Member.approved(
-                        department, email, name, passwordEncoder.encode(DEFAULT_PASSWORD), employeeNo, Role.ADMIN)));
+        if (memberRepository.findByEmail(email).isEmpty()) {
+            memberRepository.save(Member.approved(
+                    department, email, name, passwordEncoder.encode(DEFAULT_PASSWORD), employeeNo, Role.SUPER_ADMIN));
+        }
     }
 
-    private Member createEmployee(
+    private Member createMember(
             MemberRepository memberRepository,
             PasswordEncoder passwordEncoder,
             Department department,
@@ -179,7 +176,7 @@ public class LocalDataInitializer {
             String employeeNo
     ) {
         return memberRepository.findByEmail(email)
-                .orElseGet(() -> memberRepository.save(Member.approvedEmployee(
+                .orElseGet(() -> memberRepository.save(Member.approvedMember(
                         department, email, name, passwordEncoder.encode(DEFAULT_PASSWORD), employeeNo)));
     }
 
@@ -210,24 +207,27 @@ public class LocalDataInitializer {
         memberRepository.save(member);
     }
 
-    private void assignManager(DepartmentRepository departmentRepository, Department department, Member admin) {
-        if (department.getManager() == null) {
-            department.assignManager(admin);
-            departmentRepository.save(department);
+    private record SpaceSeeder(
+            WikiScopeRepository spaces,
+            SpaceMemberRepository spaceMembers,
+            DocumentCategoryRepository categories
+    ) {
+        private String seed(String name, Member manager, List<Member> members, List<String> categoryNames) {
+            WikiScope space = spaces.findByName(name).orElseGet(() -> spaces.save(WikiScope.create(name)));
+            join(space, manager, SpaceRole.MANAGER);
+            members.forEach(member -> join(space, member, SpaceRole.MEMBER));
+            seedCategories(spaces, categories, space, categoryNames);
+            return space.scopeKey();
+        }
+
+        private void join(WikiScope space, Member member, SpaceRole role) {
+            if (spaceMembers.findByScopeKeyAndMemberId(space.scopeKey(), member.getId()).isEmpty()) {
+                spaceMembers.save(SpaceMember.of(space.scopeKey(), member.getId(), role));
+            }
         }
     }
 
-    private void seedDepartmentScope(
-            WikiScopeRepository wikiScopeRepository,
-            DocumentCategoryRepository documentCategoryRepository,
-            Department department,
-            List<String> categoryNames
-    ) {
-        seedScopeWithCategories(wikiScopeRepository, documentCategoryRepository,
-                WikiScope.department(List.of(department.getId())), categoryNames);
-    }
-
-    private void seedScopeWithCategories(
+    private static void seedCategories(
             WikiScopeRepository wikiScopeRepository,
             DocumentCategoryRepository documentCategoryRepository,
             WikiScope scope,
@@ -394,7 +394,7 @@ public class LocalDataInitializer {
             ScheduleRepository scheduleRepository,
             long adminId,
             long employeeId,
-            long departmentId
+            String scopeKey
     ) {
         if (scheduleRepository.count() > 0) {
             return;
@@ -406,12 +406,12 @@ public class LocalDataInitializer {
                 "상반기 전사 워크샵입니다.", "전 직원", "본사 대강당",
                 ScheduleVisibility.ALL, base.plus(Duration.ofDays(2)), base.plus(Duration.ofDays(2)).plus(Duration.ofHours(3))));
 
-        // 부서(DEPARTMENT) 승인 일정 — 부서 연결
-        Schedule departmentSchedule = Schedule.create(adminId, SAMPLE_PREFIX + "개발부 스프린트 회의",
+        // 공간(SPACE) 승인 일정
+        Schedule spaceSchedule = Schedule.create(adminId, SAMPLE_PREFIX + "개발부 스프린트 회의",
                 "스프린트 계획 회의입니다.", "개발부", "회의실 A",
-                ScheduleVisibility.DEPARTMENT, base.plus(Duration.ofDays(1)), base.plus(Duration.ofDays(1)).plus(Duration.ofHours(1)));
-        departmentSchedule.replaceDepartments(List.of(departmentId));
-        scheduleRepository.save(departmentSchedule);
+                ScheduleVisibility.SPACE, base.plus(Duration.ofDays(1)), base.plus(Duration.ofDays(1)).plus(Duration.ofHours(1)));
+        spaceSchedule.publishTo(List.of(scopeKey));
+        scheduleRepository.save(spaceSchedule);
 
         // 개인(PERSONAL) 일정 — 작성자 본인만
         scheduleRepository.save(Schedule.create(employeeId, SAMPLE_PREFIX + "개인 연차",

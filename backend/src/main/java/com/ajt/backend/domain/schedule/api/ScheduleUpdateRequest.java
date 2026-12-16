@@ -29,8 +29,8 @@ public class ScheduleUpdateRequest {
     private String visibilityType;
     private boolean visibilityTypePresent;
 
-    private List<String> departmentIds;
-    private boolean departmentIdsPresent;
+    private List<String> scopeKeys;
+    private boolean scopeKeysPresent;
 
     private Instant startAt;
     private boolean startAtPresent;
@@ -113,18 +113,18 @@ public class ScheduleUpdateRequest {
         this.visibilityTypePresent = true;
     }
 
-    public List<String> departmentIds() {
-        return departmentIds;
+    public List<String> scopeKeys() {
+        return scopeKeys;
     }
 
-    public boolean departmentIdsPresent() {
-        return departmentIdsPresent;
+    public boolean scopeKeysPresent() {
+        return scopeKeysPresent;
     }
 
-    @JsonProperty("departmentIds")
-    public void setDepartmentIds(List<String> departmentIds) {
-        this.departmentIds = departmentIds;
-        this.departmentIdsPresent = true;
+    @JsonProperty("scopeKeys")
+    public void setScopeKeys(List<String> scopeKeys) {
+        this.scopeKeys = scopeKeys;
+        this.scopeKeysPresent = true;
     }
 
     public Instant startAt() {

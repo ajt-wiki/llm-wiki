@@ -1,13 +1,11 @@
 package com.ajt.backend.domain.schedule.service;
 
-import com.ajt.backend.domain.department.DepartmentRepository;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.domain.schedule.api.ScheduleSourceUploadResponse;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
 import com.ajt.backend.domain.schedule.storage.ScheduleSourceFileStorage;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.ScheduleExtractionRequest;
@@ -51,14 +49,14 @@ public class ScheduleSourceService {
             "xlsx", Set.of("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     );
     private static final Set<ScheduleVisibility> ALLOWED_VISIBILITIES =
-            Set.of(ScheduleVisibility.ALL, ScheduleVisibility.DEPARTMENT);
+            Set.of(ScheduleVisibility.ALL, ScheduleVisibility.SPACE);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final ScheduleRepository scheduleRepository;
-    private final DepartmentRepository departmentRepository;
     private final ScheduleSourceFileStorage sourceFileStorage;
     private final AiClient aiClient;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final ScheduleAccessPolicy accessPolicy;
 
     /**
      * 원본문서를 저장하고 파싱·추출을 동기로 처리합니다.
@@ -69,23 +67,16 @@ public class ScheduleSourceService {
             AuthenticatedMember loginMember,
             MultipartFile file,
             String visibilityType,
-            List<String> rawDepartmentIds
+            List<String> requestedScopeKeys
     ) {
-        requireAdmin(loginMember);
+        if (loginMember == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
         validateFile(file);
         ScheduleVisibility visibility = parseVisibility(visibilityType);
-        List<Long> departmentIds = resolveDepartmentIds(visibility, rawDepartmentIds);
-        // 수정(S15P11B106-199): 부서관리자는 담당 부서(DEPARTMENT) 단독 일정 문서만 업로드할 수 있다. 전체(ALL)·타부서·복수부서 차단.
-        ScopeAccess scope = departmentScopePolicy.resolve(loginMember.memberId());
-        // 수정(S15P11B106-296): 전체 공개(ALL)와 담당 부서가 포함된 부서 목록을 허용한다.
-        //   문서·Wiki 와 같은 기준이다(S15P11B106-292) — 예전에는 담당 부서 단독만 허용해, 같은
-        //   부서장이 전사 공지 문서는 올리는데 전사 행사 일정은 못 올렸다.
-        if (!scope.isSuperAdmin()
-                && visibility != ScheduleVisibility.ALL
-                && !scope.canManageDepartmentScope(departmentIds)) {
-            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED,
-                    "부서관리자는 담당 부서가 포함된 일정만 관리할 수 있습니다.");
-        }
+        List<String> scopeKeys = accessPolicy.requirePublishable(
+                visibility, requestedScopeKeys, List.of(),
+                spaceAccessPolicy.resolve(loginMember.memberId()), ErrorCode.INVALID_SCHEDULE_SOURCE);
 
         String sourceGroupKey = generateSourceGroupKey();
         String originalPath = storeOriginal(sourceGroupKey, file);
@@ -94,7 +85,7 @@ public class ScheduleSourceService {
             String parsedMarkdown = parseSource(sourceGroupKey, originalPath, file);
             String parsedPath = storeParsedMarkdown(sourceGroupKey, parsedMarkdown);
             List<ScheduleExtractionResponse.ExtractedSchedule> extracted =
-                    extractSchedules(sourceGroupKey, parsedMarkdown, visibility, departmentIds);
+                    extractSchedules(sourceGroupKey, parsedMarkdown);
 
             if (extracted.isEmpty()) {
                 deleteSourceGroupQuietly(sourceGroupKey);
@@ -102,7 +93,7 @@ public class ScheduleSourceService {
             }
 
             List<Schedule> drafts = toDrafts(
-                    loginMember, extracted, visibility, departmentIds,
+                    loginMember, extracted, visibility, scopeKeys,
                     sourceGroupKey, originalPath, file.getOriginalFilename(), parsedPath);
             return ScheduleSourceUploadResponse.extracted(sourceGroupKey, scheduleRepository.saveAll(drafts));
         } catch (RuntimeException exception) {
@@ -130,16 +121,15 @@ public class ScheduleSourceService {
 
     private List<ScheduleExtractionResponse.ExtractedSchedule> extractSchedules(
             String sourceGroupKey,
-            String parsedMarkdown,
-            ScheduleVisibility visibility,
-            List<Long> departmentIds
+            String parsedMarkdown
     ) {
         try {
             ScheduleExtractionResponse response = aiClient.extractSchedules(new ScheduleExtractionRequest(
                     sourceGroupKey,
                     parsedMarkdown,
-                    visibility.apiValue(),
-                    departmentIds.stream().map(String::valueOf).toList()
+                    // 추출에는 공개 범위가 쓰이지 않는다. 계약상 필수라 고정값만 보내고 실제 공간은 알리지 않는다.
+                    "all",
+                    List.of()
             ));
             return response.schedules();
         } catch (AiClientException exception) {
@@ -163,13 +153,13 @@ public class ScheduleSourceService {
 
     /**
      * 추출 결과를 draft 일정으로 만듭니다.
-     * 공개 범위와 부서는 업로드 요청에서 검증한 값을 사용하고 추출 응답의 값은 신뢰하지 않습니다.
+     * 공개 범위와 공간은 업로드 요청에서 검증한 값을 사용하고 추출 응답의 값은 신뢰하지 않습니다.
      */
     private List<Schedule> toDrafts(
             AuthenticatedMember loginMember,
             List<ScheduleExtractionResponse.ExtractedSchedule> extracted,
             ScheduleVisibility visibility,
-            List<Long> departmentIds,
+            List<String> scopeKeys,
             String sourceGroupKey,
             String originalPath,
             String originalFileName,
@@ -192,7 +182,7 @@ public class ScheduleSourceService {
             } catch (IllegalArgumentException exception) {
                 throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, exception.getMessage());
             }
-            draft.replaceDepartments(departmentIds);
+            draft.publishTo(scopeKeys);
             draft.linkSource(sourceGroupKey, originalPath, originalFileName, parsedPath);
             drafts.add(draft);
         }
@@ -235,15 +225,6 @@ public class ScheduleSourceService {
         );
     }
 
-    private void requireAdmin(AuthenticatedMember loginMember) {
-        if (loginMember == null) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
-        }
-        if (!loginMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        }
-    }
-
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, "원본문서 파일을 첨부해야 합니다.");
@@ -283,42 +264,8 @@ public class ScheduleSourceService {
         if (!ALLOWED_VISIBILITIES.contains(visibility)) {
             throw new BusinessException(
                     ErrorCode.INVALID_SCHEDULE_SOURCE,
-                    "일정 원본문서는 all 또는 department 공개 범위만 지정할 수 있습니다.");
+                    "일정 원본문서는 all 또는 space 공개 범위만 지정할 수 있습니다.");
         }
         return visibility;
-    }
-
-    private List<Long> resolveDepartmentIds(ScheduleVisibility visibility, List<String> rawDepartmentIds) {
-        boolean hasValues = rawDepartmentIds != null && !rawDepartmentIds.isEmpty();
-        if (visibility != ScheduleVisibility.DEPARTMENT) {
-            if (hasValues) {
-                throw new BusinessException(
-                        ErrorCode.INVALID_SCHEDULE_SOURCE, "부서 공개 범위가 아닐 때는 부서를 지정할 수 없습니다.");
-            }
-            return List.of();
-        }
-        if (!hasValues) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_SCHEDULE_SOURCE, "부서 공개 일정은 부서를 하나 이상 지정해야 합니다.");
-        }
-
-        List<Long> departmentIds = new ArrayList<>();
-        for (String rawId : rawDepartmentIds) {
-            departmentIds.add(parseDepartmentId(rawId));
-        }
-        List<Long> distinctIds = departmentIds.stream().distinct().toList();
-        if (departmentRepository.findAllById(distinctIds).size() != distinctIds.size()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_SCHEDULE_SOURCE, "존재하지 않는 부서가 포함되어 있습니다.");
-        }
-        return distinctIds;
-    }
-
-    private long parseDepartmentId(String rawId) {
-        try {
-            return Long.parseLong(rawId.trim());
-        } catch (NumberFormatException | NullPointerException exception) {
-            throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, "부서 ID 형식이 올바르지 않습니다.");
-        }
     }
 }

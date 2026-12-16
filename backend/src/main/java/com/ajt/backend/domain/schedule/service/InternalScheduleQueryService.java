@@ -5,6 +5,8 @@ import com.ajt.backend.domain.question.AiQuestion;
 import com.ajt.backend.domain.question.AiQuestionRepository;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.time.Instant;
@@ -21,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 사람을 찾아</b> 그 사람 기준으로 거른다. 요청에 실린 값을 믿지 않는다 — 내부 API 키는 "AI
  * 서버다"만 증명하고 "누구 대신 묻는지"는 증명하지 않는다.
  *
- * <p>판정은 {@link ScheduleVisibilityPolicy} 하나만 쓴다. 챗봇 질문 처리와 같은 판정이어야 한다.
+ * <p>판정은 {@link ScheduleAccessPolicy} 하나만 쓴다. 챗봇 질문 처리와 같은 판정이어야 한다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -42,16 +44,19 @@ public class InternalScheduleQueryService {
 
     private final AiQuestionRepository questionRepository;
     private final ScheduleRepository scheduleRepository;
-    private final ScheduleVisibilityPolicy visibilityPolicy;
+    private final ScheduleAccessPolicy accessPolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
 
     public InternalScheduleQueryService(
             AiQuestionRepository questionRepository,
             ScheduleRepository scheduleRepository,
-            ScheduleVisibilityPolicy visibilityPolicy
+            ScheduleAccessPolicy accessPolicy,
+            SpaceAccessPolicy spaceAccessPolicy
     ) {
         this.questionRepository = questionRepository;
         this.scheduleRepository = scheduleRepository;
-        this.visibilityPolicy = visibilityPolicy;
+        this.accessPolicy = accessPolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
     }
 
     /**
@@ -74,9 +79,10 @@ public class InternalScheduleQueryService {
         Instant windowStart = from.atStartOfDay(REQUEST_ZONE).toInstant();
         Instant windowEndExclusive = to.plusDays(1).atStartOfDay(REQUEST_ZONE).toInstant();
 
+        SpaceAccess access = spaceAccessPolicy.resolve(asker.getId());
         List<Schedule> readable = scheduleRepository
                 .findApprovedByPeriod(windowStart, windowEndExclusive).stream()
-                .filter(schedule -> visibilityPolicy.isReadableBy(schedule, asker))
+                .filter(schedule -> accessPolicy.isAnswerSource(schedule, asker.getId(), access))
                 .filter(schedule -> matchesKeyword(schedule, keyword))
                 .toList();
 
@@ -90,8 +96,9 @@ public class InternalScheduleQueryService {
     /** 일정 하나의 본문까지입니다. 질문자가 볼 수 없으면 존재를 흘리지 않고 404로 숨긴다. */
     public ScheduleDetail detail(long questionId, long scheduleId) {
         Member asker = askerOf(questionId);
+        SpaceAccess access = spaceAccessPolicy.resolve(asker.getId());
         Schedule schedule = scheduleRepository.findById(scheduleId)
-                .filter(found -> visibilityPolicy.isReadableBy(found, asker))
+                .filter(found -> accessPolicy.isAnswerSource(found, asker.getId(), access))
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
         return ScheduleDetail.from(schedule);
     }

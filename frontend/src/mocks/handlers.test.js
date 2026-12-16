@@ -1,0 +1,73 @@
+import { getResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+import { handlers } from './handlers'
+import { session } from './db'
+
+const BASE_URL = 'http://localhost'
+const MEMBER = '1'
+const SUPER_ADMIN = '2'
+const DEV_MANAGER = '3'
+
+async function call(userId, method, path, body) {
+  session.userId = userId
+  const form = body instanceof FormData
+  const response = await getResponse(
+    handlers,
+    new Request(`${BASE_URL}/api/v1${path}`, {
+      method,
+      body: form || body === undefined ? body : JSON.stringify(body),
+      headers: form || body === undefined ? {} : { 'Content-Type': 'application/json' },
+    }),
+    { baseUrl: BASE_URL },
+  )
+  const text = await response.text()
+  return { status: response.status, body: text ? JSON.parse(text) : null }
+}
+
+const upload = async (userId, name) => {
+  const form = new FormData()
+  form.append('files', new File(['본문'], name, { type: 'text/markdown' }))
+  form.append('documentCategoryId', '1')
+  form.append('scopeKey', 'S-dev')
+  return (await call(userId, 'POST', '/documents', form)).body.documentIds[0]
+}
+
+describe('목 서버의 공간 권한', () => {
+  it.each([MEMBER, SUPER_ADMIN, DEV_MANAGER])('%s 번 사람이 화면마다 부르는 목록이 모두 열린다', async (userId) => {
+    for (const path of [
+      '/me', '/spaces', '/wiki-spaces', '/wiki-categories?scopeKey=ALL', '/wikis', '/documents', '/document-categories',
+      '/ai-jobs', '/schedules', '/inquiries', '/questions', '/departments',
+    ]) {
+      expect((await call(userId, 'GET', path)).status, path).toBe(200)
+    }
+  })
+
+  it('구성원이 올린 자료는 그 공간 관리자만 보고 승인한다', async () => {
+    const id = await upload(MEMBER, '배포 절차.md')
+    expect((await call(SUPER_ADMIN, 'GET', `/documents/${id}`)).status).toBe(404)
+
+    const { body: seen } = await call(DEV_MANAGER, 'GET', `/documents/${id}`)
+    expect(seen.approvalStatus).toBe('pending')
+    const approve = (userId, contentHash) => call(userId, 'POST', `/documents/${id}/approve`, { contentHash })
+    expect((await approve(MEMBER, seen.contentHash)).status).toBe(403)
+    expect((await approve(DEV_MANAGER, '다른 파일')).body.code).toBe('DOCUMENT_CHANGED')
+    expect((await approve(DEV_MANAGER, seen.contentHash)).body).toMatchObject({ approvalStatus: 'approved' })
+  })
+
+  it('합친 자료는 올린 사람의 내 자료에 남고 활동 기록에 적힌다', async () => {
+    const target = await upload(DEV_MANAGER, '장애 대응.md')
+    const uploaded = await upload(MEMBER, '장애 대응_최종.md')
+    const { contentHash } = (await call(DEV_MANAGER, 'GET', `/documents/${uploaded}`)).body
+
+    const merged = await call(DEV_MANAGER, 'POST', `/documents/${target}/versions`, {
+      uploadedDocumentId: uploaded,
+      contentHash,
+    })
+
+    expect(merged.status).toBe(202)
+    const mine = (await call(MEMBER, 'GET', `/documents?uploaderId=${MEMBER}&size=100`)).body.items
+    expect(mine.map((item) => item.documentId)).toContain(target)
+    const [latest] = (await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items
+    expect(latest).toMatchObject({ action: 'document_merged', target: '장애 대응.md' })
+  })
+})

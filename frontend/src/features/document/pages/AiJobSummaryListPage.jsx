@@ -207,7 +207,7 @@ function JobCard({ job, docById, onOpenSummary }) {
 
       <div className="grid grid-cols-[minmax(0,2fr)_1fr_1fr_minmax(0,1.4fr)_110px_100px] gap-3 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-500">
         <span className="text-center">파일명</span>
-        <span className="text-center">공개 부서</span>
+        <span className="text-center">공간</span>
         <span className="text-center">카테고리</span>
         <span className="text-center">생성·변경된 위키 문서</span>
         <span className="text-center">상태</span>
@@ -241,11 +241,7 @@ function JobCard({ job, docById, onOpenSummary }) {
                 </div>
               </div>
               <span className="truncate text-center text-slate-500">
-                {deleted
-                  ? '-'
-                  : document.visibilityType === 'all'
-                    ? '전체 공개'
-                    : (document.departments ?? []).map((department) => department.name).join(', ') || '-'}
+                {document?.spaceName ?? '-'}
               </span>
               <span className="truncate text-center text-slate-500">
                 {deleted ? '-' : (document.documentCategoryName ?? '미분류')}

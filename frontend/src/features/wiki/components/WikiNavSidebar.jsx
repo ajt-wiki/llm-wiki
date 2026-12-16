@@ -5,8 +5,7 @@ import { cn } from '@/shared/lib/cn'
 import { useWiki, useWikiCategories, useWikis, useWikiSpaces } from '../queries'
 
 export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
-  // 사이드바는 항상 부서 공간 하나를 보여준다. 「전체 부서」(스코프 없이 전부)는 걷어냈다 —
-  // 실제 공간이 아닌데 공간 목록과 나란히 놓여 「전체 공개」 공간과 구분되지 않았다.
+  // 사이드바는 항상 공간 하나를 보여준다.
   const [scopeKey, setScopeKey] = useState('')
   const [keyword, setKeyword] = useState('')
   const [expanded, setExpanded] = useState(() => new Set())
@@ -72,19 +71,19 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
       className="flex h-full w-full min-h-0 flex-col rounded-2xl border border-slate-200 bg-white p-3"
     >
       <div className="flex items-center justify-between px-2 py-2">
-        <h2 className="text-base font-bold text-slate-800">부서</h2>
+        <h2 className="text-base font-bold text-slate-800">공간</h2>
         <span className="text-xs font-semibold text-slate-400">{spaces.length}</span>
       </div>
 
       <Select
-        aria-label="부서 스코프"
+        aria-label="공간 고르기"
         value={scopeKey}
         onChange={(event) => setScopeKey(event.target.value)}
         className="text-xs"
       >
         {spaces.map((space) => (
           <option key={space.scopeKey} value={space.scopeKey}>
-            {space.displayName}
+            {space.name}
           </option>
         ))}
       </Select>
@@ -173,7 +172,7 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
 
       {selectedSpace && (
         <p className="mt-2 px-2 text-[11px] leading-4 text-slate-400">
-          {selectedSpace.displayName}에 공개된 위키만 표시됩니다
+          「{selectedSpace.name}」 공간의 위키만 표시됩니다
         </p>
       )}
     </aside>

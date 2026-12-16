@@ -1,21 +1,15 @@
 package com.ajt.backend.domain.department;
 
-import com.ajt.backend.domain.member.Member;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
-import java.util.Objects;
 import lombok.Getter;
 
 /**
- * 회원, 문서 공개 범위, 일정 공개 범위에서 공통으로 사용하는 부서 엔티티입니다.
- * 부서 관리자는 부서 관리 API에서만 지정하거나 해제합니다.
+ * 회원이 어디 소속인지 나타내는 부서입니다. 자료를 볼 수 있는지는 부서가 아니라 공간이 정합니다.
  */
 @Getter
 @Entity
@@ -26,7 +20,7 @@ public class Department {
      * 시스템 기본 부서명입니다(S15P11B106-146). 항상 존재하며 이름 변경·삭제가 금지됩니다.
      *
      * <p>소속 부서를 아직 정하지 않은 사람이 들어가는 자리다. <b>공개 범위와는 아무 관계가 없다</b> —
-     * 전사 공개는 {@code scope_key = "ALL"} 리터럴이고 부서 목록이 비어 있다({@code ScopeKey}).
+     * 전사 공개는 {@code scope_key = "ALL"} 리터럴이고 부서 목록이 비어 있다.
      */
     public static final String DEFAULT_NAME = "미지정";
 
@@ -56,10 +50,6 @@ public class Department {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "department_id")
     private Long id;
-
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "manager_id")
-    private Member manager;
 
     @Column(nullable = false, unique = true, length = 50)
     private String name;
@@ -91,22 +81,6 @@ public class Department {
      */
     public boolean isNominal() {
         return NOMINAL_DEPARTMENT_NAME.equals(name);
-    }
-
-    /**
-     * DEPT-02/03 부서 관리자 지정 규칙입니다.
-     * 지정 가능한 회원인지는 서비스에서 확인하고, 엔티티는 연결만 맡습니다.
-     */
-    public void assignManager(Member manager) {
-        this.manager = Objects.requireNonNull(manager, "부서 관리자는 null일 수 없습니다.");
-    }
-
-    /**
-     * DEPT-03 부서 관리자 해제 규칙입니다.
-     * 관리자 미지정 부서가 허용되므로 null로 비웁니다.
-     */
-    public void clearManager() {
-        this.manager = null;
     }
 
     private String requireName(String name) {

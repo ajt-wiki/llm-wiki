@@ -50,8 +50,7 @@ public class AiJob {
      * 이 작업이 문서별로 무엇을 하려던 것인지입니다(S15P11B106-304). {@code {"12": "document_removed"}}.
      *
      * <p>없거나 문서가 빠져 있으면 {@code document_added} 로 본다 — 업로드·일반 재처리가 그렇다.
-     * 실행 계획({@code DocumentReprocessPlan})은 메모리에만 있어 작업이 끝나면 사라진다. 재처리는
-     * 그 뒤에 눌리므로, 무엇을 하려던 작업이었는지는 여기 남아 있어야 한다.
+     * 작업자가 실행할 때도, 실패한 뒤 재처리할 때도 이 값으로 무엇을 하려던 작업인지 안다.
      *
      * <p>값은 문자열로 둔다 — 이 모델이 {@code global.ai.client} 의 열거형을 알 필요가 없다.
      * 뜻을 아는 쪽(서비스)이 변환한다.
@@ -59,6 +58,21 @@ public class AiJob {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_change_types")
     private Map<String, String> documentChangeTypes;
+
+    /**
+     * 걷어낼 옛 본문입니다. 서버가 꺼졌다 켜져도 이어서 걷어낼 수 있게 작업과 함께 저장하고, 작업이 끝나면
+     * 비운다. 문서를 지운 뒤에 본문이 남아 있으면 안 되기 때문이다.
+     */
+    @Column(name = "removed_markdown", columnDefinition = "text")
+    private String removedMarkdown;
+
+    /** 작업자가 집어 간 횟수입니다. 집을 때마다 늘어나므로 지금 주인이 누구인지 구별하는 값으로도 쓴다. */
+    @Column(name = "attempt", nullable = false)
+    private int attempt;
+
+    /** 이 시각까지 작업자가 갱신하지 않으면 멈춘 것으로 보고 다른 작업자가 이어받습니다. */
+    @Column(name = "lease_expires_at")
+    private Instant leaseExpiresAt;
 
     @Column(name = "failure_reason", length = 1000)
     private String failureReason;
@@ -91,14 +105,23 @@ public class AiJob {
     }
 
     /**
-     * 이 작업이 문서별로 무엇을 하려는지 기록합니다. 실행 계획을 만드는 쪽이 작업을 저장할 때 부릅니다.
+     * 이 작업이 문서별로 무엇을 하려는지와 걷어낼 옛 본문을 기록합니다.
      *
      * <p>비어 있으면 아무것도 남기지 않는다 — 전부 {@code document_added} 라는 뜻이고, 그것이 기본값이다.
      */
-    public void recordChangeTypes(Map<String, String> changeTypes) {
+    public void recordPlan(Map<String, String> changeTypes, String removedMarkdown) {
         this.documentChangeTypes = changeTypes == null || changeTypes.isEmpty()
                 ? null
                 : Map.copyOf(changeTypes);
+        this.removedMarkdown = removedMarkdown;
+    }
+
+    public Map<String, String> documentChangeTypes() {
+        return documentChangeTypes == null ? Map.of() : Map.copyOf(documentChangeTypes);
+    }
+
+    public String removedMarkdown() {
+        return removedMarkdown;
     }
 
     /** 이 작업이 그 문서에 하려던 일입니다. 기록이 없으면 비어 있습니다(= document_added). */
@@ -109,12 +132,40 @@ public class AiJob {
         return Optional.ofNullable(documentChangeTypes.get(String.valueOf(documentId)));
     }
 
-    public void start() {
+    /** 작업자가 이 작업을 집어 처리를 시작합니다. */
+    public void claim(Instant leaseExpiresAt) {
         if (status != AiJobStatus.WAITING) {
             throw new IllegalStateException("WAITING 상태의 작업만 시작할 수 있습니다.");
         }
         status = AiJobStatus.PROCESSING;
-        startedAt = Instant.now();
+        attempt++;
+        this.leaseExpiresAt = leaseExpiresAt;
+        if (startedAt == null) {
+            startedAt = Instant.now();
+        }
+    }
+
+    /** 작업자가 사라진 작업을 다시 대기로 돌립니다. 이미 끝낸 문서의 결과는 남겨 두 번 처리하지 않는다. */
+    public void requeue() {
+        requireProcessing();
+        status = AiJobStatus.WAITING;
+        leaseExpiresAt = null;
+    }
+
+    /**
+     * 집어 갈 때 받은 사본과 주인이 같은지 봅니다. 다른 작업자가 이어받았으면 시도 번호가 달라진다.
+     *
+     * <p>취소된 작업도 이미 시작한 문서까지는 같은 작업자가 마무리하므로 주인으로 본다.
+     */
+    public boolean isHeldBy(AiJob claimed) {
+        return attempt == claimed.attempt
+                && (status == AiJobStatus.PROCESSING || status == AiJobStatus.CANCELLED);
+    }
+
+    /** 더 처리할 것이 없어 작업자가 손을 뗍니다. */
+    public void release() {
+        leaseExpiresAt = null;
+        removedMarkdown = null;
     }
 
     /**
@@ -133,6 +184,7 @@ public class AiJob {
             this.failureReason = firstFailureReason(documentResults);
         }
         this.finishedAt = Instant.now();
+        release();
     }
 
     /**
@@ -143,19 +195,7 @@ public class AiJob {
         this.status = AiJobStatus.FAILED;
         this.failureReason = failureReason;
         this.finishedAt = Instant.now();
-    }
-
-    /**
-     * 아직 시작하지 못한 작업을 실패로 마감합니다(S15P11B106-146).
-     * 예: 파일 교체 확정(staging→최종 이동)이 커밋 후 실패해 재처리를 시작조차 못 한 경우.
-     */
-    public void failBeforeStart(String failureReason) {
-        if (status != AiJobStatus.WAITING) {
-            throw new IllegalStateException("WAITING 상태의 작업만 시작 전 실패 처리할 수 있습니다.");
-        }
-        this.status = AiJobStatus.FAILED;
-        this.failureReason = failureReason;
-        this.finishedAt = Instant.now();
+        release();
     }
 
     /**
@@ -165,6 +205,9 @@ public class AiJob {
     public void cancel() {
         if (status != AiJobStatus.WAITING && status != AiJobStatus.PROCESSING) {
             throw new IllegalStateException("대기 또는 처리 중인 작업만 취소할 수 있습니다.");
+        }
+        if (status == AiJobStatus.WAITING) {
+            release();
         }
         status = AiJobStatus.CANCELLED;
         finishedAt = Instant.now();
@@ -223,6 +266,14 @@ public class AiJob {
 
     public List<Long> documentIds() {
         return List.copyOf(documentIds);
+    }
+
+    public int attempt() {
+        return attempt;
+    }
+
+    public Instant leaseExpiresAt() {
+        return leaseExpiresAt;
     }
 
     public Instant createdAt() {

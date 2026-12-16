@@ -10,16 +10,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.ajt.backend.domain.department.Department;
-import com.ajt.backend.domain.department.DepartmentRepository;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
 import com.ajt.backend.domain.member.Role;
-import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.domain.schedule.api.ScheduleSourceUploadResponse;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
 import com.ajt.backend.domain.schedule.storage.LocalScheduleSourceFileStorage;
 import com.ajt.backend.domain.schedule.storage.ScheduleSourceFileStorage;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.AiClientFailureType;
@@ -53,24 +51,23 @@ class ScheduleSourceServiceTest {
     Path storageRoot;
 
     private final ScheduleRepository scheduleRepository = mock(ScheduleRepository.class);
-    private final DepartmentRepository departmentRepository = mock(DepartmentRepository.class);
     private final AiClient aiClient = mock(AiClient.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
 
     private ScheduleSourceFileStorage storage;
     private ScheduleSourceService service;
 
-    // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
     @BeforeEach
     void setUp() {
         storage = new LocalScheduleSourceFileStorage(storageRoot);
-        service = new ScheduleSourceService(scheduleRepository, departmentRepository, storage, aiClient, departmentScopePolicy);
+        service = new ScheduleSourceService(
+                scheduleRepository, storage, aiClient, spaceAccessPolicy, new ScheduleAccessPolicy());
 
         given(aiClient.parseSource(any(SourceParseRequest.class))).willAnswer(invocation -> {
             SourceParseRequest request = invocation.getArgument(0);
@@ -88,11 +85,6 @@ class ScheduleSourceServiceTest {
         });
     }
 
-    private void givenDepartments(Long... ids) {
-        given(departmentRepository.findAllById(anyList()))
-                .willReturn(List.of(ids).stream().map(id -> new Department("부서" + id)).toList());
-    }
-
     private void givenExtraction(int count) {
         given(aiClient.extractSchedules(any(ScheduleExtractionRequest.class)))
                 .willReturn(extractionWith(count));
@@ -107,25 +99,24 @@ class ScheduleSourceServiceTest {
     }
 
     private AuthenticatedMember admin() {
-        return new AuthenticatedMember(7L, "admin@ajt.com", Role.ADMIN);
+        return new AuthenticatedMember(7L, "admin@ajt.com", Role.SUPER_ADMIN);
     }
 
     @Test
     @DisplayName("원본을 저장하고 파싱·추출을 거쳐 draft 일정을 만든다")
     void uploadsAndCreatesDraftSchedules() {
-        givenDepartments(1L, 2L);
         givenExtraction(2);
 
         ScheduleSourceUploadResponse response =
-                service.upload(admin(), xlsx(), "department", List.of("1", "2"));
+                service.upload(admin(), xlsx(), "space", List.of("D1", "D2"));
 
         assertThat(response.status()).isEqualTo("extracted");
         assertThat(response.sourceGroupKey()).startsWith("schedule-source-");
         assertThat(response.draftSchedules()).hasSize(2);
         assertThat(response.draftSchedules()).allSatisfy(draft -> {
             assertThat(draft.status()).isEqualTo("draft");
-            assertThat(draft.visibilityType()).isEqualTo("department");
-            assertThat(draft.departmentIds()).containsExactly("1", "2");
+            assertThat(draft.visibilityType()).isEqualTo("space");
+            assertThat(draft.scopeKeys()).containsExactly("D1", "D2");
         });
         assertThat(response.draftSchedules().getFirst().scheduleId()).isEqualTo("31");
     }
@@ -238,7 +229,8 @@ class ScheduleSourceServiceTest {
     @Test
     @DisplayName("관리자가 아니면 업로드할 수 없다")
     void rejectsNonAdmin() {
-        AuthenticatedMember employee = new AuthenticatedMember(8L, "user@ajt.com", Role.EMPLOYEE);
+        AuthenticatedMember employee = new AuthenticatedMember(8L, "user@ajt.com", Role.MEMBER);
+        given(spaceAccessPolicy.resolve(8L)).willReturn(TestSpaces.memberOf("D1"));
 
         assertThatThrownBy(() -> service.upload(employee, xlsx(), "all", null))
                 .isInstanceOf(BusinessException.class)
@@ -267,23 +259,38 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
-    @DisplayName("부서 공개인데 부서를 지정하지 않으면 거절한다")
-    void rejectsDepartmentVisibilityWithoutDepartments() {
-        assertThatThrownBy(() -> service.upload(admin(), xlsx(), "department", List.of()))
+    @DisplayName("공간 공개인데 공간을 지정하지 않으면 거절한다")
+    void rejectsSpaceVisibilityWithoutSpaces() {
+        assertThatThrownBy(() -> service.upload(admin(), xlsx(), "space", List.of()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_SCHEDULE_SOURCE);
     }
 
     @Test
-    @DisplayName("존재하지 않는 부서가 있으면 거절한다")
-    void rejectsUnknownDepartment() {
-        given(departmentRepository.findAllById(anyList())).willReturn(List.of(new Department("개발부")));
+    @DisplayName("관리하지 않는 공간이 하나라도 섞이면 거절하고 AI 를 부르지 않는다")
+    void rejectsSpaceNotManaged() {
+        given(spaceAccessPolicy.resolve(7L)).willReturn(TestSpaces.managerOf("D1"));
 
-        assertThatThrownBy(() -> service.upload(admin(), xlsx(), "department", List.of("1", "2")))
+        assertThatThrownBy(() -> service.upload(admin(), xlsx(), "space", List.of("D1", "D2")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_SCHEDULE_SOURCE);
+                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        verify(aiClient, never()).parseSource(any());
+    }
+
+    @Test
+    @DisplayName("공간 공개 일정을 추출할 때 어느 공간인지는 AI 서버에 알리지 않는다")
+    void doesNotSendSpacesToAi() {
+        givenExtraction(1);
+
+        service.upload(admin(), xlsx(), "space", List.of("D1"));
+
+        ArgumentCaptor<ScheduleExtractionRequest> extraction =
+                ArgumentCaptor.forClass(ScheduleExtractionRequest.class);
+        verify(aiClient).extractSchedules(extraction.capture());
+        assertThat(extraction.getValue().visibilityType()).isEqualTo("all");
+        assertThat(extraction.getValue().departmentIds()).isEmpty();
     }
 
     @Test

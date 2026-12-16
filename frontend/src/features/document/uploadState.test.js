@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { uploadStateOf } from './uploadState'
+
+const document = (changes) => ({
+  documentCategoryId: '1',
+  approvalStatus: 'approved',
+  status: 'uploaded',
+  rejectionReason: null,
+  ...changes,
+})
+
+describe('uploadStateOf', () => {
+  it('승인 전이면 처리 상태보다 승인 상태를 먼저 알린다', () => {
+    expect(uploadStateOf(document({ approvalStatus: 'pending' })).label).toBe('승인 대기')
+  })
+
+  it('반려되면 이유를 함께 알린다', () => {
+    expect(
+      uploadStateOf(document({ approvalStatus: 'rejected', rejectionReason: '작년 규정입니다.' })),
+    ).toMatchObject({ label: '반려됨', detail: '작년 규정입니다.' })
+  })
+
+  it('승인된 뒤에는 AI 작업 상태를 알린다', () => {
+    expect(uploadStateOf(document({})).label).toBe('AI 작업 대기')
+    expect(uploadStateOf(document({ status: 'completed' })).label).toBe('위키에 반영됨')
+  })
+
+  it('공간을 정하지 않은 자료는 승인을 기다리는 것이 아니다', () => {
+    expect(uploadStateOf(document({ documentCategoryId: null, approvalStatus: 'pending' })).label).toBe(
+      '공간 미지정',
+    )
+  })
+})

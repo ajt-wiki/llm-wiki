@@ -40,7 +40,7 @@ export function useWiki(wikiId) {
   })
 }
 
-// 관리자 전용(FR-AI-004). 권한 분기는 화면(브랜치 10)에서 role로 처리한다.
+// 그 공간의 관리자 전용(FR-AI-004). 화면(WikiPage)이 관리자에게만 이 패널을 그린다.
 export function useWikiChatMessages(wikiId) {
   return useQuery({
     queryKey: qk.wikis.chat(wikiId),

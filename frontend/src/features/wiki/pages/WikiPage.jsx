@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { EmptyState } from '@/components/ui'
 import { useAuth } from '@/hooks/useAuth'
-import { qk } from '@/shared/api/queryKeys'
-import { fetchDepartments } from '@/api/departments'
 import WikiNavSidebar from '../components/WikiNavSidebar'
 import WikiDetail from '../components/WikiDetail'
 import WikiAgentChat from '../components/WikiAgentChat'
@@ -14,9 +11,8 @@ import WikiEvidenceSections from '../components/WikiEvidenceSections'
 import ColumnResizer from '../components/ColumnResizer'
 import { CHAT, TREE, clampWidth, loadWidth, saveWidth } from '../panelWidths'
 import { useWiki } from '../queries'
-import { canUseWikiAgentChat } from '../agentChatAccess'
 
-// Figma 6R(관리자)·S2(사원) — Wiki 화면.
+// Figma 6R·S2 — Wiki 화면. 그 공간의 관리자에게만 우측 AI 편집 열이 보인다.
 //
 // **열 배치의 근거.** 예전에는 전역 사이드바(240) + 문서 트리(176) + 본문 + 목차·근거(288)
 // 네 열이었다. 내비게이션이 두 겹인 데다 1280px 화면에서 본문에 300px(30자)밖에 남지 않아
@@ -89,24 +85,11 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
 export default function WikiPage() {
   const { wikiId } = useParams()
   const navigate = useNavigate()
-  const { user, isSuperAdmin } = useAuth()
+  const { canManageSpace } = useAuth()
 
-  // AI 수정 대화 패널 노출 판정(S15P11B106-229 후속).
-  // 조회는 넓지만 수정 대화는 관리 권한이라, role=admin이 아니라 최고관리자 여부 + 담당 부서 단일 scope로 판단한다.
+  // 보는 것은 들어가 있으면 되지만, AI로 고치는 것은 그 공간의 관리자만 한다.
   const { data: wiki } = useWiki(wikiId)
-  const departmentsQuery = useQuery({ queryKey: qk.departments.list, queryFn: fetchDepartments })
-  // 로그인 사용자가 manager로 지정된 부서(= 관리 가능한 담당 부서). 없으면 null.
-  const managedDepartment =
-    (user?.userId &&
-      (departmentsQuery.data ?? []).find(
-        (department) => department.manager && String(department.manager.userId) === String(user.userId),
-      )) ||
-    null
-  const canManageChat = canUseWikiAgentChat({
-    isSuperAdmin,
-    managedDepartmentId: managedDepartment?.departmentId ?? null,
-    scopeKey: wiki?.scopeKey,
-  })
+  const canManageChat = Boolean(wiki) && canManageSpace(wiki.scopeKey)
 
   const [treeOpen, setTreeOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)

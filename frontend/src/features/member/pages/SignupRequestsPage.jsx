@@ -10,20 +10,11 @@ import { useToast } from '@/components/ui'
 import { SIGNUP_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { approveSignupRequest, fetchSignupRequests, rejectSignupRequest } from '../api'
+import SignupApproveDialog from '../components/SignupApproveDialog'
 import { EmployeeAvatar, SignupBadge, StatCard } from '../components/MemberUi'
 
-const STATUS_TABS = [
-  { value: SIGNUP_STATUS.PENDING, label: '대기중' },
-  { value: SIGNUP_STATUS.APPROVED, label: '승인 완료' },
-  { value: SIGNUP_STATUS.REJECTED, label: '거부' },
-]
-
+const STATUSES = Object.values(SIGNUP_STATUS)
 const PAGE_SIZE = 20
-const SYSTEM_DEPARTMENT_NAME = '최고관리자'
-
-function isSuperAdminAccount(member) {
-  return member?.isSuperAdmin === true || member?.department?.name?.trim() === SYSTEM_DEPARTMENT_NAME
-}
 
 function formatRequestedAt(value) {
   if (!value) return '-'
@@ -38,6 +29,7 @@ function formatRequestedAt(value) {
 export default function SignupRequestsPage() {
   const [status, setStatus] = useState(SIGNUP_STATUS.PENDING)
   const [page, setPage] = useState(1)
+  const [approving, setApproving] = useState(null)
   const queryClient = useQueryClient()
   const toast = useToast()
 
@@ -49,14 +41,10 @@ export default function SignupRequestsPage() {
 
   const params = { page, size: PAGE_SIZE, status }
   const query = useQuery({ queryKey: qk.signupRequests.list(params), queryFn: () => fetchSignupRequests(params) })
-  // 상태별 totalCount를 각각 받아 상단 카드와 상태 탭의 숫자에 함께 사용합니다.
+  // 상태별 totalCount를 각각 받아 상단 카드에 쓴다.
   const countQueries = useQueries({
-    queries: STATUS_TABS.map((tab) => {
-      const countParams = {
-        page: 1,
-        size: tab.value === SIGNUP_STATUS.APPROVED ? 100 : 1,
-        status: tab.value,
-      }
+    queries: STATUSES.map((value) => {
+      const countParams = { page: 1, size: 1, status: value }
       return {
         queryKey: qk.signupRequests.list(countParams),
         queryFn: () => fetchSignupRequests(countParams),
@@ -64,32 +52,24 @@ export default function SignupRequestsPage() {
     }),
   })
   const statusCounts = Object.fromEntries(
-    STATUS_TABS.map((tab, index) => [
-      tab.value,
-      tab.value === SIGNUP_STATUS.APPROVED
-        ? (countQueries[index].data?.items ?? []).filter(
-            (member) => !isSuperAdminAccount(member),
-          ).length
-        : countQueries[index].data?.totalCount ?? 0,
-    ]),
+    STATUSES.map((value, index) => [value, countQueries[index].data?.totalCount ?? 0]),
   )
 
   const action = useMutation({
-    mutationFn: ({ userId, type }) => type === 'approve' ? approveSignupRequest(userId) : rejectSignupRequest(userId),
+    mutationFn: ({ userId, type, scopeKeys }) =>
+      type === 'approve' ? approveSignupRequest(userId, scopeKeys) : rejectSignupRequest(userId),
     onSuccess: async (_, variables) => {
+      setApproving(null)
       await queryClient.invalidateQueries({ queryKey: qk.signupRequests.all })
       await queryClient.invalidateQueries({ queryKey: qk.users.all })
+      await queryClient.invalidateQueries({ queryKey: qk.spaces.all })
       toast.success(variables.type === 'approve' ? '가입을 승인했습니다.' : '가입을 거부했습니다.')
     },
     onError: (error) => toast.error(error.message ?? '요청을 처리하지 못했습니다.'),
   })
 
-  const items = (query.data?.items ?? []).filter(
-    (member) => status !== SIGNUP_STATUS.APPROVED || !isSuperAdminAccount(member),
-  )
-  const totalPages = status === SIGNUP_STATUS.APPROVED
-    ? Math.max(1, Math.ceil(statusCounts[SIGNUP_STATUS.APPROVED] / PAGE_SIZE))
-    : query.data?.totalPages ?? 1
+  const items = query.data?.items ?? []
+  const totalPages = query.data?.totalPages ?? 1
   // width 를 주면 표가 table-fixed 로 그려진다 — 상태 카드를 바꿔도(대기 ↔ 승인 완료) 열이 밀리지 않는다.
   // 특히 '관리' 열은 대기일 때 버튼 2개, 그 외에는 배지 1개라 너비 차이가 가장 크다.
   const columns = [
@@ -104,7 +84,7 @@ export default function SignupRequestsPage() {
       width: '16%',
       render: (request) => request.signupStatus === SIGNUP_STATUS.PENDING ? (
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => action.mutate({ userId: request.userId, type: 'approve' })}>승인</Button>
+          <Button size="sm" onClick={() => setApproving(request)}>승인</Button>
           <Button size="sm" variant="outline" onClick={() => action.mutate({ userId: request.userId, type: 'reject' })}>거부</Button>
         </div>
       ) : <SignupBadge status={request.signupStatus} />,
@@ -113,7 +93,7 @@ export default function SignupRequestsPage() {
 
   return (
     <div className="space-y-5">
-      <Link to="/admin/users" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500"><ChevronLeft className="size-4" /> 직원 관리</Link>
+      <Link to="/admin/users" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500"><ChevronLeft className="size-4" /> 직원</Link>
       {/* 통계 카드가 곧 상태 필터다. 클릭하면 해당 상태의 목록을 본다(직원 관리 페이지와 동일한 패턴). */}
       <section className="grid gap-4 md:grid-cols-3">
         <StatCard
@@ -146,7 +126,7 @@ export default function SignupRequestsPage() {
       </section>
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 px-5 py-4">
-          <div><h2 className="text-lg font-bold">가입 요청</h2><p className="text-sm text-slate-400">승인 시 즉시 계정이 활성화됩니다.</p></div>
+          <div><h2 className="text-lg font-bold">가입 요청</h2><p className="text-sm text-slate-400">승인하면서 들어갈 공간을 고릅니다. 승인하면 바로 로그인할 수 있습니다.</p></div>
         </div>
         <DataTable className="rounded-none border-0 shadow-none" columns={columns} rows={items} rowKey="userId" loading={query.isLoading} emptyState={<EmptyState title="가입 요청이 없습니다." />} />
         {query.data && totalPages > 1 && (
@@ -155,6 +135,14 @@ export default function SignupRequestsPage() {
           </div>
         )}
       </section>
+      {approving && (
+        <SignupApproveDialog
+          request={approving}
+          pending={action.isPending}
+          onClose={() => setApproving(null)}
+          onApprove={(scopeKeys) => action.mutate({ userId: approving.userId, type: 'approve', scopeKeys })}
+        />
+      )}
     </div>
   )
 }

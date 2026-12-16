@@ -13,7 +13,7 @@ const MAX_LANES = 3
 // 공개 범위별 밴드 색.
 const VIS_STYLES = {
   [SCHEDULE_VISIBILITY.ALL]: 'bg-primary-500 text-white',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'bg-sky-500 text-white',
+  [SCHEDULE_VISIBILITY.SPACE]: 'bg-sky-500 text-white',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'bg-emerald-500 text-white',
 }
 
@@ -21,7 +21,7 @@ function pct(n) {
   return `${(n / 7) * 100}%`
 }
 
-// 월간 캘린더 + 멀티데이 밴드. 사원 통합 달력·관리자 일정 관리에서 공용으로 쓴다.
+// 월간 캘린더 + 멀티데이 밴드. 홈 달력과 일정 관리에서 공용으로 쓴다.
 // fillHeight=true면 부모 높이를 꽉 채우고 주 행이 남는 높이를 균등 분배한다(홈 통합 달력).
 export default function CalendarGrid({ monthDate, events = [], selectedDate, onSelectDate, onEventClick, fillHeight = false }) {
   const { weeks } = useMemo(

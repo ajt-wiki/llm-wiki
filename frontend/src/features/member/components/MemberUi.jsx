@@ -8,6 +8,7 @@ import {
   ROLES,
   SIGNUP_STATUS,
   SIGNUP_STATUS_LABELS,
+  SPACE_ROLES,
 } from '@/shared/constants/enums'
 import { cn } from '@/shared/lib/cn'
 
@@ -36,7 +37,25 @@ export function EmployeeAvatar({ employee, large = false }) {
 }
 
 export function RoleBadge({ role }) {
-  return <Badge tone={role === ROLES.ADMIN ? 'primary' : 'neutral'}>{ROLE_LABELS[role] ?? role}</Badge>
+  return <Badge tone={role === ROLES.SUPER_ADMIN ? 'primary' : 'neutral'}>{ROLE_LABELS[role] ?? role}</Badge>
+}
+
+// 들어가 있는 공간. 관리하는 공간은 색으로 구분한다.
+export function SpaceBadges({ spaces = [] }) {
+  if (spaces.length === 0) return <span className="text-slate-400">없음</span>
+  return (
+    <span className="flex flex-wrap gap-1">
+      {spaces.map((space) => {
+        const manages = space.role === SPACE_ROLES.MANAGER
+        return (
+          <Badge key={space.scopeKey} tone={manages ? 'primary' : 'neutral'}>
+            {space.name}
+            {manages && ' 관리자'}
+          </Badge>
+        )
+      })}
+    </span>
+  )
 }
 
 export function AccountBadge({ status }) {
