@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
+import com.ajt.backend.domain.document.api.DocumentSummaryResponse;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
 import com.ajt.backend.domain.document.api.SimilarDocumentListResponse;
@@ -291,6 +292,28 @@ class DocumentVersionConcurrencyTest {
         assertThat(versionText(id, 1)).isEqualTo("연차 3일 전 신청");
         assertThat(documents.count()).isEqualTo(2);
         assertThat(storedFiles()).noneMatch(path -> path.contains("/sources/" + uploaded + "/"));
+    }
+
+    @Test
+    @DisplayName("관리자가 합쳐도 새 버전을 올린 사람은 파일을 올린 사람이고, 그 사람의 내 자료에 남는다")
+    void mergedVersionBelongsToUploader() throws Exception {
+        long id = processed("취업규칙.md", "연차 3일 전 신청");
+        actAs(2);
+        long uploaded = upload("취업규칙_최종.md", "연차 5일 전 신청");
+        actAs(1);
+
+        versions.mergeAsNewVersion(id, uploaded, documents.findById(uploaded).orElseThrow().contentHash());
+        runNext();
+
+        assertThat(versions.findVersions(id).items()).extracting(item -> item.uploadedBy().name())
+                .containsExactly("이관리", "김관리");
+        assertThat(uploadedBy(1)).containsExactly(String.valueOf(id));
+        assertThat(uploadedBy(2)).containsExactly(String.valueOf(id));
+    }
+
+    private List<String> uploadedBy(long memberId) {
+        return management.findDocuments(1, 100, null, null, null, null, null, null, null, null, null, memberId, null)
+                .items().stream().map(DocumentSummaryResponse::documentId).toList();
     }
 
     @Test
