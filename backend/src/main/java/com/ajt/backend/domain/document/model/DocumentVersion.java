@@ -55,6 +55,10 @@ public class DocumentVersion {
     @Column(name = "replaced_at", nullable = false)
     private Instant replacedAt;
 
+    /** 보관 설정에 따라 파일을 지운 시각입니다. 다음 버전을 올린 사람이 이 행에 있어 행은 지우지 않는다. */
+    @Column(name = "file_removed_at")
+    private Instant fileRemovedAt;
+
     protected DocumentVersion() {
     }
 
@@ -72,6 +76,14 @@ public class DocumentVersion {
         version.replacedBy = replacedBy;
         version.replacedAt = Instant.now();
         return version;
+    }
+
+    public void markFileRemoved() {
+        this.fileRemovedAt = Instant.now();
+    }
+
+    public boolean isFileRemoved() {
+        return fileRemovedAt != null;
     }
 
     public long documentId() {
