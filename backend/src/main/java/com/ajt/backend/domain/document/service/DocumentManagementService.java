@@ -806,18 +806,22 @@ public class DocumentManagementService {
      * <p>순서는 문서에 저장된 참조 순서를 지킨다. 지워진 Wiki 를 가리키는 참조는 건너뛴다.
      */
     List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis(Document document) {
-        List<Long> refs = document.documentWikiRefs();
-        if (refs.isEmpty()) {
-            return List.of();
-        }
-        Map<Long, Wiki> byId = wikiRepository.findAllById(refs).stream()
-                .collect(Collectors.toMap(Wiki::id, wiki -> wiki));
-        return refs.stream()
-                .map(byId::get)
+        return relatedWikis(document, wikisById(document.documentWikiRefs()));
+    }
+
+    private List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis(Document document, Map<Long, Wiki> wikis) {
+        return document.documentWikiRefs().stream()
+                .map(wikis::get)
                 .filter(Objects::nonNull)
                 .map(wiki -> new DocumentDetailResponse.RelatedWikiResponse(
                         String.valueOf(wiki.id()), wiki.title()))
                 .toList();
+    }
+
+    private Map<Long, Wiki> wikisById(Collection<Long> ids) {
+        return ids.isEmpty()
+                ? Map.of()
+                : wikiRepository.findAllById(ids).stream().collect(Collectors.toMap(Wiki::id, wiki -> wiki));
     }
 
     private DocumentUploaderResponse uploaderRef(long uploaderId) {
@@ -887,7 +891,7 @@ public class DocumentManagementService {
         }
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 
-        // 카테고리명·업로더명·공간 이름을 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
+        // 카테고리명·업로더명·공간 이름·관련 Wiki 를 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
         // 리뷰: 매핑에 없으면(카테고리 삭제 등) 이름은 null로 내려간다(목록 자체는 정상).
         List<Document> content = documents.getContent();
         // 확정 전 문서는 카테고리가 null이다(S15P11B106-276). null을 그대로 넘기면 findAllById가 깨진다.
@@ -908,13 +912,17 @@ public class DocumentManagementService {
                 .map(Document::scopeKey)
                 .collect(Collectors.toSet()));
 
+        Map<Long, Wiki> wikis = wikisById(content.stream()
+                .flatMap(document -> document.documentWikiRefs().stream())
+                .collect(Collectors.toSet()));
+
         Page<DocumentSummaryResponse> mapped = documents.map(document -> {
             DocumentUploaderResponse uploader = uploaderNames.containsKey(document.uploaderId())
                     ? new DocumentUploaderResponse(String.valueOf(document.uploaderId()), uploaderNames.get(document.uploaderId()))
                     : null;
             return DocumentSummaryResponse.from(
                     document, categoryNames.get(document.documentCategoryId()),
-                    spaceNames.get(document.scopeKey()), uploader);
+                    spaceNames.get(document.scopeKey()), relatedWikis(document, wikis), uploader);
         });
         return DocumentListResponse.from(mapped);
     }
