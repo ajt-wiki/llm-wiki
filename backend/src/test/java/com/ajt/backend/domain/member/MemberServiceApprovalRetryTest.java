@@ -2,6 +2,7 @@ package com.ajt.backend.domain.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
@@ -53,6 +55,8 @@ class MemberServiceApprovalRetryTest {
     @Mock
     private SpaceService spaceService;
     @Mock
+    private ActivityLogService activityLog;
+    @Mock
     private ObjectProvider<MemberService> selfProvider;
 
     private MemberService memberService;
@@ -62,7 +66,7 @@ class MemberServiceApprovalRetryTest {
         Clock clock = Clock.fixed(Instant.parse("2026-07-31T00:00:00Z"), ZoneOffset.UTC);
         memberService = new MemberService(
                 memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
-                clock, selfProvider);
+                activityLog, clock, selfProvider);
         when(spaceAccessPolicy.resolve(99L)).thenReturn(TestSpaces.superAdmin());
         // self 프록시 호출이 실제 인스턴스 메서드를 그대로 실행하도록 한다(트랜잭션 경계는 이 단위테스트의 관심사가 아님).
         when(selfProvider.getObject()).thenReturn(memberService);
@@ -72,7 +76,7 @@ class MemberServiceApprovalRetryTest {
     @DisplayName("사번 저장이 UNIQUE 충돌로 실패하면 다음 번호로 재시도해 승인에 성공한다")
     void retriesOnEmployeeNoConflictThenSucceeds() {
         // 실패한 시도는 롤백 후 회원을 다시 읽으므로, 시도마다 깨끗한(PENDING) 회원을 돌려준다.
-        when(memberRepository.findById(1L)).thenAnswer(invocation -> Optional.of(newPending()));
+        when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
         when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
         // 첫 flush는 사번 충돌, 두 번째 flush는 성공한다.
         doThrow(new DataIntegrityViolationException("employee_no unique"))
@@ -85,13 +89,13 @@ class MemberServiceApprovalRetryTest {
         assertThat(response.signupStatus()).isEqualTo("approved");
         verify(memberRepository, times(2)).flush();
         // 실패한 시도에서는 공간에 넣지 않는다. 성공한 시도에서 한 번만 넣는다.
-        verify(spaceService, times(1)).joinAll(anyLong(), eq(List.of("D1")));
+        verify(spaceService, times(1)).joinAll(anyLong(), any(Member.class), eq(List.of("D1")));
     }
 
     @Test
     @DisplayName("사번 충돌이 최대 시도 횟수만큼 계속되면 409로 실패한다")
     void failsWithConflictAfterMaxAttempts() {
-        when(memberRepository.findById(1L)).thenAnswer(invocation -> Optional.of(newPending()));
+        when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
         when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .when(memberRepository).flush();

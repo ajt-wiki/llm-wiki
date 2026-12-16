@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.api.DocumentDeleteResponse;
 import com.ajt.backend.domain.document.api.DocumentDetailResponse;
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
@@ -13,6 +15,7 @@ import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.DocumentApproval;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -86,6 +89,7 @@ public class DocumentManagementService {
     private final DocumentVersionRepository versions;
     private final DocumentDuplicates duplicates;
     private final DocumentEraser eraser;
+    private final ActivityLogService activityLog;
 
     public DocumentManagementService(
             CurrentMemberProvider currentMemberProvider,
@@ -100,7 +104,8 @@ public class DocumentManagementService {
             WikiRepository wikiRepository,
             DocumentVersionRepository versions,
             DocumentDuplicates duplicates,
-            DocumentEraser eraser
+            DocumentEraser eraser,
+            ActivityLogService activityLog
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.documentRepository = documentRepository;
@@ -115,6 +120,7 @@ public class DocumentManagementService {
         this.versions = versions;
         this.duplicates = duplicates;
         this.eraser = eraser;
+        this.activityLog = activityLog;
     }
 
     @Transactional(readOnly = true)
@@ -156,6 +162,7 @@ public class DocumentManagementService {
         CurrentMember currentMember = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireManageable(currentMember, document);
+        requireApproved(document);
         ensureNotInProgress(document);
 
         Optional<AiJob> lastJob = lastJobOf(document);
@@ -258,7 +265,7 @@ public class DocumentManagementService {
     public DocumentFileReplaceResponse replaceFile(long documentId, MultipartFile file) {
         CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
-        requireManageable(admin, document);
+        requireEditable(admin, document);
         DocumentUploadRequest.validateReplacementFile(file);
         ensureNotInProgress(document);
         String contentHash = ContentHash.of(file);
@@ -270,8 +277,38 @@ public class DocumentManagementService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+        if (!document.isApproved()) {
+            return swapUnapprovedFile(admin, document, candidatePath, file, contentHash);
+        }
         return startReplacement(admin.memberId(), document, candidatePath,
                 file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash);
+    }
+
+    /** 승인 전 자료는 위키에 쓰인 적이 없어 AI 를 거치지 않고 파일만 바꿉니다. 반려됐던 자료는 다시 확인을 기다린다. */
+    private DocumentFileReplaceResponse swapUnapprovedFile(
+            CurrentMember member, Document document, String newPath, MultipartFile file, String contentHash
+    ) {
+        registerCandidateRollback(newPath);
+        eraser.deleteFilesAfterCommit(List.of(document.originalPath()));
+        document.replaceFile(file.getOriginalFilename(), newPath, file.getContentType(), file.getSize());
+        document.recordContentHash(contentHash);
+        renewApproval(member, document);
+        duplicates.saveAndFlush(document);
+        return new DocumentFileReplaceResponse(
+                null, String.valueOf(document.id()), document.status().name().toLowerCase());
+    }
+
+    /** 승인 전 자료를 고친 뒤의 승인 상태입니다. 스스로 관리하는 공간에 올렸으면 확인받을 사람이 자신이다. */
+    private void renewApproval(CurrentMember member, Document document) {
+        if (document.isApproved() || document.uploaderId() != member.memberId()) {
+            return;
+        }
+        if (document.isClassified()
+                && spaceAccessPolicy.resolve(member.memberId()).canManage(document.scopeKey())) {
+            document.approve(member.memberId());
+        } else {
+            document.requestApproval();
+        }
     }
 
     /** 이미 저장된 파일입니다. {@code parsedPath} 가 있으면 다시 읽지 않고 그 본문을 쓴다. */
@@ -307,8 +344,8 @@ public class DocumentManagementService {
                 file.fileName(), file.mimeType(), file.fileSize(), file.contentHash());
     }
 
-    /** 교체·합치기·되돌리기를 시작할 수 있는 문서를 잠가서 읽습니다. */
-    Document findReplaceableForUpdate(long documentId) {
+    /** 관리하는 공간의 문서를 잠가서 읽습니다. 처리 중이면 거절한다. */
+    Document findManageableForUpdate(long documentId) {
         Document document = findDocumentForUpdate(documentId);
         requireManageable(currentMemberProvider.currentMember(), document);
         ensureNotInProgress(document);
@@ -330,6 +367,7 @@ public class DocumentManagementService {
             long requesterId, Document document, String candidatePath,
             String fileName, String mimeType, long fileSize, String contentHash
     ) {
+        requireApproved(document);
         DocumentReplacement replacement = new DocumentReplacement(
                 candidatePath, document.originalPath(), document.parsedPath(),
                 fileName, mimeType, fileSize, contentHash);
@@ -397,7 +435,7 @@ public class DocumentManagementService {
     public DocumentUpdateResponse update(long documentId, DocumentMetadataUpdateRequest request) {
         CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
-        requireManageable(admin, document);
+        requireEditable(admin, document);
         ensureNotInProgress(document);
 
         if (request.documentCategoryId() == null) {
@@ -407,10 +445,7 @@ public class DocumentManagementService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "scopeKey는 필수입니다.");
         }
         String newScopeKey = request.scopeKey().trim();
-        // 자료를 올릴 수 없는 공간으로는 옮길 수도 없다.
-        if (!spaceAccessPolicy.resolve(admin.memberId()).canManage(newScopeKey)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        requireMovable(admin, document, newScopeKey);
 
         // 리뷰(#4): 새 카테고리가 없으면 404로 처리한다(계약의 400 "카테고리·범위 조합 오류"로 볼 여지도 있으나 방어적으로 404).
         DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
@@ -423,12 +458,16 @@ public class DocumentManagementService {
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
         duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
+        if (scopeChanged && document.isApproved()) {
+            activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_MOVED, newScopeKey,
+                    document.originalFileName(), "옮기기 전: " + spaceNames(List.of(oldScopeKey)).get(oldScopeKey));
+        }
 
         // 아직 한 번도 처리되지 않은 문서는 걷어낼 Wiki도, 재처리할 것도 없다(S15P11B106-276).
         // 파일을 올린 직후 분류를 지정하는 경우가 여기다 — 파일만 새 범위로 옮기고 끝낸다.
         // 이 분기가 없으면 빈 재처리 작업이 생기고, 옛 범위에서 존재하지 않는 Wiki를 걷어내려 한다.
         if (isUnprocessed(document)) {
-            return updateUnprocessed(document, request.documentCategoryId(), newScopeKey, scopeChanged, category);
+            return updateUnprocessed(admin, document, request.documentCategoryId(), newScopeKey, scopeChanged, category);
         }
 
         if (scopeChanged) {
@@ -550,6 +589,7 @@ public class DocumentManagementService {
      * 응답의 jobId는 null이다 — 만들어진 작업이 없다는 뜻이며, 프론트는 이 값을 실패로 보지 않는다.
      */
     private DocumentUpdateResponse updateUnprocessed(
+            CurrentMember member,
             Document document,
             long documentCategoryId,
             String newScopeKey,
@@ -558,6 +598,7 @@ public class DocumentManagementService {
     ) {
         if (!scopeChanged) {
             document.changeCategoryAndScope(documentCategoryId, newScopeKey);
+            renewApproval(member, document);
             duplicates.saveAndFlush(document);
             return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
         }
@@ -567,6 +608,7 @@ public class DocumentManagementService {
             try {
                 document.changeCategoryScopeAndPaths(
                         documentCategoryId, newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
+                renewApproval(member, document);
                 duplicates.saveAndFlush(document);
                 registerFileRollback(fileMutation);
             } catch (RuntimeException exception) {
@@ -612,9 +654,13 @@ public class DocumentManagementService {
     public DocumentDeleteResponse delete(long documentId) {
         CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
-        requireManageable(admin, document);
+        requireEditable(admin, document);
         ensureNotInProgress(document);
         discardPendingReplacementAfterCommit(document);
+        if (document.isApproved()) {
+            activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_DELETED,
+                    document.scopeKey(), document.originalFileName(), null);
+        }
         String scopeKey = document.scopeKey();
         String removedParsedMarkdown = readParsedMarkdownQuietly(document);
 
@@ -640,7 +686,7 @@ public class DocumentManagementService {
 
     // 문서 한 건만 재처리 대상(UPLOADED)으로 되돌리고 AI 작업을 생성·실행한다(증분: 업로드·재시도와 동일한 패턴).
     // 파일 교체·같은 범위 수정처럼 특정 문서만 바뀐 경우에 사용한다.
-    private AiJob reprocessDocument(long requesterId, Document document) {
+    AiJob reprocessDocument(long requesterId, Document document) {
         return reprocessDocument(requesterId, document, DocumentReprocessPlan.added());
     }
 
@@ -733,6 +779,11 @@ public class DocumentManagementService {
                 spaceNames(List.of(document.scopeKey())).get(document.scopeKey()),
                 document.status().name().toLowerCase(),
                 document.failureReason(),
+                document.approval().name().toLowerCase(),
+                document.rejectionReason(),
+                document.reviewedBy() == null ? null : uploaderRef(document.reviewedBy()),
+                document.reviewedAt(),
+                document.contentHash(),
                 uploaderRef(document.uploaderId()),
                 document.createdAt(),
                 "/api/v1/documents/%d/file".formatted(document.id()),
@@ -748,7 +799,7 @@ public class DocumentManagementService {
      *
      * <p>순서는 문서에 저장된 참조 순서를 지킨다. 지워진 Wiki 를 가리키는 참조는 건너뛴다.
      */
-    private List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis(Document document) {
+    List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis(Document document) {
         List<Long> refs = document.documentWikiRefs();
         if (refs.isEmpty()) {
             return List.of();
@@ -791,12 +842,11 @@ public class DocumentManagementService {
             String uploadedFrom,
             String uploadedTo,
             Boolean classified,
+            String approvalStatus,
             String sort
     ) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
-
-        Set<String> readableScopeKeys =
-                spaceAccessPolicy.resolve(currentMember.memberId()).readableScopeKeys();
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
 
         Pageable pageable = createPageable(page, size, sort);
         // 작업에 들어간 문서는 status=uploaded 조회에서 뺀다(S15P11B106-284).
@@ -809,8 +859,13 @@ public class DocumentManagementService {
                 ? documentIdsInActiveJobs()
                 : Set.of();
         Specification<Document> specification = documentSpecification(
-                readableScopeKeys, scopeKey, categoryId, status, keyword, fileType, uploadedFrom, uploadedTo,
-                classified, excludedIds).and(classifiedOrUploadedBy(currentMember.memberId()));
+                access.readableScopeKeys(), scopeKey, categoryId, status, keyword, fileType, uploadedFrom, uploadedTo,
+                classified, excludedIds).and(visibleTo(currentMember, access));
+        if (approvalStatus != null && !approvalStatus.isBlank()) {
+            DocumentApproval approval = parseApproval(approvalStatus);
+            specification = specification.and((root, query, builder) ->
+                    builder.equal(root.get("approval"), approval));
+        }
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 
         // 카테고리명·업로더명·공간 이름을 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
@@ -944,6 +999,14 @@ public class DocumentManagementService {
         }
     }
 
+    private DocumentApproval parseApproval(String value) {
+        try {
+            return DocumentApproval.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "허용되지 않은 승인 상태입니다.");
+        }
+    }
+
     private Instant parseDateStart(String value) {
         return parseDate(value).atStartOfDay(ZoneOffset.UTC).toInstant();
     }
@@ -979,11 +1042,34 @@ public class DocumentManagementService {
         return document;
     }
 
-    /** 공간을 정하기 전의 문서는 올린 사람만 봅니다. 정한 뒤에는 그 공간에 들어가 있는 사람이 봅니다. */
+    /** 지금 로그인한 사람이 볼 수 있는 문서인지 가립니다. */
+    java.util.function.Predicate<Document> readableByCurrentMember() {
+        CurrentMember member = currentMemberProvider.currentMember();
+        SpaceAccess access = spaceAccessPolicy.resolve(member.memberId());
+        return document -> isReadable(member, access, document);
+    }
+
+    /**
+     * 공간에 들어가 있는 사람이 승인된 문서를 봅니다. 승인 전에는 올린 사람과 공간 관리자만 보고,
+     * 공간을 정하기 전에는 올린 사람만 봅니다. {@link #visibleTo} 와 같은 기준이어야 합니다.
+     */
     private boolean isReadable(CurrentMember member, SpaceAccess access, Document document) {
-        return document.isClassified()
-                ? access.canRead(document.scopeKey())
-                : document.uploaderId() == member.memberId();
+        boolean uploader = document.uploaderId() == member.memberId();
+        if (!document.isClassified()) {
+            return uploader;
+        }
+        return access.canRead(document.scopeKey())
+                && (document.isApproved() || uploader || access.canManage(document.scopeKey()));
+    }
+
+    private static Specification<Document> visibleTo(CurrentMember member, SpaceAccess access) {
+        return (root, query, builder) -> builder.or(
+                builder.equal(root.get("uploaderId"), member.memberId()),
+                builder.and(
+                        builder.isNotNull(root.get("documentCategoryId")),
+                        builder.or(
+                                builder.equal(root.get("approval"), DocumentApproval.APPROVED),
+                                root.get("scopeKey").in(access.managedScopeKeys()))));
     }
 
     /** 자료를 볼 수 있는 공간인지 확인합니다. 볼 수 없으면 있는지조차 알리지 않는다. */
@@ -1006,10 +1092,29 @@ public class DocumentManagementService {
         }
     }
 
-    private static Specification<Document> classifiedOrUploadedBy(long memberId) {
-        return (root, query, criteriaBuilder) -> criteriaBuilder.or(
-                criteriaBuilder.isNotNull(root.get("documentCategoryId")),
-                criteriaBuilder.equal(root.get("uploaderId"), memberId));
+    /** 승인 전에는 올린 사람도 자기 자료를 고치거나 지울 수 있습니다. */
+    private void requireEditable(CurrentMember member, Document document) {
+        boolean ownUnapproved = !document.isApproved() && document.uploaderId() == member.memberId()
+                && spaceAccessPolicy.resolve(member.memberId()).canRead(document.scopeKey());
+        if (!ownUnapproved) {
+            requireManageable(member, document);
+        }
+    }
+
+    /** 관리하는 공간으로만 옮길 수 있습니다. 승인 전의 자기 자료는 들어가 있는 공간이면 되고 그 공간의 승인을 받는다. */
+    private void requireMovable(CurrentMember member, Document document, String newScopeKey) {
+        SpaceAccess access = spaceAccessPolicy.resolve(member.memberId());
+        boolean ownUnapproved = !document.isApproved() && document.uploaderId() == member.memberId();
+        if (!access.canManage(newScopeKey) && !(ownUnapproved && access.canRead(newScopeKey))) {
+            throw new BusinessException(
+                    access.canRead(newScopeKey) ? ErrorCode.FORBIDDEN : ErrorCode.WIKI_SCOPE_NOT_FOUND);
+        }
+    }
+
+    private static void requireApproved(Document document) {
+        if (!document.isApproved()) {
+            throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "승인된 자료만 처리할 수 있습니다.");
+        }
     }
 
     private Document findDocumentForUpdate(long documentId) {

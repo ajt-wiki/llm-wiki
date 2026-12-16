@@ -22,6 +22,8 @@ public record DocumentSummaryResponse(
         String spaceName,
         String status,
         String failureReason,
+        String approvalStatus,
+        String rejectionReason,
         // 이 문서를 근거로 삼고 있는 Wiki 수입니다(S15P11B106-306).
         // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
         // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
@@ -52,6 +54,8 @@ public record DocumentSummaryResponse(
                 spaceName,
                 document.status().name().toLowerCase(),
                 document.failureReason(),
+                document.approval().name().toLowerCase(),
+                document.rejectionReason(),
                 document.documentWikiRefs().size(),
                 uploadedBy,
                 document.createdAt()

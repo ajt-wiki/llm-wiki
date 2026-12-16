@@ -60,6 +60,7 @@ class DocumentUploadControllerTest {
                 List.of("15", "16"),
                 "D1-D2",
                 "uploaded",
+                "pending",
                 Instant.parse("2026-07-28T13:00:00Z")
         ));
 
@@ -73,6 +74,7 @@ class DocumentUploadControllerTest {
                 .andExpect(jsonPath("$.documentIds[1]").value("16"))
                 .andExpect(jsonPath("$.scopeKey").value("D1-D2"))
                 .andExpect(jsonPath("$.status").value("uploaded"))
+                .andExpect(jsonPath("$.approvalStatus").value("pending"))
                 .andExpect(jsonPath("$.createdAt").value("2026-07-28T13:00:00Z"));
     }
 
@@ -121,6 +123,11 @@ class DocumentUploadControllerTest {
                 "공간 이름",
                 "failed",
                 "파싱 실패",
+                "approved",
+                null,
+                null,
+                null,
+                "a1b2",
                 new DocumentUploaderResponse("10", "김관리"),
                 Instant.parse("2026-07-28T05:00:00Z"),
                 "/api/v1/documents/15/file",
@@ -150,7 +157,7 @@ class DocumentUploadControllerTest {
     @DisplayName("문서 목록 조회 성공 시 200과 목록·페이지 정보를 반환한다")
     void listsDocuments() throws Exception {
         given(documentManagementService.findDocuments(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .willReturn(new DocumentListResponse(
                         List.of(new DocumentSummaryResponse(
                                 "15",
@@ -162,6 +169,8 @@ class DocumentUploadControllerTest {
                                 "ALL",
                                 "공간 이름",
                                 "uploaded",
+                                null,
+                                "approved",
                                 null,
                                 0,
                                 new DocumentUploaderResponse("10", "김관리"),
@@ -295,6 +304,11 @@ class DocumentUploadControllerTest {
                         "D1-D3",
                         "공간 이름",
                         "uploaded",
+                        null,
+                        "approved",
+                        null,
+                        null,
+                        null,
                         null,
                         new DocumentUploaderResponse("10", "김관리"),
                         Instant.parse("2026-07-28T05:00:00Z"),

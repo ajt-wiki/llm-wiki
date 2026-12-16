@@ -1,10 +1,14 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
+import com.ajt.backend.domain.document.api.DocumentDetailResponse;
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
 import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
 import com.ajt.backend.domain.document.api.SimilarDocumentListResponse;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.DocumentApproval;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
@@ -38,6 +42,8 @@ public class DocumentVersionService {
     private final DocumentFileStorage fileStorage;
     private final DocumentEraser eraser;
     private final MemberRepository memberRepository;
+    private final CurrentMemberProvider currentMemberProvider;
+    private final ActivityLogService activityLog;
 
     public DocumentVersionService(
             DocumentManagementService management,
@@ -45,7 +51,9 @@ public class DocumentVersionService {
             DocumentVersionRepository versionRepository,
             DocumentFileStorage fileStorage,
             DocumentEraser eraser,
-            MemberRepository memberRepository
+            MemberRepository memberRepository,
+            CurrentMemberProvider currentMemberProvider,
+            ActivityLogService activityLog
     ) {
         this.management = management;
         this.documentRepository = documentRepository;
@@ -53,6 +61,8 @@ public class DocumentVersionService {
         this.fileStorage = fileStorage;
         this.eraser = eraser;
         this.memberRepository = memberRepository;
+        this.currentMemberProvider = currentMemberProvider;
+        this.activityLog = activityLog;
     }
 
     /** 지금 버전부터 처음 버전까지 최신순으로 보여 줍니다. */
@@ -99,7 +109,7 @@ public class DocumentVersionService {
      */
     @Transactional
     public DocumentFileReplaceResponse restore(long documentId, int versionNo) {
-        Document document = management.findReplaceableForUpdate(documentId);
+        Document document = management.findManageableForUpdate(documentId);
         DocumentVersion version = findVersion(documentId, versionNo);
         return management.replaceWithStoredFile(document, new DocumentManagementService.StoredFile(
                 version.originalPath(), version.parsedPath(), version.originalFileName(),
@@ -118,8 +128,8 @@ public class DocumentVersionService {
         }
         // 두 사람이 서로 반대로 합치려 해도 멈추지 않게 언제나 번호순으로 잠근다.
         documentRepository.findAllByIdForUpdate(List.of(documentId, uploadedDocumentId));
-        Document document = management.findReplaceableForUpdate(documentId);
-        Document uploaded = management.findReplaceableForUpdate(uploadedDocumentId);
+        Document document = management.findManageableForUpdate(documentId);
+        Document uploaded = management.findManageableForUpdate(uploadedDocumentId);
         if (!management.isUnprocessed(uploaded)) {
             throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "아직 위키에 반영하지 않은 자료만 합칠 수 있습니다.");
         }
@@ -130,6 +140,11 @@ public class DocumentVersionService {
                 document, new DocumentManagementService.StoredFile(
                         uploaded.originalPath(), null, uploaded.originalFileName(),
                         uploaded.mimeType(), uploaded.fileSize(), uploaded.contentHash()), uploadedDocumentId);
+        activityLog.record(currentMemberProvider.currentMember().memberId(), ActivityAction.DOCUMENT_MERGED,
+                document.scopeKey(), document.originalFileName(),
+                "%s 님이 올린 '%s' 을(를) 새 버전으로 합침".formatted(
+                        memberRepository.findById(uploaded.uploaderId()).map(Member::getName).orElse("알 수 없음"),
+                        uploaded.originalFileName()));
         eraser.erase(uploaded);
         return response;
     }
@@ -148,12 +163,14 @@ public class DocumentVersionService {
                 .findByScopeKeyAndDocumentCategoryIdIsNotNull(targetScopeKey).stream()
                 .filter(candidate -> !candidate.id().equals(document.id()))
                 .filter(candidate -> candidate.status() != DocumentStatus.DELETING)
+                .filter(candidate -> candidate.approval() != DocumentApproval.REJECTED)
+                .filter(management.readableByCurrentMember())
                 .map(candidate -> Candidate.of(document, candidate))
                 .filter(Candidate::isWorthShowing)
                 .sorted(Comparator.comparing(Candidate::sameFile).thenComparing(Candidate::similarity).reversed()
                         .thenComparing(candidate -> candidate.document().id(), Comparator.reverseOrder()))
                 .limit(MAX_CANDIDATES)
-                .map(Candidate::toItem)
+                .map(candidate -> candidate.toItem(management.relatedWikis(candidate.document())))
                 .toList();
         return new SimilarDocumentListResponse(items);
     }
@@ -171,11 +188,12 @@ public class DocumentVersionService {
             return sameFile || DocumentName.isSimilar(similarity);
         }
 
-        SimilarDocumentListResponse.Item toItem() {
+        SimilarDocumentListResponse.Item toItem(List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis) {
             String match = sameFile ? "same_file" : similarity == 1 ? "same_name" : "similar_name";
             return new SimilarDocumentListResponse.Item(
                     String.valueOf(document.id()), document.originalFileName(), match, document.versionNo(),
-                    document.status().name().toLowerCase(), document.updatedAt());
+                    document.status().name().toLowerCase(), document.approval().name().toLowerCase(),
+                    document.updatedAt(), relatedWikis);
         }
     }
 

@@ -29,8 +29,17 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     /** 분류가 끝난 자료만 읽습니다. 분류 전 자료는 임시 공간에 있을 뿐이다. */
     List<Document> findByScopeKeyAndDocumentCategoryIdIsNotNull(String scopeKey);
 
-    Optional<Document> findFirstByScopeKeyAndContentHashAndDocumentCategoryIdIsNotNullAndIdNot(
-            String scopeKey, String contentHash, long id);
+    /** 공간에 내용이 같은 자료가 있는지 찾습니다. 조건은 유니크 인덱스 {@code uk_document_scope_content} 와 같다. */
+    @Query("""
+            select d from Document d
+            where d.scopeKey = :scopeKey and d.contentHash = :contentHash and d.id <> :exceptId
+              and d.documentCategoryId is not null
+              and d.approval <> com.ajt.backend.domain.document.model.DocumentApproval.REJECTED
+            """)
+    Optional<Document> findSameContent(
+            @Param("scopeKey") String scopeKey,
+            @Param("contentHash") String contentHash,
+            @Param("exceptId") long exceptId);
 
     /** 내용 값을 아직 계산하지 않은 자료입니다. */
     @Query("select d.id from Document d where d.contentHash is null order by d.id")
