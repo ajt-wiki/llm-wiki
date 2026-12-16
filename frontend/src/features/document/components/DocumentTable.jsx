@@ -1,5 +1,5 @@
 import { FileText } from 'lucide-react'
-import { DataTable, Badge, Button } from '@/components/ui'
+import { DataTable, Badge } from '@/components/ui'
 import { QueueCategorySelect, QueueScheduleScopeButton, QueueSpaceSelect } from './QueueDocumentFields'
 import SimilarDocumentNotice from './SimilarDocumentNotice'
 
@@ -12,15 +12,6 @@ const STATUS_LABEL = {
   completed: '처리 완료',
   failed: '실패',
   cancelled: '취소',
-}
-
-function formatDate(iso) {
-  if (!iso) return '-'
-  const date = new Date(iso)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 function formatFileSize(bytes) {
@@ -39,18 +30,9 @@ function getDocumentType(doc) {
   return '문서'
 }
 
-// DocumentListPage(4R)와 SourceDocumentListPage(4-7R)가 공유하는 테이블.
-// renderAction으로 화면별 액션 셀(상세 이동 등)을 주입한다.
-export default function DocumentTable({
-  documents,
-  loading,
-  onRowClick,
-  onDetailClick,
-  emptyState,
-  renderAction,
-  onQueueMetadataChange,
-  variant = 'source',
-}) {
+// 업로드 화면의 대기 목록. 공간과 카테고리를 줄마다 정한다.
+// renderAction 으로 마지막 칸(목록에서 지우기)을 받는다.
+export default function DocumentTable({ documents, loading, emptyState, renderAction, onQueueMetadataChange }) {
   const fileColumn = {
     key: 'originalFileName',
     header: '파일명',
@@ -63,66 +45,13 @@ export default function DocumentTable({
           <p className="block truncate font-semibold text-slate-800" title={doc.originalFileName}>
             {doc.originalFileName}
           </p>
-          {/* 이 목록에는 상태 열이 없다(아래 주석). 그런데 삭제·교체가 실패해 되살아난 문서는
-              멀쩡한 근거 문서와 구분돼야 한다 — 관리자가 다시 손봐야 할 줄이다(S15P11B106-306). */}
-          {doc.status === 'failed' ? (
-            <p className="truncate text-xs font-medium text-rose-600" title={doc.failureReason ?? undefined}>
-              처리 실패 — 다시 시도해주세요
-            </p>
-          ) : (
-            <p className="text-xs text-slate-400">{formatFileSize(doc.fileSize)}</p>
-          )}
+          <p className="text-xs text-slate-400">{formatFileSize(doc.fileSize)}</p>
         </div>
       </div>
     ),
   }
 
-  const sourceColumns = [
-    fileColumn,
-    {
-      key: 'documentCategoryName',
-      header: '카테고리',
-      render: (doc) => (
-        <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">
-          {doc.documentCategoryName ?? '미분류'}
-        </span>
-      ),
-    },
-    { key: 'space', header: '공간', render: (doc) => doc.spaceName ?? '-' },
-    { key: 'uploadedAt', header: '업로드일', render: (doc) => formatDate(doc.uploadedAt) },
-    {
-      // 「위키」만으로는 무엇을 세는 값인지 알 수 없었고, 「—」는 0개인지 알 수 없음인지
-      // 모호했다 (S15P11B106-252). 이 문서를 근거로 만들어진 Wiki 문서 수다.
-      key: 'wiki',
-      header: '관련 위키',
-      render: (doc) => {
-        // 목록 응답에는 relatedWikis 가 없다 — 그래서 이 칸이 언제나 「0개」였다(S15P11B106-310).
-        // 목록은 개수만 필요하므로 wikiCount 를 읽는다. relatedWikis 는 상세 응답에만 있다.
-        const count = doc.wikiCount ?? doc.relatedWikis?.length ?? 0
-        return (
-          <span className={count ? 'font-semibold text-primary-600' : 'text-slate-400'}>
-            {count ? `● ${count}개` : '0개'}
-          </span>
-        )
-      },
-    },
-    // 상태 컬럼을 두지 않는다 (S15P11B106-248). 이 화면은 「지금 Wiki 의 근거가 무엇인가」를
-    // 보는 곳이고, AI 작업이 어떻게 됐는지는 요약 목록의 관심사다. S15P11B106-200 이 진행
-    // 상황을 볼 곳이 없어 여기에 넣었지만, 그때 요약 목록에도 「진행 중인 AI 작업」 묶음을
-    // 함께 넣어서 지금은 두 곳에 있다 — 제자리인 요약 목록만 남긴다.
-    {
-      key: 'manage',
-      header: '관리',
-      align: 'right',
-      render: (doc) => (
-        <Button size="sm" variant="outline" onClick={() => (onDetailClick ?? onRowClick)?.(doc)}>
-          상세
-        </Button>
-      ),
-    },
-  ]
-
-  const queueColumns = [
+  const columns = [
     {
       ...fileColumn,
       render: (doc) => (
@@ -151,7 +80,7 @@ export default function DocumentTable({
       className: 'w-[22%]',
       headerClassName: 'w-[22%]',
       render: (doc) => (
-        <div className="flex justify-center">
+        <div className="flex">
           {doc.uploadKind === 'schedule' ? (
             <QueueScheduleScopeButton
               item={doc}
@@ -200,7 +129,6 @@ export default function DocumentTable({
       ? [{
           key: 'actions',
           header: '',
-          align: 'right',
           className: 'w-[5%]',
           headerClassName: 'w-[5%]',
           render: renderAction,
@@ -208,28 +136,16 @@ export default function DocumentTable({
       : []),
   ]
 
-  const baseColumns =
-    variant === 'queue' ? queueColumns : sourceColumns
-  // 문서 목록은 파일명 열만 왼쪽 정렬하고 나머지 데이터는 중앙 정렬한다.
-  const columns = baseColumns.map((column, index) => ({
-    ...column,
-    align: index === 0 ? 'left' : 'center',
-  }))
-
-  // queue는 퍼센트 너비 + table-fixed라 표가 컨테이너를 절대 넘지 않는다. min-w가 없으면
+  // 퍼센트 너비 + table-fixed라 표가 컨테이너를 절대 넘지 않는다. min-w가 없으면
   // 창을 줄일 때 가로 스크롤 대신 열이 계속 찌그러져 파일명·드롭다운이 잘린다.
-  const queueTableClassName = variant === 'queue' ? 'table-fixed min-w-[860px]' : undefined
-
   return (
     <DataTable
       columns={columns}
       rows={documents}
       rowKey="documentId"
       loading={loading}
-      onRowClick={onRowClick}
       emptyState={emptyState}
-      headerAlign="center"
-      tableClassName={queueTableClassName}
+      tableClassName="table-fixed min-w-[860px]"
     />
   )
 }

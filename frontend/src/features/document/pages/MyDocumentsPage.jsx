@@ -67,7 +67,7 @@ export default function MyDocumentsPage() {
       width: '21%',
       render: (document) =>
         document.approvalStatus !== DOCUMENT_APPROVAL.APPROVED && (
-          <div className="flex justify-center gap-1">
+          <div className="flex gap-1">
             <Button size="sm" variant="outline" onClick={() => setReplacing(document)}>
               {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED ? '고쳐서 다시 올리기' : '파일 바꾸기'}
             </Button>

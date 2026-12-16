@@ -90,4 +90,8 @@ export const qk = {
     all: ['questions'],
     history: (filters) => ['questions', 'history', filters ?? {}],
   },
+
+  answers: {
+    detail: (question) => ['answers', question],
+  },
 }

@@ -194,7 +194,6 @@ export default function DocumentListPage() {
         </div>
 
         <DocumentTable
-          variant="queue"
           documents={waitingDocuments}
           loading={approvedQuery.isLoading || unclassifiedQuery.isLoading}
           // 서버에 있는 문서는 지정 즉시 PATCH로 저장한다 — 그래야 새로고침해도 남는다.
@@ -513,7 +512,7 @@ function UploadCard({
       <div className="flex items-start gap-3">
         <span
           className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-white ${
-            schedule ? 'bg-emerald-600' : 'bg-gradient-to-br from-blue-500 to-violet-600'
+            schedule ? 'bg-emerald-600' : 'bg-primary-600'
           }`}
         >
           <Icon className="size-5" />
@@ -528,7 +527,7 @@ function UploadCard({
         {extensions.map((extension) => (
           <span
             key={extension}
-            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+            className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
               schedule
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
                 : 'border-primary-200 bg-primary-50 text-primary-600'
@@ -577,7 +576,7 @@ function UploadCard({
               <div className="flex items-center gap-2">
                 <span
                   className={`flex size-9 items-center justify-center rounded-lg text-white ${
-                    schedule ? 'bg-emerald-600' : 'bg-gradient-to-br from-blue-500 to-violet-600'
+                    schedule ? 'bg-emerald-600' : 'bg-primary-600'
                   }`}
                 >
                   <Upload className="size-4" />
@@ -586,14 +585,14 @@ function UploadCard({
                   <p className="text-sm font-bold text-slate-800">
                     {uploadsToServer ? '업로드 중' : '대기 목록에 추가 중'}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     {uploadsToServer
                       ? '올린 뒤 공간과 카테고리를 지정하세요'
                       : '실제 업로드는 ‘AI 작업 시작’에서 진행됩니다'}
                   </p>
                 </div>
               </div>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-500">
+              <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-500">
                 {currentIndex + 1} / {selectedFiles.length}
               </span>
             </div>
@@ -631,7 +630,7 @@ function UploadCard({
                         {file.name}
                       </span>
                       <span
-                        className={`text-[11px] font-bold ${
+                        className={`text-xs font-bold ${
                           failed
                             ? 'text-rose-500'
                             : index > currentIndex
@@ -647,19 +646,19 @@ function UploadCard({
                     {uploadsToServer && !failed && (
                       <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-100">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-600 transition-[width]"
+                          className="h-full rounded-full bg-primary-600 transition-[width]"
                           style={{ width: `${barPercent}%` }}
                         />
                       </div>
                     )}
-                    <p className="mt-1 text-right text-[10px] text-slate-400">
+                    <p className="mt-1 text-right text-xs text-slate-400">
                       {formatUploadBytes(file.size)}
                     </p>
                   </div>
                 )
               })}
             </div>
-            <div className="mt-1.5 flex justify-end text-[11px]">
+            <div className="mt-1.5 flex justify-end text-xs">
               <button
                 type="button"
                 onClick={cancelSelection}
@@ -677,7 +676,7 @@ function UploadCard({
             <span className="text-xs text-slate-500">파일을 끌어다 놓거나 클릭하여 업로드</span>
             <span
               className={`rounded-lg px-5 py-2 text-sm font-semibold text-white ${
-                schedule ? 'bg-emerald-600' : 'bg-gradient-to-r from-blue-500 to-violet-600'
+                schedule ? 'bg-emerald-600' : 'bg-primary-600'
               }`}
             >
               파일 선택

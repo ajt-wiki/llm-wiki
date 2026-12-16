@@ -48,6 +48,7 @@ import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -633,6 +634,36 @@ class DocumentManagementServiceTest {
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.status()).isEqualTo("failed");
         assertThat(item.wikiCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("목록은 관련 위키 이름과 버전, 바뀐 날을 함께 주고 위키는 한 번에 조회한다")
+    void findDocumentsExposesRelatedWikisAndVersion() throws Exception {
+        Document first = uploadedDocument();
+        assignId(first, 15L);
+        assignTime(first, "updatedAt", Instant.parse("2026-12-14T05:00:00Z"));
+        first.startParsing();
+        first.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
+        first.completeProcessing(List.of(101L, 999L));
+        Document second = uploadedDocument();
+        assignId(second, 16L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(first, second), PageRequest.of(0, 20), 2));
+        given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
+        var survivingWiki = wiki(101L, "휴가 규정");
+        given(wikiRepository.findAllById(Set.of(101L, 999L))).willReturn(List.of(survivingWiki));
+
+        List<DocumentSummaryResponse> items =
+                service.findDocuments(1, 20, null, null, null, null, null, null, null, null, null, null, null).items();
+
+        // 지워진 위키를 가리키는 참조는 건너뛴다.
+        assertThat(items.get(0).relatedWikis())
+                .containsExactly(new DocumentDetailResponse.RelatedWikiResponse("101", "휴가 규정"));
+        assertThat(items.get(0).versionNo()).isEqualTo(1);
+        assertThat(items.get(0).updatedAt()).isEqualTo(Instant.parse("2026-12-14T05:00:00Z"));
+        assertThat(items.get(1).relatedWikis()).isEmpty();
+        verify(wikiRepository, times(1)).findAllById(any());
     }
 
     @Test

@@ -111,7 +111,7 @@ export default function DocumentReviewPanel({ documentId }) {
       </Card>
 
       {similar.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50 p-5">
+        <Card className="border-primary-200 bg-primary-50/50 p-5">
           <h3 className="font-bold text-slate-900">이 공간에 이미 있는 비슷한 자료</h3>
           <p className="mt-1 text-xs leading-5 text-slate-500">
             같은 자료의 개정본이면 새 버전으로 올려 주세요. 위키가 새 내용으로 바뀌고, 지난 버전은 기록에 남습니다.

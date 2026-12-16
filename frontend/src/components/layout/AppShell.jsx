@@ -23,10 +23,14 @@ const WORKSPACE_PATHS = ['/wiki']
 // 위키를 고칠 수 있는 사람에게는 띄우지 않는다 — 그 화면에는 이미 AI 문서 편집 입력창이
 // 우측 열에 있고, 이 플로팅 버튼이 그 전송 버튼을 정확히 덮는다(실측: 버튼
 // 1196~1252 × 636~692, 편집 열 928~1264). 보기만 하는 사람은 편집 열이 없으므로 그대로 띄운다.
+//
+// 홈과 찾은 결과에도 띄우지 않는다 — 화면 한가운데의 찾기 칸이 같은 일을 한다.
 function FloatingAssistant() {
+  const { pathname } = useLocation()
   const wikiId = useMatch('/wiki/:wikiId')?.params.wikiId
   const { canManageSpace } = useAuth()
   const { data: wiki } = useWiki(wikiId)
+  if (pathname === '/' || pathname === '/search') return null
   if (wiki && canManageSpace(wiki.scopeKey)) return null
   return <ChatAssistant />
 }
@@ -48,22 +52,23 @@ export default function AppShell() {
   return (
     <AiJobQueueProvider>
       <AiJobCompletionNotifier />
-      <div className="flex h-screen overflow-hidden bg-[#eef4ff]">
+      <div className="flex h-screen overflow-hidden bg-ground">
         <Sidebar
           collapsible
+          compact={workspace}
           mobileOpen={mobileNavOpen}
           onMobileClose={() => setMobileNavOpen(false)}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar onOpenNav={() => setMobileNavOpen(true)} />
           {workspace ? (
-            <main className="min-h-0 flex-1 overflow-hidden px-4 pb-4">
+            <main className="min-h-0 flex-1 overflow-hidden">
               <Outlet />
             </main>
           ) : (
             <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
               {/* 아래 여백은 떠 있는 AI 버튼 자리다. 없으면 끝까지 내려도 마지막 줄의 버튼이 가려진다. */}
-              <div className="px-6 pt-6 pb-24 xl:px-8">
+              <div className="px-6 pt-6 pb-24">
                 <Outlet />
               </div>
             </main>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, FileText, Sparkles } from 'lucide-react'
+import { FileText, Send } from 'lucide-react'
 import { Button, useToast } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
@@ -37,10 +37,10 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
       onClick={() => navigate(`/wiki/${wikiId}`)}
       disabled={isCurrent}
       className={cn(
-        'mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+        'mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
         isCurrent
           ? 'cursor-default border-slate-200 text-slate-400'
-          : 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100',
+          : 'border-primary-200 bg-white text-primary-700 hover:bg-primary-50',
       )}
     >
       <FileText className="size-3 shrink-0" />
@@ -72,118 +72,87 @@ export default function WikiAgentChat({ wikiId }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
-      <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-4 py-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-          <Sparkles className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-800">AI 문서 편집 에이전트</h2>
-          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-400">
-            <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-            {scopeLabel ? `${scopeLabel} 공유 중` : '문서 편집 도우미'}
-          </p>
-        </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="shrink-0 px-[18px] pt-[18px]">
+        <h2 className="text-[0.9375rem] font-bold text-slate-900">AI로 고치기</h2>
+        <p className="mt-0.5 text-xs text-slate-500">
+          이 위키의 내용을 말로 고칩니다.
+          {scopeLabel && <span className="block">대화는 {scopeLabel} 관리자가 함께 봅니다.</span>}
+        </p>
       </header>
 
-      <div ref={listRef} className="thin-scroll flex-1 space-y-4 overflow-y-auto p-5">
+      <div ref={listRef} className="thin-scroll flex flex-1 flex-col gap-3 overflow-y-auto p-[18px]">
         {isLoading ? (
-          <div className="animate-pulse space-y-4">
-            <div className="flex gap-2">
-              <div className="size-7 shrink-0 rounded-lg bg-slate-100" />
-              <div className="h-16 w-2/3 rounded-2xl rounded-bl-md bg-slate-100" />
-            </div>
-            <div className="flex justify-end">
-              <div className="h-10 w-1/2 rounded-2xl rounded-br-md bg-slate-100" />
-            </div>
-            <div className="flex gap-2">
-              <div className="size-7 shrink-0 rounded-lg bg-slate-100" />
-              <div className="h-12 w-3/5 rounded-2xl rounded-bl-md bg-slate-100" />
-            </div>
+          <div className="animate-pulse space-y-3" aria-label="불러오는 중">
+            <div className="ml-auto h-10 w-2/3 rounded-xl bg-slate-100" />
+            <div className="h-16 w-4/5 rounded-xl bg-slate-100" />
           </div>
         ) : messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-              <Sparkles className="size-6" />
-            </span>
-            <p className="mt-4 text-sm font-semibold text-slate-700">수정할 내용을 알려주세요.</p>
-            <p className="mt-1 text-xs text-slate-400">AI 에이전트가 현재 위키 문서에 반영합니다.</p>
-          </div>
+          <p className="text-sm leading-6 text-slate-500">
+            예: 「신청 기한을 3일 전에서 5일 전으로 바꿔 줘」, 「반차 설명을 표로 정리해 줘」
+          </p>
         ) : (
           messages.map((message) => {
             const agent = message.senderType === 'agent'
             return (
-              <div key={message.messageId} className={cn('flex gap-2', agent ? 'justify-start' : 'justify-end')}>
-                {agent && (
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-                    <span className="text-[10px] font-bold">AI</span>
-                  </span>
-                )}
-                <div className="max-w-[78%]">
-                  <div
-                    className={cn(
-                      'rounded-2xl px-4 py-3 text-sm',
-                      agent
-                        ? 'rounded-bl-md border border-slate-200 bg-white text-slate-600'
-                        : 'rounded-br-md bg-slate-200 text-slate-800',
-                    )}
-                  >
-                    <ChatMarkdown markdown={message.content} tone="agent" />
-                  </div>
-                  {agent && (
-                    <WikiLinkTag
-                      wikiId={message.wikiId}
-                      wikiTitle={message.wikiTitle}
-                      currentWikiId={wikiId}
-                    />
+              <div key={message.messageId} className={cn('max-w-[88%]', agent ? 'self-start' : 'self-end')}>
+                <div
+                  className={cn(
+                    'rounded-xl px-3.5 py-2.5 text-sm',
+                    agent
+                      ? 'rounded-bl-[3px] border border-slate-200 bg-white text-slate-900'
+                      : 'rounded-br-[3px] bg-primary-600 text-white',
                   )}
-                  <span className="mt-1 block text-right text-[11px] text-slate-300">
-                    {formatTime(message.createdAt)}
-                  </span>
+                >
+                  <ChatMarkdown markdown={message.content} tone={agent ? 'agent' : 'admin'} />
                 </div>
+                {agent && (
+                  <WikiLinkTag
+                    wikiId={message.wikiId}
+                    wikiTitle={message.wikiTitle}
+                    currentWikiId={wikiId}
+                  />
+                )}
+                <span className={cn('mt-1 block text-xs text-slate-500', !agent && 'text-right')}>
+                  {formatTime(message.createdAt)}
+                </span>
               </div>
             )
           })
         )}
 
         {sending && (
-          <div className="flex justify-start gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 text-white">
-              <span className="text-[10px] font-bold">AI</span>
-            </span>
-            <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3">
-              <i className="size-1.5 animate-bounce rounded-full bg-slate-400" />
-              <i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:120ms]" />
-              <i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:240ms]" />
-            </div>
-          </div>
+          <p className="self-start rounded-xl rounded-bl-[3px] border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-500" aria-live="polite">
+            고치는 중입니다…
+          </p>
         )}
       </div>
 
-      <div className="flex items-end gap-2 border-t border-slate-200 bg-white p-3">
+      <div className="flex shrink-0 items-end gap-2 px-4 pb-4">
         <textarea
           value={content}
           onChange={(event) => setContent(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               handleSend()
             }
           }}
           rows={1}
-          placeholder="메시지를 입력하세요..."
+          aria-label="고칠 내용"
+          placeholder="고칠 내용 쓰기"
           disabled={sending}
-          className="focus-ring h-11 min-h-11 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm disabled:opacity-60"
+          className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-[1.375rem] outline-none focus:border-primary-600 focus:shadow-[0_0_0_3px_var(--color-primary-100)] disabled:opacity-60"
         />
         <Button
           variant="primary"
           onClick={handleSend}
           loading={sending}
           disabled={!content.trim()}
-          className="size-11 shrink-0 p-0"
-          aria-label="메시지 전송"
+          className="size-10 shrink-0 p-0"
+          aria-label="보내기"
         >
-          <ArrowRight className="size-5" />
+          {!sending && <Send className="size-[18px]" />}
         </Button>
       </div>
     </div>

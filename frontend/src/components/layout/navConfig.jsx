@@ -1,6 +1,7 @@
 import {
   Home,
   BookOpen,
+  Calendar,
   MessageSquare,
   Users,
   Building2,
@@ -18,6 +19,7 @@ import {
 const MEMBER_ITEMS = [
   { to: '/', label: '홈', icon: Home, end: true },
   { to: '/wiki', label: '위키', icon: BookOpen },
+  { to: '/calendar', label: '달력', icon: Calendar },
   { to: '/my-documents', label: '내 자료', icon: FolderOpen },
   { to: '/spaces', label: '공간', icon: Layers },
   { to: '/inquiries', label: '문의하기', icon: MessageSquare },
@@ -38,11 +40,12 @@ const SUPER_ADMIN_ITEMS = [
   { to: '/admin/storage', label: '저장 공간', icon: HardDrive },
 ]
 
-/** 사이드바 메뉴를 묶음별로 돌려준다. 묶음 사이에는 구분선이 들어간다. */
+/** 사이드바 메뉴를 이름 붙은 묶음으로 돌려준다. 누구나 쓰는 첫 묶음에는 이름이 없다. */
 export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
-  const groups = [MEMBER_ITEMS]
+  const groups = [{ label: null, items: MEMBER_ITEMS }]
   if (managesAnySpace) {
-    groups.push(isSuperAdmin ? [...MANAGER_ITEMS, ...SUPER_ADMIN_ITEMS] : MANAGER_ITEMS)
+    groups.push({ label: '관리', items: MANAGER_ITEMS })
+    if (isSuperAdmin) groups.push({ label: '회사 설정', items: SUPER_ADMIN_ITEMS })
   }
   return groups
 }
@@ -51,6 +54,8 @@ export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
 export const ROUTE_LABELS = {
   '/': '홈',
   '/wiki': '위키',
+  '/search': '찾은 결과',
+  '/calendar': '달력',
   '/my-documents': '내 자료',
   '/spaces': '공간',
   '/inquiries': '문의 사항',
@@ -77,9 +82,7 @@ export function getPageTitle(pathname) {
   if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return '직원 정보 수정'
   if (/^\/admin\/users\/[^/]+$/.test(pathname)) return '직원 상세'
   if (/^\/admin\/inquiries\/[^/]+$/.test(pathname)) return '문의 상세'
-  if (pathname === '/admin/documents') return '업로드'
-  if (pathname === '/admin/documents/source') return '원본 문서'
-  if (pathname === '/admin/documents/summaries') return '요약 목록'
+  if (pathname === '/admin/documents/source') return '문서 관리'
   if (/^\/admin\/documents\/source\/[^/]+$/.test(pathname)) return '원본 문서 상세'
   if (/^\/admin\/documents\/jobs\/[^/]+\/progress$/.test(pathname)) return 'AI 작업 처리 중'
   if (/^\/admin\/documents\/jobs\/[^/]+\/summary$/.test(pathname)) return 'AI 작업 요약'
@@ -88,32 +91,4 @@ export function getPageTitle(pathname) {
   if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키'
   if (/^\/spaces\/[^/]+$/.test(pathname)) return '공간 구성원'
   return ROUTE_LABELS[pathname] ?? 'AJT'
-}
-
-// 큰 제목 위에 작게 나오는 경로 문구.
-export function getPageEyebrow(pathname) {
-  if (pathname === '/me') return 'AJT / 계정'
-  if (pathname === '/my-documents') return 'AJT / 자료'
-  if (pathname === '/spaces' || pathname.startsWith('/spaces/')) return 'AJT / 공간'
-  if (pathname === '/admin/reviews') return 'AJT / 문서 관리'
-  if (pathname === '/admin/activity') return 'AJT / 조직 관리'
-  if (pathname === '/admin/users') return 'AJT / 조직 관리'
-  if (pathname === '/admin/departments') return 'AJT / 조직 관리'
-  if (pathname === '/admin/storage') return 'AJT / 문서 관리'
-  if (pathname === '/admin/signup-requests') return 'AJT / 직원'
-  if (pathname === '/admin/inquiries') return 'AJT / 지원 관리'
-  if (
-    pathname === '/admin/documents' ||
-    pathname === '/admin/documents/source' ||
-    pathname === '/admin/documents/summaries' ||
-    pathname === '/admin/documents/categories'
-  )
-    return 'AJT / 문서 관리'
-  if (pathname.startsWith('/admin/documents')) return 'AJT / 업무 자동화'
-  if (pathname === '/admin/schedules') return 'AJT / 일정 관리'
-  if (pathname === '/wiki' || pathname.startsWith('/wiki/')) return 'AJT / 지식 관리'
-  if (/^\/admin\/inquiries\/[^/]+$/.test(pathname)) return 'AJT / 문의 관리'
-  if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return 'AJT / 직원 상세'
-  if (/^\/admin\/users\/[^/]+$/.test(pathname)) return 'AJT / 직원'
-  return null
 }

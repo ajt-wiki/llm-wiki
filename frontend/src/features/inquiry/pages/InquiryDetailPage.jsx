@@ -137,7 +137,7 @@ export default function InquiryDetailPage() {
         }
       >
         <div className="px-2 pt-4 text-center">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 text-white">
+          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary-600 text-white">
             <MessageSquareText className="size-7" />
           </span>
           <h2 className="mt-5 text-lg font-bold text-slate-900">{pending ? '답변을 등록할까요?' : '답변을 수정할까요?'}</h2>

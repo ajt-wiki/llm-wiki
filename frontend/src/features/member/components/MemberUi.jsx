@@ -79,7 +79,7 @@ export function SignupBadge({ status }) {
 export function StatCard({ label, value, suffix = '명', tone = 'primary', caption, onClick, active = false }) {
   const toneClass = {
     primary: 'bg-primary-50 text-primary-600',
-    blue: 'bg-blue-50 text-blue-600',
+    blue: 'bg-primary-50 text-primary-600',
     amber: 'bg-amber-50 text-amber-600',
     slate: 'bg-slate-100 text-slate-500',
   }[tone]
@@ -87,10 +87,10 @@ export function StatCard({ label, value, suffix = '명', tone = 'primary', capti
   return (
     <Card
       className={cn(
-        'p-5 text-left transition',
-        clickable && 'cursor-pointer hover:border-primary-300 hover:shadow-md',
+        'p-5 text-left transition-colors',
+        clickable && 'cursor-pointer hover:border-primary-300',
         active &&
-          'scale-[1.03] border-primary-500 bg-primary-50 shadow-xl ring-2 ring-primary-500 ring-offset-2 ring-offset-white',
+          'border-primary-600 bg-primary-50',
       )}
       {...(clickable
         ? {
