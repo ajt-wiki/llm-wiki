@@ -530,17 +530,18 @@ export const handlers = [
 
     const conversationId = body.conversationId || `chat-${Date.now()}`
     const questionId = String(Date.now())
-    const mentionsSchedule = /일정|연차|휴가|회의|행사/.test(question)
+    const mentionsLeave = /연차|휴가|반차/.test(question)
+    const mentionsSchedule = /일정|회의|행사/.test(question)
     const mentionsWiki = /규정|위키|문서|절차|정책/.test(question)
     const questionType = mentionsSchedule && mentionsWiki ? 'mixed' : mentionsSchedule ? 'schedule' : 'wiki'
     const wikiSource = {
       type: 'wiki',
       wikiId: '101',
-      title: '근무 규정 및 복리후생 안내',
+      title: '휴가 규정',
       evidenceDocuments: [{
-        documentId: '15',
+        documentId: '1',
         originalFileName: '취업규칙.pdf',
-        downloadUrl: '/api/v1/documents/15/file',
+        downloadUrl: '/api/v1/documents/1/file',
       }],
     }
     const scheduleSource = {
@@ -563,7 +564,9 @@ export const handlers = [
       questionId,
       questionType,
       question,
-      answer: answers[questionType],
+      answer: mentionsLeave
+        ? '쉬는 날 **3일 전까지** 팀장에게 신청합니다. 급한 일이면 당일 아침에 알리고 출근한 뒤 신청해도 됩니다.\n\n반차는 하루 전까지 신청하면 됩니다.'
+        : answers[questionType],
       sources,
       createdAt: new Date().toISOString(),
     }
