@@ -1,33 +1,70 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const state = vi.hoisted(() => ({ wiki: null }))
 vi.mock('../queries', () => ({
-  useWiki: () => ({
-    data: {
-      wikiId: '1',
-      scopeKey: 'team-a',
-      title: '휴가 규정',
-      category: { name: '인사' },
-      contentMarkdown: '본문',
-      updatedAt: '2026-08-04',
-    },
-    isLoading: false,
-    isError: false,
-  }),
+  useWiki: () => ({ data: state.wiki, isLoading: false, isError: !state.wiki }),
   useWikis: () => ({ data: { items: [] } }),
 }))
-
-vi.mock('./WikiMarkdown', () => ({ default: () => <div>본문</div> }))
-vi.mock('./WikiRelationGraph', () => ({ default: () => <div>관계 그래프</div> }))
+vi.mock('./MermaidBlock', () => ({ default: () => null }))
+vi.mock('./WikiRelationGraphDialog', () => ({ default: () => null }))
 vi.mock('./WikiSourcePreviewModal', () => ({ default: () => null }))
+vi.mock('@/components/ui', async () => ({
+  EmptyState: (await vi.importActual('@/components/ui/EmptyState')).default,
+  useToast: () => ({ error: () => {} }),
+}))
 
 import WikiDetail from './WikiDetail'
 
-describe('WikiDetail', () => {
-  it('places the relation graph after the title summary and before the article', () => {
-    const html = renderToStaticMarkup(<WikiDetail wikiId="1" />)
+const render = () =>
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <WikiDetail wikiId="1" />
+    </MemoryRouter>,
+  )
 
-    expect(html.indexOf('휴가 규정에 관한 사내 기준')).toBeLessThan(html.indexOf('관계 그래프'))
-    expect(html.indexOf('관계 그래프')).toBeLessThan(html.lastIndexOf('본문'))
+beforeEach(() => {
+  state.wiki = {
+    wikiId: '1',
+    scopeKey: 'team-a',
+    title: '휴가 규정',
+    category: { name: '인사' },
+    contentMarkdown: '# 휴가 규정\n\n연차는 15일입니다.[^1]\n\n[^1]: 취업규칙.pdf, 제32조 — "15일"',
+    evidenceDocuments: [
+      { documentId: '7', originalFileName: '취업규칙.pdf' },
+      { documentId: '8', originalFileName: '읽기만_한_문서.docx' },
+    ],
+    relatedWikis: [{ wikiId: '2', title: '복지 포인트 안내' }],
+    updatedAt: '2025-12-14T03:00:00Z',
+  }
+})
+
+describe('WikiDetail', () => {
+  it('제목과 한 줄 정보 다음에 바로 본문이 나오고, 제목은 한 번만 나온다', () => {
+    const html = render()
+    expect(html.match(/휴가 규정<\/h1>/g)).toHaveLength(1)
+    const order = ['휴가 규정</h1>', '2025년 12월 14일에 바뀜', '연차는 15일입니다.', '읽기만_한_문서.docx'].map((text) =>
+      html.indexOf(text),
+    )
+    expect(order).toEqual([...order].sort((left, right) => left - right))
+    expect(order).not.toContain(-1)
+  })
+
+  it('본문에서 쓴 문서는 문장을 칠하는 단추가 되고, 원본은 따로 열 수 있다', () => {
+    const html = render()
+    expect(html).toMatch(/aria-pressed="false"[^>]*>.*?취업규칙\.pdf/)
+    expect(html.match(/aria-pressed/g)).toHaveLength(1)
+    expect(html).toContain('취업규칙.pdf 원본 보기')
+    expect(html).toContain('읽기만_한_문서.docx 원본 보기')
+  })
+
+  it('관련 위키로 바로 갈 수 있다', () => {
+    expect(render()).toContain('href="/wiki/2"')
+  })
+
+  it('찾을 수 없는 위키는 이유를 알려 준다', () => {
+    state.wiki = null
+    expect(render()).toContain('위키를 찾을 수 없습니다')
   })
 })

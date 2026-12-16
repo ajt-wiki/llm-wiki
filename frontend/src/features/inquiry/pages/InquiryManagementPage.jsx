@@ -42,7 +42,7 @@ function StatusBadge({ status }) {
   )
 }
 
-// 상단 카드는 상태 필터 버튼을 겸한다(S15P11B106-226). 선택된 카드는 직원 관리 화면과 동일하게 강하게 강조한다.
+// 상단 카드는 상태 필터 버튼을 겸한다(S15P11B106-226). 선택된 카드는 직원 관리 화면과 같이 테두리와 바탕색으로 나타낸다.
 function StatCard({ label, value, suffix = '건', tone, caption, badge, onClick, active }) {
   const colors = {
     primary: 'bg-primary-50 text-primary-600',
@@ -57,9 +57,9 @@ function StatCard({ label, value, suffix = '건', tone, caption, badge, onClick,
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'focus-ring w-full rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-primary-300 hover:shadow-md',
+        'focus-ring w-full rounded-2xl border border-slate-200 bg-white p-5 text-left transition-colors hover:border-primary-300',
         active &&
-          'scale-[1.03] border-primary-500 bg-primary-50 shadow-xl ring-2 ring-primary-500 ring-offset-2 ring-offset-white',
+          'border-primary-600 bg-primary-50',
       )}
     >
       <div className="flex items-start justify-between">
@@ -219,7 +219,7 @@ export default function InquiryManagementPage() {
         />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
           <div>
             <div className="flex items-center gap-2">

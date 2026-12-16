@@ -184,7 +184,7 @@ export default function SourceDocumentDetailPage() {
             <div className="my-2 border-t border-slate-200" />
             <InfoRow label="업로더">
               <span className="flex items-center gap-2">
-                <span className="flex size-6 items-center justify-center rounded-full bg-primary-600 text-[10px] font-bold text-white">
+                <span className="flex size-6 items-center justify-center rounded-full bg-primary-600 text-xs font-bold text-white">
                   {(doc.previewOnly ? user?.name : doc.uploadedBy?.name)?.slice(0, 1) ?? '?'}
                 </span>
                 {doc.previewOnly ? user?.name ?? '-' : doc.uploadedBy?.name ?? '-'}
@@ -215,7 +215,7 @@ export default function SourceDocumentDetailPage() {
                     to={`/wiki/${wiki.wikiId}`}
                     className="focus-ring flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-primary-50"
                   >
-                    <span className="size-2 rounded-sm bg-violet-500" />
+                    <span className="size-2 rounded-sm bg-primary-500" />
                     <span className="min-w-0 flex-1 truncate">{wiki.title}</span>
                     <ChevronRight className="size-4 text-slate-400" />
                   </Link>

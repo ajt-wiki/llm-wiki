@@ -6,7 +6,7 @@ function WikiTitle({ wiki }) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-600">
         <span className="truncate">{wiki.title}</span>
-        <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+        <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-xs font-semibold text-rose-700">
           삭제됨
         </span>
       </span>
@@ -24,14 +24,14 @@ function WikiTitle({ wiki }) {
 
 export function AffectedWikiContent({ wikis = [], expanded, onToggle }) {
   if (wikis.length === 0) {
-    return <span className="flex justify-center text-slate-400">-</span>
+    return <span className="text-slate-400">-</span>
   }
 
   const first = wikis[0]
   const remainingCount = wikis.length - 1
   return (
-    <div className="min-w-0 text-center">
-      <div className="flex min-w-0 items-center justify-center gap-2">
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-2">
         <WikiTitle wiki={first} />
         {remainingCount > 0 && (
           <button

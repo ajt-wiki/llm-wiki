@@ -3,11 +3,12 @@ import Spinner from './Spinner'
 import EmptyState from './EmptyState'
 
 // 설정형 테이블.
-// columns: [{ key, header, render?(row), align?, className?, headerClassName?, width? }]
+// columns: [{ key, header, render?(row), className?, headerClassName?, width? }]
 //
 // width('20%' 같은 CSS 값)를 하나라도 주면 `table-fixed` + <colgroup> 으로 열 너비를 **고정**한다.
 // 기본값(table-auto)은 지금 보이는 행의 내용으로 너비를 정하기 때문에, 상단 카드로 필터를
 // 바꿀 때마다(전체 직원 → 관리자) 같은 표인데 열 위치가 통째로 밀린다 — 화면이 바뀐 것처럼 보인다.
+// 대신 좁은 화면에서는 열이 함께 눌려 이름이 한 글자만 남으므로, 최소 너비를 두고 옆으로 밀게 한다.
 // rows: 데이터 배열, rowKey: 행 고유키(문자열 키 또는 (row)=>key)
 // toolbar: 상단 도구영역(검색/필터/버튼), onRowClick: 행 클릭 핸들러(있으면 hover 커서)
 export default function DataTable({
@@ -38,7 +39,7 @@ export default function DataTable({
         </div>
       )}
       <div className={cn('overflow-x-auto', scrollClassName)}>
-        <table className={cn('w-full text-sm', fixedLayout && 'table-fixed', tableClassName)}>
+        <table className={cn('w-full text-sm', fixedLayout && 'min-w-[860px] table-fixed', tableClassName)}>
           {fixedLayout && (
             <colgroup>
               {columns.map((col) => (
@@ -47,14 +48,14 @@ export default function DataTable({
             </colgroup>
           )}
           <thead>
-            <tr className="border-b border-slate-100 bg-slate-50 text-xs font-medium text-slate-500">
+            <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
               {columns.map((col) => (
                 <th
                   key={col.key}
                   className={cn(
-                    'whitespace-nowrap px-4 py-3 text-center',
+                    'whitespace-nowrap px-4 py-2.5 text-left',
                     // tr 의 배경은 sticky 로 떠오른 th 를 덮어주지 못한다 — th 에 직접 준다.
-                    stickyHeader && 'sticky top-0 z-10 bg-slate-50',
+                    stickyHeader && 'sticky top-0 z-10 bg-white',
                     col.headerClassName,
                   )}
                 >
@@ -63,7 +64,7 @@ export default function DataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-50">
+          <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
                 <td colSpan={columns.length} className="py-12">
@@ -104,7 +105,7 @@ export default function DataTable({
                         // 좁은 화면에서 뱃지·버튼·날짜 등이 세로로 찌그러지지 않게 줄바꿈을 막는다.
                         // 표 자연 너비가 컨테이너를 넘으면 overflow-x-auto가 가로 스크롤을 만든다.
                         // 첫 열은 이름+부가정보 같은 2줄 렌더가 있어 줄바꿈을 허용한다.
-                        columnIndex === 0 ? 'text-left' : 'whitespace-nowrap text-center',
+                        columnIndex !== 0 && 'whitespace-nowrap',
                         // 너비를 고정한 표에서는 유난히 긴 값이 옆 열을 밀지 않고 잘린다.
                         fixedLayout && 'overflow-hidden',
                         clamp && 'truncate',
@@ -114,7 +115,7 @@ export default function DataTable({
                       {columnIndex === 0 || clamp ? (
                         content
                       ) : (
-                        <div className="flex w-full items-center justify-center text-center">
+                        <div className="flex w-full items-center">
                           {content}
                         </div>
                       )}

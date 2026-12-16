@@ -124,7 +124,7 @@ export default function SignupRequestsPage() {
           active={status === SIGNUP_STATUS.REJECTED}
         />
       </section>
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-3 px-5 py-4">
           <div><h2 className="text-lg font-bold">가입 요청</h2><p className="text-sm text-slate-400">승인하면서 들어갈 공간을 고릅니다. 승인하면 바로 로그인할 수 있습니다.</p></div>
         </div>
