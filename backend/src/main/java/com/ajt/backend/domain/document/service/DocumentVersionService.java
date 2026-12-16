@@ -120,9 +120,13 @@ public class DocumentVersionService {
      * 따로 올린 자료를 기존 자료의 새 버전으로 합칩니다. 올린 자료는 기존 자료에 흡수되어 사라진다.
      *
      * <p>아직 위키에 반영하지 않은 자료만 합칠 수 있다. 이미 반영했다면 위키에서 걷어내는 일이 먼저다.
+     *
+     * @param contentHash 화면에서 본 파일의 해시
      */
     @Transactional
-    public DocumentFileReplaceResponse mergeAsNewVersion(long documentId, long uploadedDocumentId) {
+    public DocumentFileReplaceResponse mergeAsNewVersion(
+            long documentId, long uploadedDocumentId, String contentHash
+    ) {
         if (documentId == uploadedDocumentId) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "서로 다른 자료를 골라주세요.");
         }
@@ -133,8 +137,14 @@ public class DocumentVersionService {
         if (!management.isUnprocessed(uploaded)) {
             throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "아직 위키에 반영하지 않은 자료만 합칠 수 있습니다.");
         }
+        // 남이 올린 승인 전 자료를 합치면 승인한 것과 같다. 본 뒤에 파일이 바뀌었으면 승인처럼 거절한다.
+        boolean reviewing = !uploaded.isApproved()
+                && uploaded.uploaderId() != currentMemberProvider.currentMember().memberId();
+        if (reviewing && (contentHash == null || !contentHash.equals(uploaded.contentHash()))) {
+            throw new BusinessException(ErrorCode.DOCUMENT_CHANGED);
+        }
         if (!document.isClassified()) {
-            throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "공개 범위를 정한 자료에만 합칠 수 있습니다.");
+            throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "공간을 정한 자료에만 합칠 수 있습니다.");
         }
         DocumentFileReplaceResponse response = management.replaceWithStoredFile(
                 document, new DocumentManagementService.StoredFile(

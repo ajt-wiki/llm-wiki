@@ -45,7 +45,8 @@ public class DocumentVersionController {
     public DocumentFileReplaceResponse merge(
             @PathVariable long documentId, @Valid @RequestBody DocumentMergeRequest request
     ) {
-        return versionService.mergeAsNewVersion(documentId, request.uploadedDocumentId());
+        return versionService.mergeAsNewVersion(
+                documentId, request.uploadedDocumentId(), request.contentHash());
     }
 
     @GetMapping("/similar")
