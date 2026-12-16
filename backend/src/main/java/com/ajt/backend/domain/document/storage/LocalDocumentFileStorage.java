@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.core.io.Resource;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -54,8 +55,18 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
 
     @Override
     public String storeReplacementOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException {
+        return storeReplacement(scopeKey, documentId, file, extensionOf(file.getOriginalFilename()));
+    }
+
+    @Override
+    public String copyAsReplacement(String scopeKey, long documentId, String storedPath) throws IOException {
+        return storeReplacement(scopeKey, documentId, load(storedPath), extensionOf(storedPath));
+    }
+
+    private String storeReplacement(String scopeKey, long documentId, InputStreamSource file, String extension)
+            throws IOException {
         String path = "wiki/" + scopeKey + "/sources/" + documentId + "/versions/" + UUID.randomUUID()
-                + "/original." + extensionOf(file.getOriginalFilename());
+                + "/original." + extension;
         Path target = resolve(path);
         Files.createDirectories(target.getParent());
         try (InputStream inputStream = file.getInputStream()) {

@@ -24,6 +24,7 @@ import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.document.storage.DocumentFileMutation;
@@ -90,6 +91,9 @@ public class DocumentManagementService {
     // 상세 응답의 「연결된 위키 문서」. 문서가 들고 있는 참조(document_wiki_refs)로 제목을 채운다.
     // 반대 방향(wiki → document)은 이미 InternalWikiQueryService 가 DocumentRepository 를 읽는다.
     private final WikiRepository wikiRepository;
+    private final DocumentVersionRepository versions;
+    private final DocumentDuplicates duplicates;
+    private final DocumentEraser eraser;
 
     public DocumentManagementService(
             CurrentMemberProvider currentMemberProvider,
@@ -102,7 +106,10 @@ public class DocumentManagementService {
             WikiScopeRepository wikiScopeRepository,
             DepartmentRepository departmentRepository,
             DepartmentScopePolicy departmentScopePolicy,
-            WikiRepository wikiRepository
+            WikiRepository wikiRepository,
+            DocumentVersionRepository versions,
+            DocumentDuplicates duplicates,
+            DocumentEraser eraser
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.documentRepository = documentRepository;
@@ -115,6 +122,9 @@ public class DocumentManagementService {
         this.departmentRepository = departmentRepository;
         this.departmentScopePolicy = departmentScopePolicy;
         this.wikiRepository = wikiRepository;
+        this.versions = versions;
+        this.duplicates = duplicates;
+        this.eraser = eraser;
     }
 
     @Transactional(readOnly = true)
@@ -261,6 +271,8 @@ public class DocumentManagementService {
         requireManageable(admin, document);
         DocumentUploadRequest.validateReplacementFile(file);
         ensureNotInProgress(document);
+        String contentHash = ContentHash.of(file);
+        requireNewContent(document, file.getOriginalFilename(), contentHash, null);
 
         String candidatePath;
         try {
@@ -268,18 +280,79 @@ public class DocumentManagementService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+        return startReplacement(admin.memberId(), document, candidatePath,
+                file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash);
+    }
+
+    /** 이미 저장된 파일입니다. {@code parsedPath} 가 있으면 다시 읽지 않고 그 본문을 쓴다. */
+    record StoredFile(
+            String originalPath, String parsedPath, String fileName, String mimeType, long fileSize, String contentHash
+    ) {
+    }
+
+    /**
+     * 이미 저장된 파일로 교체합니다. 지난 버전으로 되돌리거나 따로 올린 자료를 합칠 때 쓴다.
+     *
+     * @param absorbedDocumentId 합쳐져 사라질 자료. 같은 파일이 있는지 볼 때 뺀다. 없으면 {@code null}
+     */
+    DocumentFileReplaceResponse replaceWithStoredFile(Document document, StoredFile file, Long absorbedDocumentId) {
+        requireNewContent(document, file.fileName(), file.contentHash(), absorbedDocumentId);
+        String candidatePath;
+        try {
+            candidatePath = documentFileStorage.copyAsReplacement(
+                    document.scopeKey(), document.id(), file.originalPath());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        try {
+            if (file.parsedPath() != null && documentFileStorage.load(file.parsedPath()).isReadable()) {
+                documentFileStorage.writeText(DocumentReplacement.parsedPathOf(candidatePath),
+                        documentFileStorage.readText(file.parsedPath()));
+            }
+        } catch (IOException exception) {
+            deleteCandidate(candidatePath);
+            throw new UncheckedIOException(exception);
+        }
+        return startReplacement(requireAdmin().memberId(), document, candidatePath,
+                file.fileName(), file.mimeType(), file.fileSize(), file.contentHash());
+    }
+
+    /** 교체·합치기·되돌리기를 시작할 수 있는 문서를 잠가서 읽습니다. */
+    Document findReplaceableForUpdate(long documentId) {
+        CurrentMember admin = requireAdmin();
+        Document document = findDocumentForUpdate(documentId);
+        requireManageable(admin, document);
+        ensureNotInProgress(document);
+        return document;
+    }
+
+    private void requireNewContent(
+            Document document, String fileName, String contentHash, Long absorbedDocumentId
+    ) {
+        if (contentHash != null && contentHash.equals(document.contentHash())) {
+            throw new BusinessException(ErrorCode.DUPLICATE_DOCUMENT, "지금 등록된 파일과 내용이 같습니다.");
+        }
+        if (document.isClassified()) {
+            duplicates.requireAbsent(document.scopeKey(), fileName, contentHash, absorbedDocumentId);
+        }
+    }
+
+    private DocumentFileReplaceResponse startReplacement(
+            long requesterId, Document document, String candidatePath,
+            String fileName, String mimeType, long fileSize, String contentHash
+    ) {
         DocumentReplacement replacement = new DocumentReplacement(
                 candidatePath, document.originalPath(), document.parsedPath(),
-                file.getOriginalFilename(), file.getContentType(), file.getSize());
+                fileName, mimeType, fileSize, contentHash);
         try {
             replacement.save(documentFileStorage);
             discardPendingReplacementAfterCommit(document);
             document.markForReprocess();
-            AiJob job = createReplacementJob(admin.memberId(), document, candidatePath);
+            AiJob job = createReplacementJob(requesterId, document, candidatePath);
             registerCandidateRollback(candidatePath);
             parseJobLauncher.launch(job);
             return new DocumentFileReplaceResponse(
-                    String.valueOf(job.id()), String.valueOf(documentId), job.status().name().toLowerCase());
+                    String.valueOf(job.id()), String.valueOf(document.id()), job.status().name().toLowerCase());
         } catch (IOException exception) {
             deleteCandidate(candidatePath);
             throw new UncheckedIOException(exception);
@@ -313,13 +386,17 @@ public class DocumentManagementService {
                 .map(AiJob::workspacePath)
                 .filter(path -> !path.equals(document.originalPath()))
                 .ifPresent(path -> {
-                    registerAfterCommitFileDelete(path, DocumentReplacement.parsedPathOf(path));
-                    registerAfterCommitFileDelete(DocumentReplacement.manifestPathOf(path), null);
+                    if (versions.existsByOriginalPathOrParsedPath(path, path)) {
+                        return;  // 한 번 공개됐던 파일은 지난 버전으로 쓰이고 있다.
+                    }
+                    eraser.deleteFilesAfterCommit(List.of(
+                            path, DocumentReplacement.parsedPathOf(path), DocumentReplacement.manifestPathOf(path)));
                 });
     }
 
     private void deleteCandidate(String candidatePath) {
         deleteQuietly(DocumentReplacement.manifestPathOf(candidatePath));
+        deleteQuietly(DocumentReplacement.parsedPathOf(candidatePath));
         deleteQuietly(candidatePath);
     }
 
@@ -358,6 +435,7 @@ public class DocumentManagementService {
 
         String oldScopeKey = document.scopeKey();
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
+        duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
         ensureWikiScope(newScope);
 
@@ -376,6 +454,7 @@ public class DocumentManagementService {
 
         if (!scopeChanged) {
             document.changeCategoryAndScope(request.documentCategoryId(), newScopeKey);
+            duplicates.saveAndFlush(document);
             AiJob job = reprocessDocument(admin.memberId(), document);
             return new DocumentUpdateResponse(String.valueOf(job.id()), job.status().name().toLowerCase(), List.of(), toDetail(document, category));
         }
@@ -387,6 +466,7 @@ public class DocumentManagementService {
                     document.originalPath(), document.parsedPath(), newScopeKey, document.id());
             try {
                 document.changeCategoryScopeAndPaths(request.documentCategoryId(), newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
+                duplicates.saveAndFlush(document);
                 AiJob oldJob = removeDocumentFromScope(
                         admin.memberId(), document, oldScopeKey, removedParsedMarkdown);
                 AiJob newJob = reprocessDocument(admin.memberId(), document);
@@ -476,7 +556,7 @@ public class DocumentManagementService {
      * <p>UPLOADED이면서 연결된 Wiki가 없으면 이 문서를 근거로 만들어진 Wiki가 없다는 뜻이다.
      * 실패·취소 후 UPLOADED로 되돌려진 문서는 Wiki 참조가 남아 있어 여기에 걸리지 않는다.
      */
-    private boolean isUnprocessed(Document document) {
+    boolean isUnprocessed(Document document) {
         return document.status() == DocumentStatus.UPLOADED && document.documentWikiRefs().isEmpty();
     }
 
@@ -493,6 +573,7 @@ public class DocumentManagementService {
     ) {
         if (!scopeChanged) {
             document.changeCategoryAndScope(documentCategoryId, newScopeKey);
+            duplicates.saveAndFlush(document);
             return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
         }
         try {
@@ -501,6 +582,7 @@ public class DocumentManagementService {
             try {
                 document.changeCategoryScopeAndPaths(
                         documentCategoryId, newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
+                duplicates.saveAndFlush(document);
                 registerFileRollback(fileMutation);
             } catch (RuntimeException exception) {
                 rollbackFileMutation(fileMutation, exception);
@@ -549,8 +631,6 @@ public class DocumentManagementService {
         ensureNotInProgress(document);
         discardPendingReplacementAfterCommit(document);
         String scopeKey = document.scopeKey();
-        String originalPath = document.originalPath();
-        String parsedPath = document.parsedPath();
         String removedParsedMarkdown = readParsedMarkdownQuietly(document);
 
         // 수정(S15P11B106-195): 걷어낼 것이 있으면 여기서 지우지 않는다. DELETING 으로 표시만 하고
@@ -569,11 +649,7 @@ public class DocumentManagementService {
         // 건드리지 않으므로 미룰 이유가 없다. 지금처럼 즉시 지운다.
         log.info("파싱 본문이 없어 Wiki 걷어내기를 건너뛰고 즉시 삭제합니다: documentId={}, scopeKey={}",
                 documentId, scopeKey);
-        documentRepository.delete(document);
-        documentRepository.flush();
-        // 파일 삭제는 DB 트랜잭션처럼 롤백되지 않으므로 커밋이 성공한 뒤에만 실제로 지운다
-        // (S15P11B106-146).
-        registerAfterCommitFileDelete(originalPath, parsedPath);
+        eraser.erase(document);
         return new DocumentDeleteResponse(true, false, null, scopeKey, "skipped");
     }
 
@@ -654,28 +730,6 @@ public class DocumentManagementService {
                         : WikiScope.department(scope.departmentIds())));
     }
 
-    /**
-     * 수정(S15P11B106-146): 삭제할 파일 경로를 보관했다가 DB 트랜잭션 커밋이 성공한 뒤에만(afterCommit) 지운다.
-     *
-     * <p>파일 삭제는 트랜잭션처럼 롤백되지 않으므로 커밋 전에 지우면 롤백 시 "DB엔 문서, 파일은 없음" 불일치가 생긴다.
-     * afterCompletion이 아니라 afterCommit에 두는 이유는 롤백(STATUS_ROLLED_BACK)에서는 지우면 안 되기 때문이다.
-     * 트랜잭션 동기화가 비활성(트랜잭션 밖 호출)일 때만 즉시 지운다. delete()는 {@code @Transactional}이라 보통
-     * afterCommit 경로를 탄다. parsedPath가 null/blank이면 deleteQuietly가 안전하게 건너뛰어 originalPath만 지운다.
-     */
-    private void registerAfterCommitFileDelete(String originalPath, String parsedPath) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            deleteQuietly(originalPath);
-            deleteQuietly(parsedPath);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                deleteQuietly(originalPath);
-                deleteQuietly(parsedPath);
-            }
-        });
-    }
-
     private void deleteQuietly(String storedPath) {
         if (storedPath == null || storedPath.isBlank()) {
             return;
@@ -694,6 +748,7 @@ public class DocumentManagementService {
                 document.originalFileName(),
                 document.mimeType(),
                 document.fileSize(),
+                document.versionNo(),
                 // 확정 전 업로드는 카테고리가 없다. "null" 문자열을 내려보내지 않는다.
                 document.documentCategoryId() == null ? null : String.valueOf(document.documentCategoryId()),
                 category == null ? null : category.name(),
@@ -1025,7 +1080,7 @@ public class DocumentManagementService {
     }
 
     /** 목록에 나오는 문서만 열 수 있습니다. 목록({@link #findDocuments})과 같은 기준이어야 합니다. */
-    private Document findReadableDocument(long documentId) {
+    Document findReadableDocument(long documentId) {
         CurrentMember member = currentMemberProvider.currentMember();
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -1051,6 +1106,18 @@ public class DocumentManagementService {
         }
         ScopeKey scope = ScopeKey.parse(document.scopeKey());
         return scope.isAll() || scope.departmentIds().contains(memberDepartmentId(member.memberId()));
+    }
+
+    /** 자료를 볼 수 있는 공간인지 확인합니다. 볼 수 없으면 있는지조차 알리지 않는다. */
+    void requireReadableScope(String scopeKey) {
+        CurrentMember member = currentMemberProvider.currentMember();
+        ScopeAccess access = adminAccess(member);
+        if (access != null && access.canAccessScopeKey(scopeKey)) {
+            return;
+        }
+        if (!accessibleScopeKeys(memberDepartmentId(member.memberId())).contains(scopeKey)) {
+            throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
+        }
     }
 
     /** 고치거나 지울 수 있는 문서인지 확인합니다. 볼 수도 없는 문서는 404 로 숨깁니다. */

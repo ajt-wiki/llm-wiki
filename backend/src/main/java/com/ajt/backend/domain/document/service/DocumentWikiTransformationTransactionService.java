@@ -4,7 +4,9 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.DocumentStatus;
+import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
@@ -33,6 +35,8 @@ public class DocumentWikiTransformationTransactionService {
     private final WikiRepository wikiRepository;
     private final PublicationFileCleanup fileCleanup;
     private final AiJobProgressRecorder progress;
+    private final DocumentVersionRepository versions;
+    private final DocumentDuplicates duplicates;
 
     @Autowired
     public DocumentWikiTransformationTransactionService(
@@ -40,20 +44,24 @@ public class DocumentWikiTransformationTransactionService {
             WikiTransformationApplier applier,
             WikiRepository wikiRepository,
             PublicationFileCleanup fileCleanup,
-            AiJobProgressRecorder progress
+            AiJobProgressRecorder progress,
+            DocumentVersionRepository versions,
+            DocumentDuplicates duplicates
     ) {
         this.documentRepository = documentRepository;
         this.applier = applier;
         this.wikiRepository = wikiRepository;
         this.fileCleanup = fileCleanup;
         this.progress = progress;
+        this.versions = versions;
+        this.duplicates = duplicates;
     }
 
     DocumentWikiTransformationTransactionService(
             DocumentRepository documentRepository,
             WikiTransformationApplier applier
     ) {
-        this(documentRepository, applier, null, null, null);
+        this(documentRepository, applier, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -133,16 +141,16 @@ public class DocumentWikiTransformationTransactionService {
             throw new IllegalStateException("교체를 준비하는 동안 원본문서가 변경되었습니다.");
         }
 
+        // 옛 파일은 지우지 않고 지난 버전으로 남긴다.
+        versions.save(DocumentVersion.archive(document, job.requesterId()));
         var retiredFiles = new LinkedHashSet<String>();
-        retiredFiles.add(document.originalPath());
-        if (document.parsedPath() != null) {
-            retiredFiles.add(document.parsedPath());
-        }
         retiredFiles.add(DocumentReplacement.manifestPathOf(replacement.originalPath()));
         List<Long> affectedWikiIds = applier.applyPreparedReplacement(
                 scopeKey, documentId, transformation.response(), publication, retiredFiles);
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
-                replacement.fileSize(), replacement.parsedPath(), affectedWikiIds);
+                replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
+        // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
+        duplicates.saveAndFlush(document);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
                 fileCleanup.retire(retiredFiles);
