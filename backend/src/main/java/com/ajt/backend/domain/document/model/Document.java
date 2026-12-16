@@ -122,6 +122,21 @@ public class Document {
         status = DocumentStatus.CANCELLED;
     }
 
+    /** 작업자가 사라져 처리하다 만 문서를 처음부터 다시 처리할 수 있게 되돌립니다. 삭제 대기는 그대로 둔다. */
+    public void resetInterrupted() {
+        if (status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            status = DocumentStatus.UPLOADED;
+        }
+    }
+
+    /** 이어서 처리하기를 포기한 문서를 실패로 남깁니다. 실패로 남아야 관리자가 다시 시도하거나 지울 수 있다. */
+    public void failInterrupted(String failureReason) {
+        if (isInProgress()) {
+            this.failureReason = failureReason;
+            this.status = DocumentStatus.FAILED;
+        }
+    }
+
     public void cancelReplacement() {
         if (status == DocumentStatus.UPLOADED || status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
             status = DocumentStatus.CANCELLED;

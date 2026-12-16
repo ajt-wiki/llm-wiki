@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -94,7 +95,7 @@ class DocumentParseWorkerTest {
 
         worker.parse(job);
 
-        assertThat(first.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
         assertThat(second.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(second.failureReason()).contains("Wiki 공간이 변경");
         org.mockito.Mockito.verify(transactionService, org.mockito.Mockito.times(2))
@@ -162,8 +163,7 @@ class DocumentParseWorkerTest {
 
         assertThat(first.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(first.failureReason()).isEqualTo("반영 실패");
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(second.documentWikiRefs()).containsExactly(301L);
+        assertReflected(job, 16L);
         org.mockito.Mockito.verify(transactionService)
                 .applyAddedDocument(eq(16L), eq("ALL"), any());
     }
@@ -209,10 +209,9 @@ class DocumentParseWorkerTest {
         worker.parse(job);
 
         assertThat(capturedSourceIds).containsExactly("15", "16");
-        assertThat(first.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
         assertThat(first.parsedPath()).isEqualTo("wiki/ALL/sources/15/parsed.md");
-        assertThat(first.documentWikiRefs()).containsExactly(101L, 205L);
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 16L);
         assertThat(second.parsedPath()).isEqualTo("wiki/ALL/sources/16/parsed.md");
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
@@ -242,8 +241,7 @@ class DocumentParseWorkerTest {
 
         worker.parse(job);
 
-        assertThat(document.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(document.documentWikiRefs()).containsExactly(101L);
+        assertReflected(job, 15L);
     }
 
     @Test
@@ -284,10 +282,10 @@ class DocumentParseWorkerTest {
         worker.parse(job);
 
         assertThat(capturedSourceIds).containsExactly("15", "16", "17");
-        assertThat(first.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
         assertThat(second.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(second.failureReason()).isEqualTo("FastAPI 응답 시간이 초과되었습니다.");
-        assertThat(third.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 17L);
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -328,8 +326,7 @@ class DocumentParseWorkerTest {
 
         assertThat(first.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(first.failureReason()).isEqualTo("FastAPI 응답 시간이 초과되었습니다.");
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(second.documentWikiRefs()).containsExactly(301L);
+        assertReflected(job, 16L);
     }
 
     @Test
@@ -499,10 +496,11 @@ class DocumentParseWorkerTest {
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 파싱·파일 접근이 전혀 없다 — 원본은 이미 새 범위로 옮겨졌다.
         org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.never())
@@ -536,10 +534,11 @@ class DocumentParseWorkerTest {
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 걷어내기가 끝난 뒤에야 지운다 — 되돌릴 수 없는 일이 마지막이다 (S15P11B106-195).
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository, fileStorage);
@@ -562,10 +561,11 @@ class DocumentParseWorkerTest {
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
                 .willThrow(timeout());
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 원본이 남아 있어야 관리자가 다시 삭제할 수 있다 — 이것이 이 설계의 요점이다.
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
@@ -584,7 +584,7 @@ class DocumentParseWorkerTest {
         stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "정보보안 정책")),
                         0, 0, 1));
@@ -592,7 +592,8 @@ class DocumentParseWorkerTest {
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
                 .willThrow(timeout());
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         assertThat(job.documentResults().getFirst().success()).isFalse();
         assertThat(job.documentResults().getFirst().affectedWikis())
@@ -615,10 +616,11 @@ class DocumentParseWorkerTest {
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
                 .delete(any(Document.class));
@@ -643,10 +645,11 @@ class DocumentParseWorkerTest {
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(), "걷어낼 내용을 찾지 못했습니다", 2));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
                 .delete(any(Document.class));
@@ -666,10 +669,11 @@ class DocumentParseWorkerTest {
         stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 0));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
@@ -687,12 +691,13 @@ class DocumentParseWorkerTest {
         stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "AJT 정보보안 기본 정책")),
                         1, 0, 0));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
@@ -712,7 +717,7 @@ class DocumentParseWorkerTest {
         stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "정보보안 정책")),
                         0, 0, 1));
@@ -725,7 +730,8 @@ class DocumentParseWorkerTest {
                         List.of(new AiJob.AffectedWiki(101L, "취업규칙")),
                         "남은 인용을 걷어냈습니다"));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
         assertThat(job.documentResults().get(0).summary())
@@ -753,13 +759,14 @@ class DocumentParseWorkerTest {
         given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "교체 반영 완료"));
 
-        worker.parse(job, DocumentReprocessPlan.replaced(15L, "# 옛 취업규칙"));
+        DocumentReprocessPlan.replaced(15L, "# 옛 취업규칙").recordTo(job);
+        worker.parse(job);
 
         // 문맥 선택·변환 모두 새 본문과 교체 전 본문을 함께 실어야 한다.
         org.mockito.Mockito.verify(wikiTransformationService).requestForDocumentChange(
                 eq(42L), eq(15L), eq("ALL"), eq(WikiDocumentChangeType.DOCUMENT_REPLACED),
                 eq("# 새 취업규칙"), eq("# 옛 취업규칙"));
-        assertThat(document.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
     }
 
     private void setScopeKey(Document document, String scopeKey) throws ReflectiveOperationException {
@@ -793,8 +800,17 @@ class DocumentParseWorkerTest {
     /** 작업 행을 저장소에 둡니다. 작업자는 상태를 바꿀 때마다 이 행을 잠그고 다시 읽는다. */
     private void stored(AiJob job) throws Exception {
         assignId(job, 42L);
+        job.claim(Instant.now().plusSeconds(60));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
+    }
+
+    /** 문서를 완료로 바꾸는 일은 반영 트랜잭션이 한다. 여기서는 그 트랜잭션이 가짜라 작업에 남은 결과를 본다. */
+    private static void assertReflected(AiJob job, long documentId) {
+        assertThat(job.documentResults())
+                .filteredOn(result -> result.documentId() == documentId)
+                .singleElement()
+                .satisfies(result -> assertThat(result.success()).isTrue());
     }
 
     private static com.ajt.backend.domain.wiki.service.WikiTransformationService.VersionedTransformation versioned(

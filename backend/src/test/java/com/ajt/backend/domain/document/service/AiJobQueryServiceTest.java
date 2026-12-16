@@ -55,7 +55,7 @@ class AiJobQueryServiceTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L, 16L));
         assign(job, "id", 42L);
         assign(job, "createdAt", Instant.parse("2026-07-28T15:00:00Z"));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document completed = uploadedDocument(15L, "first.md");
         completed.startParsing();
         completed.completeParsing("wiki/ALL/sources/15/parsed.md");
@@ -93,8 +93,8 @@ class AiJobQueryServiceTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L, 16L));
         assign(job, "id", 42L);
         assign(job, "createdAt", Instant.parse("2026-07-28T15:00:00Z"));
-        job.start();
-        job.recordChangeTypes(Map.of("15", "document_replaced"));
+        job.claim(Instant.now().plusSeconds(60));
+        job.recordPlan(Map.of("15", "document_replaced"), null);
         Document completed = uploadedDocument(15L, "first.md");
         completed.startParsing();
         completed.completeParsing("wiki/ALL/sources/15/parsed.md");
@@ -144,7 +144,7 @@ class AiJobQueryServiceTest {
     void keepsTheFileNameAfterTheDocumentIsDeleted() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 15L, "2024_인사규정_최종.pdf", "인사규정을 Wiki에 반영했습니다.")));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -166,7 +166,7 @@ class AiJobQueryServiceTest {
     void marksDeletedWikiSnapshotsInResponse() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 15L,
                 "폐지된-규정.pdf",
@@ -188,7 +188,7 @@ class AiJobQueryServiceTest {
     void prefersTheRecordedSnapshotOverTheCurrentName() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(15L, "옛이름.pdf", "반영했습니다.")));
         Document renamed = completedDocument(15L, "새이름.pdf");
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -206,7 +206,7 @@ class AiJobQueryServiceTest {
     void fallsBackToTheLiveNameForOldRecords() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         // 이 필드가 생기기 전에 저장된 결과 (S15P11B106-202 이전)
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(15L, null, "반영했습니다.")));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -224,7 +224,7 @@ class AiJobQueryServiceTest {
     void leavesFailureStageEmptyWhenUnknown() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document processing = uploadedDocument(15L, "first.md");
         processing.startParsing();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -241,7 +241,7 @@ class AiJobQueryServiceTest {
     void leavesSummaryEmptyWhileProcessing() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
         assign(job, "id", 42L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document processing = uploadedDocument(15L, "first.md");
         processing.startParsing();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -372,7 +372,7 @@ class AiJobQueryServiceTest {
         assign(job, "id", jobId);
         // 헬퍼에 넘어오는 값은 'Z' 없는 벽시계 문자열이라 UTC로 읽는다.
         assign(job, "createdAt", Instant.parse(createdAt + "Z"));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(documentId, "문서.pdf", summary)));
         return job;
     }
@@ -472,7 +472,7 @@ class AiJobQueryServiceTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/55", List.of(35L));
         assign(job, "id", 55L);
         assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document document = uploadedDocument(35L, "규정.docx");
         document.startParsing();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -489,7 +489,7 @@ class AiJobQueryServiceTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/%d".formatted(jobId), List.of(documentId));
         assign(job, "id", jobId);
         assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(result));
         return job;
     }

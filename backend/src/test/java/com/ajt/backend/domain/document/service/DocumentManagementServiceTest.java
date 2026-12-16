@@ -249,7 +249,7 @@ class DocumentManagementServiceTest {
         assertThat(response.status()).isEqualTo("waiting");
         assertThat(document.status().name()).isEqualTo("UPLOADED");
         assertThat(document.failureReason()).isNull();
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 
     @Test
@@ -274,10 +274,10 @@ class DocumentManagementServiceTest {
 
         // 되돌아갈 자리는 UPLOADED 가 아니라 DELETING 이다 — 걷어내기가 성공해야 행이 지워진다.
         assertThat(document.status()).isEqualTo(DocumentStatus.DELETING);
-        ArgumentCaptor<DocumentReprocessPlan> plan = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher).launch(any(AiJob.class), plan.capture());
-        assertThat(plan.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
-        assertThat(plan.getValue().removedParsedMarkdownOf(15L)).isEqualTo("옛 본문");
+        ArgumentCaptor<AiJob> jobs = ArgumentCaptor.forClass(AiJob.class);
+        verify(parseJobLauncher).launch(jobs.capture());
+        assertThat(planOf(jobs.getValue()).changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
+        assertThat(planOf(jobs.getValue()).removedParsedMarkdownOf(15L)).isEqualTo("옛 본문");
     }
 
     @Test
@@ -301,7 +301,7 @@ class DocumentManagementServiceTest {
                 .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
 
         assertThat(document.status()).isEqualTo(DocumentStatus.FAILED);
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
         verify(aiJobRepository, never()).save(any(AiJob.class));
     }
 
@@ -328,9 +328,9 @@ class DocumentManagementServiceTest {
 
         service.retry(15L);
 
-        ArgumentCaptor<DocumentReprocessPlan> plan = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher).launch(any(AiJob.class), plan.capture());
-        assertThat(plan.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REPLACED);
+        ArgumentCaptor<AiJob> jobs = ArgumentCaptor.forClass(AiJob.class);
+        verify(parseJobLauncher).launch(jobs.capture());
+        assertThat(planOf(jobs.getValue()).changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REPLACED);
     }
 
     @Test
@@ -362,7 +362,7 @@ class DocumentManagementServiceTest {
 
     private AiJob jobWithChangeType(long documentId, WikiDocumentChangeType changeType) {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/old", List.of(documentId));
-        job.recordChangeTypes(java.util.Map.of(String.valueOf(documentId), changeType.value()));
+        job.recordPlan(java.util.Map.of(String.valueOf(documentId), changeType.value()), null);
         return job;
     }
 
@@ -402,7 +402,7 @@ class DocumentManagementServiceTest {
         verify(documentFileStorage).writeText(eq(CANDIDATE + ".properties"), anyString());
         verify(documentFileStorage, never()).delete(anyString());
         verify(parseJobLauncher).launch(org.mockito.ArgumentMatchers.argThat(
-                job -> job.workspacePath().equals(CANDIDATE)), any(DocumentReprocessPlan.class));
+                job -> job.workspacePath().equals(CANDIDATE)));
     }
 
     @Test
@@ -698,7 +698,7 @@ class DocumentManagementServiceTest {
         assertThat(response.document().documentId()).isEqualTo("15");
         assertThat(response.document().documentCategoryName()).isEqualTo("취업규칙");
         assertThat(document.status().name()).isEqualTo("UPLOADED");
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher).launch(any(AiJob.class));
         // 같은 범위 수정은 이 문서만 증분 재처리한다(범위 전체를 훑지 않는다).
         verify(documentRepository, never()).findByScopeKey(any());
     }
@@ -736,11 +736,10 @@ class DocumentManagementServiceTest {
 
         // 기존 범위 걷어내기 + 새 범위 반영 → 재처리 작업 2건. 범위 전체를 다시 훑지 않는다.
         ArgumentCaptor<AiJob> jobs = ArgumentCaptor.forClass(AiJob.class);
-        ArgumentCaptor<DocumentReprocessPlan> plans = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher, times(2)).launch(jobs.capture(), plans.capture());
+        verify(parseJobLauncher, times(2)).launch(jobs.capture());
 
         AiJob removeJob = jobs.getAllValues().get(0);
-        DocumentReprocessPlan removePlan = plans.getAllValues().get(0);
+        DocumentReprocessPlan removePlan = planOf(jobs.getAllValues().get(0));
         assertThat(removeJob.scopeKey()).isEqualTo("ALL");
         assertThat(removeJob.documentIds()).containsExactly(15L);
         assertThat(removePlan.changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
@@ -750,7 +749,7 @@ class DocumentManagementServiceTest {
         AiJob addJob = jobs.getAllValues().get(1);
         assertThat(addJob.scopeKey()).isEqualTo("D1-D3");
         assertThat(addJob.documentIds()).containsExactly(15L);
-        assertThat(plans.getAllValues().get(1).changeTypeOf(15L))
+        assertThat(planOf(jobs.getAllValues().get(1)).changeTypeOf(15L))
                 .isEqualTo(WikiDocumentChangeType.DOCUMENT_ADDED);
     }
 
@@ -780,9 +779,9 @@ class DocumentManagementServiceTest {
         assertThat(response.reprocessJobs()).hasSize(1);
         assertThat(response.reprocessJobs().get(0).scopeKey()).isEqualTo("D1-D3");
 
-        ArgumentCaptor<DocumentReprocessPlan> plans = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher, times(1)).launch(any(AiJob.class), plans.capture());
-        assertThat(plans.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_ADDED);
+        ArgumentCaptor<AiJob> jobs = ArgumentCaptor.forClass(AiJob.class);
+        verify(parseJobLauncher, times(1)).launch(jobs.capture());
+        assertThat(planOf(jobs.getValue()).changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_ADDED);
     }
 
     @Test
@@ -888,12 +887,11 @@ class DocumentManagementServiceTest {
         verify(documentFileStorage, never()).delete(anyString());
 
         ArgumentCaptor<AiJob> jobs = ArgumentCaptor.forClass(AiJob.class);
-        ArgumentCaptor<DocumentReprocessPlan> plans = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher).launch(jobs.capture(), plans.capture());
+        verify(parseJobLauncher).launch(jobs.capture());
         assertThat(jobs.getValue().scopeKey()).isEqualTo("ALL");
         assertThat(jobs.getValue().documentIds()).containsExactly(15L);
-        assertThat(plans.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
-        assertThat(plans.getValue().removedParsedMarkdownOf(15L)).isEqualTo("# 취업규칙\n본문");
+        assertThat(planOf(jobs.getValue()).changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
+        assertThat(planOf(jobs.getValue()).removedParsedMarkdownOf(15L)).isEqualTo("# 취업규칙\n본문");
     }
 
     @Test
@@ -920,7 +918,7 @@ class DocumentManagementServiceTest {
         assertThat(response.jobId()).isEqualTo("43");
         assertThat(response.status()).isEqualTo("deleting");
         assertThat(other.status()).isEqualTo(DocumentStatus.DELETING);
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 
     @Test
@@ -942,7 +940,7 @@ class DocumentManagementServiceTest {
         assertThat(response.status()).isEqualTo("skipped");
         assertThat(response.scopeKey()).isEqualTo("ALL");
         verify(documentRepository).delete(document);
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     @Test
@@ -1129,7 +1127,7 @@ class DocumentManagementServiceTest {
         assertThat(response.reprocessJobs()).isEmpty();
         assertThat(response.document().documentCategoryName()).isEqualTo("취업규칙");
         verify(aiJobRepository, never()).save(any(AiJob.class));
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     @Test
@@ -1165,7 +1163,7 @@ class DocumentManagementServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         AiJob running = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", List.of(15L));
-        running.start();
+        running.claim(Instant.now().plusSeconds(60));
         given(aiJobRepository.findAllByStatusIn(any())).willReturn(List.of(running));
 
         assertThatThrownBy(() -> service.delete(15L))
@@ -1242,6 +1240,11 @@ class DocumentManagementServiceTest {
         Field idField = target.getClass().getDeclaredField("id");
         idField.setAccessible(true);
         idField.set(target, id);
+    }
+
+    /** 작업자가 작업 행에서 읽게 될 계획입니다. */
+    private static DocumentReprocessPlan planOf(AiJob job) {
+        return DocumentReprocessPlan.of(job);
     }
 
     private void assignTime(Document document, String fieldName, Instant value) throws ReflectiveOperationException {

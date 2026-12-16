@@ -116,7 +116,7 @@ export default function AiJobQueuePage() {
         onClose={() => setStartOpen(false)}
         pending={startAiJob.isPending}
         onConfirm={() => {
-          // 업로드는 작업을 waiting으로만 만든다. 이 호출이 파싱·Wiki 변환을 시작한다.
+          // 작업자를 깨우기만 한다. 이미 처리 중이어도 오류가 아니라 진행 화면으로 넘어간다.
           startAiJob.mutate(jobId, {
             onSuccess: () => {
               setStartOpen(false)
