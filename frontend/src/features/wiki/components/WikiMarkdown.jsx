@@ -1,10 +1,14 @@
-import { Children, useMemo } from 'react'
+import { Children, useContext, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
-import { headingId, headingNumberMap } from '../headings'
+import { cn } from '@/shared/lib/cn'
+import { headingId } from '../headings'
 import { collectFootnotes, footnoteLabelFromHref } from '../footnotes'
+import rehypeEvidence from '../rehypeEvidence'
+import { tooltipPlacement } from '../tooltipPlacement'
+import { EvidenceContext } from './EvidenceContext'
 import MermaidBlock from './MermaidBlock'
 
 // 본문 내부 링크 패턴: pages/{pageKey}.md (상대/절대 경로 접두 허용).
@@ -31,37 +35,96 @@ function headingText(children) {
     .join('')
 }
 
-// Wiki 본문 마크다운 렌더러.
-// - pages/{pageKey}.md 내부 링크 → 새 페이지 대신 같은 화면에서 react-router로 해당 Wiki 상세 전환
-// - 외부 링크(http/https) → 새 탭
-// - 매핑되지 않는 내부 링크 → 클릭 불가 + 안내
-// 각주 번호에 올렸을 때 근거를 보여준다. **이 제품의 핵심 가치가 근거 확인**인데, 지금까지는
-// 번호를 누르면 페이지 맨 아래로 점프하는 것이 전부였다 — 읽던 자리를 잃고 되돌아와야 했다.
-// 원문 인용문은 본문 각주 정의에만 있다(`../footnotes` 주석 참고).
-function FootnoteRef({ note, children, ...rest }) {
+// 각주 번호. 올리거나 초점을 주면 원문 인용문이 뜬다 — **이 제품의 핵심 가치가 근거 확인**이라
+// 읽던 자리를 떠나지 않고 볼 수 있어야 한다. 인용문은 본문 각주 정의에만 있다(`../footnotes`).
+//
+// 위키 화면에서는 각주 번호 대신 문서 번호를 보여 주고, 누르면 그 문서에서 나온 문장을 칠한다.
+function FootnoteRef({ label, note: plainNote, children, ...rest }) {
+  const evidence = useContext(EvidenceContext)
+  const [placement, setPlacement] = useState(null)
+  const linked = evidence?.byLabel[label]
+  const note = linked ?? plainNote
   if (!note) return <a {...rest}>{children}</a>
 
+  // 줄 끝에 있는 번호의 설명이 본문 밖으로 나가 잘리지 않게 한다.
+  const place = (event) => {
+    const article = event.currentTarget.closest('article')
+    if (!article) return
+    setPlacement(tooltipPlacement(event.currentTarget.getBoundingClientRect().left, article.getBoundingClientRect()))
+  }
+
   return (
-    <span className="group relative inline-block">
-      <a {...rest}>{children}</a>
+    <span className="group relative inline-block" onMouseEnter={place} onFocus={place}>
+      <a
+        {...rest}
+        onClick={
+          linked
+            ? (event) => {
+                event.preventDefault()
+                if (linked.documentId) evidence.onSelect(linked.documentId)
+              }
+            : undefined
+        }
+      >
+        {linked ? linked.number : children}
+      </a>
       <span
         role="tooltip"
-        className="pointer-events-none absolute right-0 bottom-full z-20 mb-2 hidden w-max max-w-[22rem] rounded-lg bg-slate-900/95 px-3 py-2 text-left text-xs leading-relaxed font-normal text-white shadow-lg group-hover:block group-focus-within:block"
+        style={placement ?? undefined}
+        className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-max max-w-[22rem] rounded-lg bg-slate-900/95 px-3 py-2 text-left text-xs leading-relaxed font-normal text-white shadow-lg group-focus-within:block group-hover:block"
       >
-        {note.quote && <span className="block text-slate-100">“{note.quote}”</span>}
-        <span className={`block text-slate-400 ${note.quote ? 'mt-1' : ''}`}>
-          {[note.source, note.location].filter(Boolean).join(' · ')}
+        {note.quote && <span className="block">“{note.quote}”</span>}
+        <span className={cn('block text-slate-300', note.quote && 'mt-1')}>
+          {[note.source, note.location].filter(Boolean).join(', ')}
         </span>
       </span>
     </span>
   )
 }
 
+// 각주가 붙은 문장. 지금 고른 근거 문서에서 나온 문장만 칠한다.
+function EvidenceMark({ children, 'data-notes': notes = '' }) {
+  const evidence = useContext(EvidenceContext)
+  const active =
+    Boolean(evidence?.activeId) &&
+    notes.split(' ').some((label) => evidence.byLabel[label]?.documentId === evidence.activeId)
+  return (
+    <mark data-active={active || undefined} className={active ? 'evidence-mark' : 'bg-transparent text-inherit'}>
+      {children}
+    </mark>
+  )
+}
+
+// 각주 묶음. 위키 화면에서는 번호에 올리면 인용문이 뜨고 아래에 근거 문서가 따로 있으므로
+// 접어 두고, 모아서 대조할 때만 펼친다.
+function FootnoteSection({ children }) {
+  const evidence = useContext(EvidenceContext)
+  const list =
+    'text-[13px] leading-relaxed text-slate-500 [&_a]:text-slate-400 [&_li]:scroll-mt-[var(--wiki-anchor-offset,1rem)] [&_li]:marker:text-slate-400 [&_ol]:my-0 [&_ol]:space-y-1.5 [&_p]:my-0'
+  if (!evidence) {
+    return (
+      <section data-footnotes className={cn('mt-10 border-t border-slate-200 pt-4', list)}>
+        {children}
+      </section>
+    )
+  }
+  return (
+    <details data-footnotes className="mt-7 text-sm">
+      <summary className="focus-ring w-max cursor-pointer rounded-sm text-slate-500 hover:text-primary-700">
+        인용한 원문 모두 보기
+      </summary>
+      <div className={cn('mt-3', list)}>{children}</div>
+    </details>
+  )
+}
+
+// Wiki 본문 마크다운 렌더러.
+// - pages/{pageKey}.md 내부 링크 → 새 페이지 대신 같은 화면에서 react-router로 해당 Wiki 상세 전환
+// - 외부 링크(http/https) → 새 탭
+// - 매핑되지 않는 내부 링크 → 클릭 불가 + 안내
 // wikiIdByPageKey: 내부 링크 마지막 세그먼트(pageKey 또는 구형 wikiId) → wikiId 문자열 Map.
 export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
   const navigate = useNavigate()
-  // 목차와 동일한 계층 번호를 본문 헤딩에도 붙인다(id → 번호).
-  const numberMap = useMemo(() => headingNumberMap(markdown), [markdown])
   // 각주 라벨 → 근거(파일명·위치·인용문). 툴팁이 이것을 읽는다.
   const footnotes = useMemo(() => collectFootnotes(markdown), [markdown])
 
@@ -72,10 +135,11 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
       if (footnote) {
         return (
           <FootnoteRef
+            label={footnote}
             note={footnotes[footnote]}
             href={href}
             id={rest.id}
-            className={`text-primary-600 no-underline hover:underline ${ANCHOR_OFFSET}`}
+            className={`focus-ring inline-grid h-[18px] min-w-[18px] place-items-center rounded bg-primary-100 px-1 text-slate-900 no-underline hover:bg-primary-200 ${ANCHOR_OFFSET}`}
           >
             {children}
           </FootnoteRef>
@@ -128,7 +192,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
       h1: ({ children }) => (
         <h1
           id={headingId(headingText(children))}
-          className={`mb-3 mt-6 text-2xl font-bold text-slate-800 ${ANCHOR_OFFSET}`}
+          className={`mt-7 mb-2 text-[1.375rem] leading-snug font-bold tracking-tight text-slate-900 ${ANCHOR_OFFSET}`}
         >
           {children}
         </h1>
@@ -137,13 +201,14 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
         // 각주 묶음 제목은 본문 절 제목이 아니다 — 작고 옅은 라벨로 낸다.
         if (String(className ?? '').includes('wiki-footnote-label')) {
           return (
-            <h2 className="mb-2 text-xs font-semibold tracking-wide text-slate-400">{children}</h2>
+            <h2 id="footnote-label" className="mb-2 text-xs font-semibold text-slate-500">
+              {children}
+            </h2>
           )
         }
         const id = headingId(headingText(children))
         return (
-          <h2 id={id} className={`mb-2 mt-5 text-xl font-semibold text-slate-800 ${ANCHOR_OFFSET}`}>
-            {numberMap[id] && <span className="mr-2 font-bold text-slate-400">{numberMap[id]}</span>}
+          <h2 id={id} className={`mt-7 mb-2 text-lg leading-snug font-bold tracking-tight text-slate-900 ${ANCHOR_OFFSET}`}>
             {children}
           </h2>
         )
@@ -151,32 +216,21 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
       h3: ({ children }) => {
         const id = headingId(headingText(children))
         return (
-          <h3 id={id} className={`mb-2 mt-4 text-lg font-semibold text-slate-800 ${ANCHOR_OFFSET}`}>
-            {numberMap[id] && <span className="mr-2 font-bold text-slate-400">{numberMap[id]}</span>}
+          <h3 id={id} className={`mt-5 mb-1.5 text-base font-bold text-slate-900 ${ANCHOR_OFFSET}`}>
             {children}
           </h3>
         )
       },
-      // 각주 참조 번호. 인쇄물처럼 작게 올려 본문 흐름을 끊지 않게 한다.
+      mark: EvidenceMark,
+      // 각주 참조 번호. 본문 흐름을 끊지 않게 작게 둔다.
       sup: ({ children }) => (
-        <sup className="ml-0.5 align-super text-[0.65em] leading-none font-medium">{children}</sup>
+        <sup className="top-0 ml-1 align-[1px] text-xs leading-none font-bold">{children}</sup>
       ),
-      // 각주 묶음: 위에 실선을 그어 본문과 끊고, 본문보다 작고 옅게 둔다.
-      // 각주 번호를 눌러 여기로 뛰어올 때도 sticky 바에 가리지 않게 항목마다 상단 여백을 준다.
-      section: ({ children, ...rest }) => {
-        if (!('data-footnotes' in rest)) return <section>{children}</section>
-        return (
-          <section
-            data-footnotes
-            className="mt-10 border-t border-slate-200 pt-4 text-[13px] leading-relaxed text-slate-500 [&_a]:text-slate-400 [&_li]:scroll-mt-[var(--wiki-anchor-offset,1rem)] [&_li]:marker:text-slate-400 [&_ol]:my-0 [&_ol]:space-y-1.5 [&_p]:my-0"
-          >
-            {children}
-          </section>
-        )
-      },
-      p: ({ children }) => <p className="my-3 leading-7 text-slate-700">{children}</p>,
-      ul: ({ children }) => <ul className="my-3 list-disc space-y-1 pl-6 text-slate-700">{children}</ul>,
-      ol: ({ children }) => <ol className="my-3 list-decimal space-y-1 pl-6 text-slate-700">{children}</ol>,
+      section: ({ children, ...rest }) =>
+        'data-footnotes' in rest ? <FootnoteSection>{children}</FootnoteSection> : <section>{children}</section>,
+      p: ({ children }) => <p className="my-2.5 text-[0.96875rem] leading-[1.75] text-slate-700">{children}</p>,
+      ul: ({ children }) => <ul className="my-2.5 list-disc space-y-1 pl-5 text-[0.96875rem] leading-[1.75] text-slate-700">{children}</ul>,
+      ol: ({ children }) => <ol className="my-2.5 list-decimal space-y-1 pl-5 text-[0.96875rem] leading-[1.75] text-slate-700">{children}</ol>,
       blockquote: ({ children }) => (
         <blockquote className="my-3 border-l-4 border-slate-200 pl-4 text-slate-600">{children}</blockquote>
       ),
@@ -202,19 +256,20 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
       // `tabular-nums` 로 숫자 폭을 고정해 열이 흔들리지 않게 한다.
       table: ({ children }) => (
         <div className="thin-scroll my-3 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">{children}</table>
+          <table className="w-full border-collapse text-[0.90625rem] text-slate-700">{children}</table>
         </div>
       ),
-      // 6행 넘는 표가 흔해 행 구분이 테두리뿐이면 눈이 미끄러진다. 얼룩을 넣는다.
-      tbody: ({ children }) => <tbody className="[&>tr:nth-child(even)]:bg-slate-50/60">{children}</tbody>,
+      // 세로선과 얼룩 없이 가로선만 긋는다.
       th: ({ children, style }) => (
-        <th style={style} className="border border-slate-200 bg-slate-50 px-3 py-1.5 text-left">{children}</th>
+        <th style={style} className="border-b border-slate-200 py-2 pr-4 text-left text-sm font-semibold whitespace-nowrap text-slate-500">
+          {children}
+        </th>
       ),
       td: ({ children, style }) => (
-        <td style={style} className="border border-slate-200 px-3 py-1.5 tabular-nums">{children}</td>
+        <td style={style} className="border-b border-slate-200 py-2 pr-4 tabular-nums">{children}</td>
       ),
     }
-  }, [navigate, wikiIdByPageKey, numberMap, footnotes])
+  }, [navigate, wikiIdByPageKey, footnotes])
 
   return (
     <ReactMarkdown
@@ -231,6 +286,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
         footnoteLabelProperties: { className: ['wiki-footnote-label'] },
         footnoteBackLabel: '본문으로 돌아가기',
       }}
+      rehypePlugins={[rehypeEvidence]}
       components={components}
     >
       {markdown ?? ''}
