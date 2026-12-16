@@ -2,6 +2,7 @@ package com.ajt.backend.domain.document.api;
 
 import com.ajt.backend.domain.document.model.Document;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * 원본문서 목록의 한 줄 정보입니다. (관리자 문서 관리 목록 화면용)
@@ -28,17 +29,22 @@ public record DocumentSummaryResponse(
         // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
         // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
         int wikiCount,
+        // 이 문서로 만든 Wiki 의 이름. 목록에서 바로 열어 볼 수 있게 한다. 지워진 Wiki 는 빠진다.
+        List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
+        int versionNo,
         DocumentUploaderResponse uploadedBy,
-        Instant uploadedAt
+        Instant uploadedAt,
+        Instant updatedAt
 ) {
 
     /**
-     * 카테고리명·공간 이름·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
+     * 카테고리명·공간 이름·관련 Wiki·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
      */
     public static DocumentSummaryResponse from(
             Document document,
             String documentCategoryName,
             String spaceName,
+            List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
             DocumentUploaderResponse uploadedBy
     ) {
         return new DocumentSummaryResponse(
@@ -57,8 +63,11 @@ public record DocumentSummaryResponse(
                 document.approval().name().toLowerCase(),
                 document.rejectionReason(),
                 document.documentWikiRefs().size(),
+                relatedWikis,
+                document.versionNo(),
                 uploadedBy,
-                document.createdAt()
+                document.createdAt(),
+                document.updatedAt()
         );
     }
 
