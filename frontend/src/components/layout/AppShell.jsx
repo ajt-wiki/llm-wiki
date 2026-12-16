@@ -62,7 +62,8 @@ export default function AppShell() {
             </main>
           ) : (
             <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-              <div className="px-6 py-6 xl:px-8">
+              {/* 아래 여백은 떠 있는 AI 버튼 자리다. 없으면 끝까지 내려도 마지막 줄의 버튼이 가려진다. */}
+              <div className="px-6 pt-6 pb-24 xl:px-8">
                 <Outlet />
               </div>
             </main>

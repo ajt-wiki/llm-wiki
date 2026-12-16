@@ -69,7 +69,7 @@ export default function SpaceListPage() {
               {
                 onSuccess: () => {
                   setCreating(false)
-                  toast.success('공간을 만들었습니다. 첫 관리자는 나입니다.')
+                  toast.success('공간을 만들었습니다. 지금은 내가 관리자입니다.')
                 },
                 onError,
               },
