@@ -12,6 +12,15 @@ import {
   ALL_SCOPE_KEY,
   DOCUMENT_APPROVAL,
 } from '@/shared/constants/enums'
+import {
+  LEAVE_WIKI,
+  daysFromNow,
+  libraryCategories,
+  libraryDocuments,
+  librarySchedules,
+  libraryWikiCategories,
+  libraryWikis,
+} from './fixtures/library'
 
 // users 가 departments[0] 처럼 위치로 참조하므로 항목을 앞에 끼워 넣으면 소속이 밀린다. 추가는 항상 뒤에.
 export const departments = [
@@ -341,6 +350,7 @@ export const documentCategories = [
   { documentCategoryId: '2', scopeKey: 'S-hr', name: '복리후생', description: '휴가, 경조사 등 복리후생 안내' },
   { documentCategoryId: '3', scopeKey: 'S-dev', name: '개발 가이드', description: '사내 개발 표준' },
   { documentCategoryId: '4', scopeKey: ALL_SCOPE_KEY, name: '공지', description: '모든 직원에게 알리는 자료' },
+  ...libraryCategories,
 ]
 
 export const documents = [
@@ -354,9 +364,10 @@ export const documents = [
     approvalStatus: DOCUMENT_APPROVAL.APPROVED,
     status: DOCUMENT_STATUS.COMPLETED,
     failureReason: null,
-    documentWikiRefs: ['101'],
+    documentWikiRefs: ['101', '104', '108'],
     uploaderId: '2',
-    uploadedAt: '2026-07-20T09:00:00Z',
+    uploadedAt: daysFromNow(-3),
+    versionNo: 2,
   },
   {
     documentId: '2',
@@ -370,7 +381,7 @@ export const documents = [
     failureReason: null,
     documentWikiRefs: ['101'],
     uploaderId: '2',
-    uploadedAt: '2026-07-21T09:00:00Z',
+    uploadedAt: daysFromNow(-3, 11),
   },
   {
     documentId: '3',
@@ -394,11 +405,11 @@ export const documents = [
     documentCategoryId: '2',
     scopeKey: 'S-hr',
     approvalStatus: DOCUMENT_APPROVAL.APPROVED,
-    status: DOCUMENT_STATUS.PARSING,
+    status: DOCUMENT_STATUS.COMPLETED,
     failureReason: null,
-    documentWikiRefs: [],
+    documentWikiRefs: ['102'],
     uploaderId: '2',
-    uploadedAt: '2026-07-27T09:00:05Z',
+    uploadedAt: daysFromNow(-8),
   },
   {
     documentId: '5',
@@ -409,10 +420,10 @@ export const documents = [
     scopeKey: 'S-hr',
     approvalStatus: DOCUMENT_APPROVAL.APPROVED,
     status: DOCUMENT_STATUS.FAILED,
-    failureReason: 'OCR로도 텍스트를 추출하지 못했습니다.',
+    failureReason: '스캔한 그림이라 글자를 읽지 못했습니다.',
     documentWikiRefs: [],
     uploaderId: '2',
-    uploadedAt: '2026-07-19T09:00:00Z',
+    uploadedAt: daysFromNow(-13),
   },
   {
     documentId: '6',
@@ -474,6 +485,7 @@ export const documents = [
     uploaderId: '1',
     uploadedAt: '2026-07-26T02:00:00Z',
   },
+  ...libraryDocuments,
 ]
 
 // ai_job.status: waiting, processing, completed, failed, cancelled — 문서와 별도로 관리한다(DR-005).
@@ -632,6 +644,7 @@ export const wikiCategories = [
   { wikiCategoryId: '9', scopeKey: 'S-hr', name: '휴가 및 근태', description: 'AI가 분류한 휴가·근태 규정' },
   { wikiCategoryId: '10', scopeKey: 'S-hr', name: '복리후생', description: 'AI가 분류한 복리후생 안내' },
   { wikiCategoryId: '11', scopeKey: 'S-dev', name: '개발 표준', description: 'AI가 분류한 개발팀 표준 문서' },
+  ...libraryWikiCategories,
 ]
 
 export const wikis = [
@@ -639,24 +652,23 @@ export const wikis = [
     wikiId: '101',
     title: '휴가 규정',
     summary: '연차와 반차 사용 기준',
-    contentMarkdown:
-      '# 휴가 규정\n연차와 반차를 사용할 수 있습니다.\n\n복지 포인트는 [복지 포인트 안내](pages/102.md) 문서를 참고하세요.',
+    contentMarkdown: LEAVE_WIKI,
     wikiCategoryId: '9',
     scopeKey: 'S-hr',
     evidenceDocumentIds: ['1', '2'],
     relatedWikiIds: ['102'],
-    updatedAt: '2026-07-21T09:10:00Z',
+    updatedAt: daysFromNow(-3),
   },
   {
     wikiId: '102',
     title: '복지 포인트 안내',
     summary: '분기별 복지 포인트 지급 및 사용 기준',
-    contentMarkdown: '# 복지 포인트 안내\n분기별로 복지 포인트가 지급됩니다.',
+    contentMarkdown: '# 복지 포인트 안내\n\n석 달마다 복지 포인트 15만 점을 받습니다.[^1] 받은 해가 지나면 사라집니다.[^1]\n\n[^1]: 복지포인트_사용_가이드.pdf, 1쪽 — "분기별 150,000점을 지급한다."',
     wikiCategoryId: '10',
     scopeKey: 'S-hr',
     evidenceDocumentIds: ['4'],
     relatedWikiIds: ['101'],
-    updatedAt: '2026-07-22T09:00:00Z',
+    updatedAt: daysFromNow(-8),
   },
   {
     wikiId: '103',
@@ -669,6 +681,7 @@ export const wikis = [
     relatedWikiIds: [],
     updatedAt: '2026-07-27T09:20:00Z',
   },
+  ...libraryWikis,
 ]
 
 // wikiId → 관리자·에이전트 대화 목록. FR-AI-004: 작업 ID가 아니라 Wiki ID에 연결.
@@ -683,7 +696,7 @@ export const wikiChatMessages = {
     {
       messageId: '2',
       senderType: 'agent',
-      content: '중복된 연차 항목을 정리해 휴가 규정 Wiki에 반영했습니다.',
+      content: '중복된 연차 항목을 정리해 휴가 규정에 반영했습니다.',
       createdAt: '2026-07-21T09:05:30Z',
     },
   ],
@@ -804,4 +817,5 @@ export const schedules = [
     status: 'draft',
     sourceGroupKey: 'sg-2026-08-01',
   },
+  ...librarySchedules,
 ]
