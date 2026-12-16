@@ -63,8 +63,10 @@ export async function updateDocument(documentId, { documentCategoryId, visibilit
 }
 
 // GET /api/v1/documents/:documentId/file — blob. Content-Disposition에서 원본 파일명을 읽는다.
-export async function fetchDocumentFile(documentId) {
-  const response = await apiClient.get(`/documents/${documentId}/file`, { responseType: 'blob' })
+// versionNo를 주면 지난 버전의 파일을 받는다.
+export async function fetchDocumentFile(documentId, versionNo) {
+  const path = versionNo == null ? 'file' : `versions/${versionNo}/file`
+  const response = await apiClient.get(`/documents/${documentId}/${path}`, { responseType: 'blob' })
   return { blob: response.data, fileName: parseContentDispositionFileName(response.headers) }
 }
 
@@ -88,6 +90,33 @@ export async function replaceDocumentFile(documentId, file, { onUploadProgress }
     headers: { 'Content-Type': 'multipart/form-data' },
     onUploadProgress,
   })
+  return data
+}
+
+// GET /api/v1/documents/:documentId/versions — 최신순. 맨 앞이 지금 버전(current=true)이다.
+export async function fetchDocumentVersions(documentId) {
+  const { data } = await apiClient.get(`/documents/${documentId}/versions`)
+  return data.items ?? []
+}
+
+// POST /api/v1/documents/:documentId/versions/:versionNo/restore — 202 { jobId, documentId, status }
+// 그 버전의 파일을 새 버전으로 다시 올린다. 기록은 지워지지 않는다.
+export async function restoreDocumentVersion(documentId, versionNo) {
+  const { data } = await apiClient.post(`/documents/${documentId}/versions/${versionNo}/restore`)
+  return data
+}
+
+// GET /api/v1/documents/:documentId/similar?scopeKey= — 같은 자료로 보이는 문서(최대 5건)
+//   match: same_file(내용이 같음) | same_name(버전 표시만 다름) | similar_name
+export async function fetchSimilarDocuments(documentId, scopeKey) {
+  const { data } = await apiClient.get(`/documents/${documentId}/similar`, { params: { scopeKey } })
+  return data.items ?? []
+}
+
+// POST /api/v1/documents/:documentId/versions — 202 { jobId, documentId, status }
+// 올린 문서(uploadedDocumentId)를 기존 문서의 새 버전으로 만든다. 올린 문서는 사라진다.
+export async function mergeDocumentAsVersion({ documentId, uploadedDocumentId }) {
+  const { data } = await apiClient.post(`/documents/${documentId}/versions`, { uploadedDocumentId })
   return data
 }
 

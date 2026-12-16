@@ -32,6 +32,8 @@ export const qk = {
     list: (filters) => ['documents', 'list', filters ?? {}],
     detail: (documentId) => ['documents', 'detail', String(documentId)],
     file: (documentId) => ['documents', 'file', String(documentId)],
+    versions: (documentId) => ['documents', 'versions', String(documentId)],
+    similar: (documentId, scopeKey) => ['documents', 'similar', String(documentId), scopeKey ?? null],
   },
 
   documentCategories: {

@@ -279,6 +279,33 @@ export const documentHandlers = [
     return HttpResponse.json({ jobId, documentId: doc.documentId, status: doc.status }, { status: 202 })
   }),
 
+  // GET /documents/:documentId/versions — 목에는 지난 버전이 없어 지금 버전만 내려준다.
+  http.get('/api/v1/documents/:documentId/versions', ({ params }) => {
+    const doc = findDocumentById(params.documentId)
+    if (!doc) {
+      return HttpResponse.json(
+        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}/versions`),
+        { status: 404 },
+      )
+    }
+    const { uploadedBy } = toDetail(doc)
+    return HttpResponse.json({
+      items: [{
+        versionNo: 1,
+        current: true,
+        originalFileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+        fileSize: doc.fileSize,
+        uploadedBy,
+        uploadedAt: doc.uploadedAt,
+        downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
+      }],
+    })
+  }),
+
+  // GET /documents/:documentId/similar — 이름 비교는 서버 몫이라 목에서는 후보가 없다고 답한다.
+  http.get('/api/v1/documents/:documentId/similar', () => HttpResponse.json({ items: [] })),
+
   // DELETE /documents/:documentId — 202 + 재처리 jobId (204 아님, postman 계약 기준)
   http.delete('/api/v1/documents/:documentId', ({ params }) => {
     const index = documents.findIndex((d) => d.documentId === params.documentId)
