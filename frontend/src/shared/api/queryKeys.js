@@ -48,6 +48,12 @@ export const qk = {
     similar: (documentId, scopeKey) => ['documents', 'similar', String(documentId), scopeKey ?? null],
   },
 
+  versionRetention: {
+    all: ['version-retention'],
+    current: ['version-retention', 'current'],
+    preview: (keepCount) => ['version-retention', 'preview', keepCount ?? null],
+  },
+
   documentCategories: {
     all: ['document-categories'],
     list: (scopeKey) => ['document-categories', 'list', scopeKey ?? null],

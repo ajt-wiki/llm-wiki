@@ -9,6 +9,7 @@ import {
   FolderOpen,
   CalendarDays,
   ClipboardCheck,
+  HardDrive,
   History,
   Layers,
 } from 'lucide-react'
@@ -32,7 +33,10 @@ const MANAGER_ITEMS = [
   { to: '/admin/activity', label: '활동 기록', icon: History },
 ]
 
-const SUPER_ADMIN_ITEMS = [{ to: '/admin/departments', label: '부서 관리', icon: Building2 }]
+const SUPER_ADMIN_ITEMS = [
+  { to: '/admin/departments', label: '부서 관리', icon: Building2 },
+  { to: '/admin/storage', label: '저장 공간', icon: HardDrive },
+]
 
 /** 사이드바 메뉴를 묶음별로 돌려준다. 묶음 사이에는 구분선이 들어간다. */
 export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
@@ -60,6 +64,7 @@ export const ROUTE_LABELS = {
   '/admin/activity': '활동 기록',
   '/admin/signup-requests': '가입 승인 관리',
   '/admin/departments': '부서 관리',
+  '/admin/storage': '저장 공간',
   '/admin/inquiries': '담당 문의',
   '/admin/documents': '문서 관리',
   '/admin/documents/summaries': '문서 관리',
@@ -94,6 +99,7 @@ export function getPageEyebrow(pathname) {
   if (pathname === '/admin/activity') return 'AJT / 조직 관리'
   if (pathname === '/admin/users') return 'AJT / 조직 관리'
   if (pathname === '/admin/departments') return 'AJT / 조직 관리'
+  if (pathname === '/admin/storage') return 'AJT / 문서 관리'
   if (pathname === '/admin/signup-requests') return 'AJT / 직원'
   if (pathname === '/admin/inquiries') return 'AJT / 지원 관리'
   if (
