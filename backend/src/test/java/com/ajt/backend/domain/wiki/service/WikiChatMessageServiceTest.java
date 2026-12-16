@@ -87,7 +87,7 @@ class WikiChatMessageServiceTest {
             wikiScopeRepository,
             wikiCapabilityService,
             departmentScopePolicy,
-            mock(jakarta.persistence.EntityManager.class)
+            mock(org.springframework.transaction.PlatformTransactionManager.class)
     );
 
     // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
