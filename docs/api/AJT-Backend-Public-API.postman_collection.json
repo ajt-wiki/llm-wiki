@@ -4709,7 +4709,7 @@
               ],
               "variable": []
             },
-            "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 본문 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -4756,7 +4756,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 본문 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -4818,7 +4818,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 본문 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Bad Request",
               "code": 400,
