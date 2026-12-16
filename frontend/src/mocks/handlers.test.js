@@ -70,4 +70,22 @@ describe('목 서버의 공간 권한', () => {
     const [latest] = (await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items
     expect(latest).toMatchObject({ action: 'document_merged', target: '장애 대응.md' })
   })
+
+  it('옛 버전 보관은 최고관리자만 정하고, 자료별 예외는 공간 관리자가 켠다', async () => {
+    expect((await call(DEV_MANAGER, 'GET', '/version-retention')).status).toBe(403)
+    expect((await call(SUPER_ADMIN, 'GET', '/version-retention')).body.keepCount).toBeNull()
+    const { body: preview } = await call(SUPER_ADMIN, 'GET', '/version-retention/preview?keepCount=10')
+    expect(preview.count).toBeGreaterThan(0)
+    expect((await call(SUPER_ADMIN, 'PUT', '/version-retention', { keepCount: 0 })).status).toBe(400)
+    expect((await call(SUPER_ADMIN, 'PUT', '/version-retention', { keepCount: 10 })).body.keepCount).toBe(10)
+
+    const id = await upload(DEV_MANAGER, '계약서.md')
+    expect((await call(MEMBER, 'PUT', `/documents/${id}/version-retention`, { keepAll: true })).status).toBe(403)
+    expect((await call(DEV_MANAGER, 'PUT', `/documents/${id}/version-retention`, { keepAll: true })).status).toBe(204)
+    expect((await call(DEV_MANAGER, 'GET', `/documents/${id}/versions`)).body).toMatchObject({
+      keepAllVersions: true,
+      keepCount: 10,
+    })
+    expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_retention_changed')
+  })
 })

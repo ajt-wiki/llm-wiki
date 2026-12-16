@@ -10,6 +10,10 @@ import {
   replaceDocumentFile,
   fetchDocumentVersions,
   restoreDocumentVersion,
+  changeKeepAllVersions,
+  fetchVersionRetention,
+  fetchVersionRetentionPreview,
+  changeVersionRetention,
   fetchSimilarDocuments,
   mergeDocumentAsVersion,
   approveDocument,
@@ -131,6 +135,44 @@ export function useRestoreDocumentVersion(documentId) {
       trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+export function useChangeKeepAllVersions(documentId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (keepAll) => changeKeepAllVersions(documentId, keepAll),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: qk.documents.versions(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+    },
+  })
+}
+
+export function useVersionRetention() {
+  return useQuery({ queryKey: qk.versionRetention.current, queryFn: fetchVersionRetention, staleTime: 0 })
+}
+
+// 지운 파일은 되살릴 수 없다. 예전에 계산한 값을 보여 주지 않게 캐시를 쓰지 않는다.
+export function useVersionRetentionPreview(keepCount) {
+  return useQuery({
+    queryKey: qk.versionRetention.preview(keepCount),
+    queryFn: () => fetchVersionRetentionPreview(keepCount),
+    enabled: keepCount != null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useChangeVersionRetention() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: changeVersionRetention,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.versionRetention.all })
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
     },
   })
 }
