@@ -91,10 +91,35 @@ export async function replaceDocumentFile(documentId, file, { onUploadProgress }
   return data
 }
 
-// GET /api/v1/documents/:documentId/versions — 최신순. 맨 앞이 지금 버전(current=true)이다.
+// GET /api/v1/documents/:documentId/versions — { keepAllVersions, keepCount, items }
+// items는 최신순이고 맨 앞이 지금 버전(current=true)이다. fileRemoved면 기록만 있고 파일은 없다.
+// keepCount는 회사 보관 설정이다. null이면 모두 보관한다.
 export async function fetchDocumentVersions(documentId) {
   const { data } = await apiClient.get(`/documents/${documentId}/versions`)
-  return data.items ?? []
+  return data
+}
+
+// PUT /api/v1/documents/:documentId/version-retention — 204. 이 자료의 옛 버전은 보관 설정과 관계없이 모두 남긴다.
+export async function changeKeepAllVersions(documentId, keepAll) {
+  await apiClient.put(`/documents/${documentId}/version-retention`, { keepAll })
+}
+
+// GET /api/v1/version-retention — { keepCount, minimumAgeDays, stored: { count, bytes }, updatedByName, updatedAt }
+export async function fetchVersionRetention() {
+  const { data } = await apiClient.get('/version-retention')
+  return data
+}
+
+// GET /api/v1/version-retention/preview?keepCount= — { count, bytes } 이 개수로 정하면 지울 파일
+export async function fetchVersionRetentionPreview(keepCount) {
+  const { data } = await apiClient.get('/version-retention/preview', { params: { keepCount } })
+  return data
+}
+
+// PUT /api/v1/version-retention — keepCount가 null이면 모두 보관한다.
+export async function changeVersionRetention(keepCount) {
+  const { data } = await apiClient.put('/version-retention', { keepCount })
+  return data
 }
 
 // POST /api/v1/documents/:documentId/versions/:versionNo/restore — 202 { jobId, documentId, status }

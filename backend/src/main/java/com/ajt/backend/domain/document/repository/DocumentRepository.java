@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -44,6 +45,10 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     /** 내용 값을 아직 계산하지 않은 자료입니다. */
     @Query("select d.id from Document d where d.contentHash is null order by d.id")
     List<Long> findIdsWithoutContentHash();
+
+    @Modifying(clearAutomatically = true)
+    @Query("update Document d set d.keepAllVersions = :keepAll where d.id = :id")
+    void changeKeepAllVersions(@Param("id") long id, @Param("keepAll") boolean keepAll);
 
     void deleteAllByScopeKey(String scopeKey);
 }

@@ -27,6 +27,7 @@ import EmployeeDetailPage from '@/features/member/pages/EmployeeDetailPage'
 import EmployeeEditPage from '@/features/member/pages/EmployeeEditPage'
 import SignupRequestsPage from '@/features/member/pages/SignupRequestsPage'
 import DepartmentManagementPage from '@/features/department/pages/DepartmentManagementPage'
+import VersionRetentionPage from '@/features/document/pages/VersionRetentionPage'
 import InquiryManagementPage from '@/features/inquiry/pages/InquiryManagementPage'
 import InquiryDetailPage from '@/features/inquiry/pages/InquiryDetailPage'
 import EmployeeInquiriesPage from '@/features/inquiry/pages/EmployeeInquiriesPage'
@@ -80,6 +81,7 @@ export const router = createBrowserRouter([
               { path: 'admin/users/:userId/edit', element: <EmployeeEditPage /> },
               { path: 'admin/signup-requests', element: <SignupRequestsPage /> },
               { path: 'admin/departments', element: <DepartmentManagementPage /> },
+              { path: 'admin/storage', element: <VersionRetentionPage /> },
             ],
           },
           {
