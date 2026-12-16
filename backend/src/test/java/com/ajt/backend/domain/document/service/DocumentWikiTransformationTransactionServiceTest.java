@@ -57,7 +57,7 @@ class DocumentWikiTransformationTransactionServiceTest {
                 .willReturn(new WikiTransformationApplier.RemovedDocumentResult(List.of(101L), 1));
         given(wikiRepository.findAllById(List.of(101L))).willReturn(List.of(surviving));
         DocumentWikiTransformationTransactionService service =
-                new DocumentWikiTransformationTransactionService(documentRepository, applier, wikiRepository);
+                new DocumentWikiTransformationTransactionService(documentRepository, applier, wikiRepository, null, null);
 
         DocumentWikiTransformationTransactionService.WikiTransformationResult result =
                 service.applyRemovedDocument(15L, "ALL", response);

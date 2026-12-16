@@ -41,7 +41,7 @@ class AiJobCancelServiceTest {
         Document processing = uploadedDocument(16L, "processing.md");
         processing.startParsing();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(uploaded, processing));
 
         AiJobCancelResponse response = service.cancel(42L);
@@ -70,7 +70,7 @@ class AiJobCancelServiceTest {
         AiJob job = job(42L, 15L);
         job.cancel();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
 
         assertThatThrownBy(() -> service.cancel(42L))
                 .isInstanceOf(BusinessException.class)

@@ -84,6 +84,7 @@ class TransformRequest(Strict):
     jobId: str
     documentId: str
     scopeKey: str
+    replacementFileName: str | None = None
     # 계약 1.6.0 에 선택 필드로 들어왔고 S15P11B106-175 에서 필수가 됐다. 요청이 위키
     # 본문을 싣지 않으므로 이것이 없으면 에이전트가 볼 위키가 아예 없다 — 선택으로
     # 두면 빠진 요청이 빈 문맥으로 돌아 라이브를 덮는다.

@@ -22,8 +22,12 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
     @Override
     public DocumentFileMutation moveToScope(String originalPath, String parsedPath, String targetScopeKey, long documentId)
             throws IOException {
-        String movedOriginal = "wiki/" + targetScopeKey + "/sources/" + documentId + "/original." + extensionOf(originalPath);
-        String movedParsed = parsedPath == null ? null : "wiki/" + targetScopeKey + "/sources/" + documentId + "/parsed.md";
+        String targetDirectory = "wiki/" + targetScopeKey + "/sources/" + documentId + "/";
+        if (originalPath.contains("/versions/")) {
+            targetDirectory += "versions/" + UUID.randomUUID() + "/";
+        }
+        String movedOriginal = targetDirectory + "original." + extensionOf(originalPath);
+        String movedParsed = parsedPath == null ? null : targetDirectory + "parsed.md";
         move(originalPath, movedOriginal);
         try {
             if (movedParsed != null) {
@@ -46,6 +50,34 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
             Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
         }
         return storedPath;
+    }
+
+    @Override
+    public String storeReplacementOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException {
+        String path = "wiki/" + scopeKey + "/sources/" + documentId + "/versions/" + UUID.randomUUID()
+                + "/original." + extensionOf(file.getOriginalFilename());
+        Path target = resolve(path);
+        Files.createDirectories(target.getParent());
+        try (InputStream inputStream = file.getInputStream()) {
+            Files.copy(inputStream, target);
+        } catch (IOException exception) {
+            Files.deleteIfExists(target);
+            throw exception;
+        }
+        return path;
+    }
+
+    @Override
+    public void writeText(String storedPath, String content) throws IOException {
+        Path target = resolve(storedPath);
+        Files.createDirectories(target.getParent());
+        Path temporary = Files.createTempFile(target.getParent(), ".source-", ".tmp");
+        try {
+            Files.writeString(temporary, content, StandardCharsets.UTF_8);
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     @Override

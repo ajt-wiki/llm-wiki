@@ -79,6 +79,23 @@ class StuckAiJobRecoveryServiceTest {
         verify(documentRepository, never()).findAllById(any());
     }
 
+    @Test
+    void queuedReplacementCanBeRetriedAfterRestart() throws Exception {
+        String candidate = "wiki/ALL/sources/15/versions/next/original.md";
+        AiJob waiting = AiJob.waiting(10L, "ALL", candidate, List.of(15L));
+        assignId(waiting, 44L);
+        Document document = documentWithStatus(15L, DocumentStatus.UPLOADED);
+        given(aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.WAITING))).willReturn(List.of(waiting));
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
+
+        assertThat(service.failInterruptedJobs()).isEqualTo(1);
+
+        assertThat(waiting.status()).isEqualTo(AiJobStatus.FAILED);
+        assertThat(waiting.workspacePath()).isEqualTo(candidate);
+        assertThat(document.status()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(document.originalPath()).isEqualTo("wiki/ALL/sources/15/original.md");
+    }
+
     private AiJob processingJob(long jobId, List<Long> documentIds) throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", documentIds);
         job.start();

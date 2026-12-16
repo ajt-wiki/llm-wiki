@@ -70,6 +70,14 @@ public class WikiScope {
         return indexPath;
     }
 
+    public boolean hasVersionedIndex() {
+        return !indexPath.equals("wiki/" + scopeKey + "/index.md");
+    }
+
+    public void changeIndexPath(String indexPath) {
+        this.indexPath = indexPath;
+    }
+
     public long scopeVersion() {
         return scopeVersion;
     }

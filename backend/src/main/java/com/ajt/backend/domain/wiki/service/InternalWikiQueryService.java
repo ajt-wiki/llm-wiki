@@ -63,7 +63,7 @@ public class InternalWikiQueryService {
                     scope.scopeVersion(),
                     String.valueOf(wiki.id()),
                     wiki.title(),
-                    wiki.wikiPath(),
+                    wiki.logicalPath(),
                     wikiFileStorage.readWikiMarkdown(wiki.wikiPath()),
                     wiki.contentHash());
         } catch (IOException exception) {
@@ -121,7 +121,9 @@ public class InternalWikiQueryService {
     public WikiIndex index(String scopeKey) {
         WikiScope scope = requireScope(scopeKey);
         try {
-            return new WikiIndex(scope.scopeVersion(), scopeKey, wikiFileStorage.readIndex(scopeKey));
+            String markdown = scope.hasVersionedIndex()
+                    ? wikiFileStorage.readWikiMarkdown(scope.indexPath()) : wikiFileStorage.readIndex(scopeKey);
+            return new WikiIndex(scope.scopeVersion(), scopeKey, markdown);
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
@@ -168,7 +170,7 @@ public class InternalWikiQueryService {
         List<WikiPage> items = page.stream().map(wiki -> new WikiPage(
                 String.valueOf(wiki.id()), wiki.title(), wiki.summary(), String.valueOf(wiki.wikiCategoryId()),
                 wikiCategoryRepository.findById(wiki.wikiCategoryId()).map(category -> category.name()).orElse(null),
-                wiki.wikiPath(), wiki.contentHash(), wiki.updatedAt())).toList();
+                wiki.logicalPath(), wiki.contentHash(), wiki.updatedAt())).toList();
         String nextCursor = hasNext ? String.valueOf(page.getLast().id()) : null;
         return new WikiPages(scope.scopeVersion(), nextCursor, items);
     }

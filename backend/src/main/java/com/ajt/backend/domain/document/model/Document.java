@@ -122,16 +122,35 @@ public class Document {
         status = DocumentStatus.CANCELLED;
     }
 
+    public void cancelReplacement() {
+        if (status == DocumentStatus.UPLOADED || status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            status = DocumentStatus.CANCELLED;
+        }
+    }
+
     public void completeParsing(String parsedPath) {
         completeParsing(parsedPath, List.of());
     }
 
     public void completeParsing(String parsedPath, List<Long> documentWikiRefs) {
-        ensureParsing();
+        startWikiProcessing();
         this.parsedPath = parsedPath;
         this.documentWikiRefs = List.copyOf(documentWikiRefs);
+    }
+
+    public void startWikiProcessing() {
+        ensureParsing();
         this.failureReason = null;
         this.status = DocumentStatus.PROCESSING;
+    }
+
+    public void publishReplacement(
+            String fileName, String originalPath, String mimeType, long fileSize,
+            String parsedPath, List<Long> affectedWikiIds
+    ) {
+        completeProcessing(affectedWikiIds);
+        replaceFile(fileName, originalPath, mimeType, fileSize);
+        this.parsedPath = parsedPath;
     }
 
     /**
