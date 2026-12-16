@@ -85,7 +85,7 @@ ROSTER = [
     (None, DEPT_NONE,   "권시우", "siwoo.kwon",    "EMPLOYEE", "2026-08-08", "PENDING",  "ACTIVE"),
 
     # --- 가입 거절. 사내 메일이 아닌 주소로 신청해 반려된 건이다
-    (None, DEPT_NONE,   "노태윤", "taeyoon.noh@gmail.com", "EMPLOYEE", "2026-07-29", "REJECTED", "ACTIVE"),
+    (None, DEPT_NONE,   "노태윤", "taeyoon.noh@example.com", "EMPLOYEE", "2026-07-29", "REJECTED", "ACTIVE"),
 ]
 
 # 사번을 부여하지 않는 상태 — 승인 전이라 아직 사원이 아니다
