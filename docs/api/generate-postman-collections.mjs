@@ -1278,12 +1278,15 @@ const publicFolders = [
       method: "POST",
       path: "/api/v1/documents/:documentId/versions",
       headers: [{ key: "Content-Type", value: "application/json" }],
-      body: rawJson({ uploadedDocumentId: "16" }),
+      body: rawJson({ uploadedDocumentId: "16", contentHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }),
       description: docs({
         summary: "따로 올린 문서를 기존 문서의 새 버전으로 만들고, 올린 문서는 없앱니다.",
         usage: "비슷한 원본문서 안내에서 「새 버전으로」를 고를 때 사용합니다.",
         pathParams: ["`documentId`: 남길 기존 문서 ID"],
-        requestBody: ["`uploadedDocumentId`: 합쳐져 사라질 문서 ID"],
+        requestBody: [
+          "`uploadedDocumentId`: 합쳐져 사라질 문서 ID",
+          "`contentHash`: 다른 사람이 올린 승인 전 문서를 합칠 때 필수. 화면에서 본 문서 상세의 값",
+        ],
         policy: [
           "아직 Wiki에 반영하지 않은 문서만 승인된 문서에 합칠 수 있습니다. 구성원이 올린 문서를 합치는 것은 승인을 겸합니다.",
           "누가 올린 문서를 합쳤는지 활동 기록에 남습니다.",
@@ -1294,7 +1297,7 @@ const publicFolders = [
           "`400 Bad Request`: 같은 문서를 지정함",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 또는 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+          "`409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`)",
         ],
       }),
     }),

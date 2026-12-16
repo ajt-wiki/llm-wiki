@@ -295,6 +295,28 @@ class DocumentReviewConcurrencyTest {
     }
 
     @Test
+    @DisplayName("관리자가 본 뒤 올린 사람이 파일을 바꾸면, 보지 않은 파일이 새 버전으로 합쳐지지 않는다")
+    void neverMergesUnseenFile() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            String newText = "바꾼 본문 " + round;
+            long kept = upload(KIM_MANAGER, "규정 " + round + ".md", "본문 " + round);
+            jdbc.update("delete from ai_job");
+            long uploaded = upload(PARK_MEMBER, "규정 " + round + " v2.md", "새 본문 " + round);
+            assertError(KIM_MANAGER, ErrorCode.DOCUMENT_CHANGED,
+                    () -> versions.mergeAsNewVersion(kept, uploaded, null));
+            String seen = detail(KIM_MANAGER, uploaded).contentHash();
+
+            List<Object> results = together(
+                    () -> as(KIM_MANAGER, () -> versions.mergeAsNewVersion(kept, uploaded, seen)),
+                    () -> as(PARK_MEMBER, () -> management.replaceFile(uploaded, file("새 규정.md", newText))));
+
+            assertThat(results).as("%d번째", round).filteredOn(BusinessException.class::isInstance).hasSize(1);
+            boolean merged = count("document where document_id = " + uploaded) == 0;
+            assertThat(results.getFirst() instanceof BusinessException).isEqualTo(!merged);
+        }
+    }
+
+    @Test
     @DisplayName("공간을 지우는 동안 승인·수정이 겹쳐도 서로 기다리다 멈추지 않는다")
     void spaceDeletionDoesNotDeadlockWithReview() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
@@ -335,7 +357,8 @@ class DocumentReviewConcurrencyTest {
         approve(KIM_MANAGER, kept);
         jdbc.update("delete from ai_job");
         long merged = upload(CHOI_MEMBER, "견적 규정 v2.md", "새 본문");
-        as(KIM_MANAGER, () -> versions.mergeAsNewVersion(kept, merged));
+        String seenHash = detail(KIM_MANAGER, merged).contentHash();
+        as(KIM_MANAGER, () -> versions.mergeAsNewVersion(kept, merged, seenHash));
         long rejected = upload(PARK_MEMBER, "메모.md", "메모");
         as(KIM_MANAGER, () -> reviews.reject(rejected, "회의 메모는 올리지 않습니다."));
         as(PARK_MEMBER, () -> management.delete(rejected));
