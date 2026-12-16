@@ -5,9 +5,8 @@
  * 확정 — GET /wiki-spaces 200
  * @typedef {object} WikiSpace
  * @property {string} scopeKey
- * @property {'all'|'department'} visibilityType
- * @property {{departmentId: string, name: string}[]} departments
- * @property {string} displayName
+ * @property {string} name
+ * @property {boolean} canManage
  * @property {number} wikiCount
  */
 

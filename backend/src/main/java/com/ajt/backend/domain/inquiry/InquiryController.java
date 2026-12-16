@@ -81,7 +81,7 @@ public class InquiryController {
 
     /**
      * GET /api/v1/inquiries
-     * 사원은 본인 문의, 관리자는 본인이 담당자인 문의 목록을 조회합니다.
+     * 내가 등록한 문의와 내가 담당인 문의를 조회합니다. 최고관리자는 전체를 봅니다.
      */
     @GetMapping("/api/v1/inquiries")
     public InquiryListResponse inquiries(
@@ -91,13 +91,15 @@ public class InquiryController {
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "priority", required = false) String priority,
             @RequestParam(name = "memberId", required = false) String memberId,
+            @RequestParam(name = "assigneeId", required = false) String assigneeId,
             @RequestParam(name = "createdFrom", required = false) String createdFrom,
             @RequestParam(name = "createdTo", required = false) String createdTo,
             @RequestParam(name = "sort", required = false) String sort,
             @RequestParam(name = "keyword", required = false) String keyword
     ) {
         return inquiryService.findInquiries(
-                loginMember, page, size, status, priority, memberId, createdFrom, createdTo, sort, keyword);
+                loginMember, page, size, status, priority, memberId, assigneeId,
+                createdFrom, createdTo, sort, keyword);
     }
 
     /**

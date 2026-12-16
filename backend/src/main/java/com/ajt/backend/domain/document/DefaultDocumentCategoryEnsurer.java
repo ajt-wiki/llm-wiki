@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DefaultDocumentCategoryEnsurer {
 
     /**
-     * 부서가 생기면 기본으로 채워 넣는 문서 카테고리 이름입니다.
+     * 공간이 생기면 기본으로 채워 넣는 문서 카테고리 이름입니다.
      * 화면에는 이름순으로 정렬되어 나오므로 여기의 순서는 노출 순서와 무관하다.
      */
     public static final List<String> DEFAULT_CATEGORY_NAMES =
@@ -44,19 +44,10 @@ public class DefaultDocumentCategoryEnsurer {
         this.documentCategoryRepository = documentCategoryRepository;
     }
 
-    /**
-     * 부서 문서 공간과 기본 문서 카테고리를 보장합니다. 이미 있는 것은 그대로 두고 없는 것만 채웁니다
-     * (중복 생성 없음). 부서 생성과 같은 트랜잭션에서 실행되도록 REQUIRED로 참여한다.
-     */
+    /** 새 공간에 기본 문서 카테고리를 채웁니다. 공간을 만드는 트랜잭션에 함께 들어갑니다. */
     @Transactional
-    public void ensureForDepartment(long departmentId) {
-        WikiScope departmentScope = WikiScope.department(List.of(departmentId));
-        String scopeKey = departmentScope.scopeKey();
-        if (!wikiScopeRepository.existsById(scopeKey)) {
-            wikiScopeRepository.save(departmentScope);
-        }
-
-        ensureCategories(scopeKey, "부서(id=" + departmentId + ")");
+    public void ensureFor(WikiScope space) {
+        ensureCategories(space.scopeKey(), "새 공간");
     }
 
     /**

@@ -2,17 +2,16 @@ package com.ajt.backend.domain.document.service;
 
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadResponse;
-import com.ajt.backend.domain.document.ScopeKey;
-import com.ajt.backend.domain.document.model.DocumentStatus;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
+import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
@@ -33,7 +32,8 @@ public class DocumentUploadService {
     private final DocumentCategoryRepository documentCategoryRepository;
     private final DocumentRepository documentRepository;
     private final DocumentFileStorage fileStorage;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final DocumentDuplicates duplicates;
 
     public DocumentUploadService(
             CurrentMemberProvider currentMemberProvider,
@@ -41,30 +41,29 @@ public class DocumentUploadService {
             DocumentCategoryRepository documentCategoryRepository,
             DocumentRepository documentRepository,
             DocumentFileStorage fileStorage,
-            DepartmentScopePolicy departmentScopePolicy
+            SpaceAccessPolicy spaceAccessPolicy,
+            DocumentDuplicates duplicates
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.wikiScopeRepository = wikiScopeRepository;
         this.documentCategoryRepository = documentCategoryRepository;
         this.documentRepository = documentRepository;
         this.fileStorage = fileStorage;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
+        this.duplicates = duplicates;
     }
 
     @Transactional
     public DocumentUploadResponse upload(DocumentUploadRequest request) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
+        // 공간을 정하지 않은 파일은 올린 사람에게만 보인다. scope_key 는 비울 수 없어 전체 공개 공간에 둔다.
+        String scopeKey = request.isClassified() ? request.scopeKey() : WikiScope.ALL_KEY;
+        if (request.isClassified() && !access.canRead(scopeKey)) {
+            throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
-
-        ScopeAccess access = departmentScopePolicy.resolve(currentMember.memberId());
-        String scopeKey = resolveScopeKey(request, access);
-        // 수정(S15P11B106-199): 부서관리자는 담당 부서 단일 scope로만 업로드할 수 있다.
-        //   전체(ALL)·타부서·복수 부서(scope_key "D1-D2") 업로드는 차단한다. 최고관리자는 제한 없음.
-        if (!access.canAccessScopeKey(scopeKey)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        // 관리자가 올리면 바로 쓸 수 있고, 구성원이 올리면 관리자의 승인을 기다린다.
+        boolean approved = request.isClassified() && access.canManage(scopeKey);
         Long categoryId = null;
         if (request.isClassified()) {
             DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
@@ -75,14 +74,14 @@ public class DocumentUploadService {
             categoryId = category.id();
         }
 
-        String ensuredScopeKey = scopeKey;
-        wikiScopeRepository.findById(scopeKey)
-                .orElseGet(() -> wikiScopeRepository.save(wikiScopeFor(ensuredScopeKey)));
+        if (WikiScope.ALL_KEY.equals(scopeKey) && !wikiScopeRepository.existsById(scopeKey)) {
+            wikiScopeRepository.save(WikiScope.all());
+        }
 
         List<String> storedPaths = new ArrayList<>();
         try {
             List<Document> documents =
-                    saveDocuments(request, currentMember.memberId(), categoryId, scopeKey, storedPaths);
+                    saveDocuments(request, currentMember.memberId(), categoryId, scopeKey, approved, storedPaths);
             List<Long> documentIds = documents.stream().map(Document::id).toList();
 
             // 업로드는 AI 작업을 만들지 않는다(S15P11B106-276). 카테고리·공개 부서가 확정된 뒤
@@ -91,6 +90,7 @@ public class DocumentUploadService {
                     documentIds.stream().map(String::valueOf).toList(),
                     scopeKey,
                     DocumentStatus.UPLOADED.name().toLowerCase(),
+                    documents.getFirst().approval().name().toLowerCase(),
                     Instant.now()
             );
         } catch (RuntimeException exception) {
@@ -99,32 +99,17 @@ public class DocumentUploadService {
         }
     }
 
-    /**
-     * 문서를 담을 scope_key를 정합니다.
-     *
-     * <p>공개 범위가 지정된 요청은 그 범위를 그대로 쓴다. 확정 전 업로드는 파일을 어딘가에는
-     * 둬야 하므로(scope_key는 NOT NULL이고 저장 경로에도 들어간다) <b>임시 scope</b>를 쓴다.
-     * 부서관리자는 담당 부서 scope 밖으로 나갈 수 없으므로 담당 부서 scope, 최고관리자는
-     * 담당 부서가 없으므로 전체(ALL)다. 확정(PATCH)에서 실제 범위로 파일까지 옮겨진다.
-     */
-    private String resolveScopeKey(DocumentUploadRequest request, ScopeAccess access) {
-        if (request.scopeKey() != null) {
-            return request.scopeKey().value();
-        }
-        String managedScopeKey = access.managedScopeKey();
-        return managedScopeKey != null ? managedScopeKey : "ALL";
-    }
-
     private List<Document> saveDocuments(
             DocumentUploadRequest request,
             long uploaderId,
             Long documentCategoryId,
             String scopeKey,
+            boolean approved,
             List<String> storedPaths
     ) {
         List<Document> documents = new ArrayList<>();
         for (MultipartFile file : request.files()) {
-            Document document = documentRepository.save(Document.uploaded(
+            Document uploaded = Document.uploaded(
                     uploaderId,
                     documentCategoryId,
                     scopeKey,
@@ -132,21 +117,21 @@ public class DocumentUploadService {
                     "pending",
                     file.getContentType(),
                     file.getSize()
-            ));
+            );
+            uploaded.recordContentHash(ContentHash.of(file));
+            if (!approved) {
+                uploaded.requestApproval();
+            }
+            if (uploaded.isClassified()) {
+                duplicates.requireAbsent(scopeKey, uploaded.originalFileName(), uploaded.contentHash(), null);
+            }
+            Document document = duplicates.rejectingRace(() -> documentRepository.save(uploaded));
             String storedPath = storeOriginal(scopeKey, document.id(), file);
             storedPaths.add(storedPath);
             document.changeOriginalPath(storedPath);
             documents.add(document);
         }
         return documents;
-    }
-
-    private WikiScope wikiScopeFor(String scopeKey) {
-        ScopeKey parsed = ScopeKey.parse(scopeKey);
-        if (parsed.isAll()) {
-            return WikiScope.all();
-        }
-        return WikiScope.department(parsed.departmentIds());
     }
 
     private String storeOriginal(String scopeKey, long documentId, MultipartFile file) {

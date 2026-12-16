@@ -8,6 +8,12 @@ import {
   fetchDocument,
   updateDocument,
   replaceDocumentFile,
+  fetchDocumentVersions,
+  restoreDocumentVersion,
+  fetchSimilarDocuments,
+  mergeDocumentAsVersion,
+  approveDocument,
+  rejectDocument,
   deleteDocument,
   retryDocument,
   fetchDocumentCategories,
@@ -69,7 +75,7 @@ export function useUploadScheduleSource() {
   })
 }
 
-// 공개 범위·카테고리 변경. 응답에 재처리 jobId가 포함되므로 aiJobs 캐시도 함께 무효화한다.
+// 공간·카테고리 변경. 응답에 재처리 jobId가 포함되므로 aiJobs 캐시도 함께 무효화한다.
 export function useUpdateDocument(documentId) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -103,9 +109,40 @@ export function useReplaceDocumentFile(documentId) {
       replaceDocumentFile(documentId, file, { onUploadProgress }),
     onSuccess: (response) => {
       trackAiJobsFromResponse(response)
-      queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
+  })
+}
+
+export function useDocumentVersions(documentId) {
+  return useQuery({
+    queryKey: qk.documents.versions(documentId),
+    queryFn: () => fetchDocumentVersions(documentId),
+    enabled: Boolean(documentId),
+  })
+}
+
+export function useRestoreDocumentVersion(documentId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (versionNo) => restoreDocumentVersion(documentId, versionNo),
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+// 공간이 정해져야 어느 자료와 견줄지 알 수 있다. 공간을 고르기 전에는 묻지 않는다.
+export function useSimilarDocuments(documentId, scopeKey, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: qk.documents.similar(documentId, scopeKey),
+    queryFn: () => fetchSimilarDocuments(documentId, scopeKey),
+    enabled: enabled && Boolean(documentId && scopeKey),
+    // 아직 만들어지지 않은 공간이면 404다. 비슷한 자료가 없는 것과 같다.
+    retry: false,
   })
 }
 
@@ -122,6 +159,27 @@ export function useCreateAiJob() {
     },
   })
 }
+
+// 승인·합치기·반려. 그사이 파일이 바뀌었거나 다른 관리자가 먼저 처리했으면 서버가 거절한다.
+// 어느 쪽이든 화면의 자료가 옛것이라는 뜻이므로 실패해도 다시 읽는다.
+function useReviewMutation(mutationFn) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: (response) => trackAiJobsFromResponse(response),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+    },
+  })
+}
+
+export const useApproveDocument = () =>
+  useReviewMutation(({ documentId, contentHash }) => approveDocument(documentId, contentHash))
+export const useMergeDocumentAsVersion = () => useReviewMutation(mergeDocumentAsVersion)
+export const useRejectDocument = () =>
+  useReviewMutation(({ documentId, reason }) => rejectDocument(documentId, reason))
 
 export function useDeleteDocument() {
   const queryClient = useQueryClient()
@@ -158,8 +216,8 @@ export function useDocumentCategories(scopeKey) {
   })
 }
 
-// 카테고리 관리 화면(부서별 조회)용 전체 목록입니다(S15P11B106-290).
-// scopeKey 없이 요청하면 백엔드가 로그인 관리자가 접근 가능한 모든 공개 범위의 카테고리를 반환한다.
+// 카테고리 관리 화면용 전체 목록입니다(S15P11B106-290).
+// scopeKey 없이 요청하면 백엔드가 볼 수 있는 모든 공간의 카테고리를 반환한다.
 export function useAllDocumentCategories() {
   return useQuery({
     queryKey: qk.documentCategories.list(null),
@@ -169,7 +227,7 @@ export function useAllDocumentCategories() {
 
 // 카테고리 생성/수정/삭제 후에는 카테고리 관련 모든 목록을 무효화한다(S15P11B106-290).
 //   예전에는 'ALL' 캐시에 setQueryData로 직접 끼워넣어 실제 서버와 어긋났고, 삭제 후 재조회에서
-//   부서 카테고리가 통째로 사라지는(증발) 문제가 있었다. 이제 전체 조회 API가 있어 무효화만 하면 된다.
+//   공간 카테고리가 통째로 사라지는(증발) 문제가 있었다. 이제 전체 조회 API가 있어 무효화만 하면 된다.
 export function useCreateDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({

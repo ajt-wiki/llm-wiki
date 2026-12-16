@@ -32,8 +32,9 @@ export async function fetchSignupRequests(params = {}) {
   return data
 }
 
-export async function approveSignupRequest(userId) {
-  const { data } = await apiClient.post(`/signup-requests/${userId}/approve`)
+// scopeKeys: 승인하면서 넣을 공간. 비우면 전체 공개 자료만 볼 수 있다.
+export async function approveSignupRequest(userId, scopeKeys = []) {
+  const { data } = await apiClient.post(`/signup-requests/${userId}/approve`, { scopeKeys })
   return data
 }
 

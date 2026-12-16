@@ -92,13 +92,6 @@ export default function DocumentDeleteDialog({
     )
   }
 
-  const departments = document?.departments ?? []
-  const departmentLabel =
-    document?.visibilityType === 'all'
-      ? '전체 공개'
-      : departments.length > 1
-        ? `${departments[0]?.name} 외 ${departments.length - 1}`
-        : departments[0]?.name ?? '공개 부서 미지정'
   const fileSizeMb = document?.fileSize
     ? `${(document.fileSize / (1024 * 1024)).toFixed(1)} MB`
     : '용량 미확인'
@@ -142,7 +135,7 @@ export default function DocumentDeleteDialog({
               {document?.originalFileName ?? '선택한 원본 문서'}
             </p>
             <p className="mt-0.5 truncate text-xs text-slate-400">
-              {document?.documentCategoryName ?? '미분류'} · {departmentLabel} · {fileSizeMb}
+              {document?.documentCategoryName ?? '미분류'} · {document?.spaceName ?? '공간 미지정'} · {fileSizeMb}
             </p>
           </div>
         </div>

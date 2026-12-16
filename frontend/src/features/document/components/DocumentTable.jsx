@@ -1,19 +1,7 @@
 import { FileText } from 'lucide-react'
-import { DataTable, Badge, Chip, Button } from '@/components/ui'
-import { QueueCategorySelect, QueueVisibilityDropdown } from './QueueDocumentFields'
-
-// shared/ui/Chip에는 tone(색상 변형)이 없어 상태 표시는 Badge(tone 지원)를 쓴다.
-// Chip은 계획대로 부서 다중 표시에만 사용한다.
-const STATUS_TONE = {
-  uploaded: 'neutral',
-  parsing: 'info',
-  processing: 'info',
-  // 삭제 대기 — Wiki 걷어내기가 끝나면 지워진다 (S15P11B106-195).
-  deleting: 'warning',
-  completed: 'success',
-  failed: 'danger',
-  cancelled: 'neutral',
-}
+import { DataTable, Badge, Button } from '@/components/ui'
+import { QueueCategorySelect, QueueScheduleScopeButton, QueueSpaceSelect } from './QueueDocumentFields'
+import SimilarDocumentNotice from './SimilarDocumentNotice'
 
 // shared/constants/enums.js의 DOCUMENT_STATUS에는 라벨 맵이 없어(CANCELLED 값도 없음) 이 파일에서만 사용한다.
 const STATUS_LABEL = {
@@ -24,11 +12,6 @@ const STATUS_LABEL = {
   completed: '처리 완료',
   failed: '실패',
   cancelled: '취소',
-}
-
-function formatDateTime(iso) {
-  if (!iso) return '-'
-  return new Date(iso).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function formatDate(iso) {
@@ -66,7 +49,7 @@ export default function DocumentTable({
   emptyState,
   renderAction,
   onQueueMetadataChange,
-  variant = 'status',
+  variant = 'source',
 }) {
   const fileColumn = {
     key: 'originalFileName',
@@ -105,14 +88,7 @@ export default function DocumentTable({
         </span>
       ),
     },
-    {
-      key: 'visibility',
-      header: '공개 부서',
-      render: (doc) =>
-        doc.visibilityType === 'all'
-          ? '전체 공개'
-          : (doc.departments ?? []).map((department) => department.name).join(', ') || '-',
-    },
+    { key: 'space', header: '공간', render: (doc) => doc.spaceName ?? '-' },
     { key: 'uploadedAt', header: '업로드일', render: (doc) => formatDate(doc.uploadedAt) },
     {
       // 「위키」만으로는 무엇을 세는 값인지 알 수 없었고, 「—」는 0개인지 알 수 없음인지
@@ -146,54 +122,15 @@ export default function DocumentTable({
     },
   ]
 
-  const statusColumns = [
-    {
-      ...fileColumn,
-    },
-    {
-      key: 'documentCategoryName',
-      header: '카테고리',
-      render: (doc) => doc.documentCategoryName ?? '-',
-    },
-    {
-      key: 'visibility',
-      header: '공개 범위',
-      render: (doc) =>
-        doc.visibilityType === 'all' ? (
-          <Badge tone="primary">전체</Badge>
-        ) : (
-          <div className="flex flex-wrap justify-center gap-1">
-            {(doc.departments ?? []).map((dept) => (
-              <Chip key={dept.departmentId}>{dept.name}</Chip>
-            ))}
-          </div>
-        ),
-    },
-    {
-      key: 'status',
-      header: '상태',
-      render: (doc) => (
-        <Badge tone={STATUS_TONE[doc.status] ?? 'neutral'}>
-          {STATUS_LABEL[doc.status] ?? doc.status}
-        </Badge>
-      ),
-    },
-    {
-      key: 'uploadedBy',
-      header: '업로드자',
-      render: (doc) => doc.uploadedBy?.name ?? '-',
-    },
-    {
-      key: 'uploadedAt',
-      header: '업로드 시각',
-      render: (doc) => formatDateTime(doc.uploadedAt),
-    },
-    ...(renderAction ? [{ key: 'actions', header: '', align: 'right', render: renderAction }] : []),
-  ]
-
   const queueColumns = [
     {
       ...fileColumn,
+      render: (doc) => (
+        <>
+          {fileColumn.render(doc)}
+          {!doc.previewOnly && <SimilarDocumentNotice document={doc} />}
+        </>
+      ),
       className: 'w-[30%] max-w-0',
       headerClassName: 'w-[30%]',
     },
@@ -209,20 +146,23 @@ export default function DocumentTable({
       ),
     },
     {
-      key: 'visibility',
-      header: '공개 부서',
+      key: 'space',
+      header: '공간',
       className: 'w-[22%]',
       headerClassName: 'w-[22%]',
       render: (doc) => (
         <div className="flex justify-center">
-          <QueueVisibilityDropdown
-            item={doc}
-            // 카테고리가 아직 없으면 서버에 보내지 않는다 — PATCH는 카테고리와 공개 범위를
-            // 함께 받아 서로 맞는지 검증하므로 반쪽만으로는 400이다. 카테고리를 고르는
-            // 순간 QueueCategorySelect가 둘을 함께 저장한다(S15P11B106-276).
-            localOnly={doc.previewOnly || !doc.documentCategoryId}
-            onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
-          />
+          {doc.uploadKind === 'schedule' ? (
+            <QueueScheduleScopeButton
+              item={doc}
+              onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
+            />
+          ) : (
+            <QueueSpaceSelect
+              item={doc}
+              onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
+            />
+          )}
         </div>
       ),
     },
@@ -241,7 +181,6 @@ export default function DocumentTable({
         ) : (
           <QueueCategorySelect
             item={doc}
-            localOnly={doc.previewOnly}
             onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
           />
         ),
@@ -270,7 +209,7 @@ export default function DocumentTable({
   ]
 
   const baseColumns =
-    variant === 'source' ? sourceColumns : variant === 'queue' ? queueColumns : statusColumns
+    variant === 'queue' ? queueColumns : sourceColumns
   // 문서 목록은 파일명 열만 왼쪽 정렬하고 나머지 데이터는 중앙 정렬한다.
   const columns = baseColumns.map((column, index) => ({
     ...column,

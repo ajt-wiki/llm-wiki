@@ -50,7 +50,7 @@ class WikiTransformationServiceTest {
         WikiTransformationResponse response = emptyResponse();
         given(aiClient.transformWiki(any(WikiTransformationRequest.class))).willReturn(response);
 
-        assertThat(service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙"))
+        assertThat(service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙").response())
                 .isSameAs(response);
 
         Mockito.verifyNoInteractions(applier);

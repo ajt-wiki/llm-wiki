@@ -112,7 +112,7 @@ class AccessTokenSlidingRenewalTest {
     }
 
     private Member member() throws Exception {
-        Member member = Member.approvedEmployee(
+        Member member = Member.approvedMember(
                 new Department("개발팀"), "user@ajt.com", "홍길동", "hashed", "AJT-2026-0001");
         Field id = Member.class.getDeclaredField("id");
         id.setAccessible(true);

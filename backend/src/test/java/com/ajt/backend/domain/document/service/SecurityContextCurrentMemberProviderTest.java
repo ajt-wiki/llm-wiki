@@ -25,15 +25,13 @@ class SecurityContextCurrentMemberProviderTest {
     @DisplayName("AuthenticatedMember principal을 문서 도메인 현재 사용자로 변환한다")
     void returnsCurrentMemberFromAuthenticatedPrincipal() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                new AuthenticatedMember(10L, "admin@ajt.com", Role.ADMIN),
+                new AuthenticatedMember(10L, "admin@ajt.com", Role.SUPER_ADMIN),
                 null
         ));
 
         CurrentMember currentMember = new SecurityContextCurrentMemberProvider().currentMember();
 
         assertThat(currentMember.memberId()).isEqualTo(10L);
-        assertThat(currentMember.role()).isEqualTo(CurrentMemberRole.ADMIN);
-        assertThat(currentMember.isAdmin()).isTrue();
     }
 
     @Test

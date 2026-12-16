@@ -58,8 +58,8 @@ class ScheduleSourceControllerTest {
                                 "개발부 휴가 일정",
                                 "개발부",
                                 "본사",
-                                "department",
-                                List.of("1", "2"),
+                                "space",
+                                List.of("D1", "D2"),
                                 Instant.parse("2026-08-03T01:00:00Z"),
                                 Instant.parse("2026-08-03T03:00:00Z"),
                                 "draft"
@@ -68,14 +68,14 @@ class ScheduleSourceControllerTest {
 
         mockMvc.perform(multipart("/api/v1/schedule-sources")
                         .file(xlsx())
-                        .param("visibilityType", "department")
-                        .param("departmentIds", "1", "2"))
+                        .param("visibilityType", "space")
+                        .param("scopeKeys", "D1", "D2"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.sourceGroupKey").value("schedule-source-20260728-ab12cd34"))
                 .andExpect(jsonPath("$.status").value("extracted"))
                 .andExpect(jsonPath("$.draftSchedules[0].scheduleId").value("31"))
                 .andExpect(jsonPath("$.draftSchedules[0].status").value("draft"))
-                .andExpect(jsonPath("$.draftSchedules[0].departmentIds[0]").value("1"));
+                .andExpect(jsonPath("$.draftSchedules[0].scopeKeys[0]").value("D1"));
     }
 
     @Test

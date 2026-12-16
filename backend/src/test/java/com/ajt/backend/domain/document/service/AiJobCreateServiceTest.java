@@ -16,8 +16,8 @@ import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
@@ -33,25 +33,25 @@ class AiJobCreateServiceTest {
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentParseJobLauncher parseJobLauncher = mock(DocumentParseJobLauncher.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
     private final AiJobCreateService service = new AiJobCreateService(
             currentMemberProvider,
             documentRepository,
             aiJobRepository,
             parseJobLauncher,
-            departmentScopePolicy
+            spaceAccessPolicy
     );
 
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
     @Test
     @DisplayName("확정된 문서들로 작업을 만들고 바로 시작한다")
     void createsAndStartsJob() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         Document first = classifiedDocument(15L, "D1");
         Document second = classifiedDocument(16L, "D1");
         given(documentRepository.findAllByIdForUpdate(List.of(15L, 16L))).willReturn(List.of(first, second));
@@ -68,15 +68,15 @@ class AiJobCreateServiceTest {
         assertThat(response.jobs()).hasSize(1);
         assertThat(response.jobs().getFirst().jobId()).isEqualTo("42");
         assertThat(response.jobs().getFirst().scopeKey()).isEqualTo("D1");
-        assertThat(response.jobs().getFirst().status()).isEqualTo("processing");
+        assertThat(response.jobs().getFirst().status()).isEqualTo("waiting");
         assertThat(response.jobs().getFirst().documentIds()).containsExactly("15", "16");
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 
     @Test
     @DisplayName("공개 범위가 섞여 있으면 범위별로 작업을 나눠 만든다")
     void splitsJobsByScope() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAllByIdForUpdate(List.of(15L, 16L)))
                 .willReturn(List.of(classifiedDocument(15L, "D1"), classifiedDocument(16L, "ALL")));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> invocation.getArgument(0));
@@ -85,13 +85,13 @@ class AiJobCreateServiceTest {
 
         assertThat(response.jobs()).hasSize(2);
         assertThat(response.jobs()).extracting("scopeKey").containsExactly("D1", "ALL");
-        verify(parseJobLauncher, times(2)).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, times(2)).launch(any(AiJob.class));
     }
 
     @Test
     @DisplayName("카테고리가 없는 문서가 섞여 있으면 작업을 만들지 않는다")
     void rejectsUnclassifiedDocument() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         Document unclassified = document(15L, null, "ALL");
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(unclassified));
 
@@ -100,13 +100,13 @@ class AiJobCreateServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_REQUEST);
         verify(aiJobRepository, never()).save(any(AiJob.class));
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     @Test
     @DisplayName("이미 처리된 문서는 다시 넣을 수 없다")
     void rejectsAlreadyProcessedDocument() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         Document document = classifiedDocument(15L, "ALL");
         document.startParsing();
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(document));
@@ -119,7 +119,7 @@ class AiJobCreateServiceTest {
 
     @Test
     void rejectsGenericJobWhileReplacementIsWaiting() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
         AiJob pending = AiJob.waiting(10L, "ALL", "wiki/ALL/sources/15/versions/next/original.md", List.of(15L));
         given(aiJobRepository.findAllByStatusIn(List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING)))
@@ -135,7 +135,7 @@ class AiJobCreateServiceTest {
     @Test
     @DisplayName("없는 문서 ID가 섞여 있으면 404다")
     void rejectsMissingDocument() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAllByIdForUpdate(List.of(15L, 99L)))
                 .willReturn(List.of(classifiedDocument(15L, "ALL")));
 
@@ -146,10 +146,10 @@ class AiJobCreateServiceTest {
     }
 
     @Test
-    @DisplayName("부서관리자는 담당 부서 밖 문서로 작업을 만들 수 없다(존재를 숨겨 404)")
-    void departmentManagerCannotUseOtherScope() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(departmentScopePolicy.resolve(10L)).willReturn(ScopeAccess.departmentManager(2L));
+    @DisplayName("들어가 있지 않은 공간의 문서로는 작업을 만들 수 없다(존재를 숨겨 404)")
+    void cannotUseDocumentOfUnjoinedSpace() throws Exception {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.managerOf("D2"));
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "D1")));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
@@ -159,9 +159,10 @@ class AiJobCreateServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 작업을 만들 수 없다")
+    @DisplayName("관리하는 공간이 없으면 작업을 만들 수 없다")
     void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.EMPLOYEE));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.memberOf("D1"));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
                 .isInstanceOf(BusinessException.class)
@@ -172,7 +173,7 @@ class AiJobCreateServiceTest {
     @Test
     @DisplayName("documentIds가 비어 있으면 400이다")
     void rejectsEmptyDocumentIds() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
 
         assertThatThrownBy(() -> service.create(List.of()))
                 .isInstanceOf(BusinessException.class)
@@ -205,9 +206,9 @@ class AiJobCreateServiceTest {
     }
 
     @Test
-    @DisplayName("만들어진 작업은 WAITING으로 저장된 뒤 PROCESSING으로 시작된다")
-    void startsCreatedJob() throws Exception {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+    @DisplayName("작업은 대기 상태로 저장되고 시작은 작업자에게 맡긴다")
+    void leavesCreatedJobWaiting() throws Exception {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
         List<AiJobStatus> savedStatuses = new ArrayList<>();
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
@@ -218,7 +219,7 @@ class AiJobCreateServiceTest {
 
         service.create(List.of(15L));
 
-        // 생성(WAITING) → 시작(PROCESSING) 두 번 저장된다. AiJobStartService와 같은 전이를 탄다.
-        assertThat(savedStatuses).containsExactly(AiJobStatus.WAITING, AiJobStatus.PROCESSING);
+        assertThat(savedStatuses).containsExactly(AiJobStatus.WAITING);
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 }

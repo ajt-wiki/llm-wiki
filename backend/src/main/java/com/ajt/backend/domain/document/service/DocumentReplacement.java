@@ -14,7 +14,9 @@ record DocumentReplacement(
         String previousParsedPath,
         String fileName,
         String mimeType,
-        long fileSize
+        long fileSize,
+        String contentHash,
+        Long uploaderId
 ) {
     static boolean isReplacement(AiJob job, long documentId) {
         return isVersionedSource(job.scopeKey(), documentId, job.workspacePath());
@@ -33,7 +35,10 @@ record DocumentReplacement(
                 properties.getProperty("previousParsedPath"),
                 properties.getProperty("fileName"),
                 properties.getProperty("mimeType"),
-                Long.parseLong(properties.getProperty("fileSize"))
+                Long.parseLong(properties.getProperty("fileSize")),
+                // 내용 값과 올린 사람은 그 값을 적기 전에 만들어진 후보에는 없다.
+                properties.getProperty("contentHash"),
+                properties.containsKey("uploaderId") ? Long.valueOf(properties.getProperty("uploaderId")) : null
         );
     }
 
@@ -46,6 +51,12 @@ record DocumentReplacement(
         properties.setProperty("fileName", fileName);
         properties.setProperty("mimeType", mimeType);
         properties.setProperty("fileSize", Long.toString(fileSize));
+        if (contentHash != null) {
+            properties.setProperty("contentHash", contentHash);
+        }
+        if (uploaderId != null) {
+            properties.setProperty("uploaderId", Long.toString(uploaderId));
+        }
         StringWriter output = new StringWriter();
         properties.store(output, null);
         storage.writeText(manifestPathOf(originalPath), output.toString());
