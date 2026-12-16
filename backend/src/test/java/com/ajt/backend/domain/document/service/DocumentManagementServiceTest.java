@@ -539,7 +539,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.page()).isEqualTo(1);
@@ -628,7 +628,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.status()).isEqualTo("failed");
@@ -1019,7 +1019,7 @@ class DocumentManagementServiceTest {
         given(wikiScopeRepository.findAllById(any())).willReturn(List.of(TestSpaces.space(1L, 2L)));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.mimeType()).isEqualTo("text/markdown");

@@ -381,7 +381,7 @@ class DocumentReviewConcurrencyTest {
 
     private List<String> listed(long memberId, String approvalStatus) {
         return as(memberId, () -> management.findDocuments(
-                1, 100, space, null, null, null, null, null, null, null, approvalStatus, null))
+                1, 100, space, null, null, null, null, null, null, null, approvalStatus, null, null))
                 .items().stream().map(DocumentSummaryResponse::originalFileName).toList();
     }
 

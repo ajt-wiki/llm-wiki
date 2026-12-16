@@ -843,6 +843,7 @@ public class DocumentManagementService {
             String uploadedTo,
             Boolean classified,
             String approvalStatus,
+            Long uploaderId,
             String sort
     ) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
@@ -865,6 +866,11 @@ public class DocumentManagementService {
             DocumentApproval approval = parseApproval(approvalStatus);
             specification = specification.and((root, query, builder) ->
                     builder.equal(root.get("approval"), approval));
+        }
+        // 구성원이 「내가 올린 자료」만 모아 볼 때 쓴다. 볼 수 있는 범위를 넓히지 않고 좁히기만 한다.
+        if (uploaderId != null) {
+            specification = specification.and((root, query, builder) ->
+                    builder.equal(root.get("uploaderId"), uploaderId));
         }
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 

@@ -141,6 +141,7 @@ public class InquiryService {
             String status,
             String priority,
             String memberId,
+            String assigneeId,
             String createdFrom,
             String createdTo,
             String sort,
@@ -149,7 +150,8 @@ public class InquiryService {
         requireLogin(loginMember);
         Pageable pageable = createPageable(page, size, sort);
         Specification<Inquiry> specification = inquirySpecification(
-                loginMember, loginMember.isSuperAdmin(), status, priority, memberId, createdFrom, createdTo, keyword);
+                loginMember, loginMember.isSuperAdmin(), status, priority, memberId, assigneeId,
+                createdFrom, createdTo, keyword);
         Page<InquirySummaryResponse> result = inquiryRepository.findAll(specification, pageable)
                 .map(InquirySummaryResponse::from);
         return InquiryListResponse.from(result);
@@ -400,6 +402,7 @@ public class InquiryService {
             String status,
             String priority,
             String memberId,
+            String assigneeId,
             String createdFrom,
             String createdTo,
             String keyword
@@ -440,6 +443,10 @@ public class InquiryService {
             }
             if (memberId != null && !memberId.isBlank()) {
                 predicates.add(criteriaBuilder.equal(authorJoin.get("id"), parseMemberId(memberId)));
+            }
+            // 공간 관리자는 자기가 쓴 문의와 맡은 문의를 모두 보므로, 맡은 것만 볼 때 쓴다.
+            if (assigneeId != null && !assigneeId.isBlank()) {
+                predicates.add(criteriaBuilder.equal(assigneeJoin.get("id"), parseMemberId(assigneeId)));
             }
             Optional<Instant> from = parseDateStart(createdFrom);
             if (from.isPresent()) {
@@ -514,7 +521,7 @@ public class InquiryService {
         try {
             return Long.valueOf(value.trim());
         } catch (NumberFormatException exception) {
-            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "등록자 ID는 숫자여야 합니다.");
+            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "등록자·담당자 ID는 숫자여야 합니다.");
         }
     }
 
