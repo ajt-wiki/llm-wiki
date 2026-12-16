@@ -7,13 +7,13 @@ import { Modal, Button, Badge, Input, Textarea, ConfirmDialog } from '@/componen
 import { useToast } from '@/components/ui'
 import { adminScheduleFormSchema } from '@/shared/validation/scheduleAdmin'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
-import { cn } from '@/shared/lib/cn'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 import {
   useApproveSchedule,
   useDeleteSchedule,
   useUpdateSchedule,
 } from '@/features/schedule/useSchedules'
+import ScheduleScopeField from './ScheduleScopeField'
 
 function toLocalInput(date) {
   return format(new Date(date), "yyyy-MM-dd'T'HH:mm")
@@ -23,7 +23,7 @@ function draftValues(draft) {
   return {
     title: draft?.title ?? '',
     visibilityType: draft?.visibilityType ?? SCHEDULE_VISIBILITY.ALL,
-    departmentIds: draft?.departmentIds ?? [],
+    scopeKeys: draft?.scopeKeys ?? [],
     startAt: draft ? toLocalInput(draft.start) : '',
     endAt: draft ? toLocalInput(draft.end) : '',
     location: draft?.location ?? '',
@@ -31,32 +31,10 @@ function draftValues(draft) {
   }
 }
 
-// 공개 대상 범위 체크박스(전체 공개 + 부서 다중 선택).
-function ScopeCheckbox({ checked, label, onChange }) {
-  return (
-    <label
-      className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium',
-        checked
-          ? 'border-primary-400 bg-primary-50 text-primary-700'
-          : 'border-slate-200 text-slate-600 hover:bg-slate-50',
-      )}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={onChange}
-        className="focus-ring size-4 rounded border-slate-300 accent-primary-600"
-      />
-      {label}
-    </label>
-  )
-}
-
 // 5-1R 일정 상세(초안 검수). 관리자가 AI 추출 초안을 수정·승인하거나 거부한다.
 // 수정 내용이 있으면 승인 전에 PATCH로 먼저 반영한다.
 // 거부는 하드 삭제(FR-SCH-003)라 확인 모달을 거친다.
-export default function ScheduleDraftDetailModal({ open, onClose, draft, departments = [] }) {
+export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
   const toast = useToast()
   const approveMutation = useApproveSchedule()
   const updateMutation = useUpdateSchedule()
@@ -77,32 +55,14 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
     if (open && draft) reset(draftValues(draft))
   }, [open, draft, reset])
 
-  const visibilityType = watch('visibilityType')
-  const departmentIds = watch('departmentIds') ?? []
   const startAtValue = watch('startAt')
   const endAtValue = watch('endAt')
 
   if (!draft) return null
 
-  const isAll = visibilityType === SCHEDULE_VISIBILITY.ALL
-
-  const toggleAll = () => {
-    setValue('visibilityType', isAll ? SCHEDULE_VISIBILITY.DEPARTMENT : SCHEDULE_VISIBILITY.ALL, {
-      shouldValidate: true,
-      shouldDirty: true,
-    })
-    if (!isAll) setValue('departmentIds', [], { shouldValidate: true, shouldDirty: true })
-  }
-
-  const toggleDept = (id) => {
-    const next = departmentIds.includes(id)
-      ? departmentIds.filter((d) => d !== id)
-      : [...departmentIds, id]
-    setValue('visibilityType', SCHEDULE_VISIBILITY.DEPARTMENT, {
-      shouldValidate: true,
-      shouldDirty: true,
-    })
-    setValue('departmentIds', next, { shouldValidate: true, shouldDirty: true })
+  const setScope = (scope) => {
+    setValue('visibilityType', scope.visibilityType, { shouldDirty: true })
+    setValue('scopeKeys', scope.scopeKeys, { shouldValidate: true, shouldDirty: true })
   }
 
   // 다일(멀티데이) 여부. 종료일이 시작일과 다르면 며칠에 걸치는지 안내한다.
@@ -123,8 +83,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
       targetText: draft.targetText ?? null,
       location: values.location || null,
       visibilityType: values.visibilityType,
-      departmentIds:
-        values.visibilityType === SCHEDULE_VISIBILITY.ALL ? [] : values.departmentIds,
+      scopeKeys: values.visibilityType === SCHEDULE_VISIBILITY.ALL ? [] : values.scopeKeys,
       startAt: new Date(values.startAt).toISOString(),
       endAt: new Date(values.endAt).toISOString(),
     }
@@ -135,7 +94,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
         await updateMutation.mutateAsync({ scheduleId: draft.id, expectedUpdatedAt: draft.updatedAt, ...payload })
       }
       await approveMutation.mutateAsync(draft.id)
-      toast.success('일정을 승인했어요', '이제 대상 사원의 달력에 표시됩니다.')
+      toast.success('일정을 승인했어요', '이제 대상 직원의 달력에 표시됩니다.')
       onClose?.()
     } catch (err) {
       if (err?.status === 409) {
@@ -167,7 +126,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
       size="xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">승인하면 선택한 부서의 캘린더에 즉시 반영됩니다</p>
+          <p className="text-xs text-slate-400">승인하면 고른 공간의 달력에 바로 보입니다</p>
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => setConfirmReject(true)}>
               거부
@@ -223,7 +182,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
           </p>
         )}
 
-        {/* TODO(API): 일정 응답에 작성자(이름·부서) 필드가 없어 와이어프레임의 "작성자" 항목은 생략한다.
+        {/* TODO(API): 일정 응답에 작성자 필드가 없어 와이어프레임의 "작성자" 항목은 생략한다.
             추가되면 장소 옆 2열로 함께 표시한다. */}
         <Input label="장소" placeholder="장소(선택)" error={errors.location?.message} {...register('location')} />
 
@@ -246,28 +205,14 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft, departm
           </div>
         )}
 
-        <div className="space-y-1.5 border-t border-slate-100 pt-4">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-slate-800">공개 대상 범위</span>
-            <span className="text-xs text-slate-400">· 여러 부서 선택 가능</span>
-          </div>
-          <p className="text-xs text-slate-400">
-            {isAll ? '전사 모든 사원에게 일정이 공개됩니다.' : '선택한 부서에게만 일정이 공개됩니다.'}
-          </p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <ScopeCheckbox checked={isAll} label="전체 공개" onChange={toggleAll} />
-            {departments.map((d) => (
-              <ScopeCheckbox
-                key={d.departmentId}
-                checked={!isAll && departmentIds.includes(d.departmentId)}
-                label={d.name}
-                onChange={() => toggleDept(d.departmentId)}
-              />
-            ))}
-          </div>
-          {errors.departmentIds && (
-            <p className="text-xs text-rose-600">{errors.departmentIds.message}</p>
-          )}
+        <div className="border-t border-slate-100 pt-4">
+          <ScheduleScopeField
+            visibilityType={watch('visibilityType')}
+            scopeKeys={watch('scopeKeys') ?? []}
+            currentKeys={draft.scopeKeys}
+            error={errors.scopeKeys?.message}
+            onChange={setScope}
+          />
         </div>
 
         {errors.root && (

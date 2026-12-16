@@ -1,19 +1,17 @@
 package com.ajt.backend.domain.question;
 
-import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
-import com.ajt.backend.domain.member.SuperAdminChecker;
 import com.ajt.backend.domain.question.dto.QuestionAskRequest;
 import com.ajt.backend.domain.question.dto.QuestionAskResponse;
-import com.ajt.backend.domain.question.dto.QuestionAskSourceResponse;
 import com.ajt.backend.domain.question.dto.QuestionEvidenceDocumentResponse;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
-import com.ajt.backend.domain.schedule.service.ScheduleVisibilityPolicy;
+import com.ajt.backend.domain.schedule.service.ScheduleAccessPolicy;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
@@ -39,7 +37,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 챗봇 질문 오케스트레이션입니다. (FR-QNA, POST /api/v1/questions)
@@ -78,9 +75,9 @@ public class QuestionAskService {
     private final DocumentRepository documentRepository;
     private final AiQuestionRepository questionRepository;
     private final QuestionAnswerTransactionService answerTransactionService;
-    private final ScheduleVisibilityPolicy scheduleVisibilityPolicy;
+    private final ScheduleAccessPolicy scheduleAccessPolicy;
     private final WikiCapabilityService wikiCapabilityService;
-    private final SuperAdminChecker superAdminChecker;
+    private final SpaceAccessPolicy spaceAccessPolicy;
 
     public QuestionAskService(
             AiClient aiClient,
@@ -92,9 +89,9 @@ public class QuestionAskService {
             DocumentRepository documentRepository,
             AiQuestionRepository questionRepository,
             QuestionAnswerTransactionService answerTransactionService,
-            ScheduleVisibilityPolicy scheduleVisibilityPolicy,
+            ScheduleAccessPolicy scheduleAccessPolicy,
             WikiCapabilityService wikiCapabilityService,
-            SuperAdminChecker superAdminChecker
+            SpaceAccessPolicy spaceAccessPolicy
     ) {
         this.aiClient = aiClient;
         this.memberRepository = memberRepository;
@@ -105,9 +102,9 @@ public class QuestionAskService {
         this.documentRepository = documentRepository;
         this.questionRepository = questionRepository;
         this.answerTransactionService = answerTransactionService;
-        this.scheduleVisibilityPolicy = scheduleVisibilityPolicy;
+        this.scheduleAccessPolicy = scheduleAccessPolicy;
         this.wikiCapabilityService = wikiCapabilityService;
-        this.superAdminChecker = superAdminChecker;
+        this.spaceAccessPolicy = spaceAccessPolicy;
     }
 
     public QuestionAskResponse ask(AuthenticatedMember loginMember, QuestionAskRequest request) {
@@ -121,7 +118,7 @@ public class QuestionAskService {
 
         List<AnswerGenerationRequest.ConversationMessage> history =
                 conversationHistory(member.getId(), conversationKey, aiQuestion.getId());
-        Set<String> accessibleScopeKeys = accessibleScopeKeys(member);
+        SpaceAccess access = spaceAccessPolicy.resolve(member.getId());
 
         try {
             AnswerGenerationResponse answer = generateWithOneRetry(new AnswerGenerationRequest(
@@ -129,14 +126,14 @@ public class QuestionAskService {
                     conversationKey,
                     question,
                     history,
-                    wikiIndexes(accessibleScopeKeys)
+                    wikiIndexes(access.readableScopeKeys())
             ));
 
             return answerTransactionService.saveAnswer(
                     aiQuestion.getId(),
                     conversationKey,
                     answer,
-                    authorizedSources(answer, member, accessibleScopeKeys),
+                    authorizedSources(answer, member.getId(), access),
                     this::evidenceDocuments
             );
         } catch (AiClientException exception) {
@@ -224,41 +221,9 @@ public class QuestionAskService {
     }
 
     /**
-     * 질문자가 근거로 쓸 수 있는 공개범위입니다.
-     *
-     * <p>사원·부서관리자: 전체 공개(ALL) + 소속 부서를 포함하는 부서 공개 범위. 문서·Wiki 목록
-     * 조회와 같은 기준이다(S15P11B106-229·289).
-     *
-     * <p>최고관리자: 모든 공간(S15P11B106-290). 예전에는 역할을 보지 않아 최고관리자도 소속 부서로
-     * 계산했는데, 최고관리자의 소속은 명목상 '최고관리자' 부서라 그 부서를 포함하는 Wiki 공간이
-     * 없다 — 결과적으로 전체 공개만 받아 「개발부 규정이 뭐야」 같은 질문에 근거를 찾지 못했다.
-     * 최고관리자는 이미 모든 문서·Wiki 를 볼 수 있으므로 새로 열리는 정보는 없다.
-     */
-    private Set<String> accessibleScopeKeys(Member member) {
-        if (superAdminChecker.isSuperAdmin(member)) {
-            Set<String> scopeKeys = new HashSet<>();
-            scopeKeys.add("ALL");
-            wikiScopeRepository.findAll().stream()
-                    .map(WikiScope::scopeKey)
-                    .forEach(scopeKeys::add);
-            return scopeKeys;
-        }
-        Set<String> scopeKeys = new HashSet<>();
-        scopeKeys.add("ALL");
-        Long departmentId = member.getDepartment() == null ? null : member.getDepartment().getId();
-        if (departmentId != null) {
-            wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT).stream()
-                    .filter(scope -> scope.departmentRefs().contains(departmentId))
-                    .map(WikiScope::scopeKey)
-                    .forEach(scopeKeys::add);
-        }
-        return scopeKeys;
-    }
-
-    /**
      * 범위별 목차와 그 범위 조회 허가값입니다.
      *
-     * <p>수정(S15P11B106-169): 챗봇은 범위가 여러 개다(전사 + 소속 부서). 그래서 이미 있는 발급
+     * <p>수정(S15P11B106-169): 챗봇은 범위가 여러 개다(전체 공개 + 들어가 있는 공간). 그래서 이미 있는 발급
      * 함수를 <b>범위 수만큼</b> 부른다. 허가값을 같은 행에 담아 목차와 본문 권한이 어긋나지 않게
      * 한다.
      */
@@ -292,8 +257,8 @@ public class QuestionAskService {
      */
     private AuthorizedSources authorizedSources(
             AnswerGenerationResponse answer,
-            Member member,
-            Set<String> accessibleScopeKeys
+            long memberId,
+            SpaceAccess access
     ) {
         List<Long> wikiIds = new ArrayList<>();
         List<Long> scheduleIds = new ArrayList<>();
@@ -308,16 +273,16 @@ public class QuestionAskService {
         Map<Long, List<Long>> wikiDocumentRefs = new LinkedHashMap<>();
         if (!wikiIds.isEmpty()) {
             wikiRepository.findAllById(wikiIds).stream()
-                    .filter(wiki -> accessibleScopeKeys.contains(wiki.scopeKey()))
+                    .filter(wiki -> access.canRead(wiki.scopeKey()))
                     .forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs()));
         }
 
         Set<Long> readableScheduleIds = new HashSet<>();
         if (!scheduleIds.isEmpty()) {
-            // 수정(S15P11B106-171): 공개 부서를 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
+            // 수정(S15P11B106-171): 공개 공간을 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
             //   findAllById 로 읽으면 detached 엔티티의 lazy 컬렉션을 건드려 500이 난다.
-            scheduleRepository.findAllByIdWithDepartments(scheduleIds).stream()
-                    .filter(schedule -> scheduleVisibilityPolicy.isReadableBy(schedule, member))
+            scheduleRepository.findAllByIdWithSpaces(scheduleIds).stream()
+                    .filter(schedule -> scheduleAccessPolicy.isAnswerSource(schedule, memberId, access))
                     .forEach(schedule -> readableScheduleIds.add(schedule.id()));
         }
 

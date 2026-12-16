@@ -1,19 +1,20 @@
 package com.ajt.backend.domain.document.service;
 
-import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
-import com.ajt.backend.domain.document.repository.AiJobRepository;
+import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
-import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
 import com.ajt.backend.domain.wiki.service.WikiTransformationApplier.PreparedPublication;
+import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
 import com.ajt.backend.domain.wiki.service.WikiTransformationService.VersionedTransformation;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
-import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -33,7 +34,9 @@ public class DocumentWikiTransformationTransactionService {
     private final WikiTransformationApplier applier;
     private final WikiRepository wikiRepository;
     private final PublicationFileCleanup fileCleanup;
-    private final AiJobRepository aiJobRepository;
+    private final AiJobProgressRecorder progress;
+    private final DocumentVersionRepository versions;
+    private final DocumentDuplicates duplicates;
 
     @Autowired
     public DocumentWikiTransformationTransactionService(
@@ -41,49 +44,47 @@ public class DocumentWikiTransformationTransactionService {
             WikiTransformationApplier applier,
             WikiRepository wikiRepository,
             PublicationFileCleanup fileCleanup,
-            AiJobRepository aiJobRepository
+            AiJobProgressRecorder progress,
+            DocumentVersionRepository versions,
+            DocumentDuplicates duplicates
     ) {
         this.documentRepository = documentRepository;
         this.applier = applier;
         this.wikiRepository = wikiRepository;
         this.fileCleanup = fileCleanup;
-        this.aiJobRepository = aiJobRepository;
+        this.progress = progress;
+        this.versions = versions;
+        this.duplicates = duplicates;
     }
 
     DocumentWikiTransformationTransactionService(
             DocumentRepository documentRepository,
             WikiTransformationApplier applier
     ) {
-        this(documentRepository, applier, null, null, null);
+        this(documentRepository, applier, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Optional<Document> startReplacement(long jobId) {
-        AiJob job = aiJobRepository.findByIdForUpdate(jobId).orElseThrow();
-        if (job.status() != AiJobStatus.WAITING && job.status() != AiJobStatus.PROCESSING) {
+    public Optional<Document> startReplacement(AiJob claimed) {
+        AiJob job = progress.lockHeld(claimed);
+        if (job.status() != AiJobStatus.PROCESSING) {
+            job.release();
             return Optional.empty();
         }
         Document document = documentRepository.findByIdForUpdate(job.documentIds().getFirst()).orElse(null);
         if (document == null || document.status() != DocumentStatus.UPLOADED) {
-            String reason = "교체 작업을 시작할 수 없는 원본문서 상태입니다.";
-            if (job.status() == AiJobStatus.WAITING) {
-                job.failBeforeStart(reason);
-            } else if (document == null || !document.isInProgress()) {
-                job.fail(reason);
-            }
+            job.fail("교체 작업을 시작할 수 없는 원본문서 상태입니다.");
             return Optional.empty();
-        }
-        if (job.status() == AiJobStatus.WAITING) {
-            job.start();
         }
         document.startParsing();
         return Optional.of(document);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean startReplacementTransformation(long jobId, long documentId) {
-        AiJob job = aiJobRepository.findByIdForUpdate(jobId).orElseThrow();
+    public boolean startReplacementTransformation(AiJob claimed, long documentId) {
+        AiJob job = progress.lockHeld(claimed);
         if (job.status() != AiJobStatus.PROCESSING) {
+            job.release();
             return false;
         }
         documentRepository.findByIdForUpdate(documentId).orElseThrow().startWikiProcessing();
@@ -91,13 +92,14 @@ public class DocumentWikiTransformationTransactionService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void failReplacement(long jobId, long documentId, String reason, String stage) {
+    public void failReplacement(AiJob claimed, long documentId, String reason, String stage) {
         String failure = reason == null || reason.isBlank() ? "원본 교체 처리에 실패했습니다." : reason;
         if (failure.codePointCount(0, failure.length()) > 1000) {
             failure = failure.substring(0, failure.offsetByCodePoints(0, 1000));
         }
-        AiJob job = aiJobRepository.findByIdForUpdate(jobId).orElseThrow();
+        AiJob job = progress.lockHeld(claimed);
         if (job.status() != AiJobStatus.PROCESSING) {
+            job.release();
             return;
         }
         Document document = documentRepository.findByIdForUpdate(documentId).orElseThrow();
@@ -118,7 +120,7 @@ public class DocumentWikiTransformationTransactionService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void publishReplacement(
-            long jobId, long documentId, String scopeKey, DocumentReplacement replacement, VersionedTransformation transformation,
+            AiJob claimed, long documentId, String scopeKey, DocumentReplacement replacement, VersionedTransformation transformation,
             PreparedPublication publication
     ) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -128,7 +130,7 @@ public class DocumentWikiTransformationTransactionService {
                 }
             }
         });
-        AiJob job = aiJobRepository.findByIdForUpdate(jobId).orElseThrow();
+        AiJob job = progress.lockHeld(claimed);
         if (job.status() != AiJobStatus.PROCESSING) {
             throw new IllegalStateException("공개할 수 없는 교체 작업 상태입니다.");
         }
@@ -139,16 +141,18 @@ public class DocumentWikiTransformationTransactionService {
             throw new IllegalStateException("교체를 준비하는 동안 원본문서가 변경되었습니다.");
         }
 
+        // 옛 파일은 지우지 않고 지난 버전으로 남긴다. 작업을 부른 사람은 합치거나 다시 시도한 관리자일 수 있어
+        // 새 파일을 올린 사람을 따로 적어 둔 값으로 남긴다.
+        long uploaderId = replacement.uploaderId() != null ? replacement.uploaderId() : job.requesterId();
+        versions.save(DocumentVersion.archive(document, uploaderId));
         var retiredFiles = new LinkedHashSet<String>();
-        retiredFiles.add(document.originalPath());
-        if (document.parsedPath() != null) {
-            retiredFiles.add(document.parsedPath());
-        }
         retiredFiles.add(DocumentReplacement.manifestPathOf(replacement.originalPath()));
         List<Long> affectedWikiIds = applier.applyPreparedReplacement(
                 scopeKey, documentId, transformation.response(), publication, retiredFiles);
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
-                replacement.fileSize(), replacement.parsedPath(), affectedWikiIds);
+                replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
+        // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
+        duplicates.saveAndFlush(document);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
                 fileCleanup.retire(retiredFiles);
@@ -158,15 +162,17 @@ public class DocumentWikiTransformationTransactionService {
                 documentId, replacement.fileName(), transformation.response().summary(), affectedWikisOf(affectedWikiIds))));
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /** 작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다. */
+    @Transactional(propagation = Propagation.MANDATORY)
     public WikiTransformationResult applyAddedDocument(
             long documentId,
             String scopeKey,
-            WikiTransformationResponse response
+            VersionedTransformation transformation
     ) {
+        WikiTransformationResponse response = transformation.response();
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("문서를 찾을 수 없습니다: " + documentId));
-        List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, response);
+        List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, transformation.scopeVersion(), response);
         document.completeProcessing(affectedWikiIds);
         return new WikiTransformationResult(affectedWikiIds, affectedWikisOf(affectedWikiIds), response.summary());
     }
@@ -176,15 +182,18 @@ public class DocumentWikiTransformationTransactionService {
      *
      * <p>문서 엔티티의 처리 상태는 건드리지 않는다 — 문서는 이미 새 범위로 옮겨져 그쪽 작업이
      * 상태를 관리하고, 옛 범위 정리는 문서의 처리 상태와 무관하기 때문이다.
+     *
+     * <p>작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.MANDATORY)
     public WikiTransformationResult applyRemovedDocument(
             long documentId,
             String scopeKey,
-            WikiTransformationResponse response
+            VersionedTransformation transformation
     ) {
-        WikiTransformationApplier.RemovedDocumentResult removed =
-                applier.applyRemovedDocument(scopeKey, documentId, response);
+        WikiTransformationResponse response = transformation.response();
+        WikiTransformationApplier.RemovedDocumentResult removed = applier.applyRemovedDocument(
+                scopeKey, documentId, transformation.scopeVersion(), response);
         return new WikiTransformationResult(
                 removed.affectedWikiIds(),
                 affectedWikisOf(removed.affectedWikiIds()),
@@ -201,10 +210,11 @@ public class DocumentWikiTransformationTransactionService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public WikiTransformationApplier.PruneResult pruneFullyDependentWikis(
+            AiJob claimed,
             long documentId,
-            String scopeKey,
             String originalFileName
     ) {
+        String scopeKey = progress.lockHeld(claimed).scopeKey();
         return applier.pruneFullyDependentWikis(scopeKey, documentId, originalFileName);
     }
 

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronDown, ChevronLeft, Info, Plus } from 'lucide-react'
-import { Button, Modal, useToast } from '@/components/ui'
-import { useDepartments } from '@/features/department/useDepartments'
+import { AlertTriangle, Check, ChevronLeft, Info, Plus } from 'lucide-react'
+import { Button, Modal, Select, useToast } from '@/components/ui'
+import { useManagedSpaces } from '@/features/space/queries'
 import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
 import {
   useAllDocumentCategories,
@@ -12,9 +11,6 @@ import {
   useDocuments,
 } from '../queries'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
-import DepartmentMultiSelect from '../components/DepartmentMultiSelect'
-import { useAuth } from '@/hooks/useAuth'
-import { buildScopeKey } from '../scope'
 
 const CATEGORY_TONES = [
   'bg-blue-100 text-blue-700',
@@ -28,40 +24,22 @@ const CATEGORY_TONES = [
 
 const CATEGORY_NAME_MAX_LENGTH = 20
 
-// 카테고리의 공개 부서 값을 scopeKey에서 파싱한다. ALL이면 ['ALL'], 부서 범위면 부서 ID 배열.
-// (S15P11B106-290: 전체 조회 API가 실제 scopeKey를 내려주므로 로컬 캐시 편법 없이 이 값만 쓴다.)
-function departmentValuesFor(category) {
-  if (category.scopeKey === 'ALL') return ['ALL']
-  return [...(category.scopeKey?.matchAll(/D(\d+)/g) ?? [])].map((match) => match[1])
-}
-
-function departmentValueFor(category) {
-  return departmentValuesFor(category)[0] ?? ''
-}
-
 // Figma 4-8R — 원본문서 카테고리 관리.
-// 부서 카드로 먼저 나눠 보고, 카드를 누르면 그 부서의 카테고리만 본다(S15P11B106-290).
+// 카테고리는 공간마다 따로 둔다. 관리하는 공간의 것만 보인다.
 export default function DocumentCategoryPage() {
   const toast = useToast()
   const [newName, setNewName] = useState('')
-  const [newDepartments, setNewDepartments] = useState([])
-  // 부서관리자는 담당 부서가 포함된 범위만 관리한다. 전사 카테고리(전체 공개)는 모든 부서가
-  // 함께 쓰는 분류라 최고관리자만 만든다(S15P11B106-292).
-  const { user } = useAuth()
-  const managedDepartmentId = user?.isSuperAdmin ? null : (user?.managedDepartmentId ?? null)
-  // 부서 필터: '' 전체 | 'ALL' 전체공개 | 부서 ID.
-  const [deptFilter, setDeptFilter] = useState('')
+  const [newScopeKey, setNewScopeKey] = useState('')
+  const [spaceFilter, setSpaceFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const categoryNameComposingRef = useRef(false)
   const categoryNameInputRef = useRef(null)
 
-  // 관리 화면은 접근 가능한 모든 공개 범위의 카테고리를 한 번에 받아 부서별로 묶는다(S15P11B106-290).
-  // 예전에는 scopeKey='ALL'로만 조회 + 캐시 주입 편법을 써서, 삭제 후 재조회 시 부서 카테고리가
-  // 통째로 사라지는(증발) 문제가 있었다.
-  const { data: categories = [], isLoading } = useAllDocumentCategories()
+  // 볼 수 있는 모든 공간의 카테고리를 한 번에 받아, 고칠 수 있는 공간의 것만 보여준다.
+  const { data: allCategories = [], isLoading } = useAllDocumentCategories()
   const { data: documentData } = useDocuments({ page: 1, size: 100 })
-  const { data: departments = [] } = useDepartments()
+  const { data: spaces } = useManagedSpaces()
   const createMutation = useCreateDocumentCategory()
   const deleteMutation = useDeleteDocumentCategory()
   const documents = useMemo(() => documentData?.items ?? [], [documentData])
@@ -76,44 +54,29 @@ export default function DocumentCategoryPage() {
     [documents],
   )
 
-  // 부서 카드: 전체공개(ALL) + 카테고리가 실제로 있는 부서. 복수부서 카테고리는 각 부서에 함께 집계한다.
-  const departmentCards = useMemo(() => {
-    const counts = new Map()
-    categories.forEach((category) =>
-      departmentValuesFor(category).forEach((value) =>
-        counts.set(value, (counts.get(value) ?? 0) + 1),
-      ),
-    )
-    const cards = []
-    if (counts.has('ALL')) cards.push({ key: 'ALL', label: '전체 공개', count: counts.get('ALL') })
-    departments.forEach((department) => {
-      const id = String(department.departmentId)
-      if (counts.has(id)) cards.push({ key: id, label: department.name, count: counts.get(id) })
-    })
-    return cards
-  }, [categories, departments])
+  const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.scopeKey, space.name])), [spaces])
+  const categories = useMemo(
+    () => allCategories.filter((category) => spaceNames.has(category.scopeKey)),
+    [allCategories, spaceNames],
+  )
 
-  // 카테고리 목록은 이름 오름차순으로 통일한다(S15P11B106-322). 서버는 scopeKey 우선 정렬로
-  // 내려주므로 부서마다 순서가 달라 보였다 — 화면에서는 부서와 무관하게 이름순으로만 보여준다.
-  const filteredCategories = useMemo(() => {
-    const base = !deptFilter
-      ? categories
-      : categories.filter((category) => departmentValuesFor(category).includes(deptFilter))
-    return [...base].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-  }, [categories, deptFilter])
+  // 서버는 공간끼리 묶어 내려주지만 화면에서는 이름순으로만 보여준다(S15P11B106-322).
+  const filteredCategories = useMemo(
+    () =>
+      categories
+        .filter((category) => !spaceFilter || category.scopeKey === spaceFilter)
+        .sort((a, b) => a.name.localeCompare(b.name, 'ko')),
+    [categories, spaceFilter],
+  )
 
   function handleAdd() {
     const name = newName.trim()
-    if (!name || newDepartments.length === 0 || createMutation.isPending) return
-    const categoryScopeKey = newDepartments.includes('ALL')
-      ? 'ALL'
-      : buildScopeKey('department', newDepartments)
+    if (!name || !newScopeKey || createMutation.isPending) return
     createMutation.mutate(
-      { scopeKey: categoryScopeKey, name, description: '' },
+      { scopeKey: newScopeKey, name, description: '' },
       {
         onSuccess: () => {
           setNewName('')
-          setNewDepartments([])
           toast.success('카테고리를 추가했습니다.')
         },
         onError: (error) => {
@@ -177,17 +140,15 @@ export default function DocumentCategoryPage() {
             </span>
             카테고리 추가
           </span>
-          {/* 공개 부서 선택이 먼저(왼쪽), 카테고리명 입력창이 오른쪽에 온다. */}
-          <div className="w-52 shrink-0">
-            <DepartmentMultiSelect
-              value={newDepartments}
-              departments={departments}
-              onChange={setNewDepartments}
-              placeholder="공개 부서 선택"
-              requiredDepartmentId={managedDepartmentId}
-              allowAllScope={!managedDepartmentId}
-            />
-          </div>
+          {/* 공간을 먼저(왼쪽) 고르고, 카테고리명을 적는다. */}
+          <Select
+            aria-label="카테고리를 추가할 공간"
+            placeholder="공간 선택"
+            value={newScopeKey}
+            onChange={(event) => setNewScopeKey(event.target.value)}
+            options={spaces.map((space) => ({ value: space.scopeKey, label: space.name }))}
+            className="w-52"
+          />
           <div className="min-w-0 flex-1">
             <input
               ref={categoryNameInputRef}
@@ -223,30 +184,28 @@ export default function DocumentCategoryPage() {
             size="sm"
             onClick={handleAdd}
             loading={createMutation.isPending}
-            disabled={!newName.trim() || newDepartments.length === 0}
+            disabled={!newName.trim() || !newScopeKey}
             className="min-w-16"
           >
             추가
           </Button>
         </div>
 
-        {/* 부서 필터 — 부서가 많아도 넘치지 않게 드롭다운으로 고른다(S15P11B106-290).
-            고르면 그 부서(또는 전체 공개)의 카테고리만 본다. */}
         <div className="mx-5 mb-4 flex items-center gap-2">
-          <span className="shrink-0 text-sm font-semibold text-slate-500">부서 필터</span>
-          <div className="w-64">
-            <DepartmentFilterDropdown
-              value={deptFilter}
-              onChange={setDeptFilter}
-              options={[
-                { value: '', label: `전체 · ${categories.length}개` },
-                ...departmentCards.map((card) => ({
-                  value: card.key,
-                  label: `${card.label} · ${card.count}개`,
-                })),
-              ]}
-            />
-          </div>
+          <span className="shrink-0 text-sm font-semibold text-slate-500">공간</span>
+          <Select
+            aria-label="공간별로 보기"
+            value={spaceFilter}
+            onChange={(event) => setSpaceFilter(event.target.value)}
+            options={[
+              { value: '', label: `모든 공간 · ${categories.length}개` },
+              ...spaces.map((space) => ({
+                value: space.scopeKey,
+                label: `${space.name} · ${categories.filter((category) => category.scopeKey === space.scopeKey).length}개`,
+              })),
+            ]}
+            className="w-64"
+          />
         </div>
 
         <div className="overflow-x-auto border-t border-slate-200">
@@ -255,7 +214,7 @@ export default function DocumentCategoryPage() {
               <tr>
                 <th className="w-[30%] px-5 py-3 text-left">카테고리명</th>
                 <th className="w-[20%] px-3 py-3 text-center">문서 수</th>
-                <th className="w-[30%] px-3 py-3 text-center">공개 부서</th>
+                <th className="w-[30%] px-3 py-3 text-center">공간</th>
                 <th className="w-[20%] px-5 py-3 text-center">관리</th>
               </tr>
             </thead>
@@ -290,13 +249,7 @@ export default function DocumentCategoryPage() {
                         {count}건
                       </td>
                       <td className="px-3 py-3 text-center text-sm font-medium text-slate-700">
-                        {/* 가운데 정렬하되, 공개 부서명이 길면 셀 안에서 좌우 스크롤한다. */}
-                        <div className="inline-block max-w-full overflow-x-auto whitespace-nowrap align-middle">
-                          <DepartmentSummary
-                            values={departmentValuesFor(category)}
-                            departments={departments}
-                          />
-                        </div>
+                        {spaceNames.get(category.scopeKey)}
                       </td>
                       <td className="px-5 py-3">
                         <div className="flex flex-nowrap justify-center gap-2">
@@ -339,7 +292,7 @@ export default function DocumentCategoryPage() {
               {!isLoading && filteredCategories.length === 0 && (
                 <tr>
                   <td colSpan={4} className="px-5 py-12 text-center text-sm text-slate-400">
-                    {deptFilter ? '선택한 부서에 해당하는 카테고리가 없습니다.' : '등록된 카테고리가 없습니다.'}
+                    등록된 카테고리가 없습니다.
                   </td>
                 </tr>
               )}
@@ -358,16 +311,7 @@ export default function DocumentCategoryPage() {
         mode="edit"
         scopeKey={editing?.scopeKey}
         category={editing}
-        departments={departments}
-        // 수정에서도 담당 부서를 빼거나 전사(전체 공개)로 바꿀 수 없다(S15P11B106-292).
-        requiredDepartmentId={managedDepartmentId}
-        allowAllScope={!managedDepartmentId}
-        defaultDepartments={editing ? departmentValuesFor(editing) : []}
-        departmentLabel={
-          editing
-            ? departmentLabelFor(departmentValuesFor(editing), departments)
-            : '부서별 지정'
-        }
+        spaceName={spaceNames.get(editing?.scopeKey)}
         documentCount={editing ? (documentCounts[editing.documentCategoryId] ?? 0) : 0}
         onClose={() => setEditing(null)}
         onSaved={() => setEditing(null)}
@@ -376,11 +320,7 @@ export default function DocumentCategoryPage() {
       <CategoryDeleteDialog
         open={Boolean(deleting)}
         category={deleting}
-        departmentLabel={
-          deleting
-            ? departmentLabelFor(departmentValueFor(deleting), departments)
-            : '부서 미지정'
-        }
+        spaceName={spaceNames.get(deleting?.scopeKey)}
         onClose={() => setDeleting(null)}
         onConfirm={handleDelete}
         loading={deleteMutation.isPending}
@@ -389,199 +329,7 @@ export default function DocumentCategoryPage() {
   )
 }
 
-// 부서 필터 드롭다운. 네이티브 select는 브라우저가 방향을 정해 위로 뜰 수 있어, 항상 버튼 '아래'로
-// 열리는 커스텀 드롭다운을 쓴다(S15P11B106-290). 아래 남은 높이에 맞춰 max-height를 정해 내부 스크롤한다.
-function DepartmentFilterDropdown({ value, options, onChange }) {
-  const [open, setOpen] = useState(false)
-  const buttonRef = useRef(null)
-  const popupRef = useRef(null)
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 256, maxHeight: 288 })
-  const selected = options.find((option) => option.value === value) ?? options[0]
-
-  useEffect(() => {
-    if (!open) return undefined
-
-    function updatePosition() {
-      const rect = buttonRef.current?.getBoundingClientRect()
-      if (!rect) return
-      setPosition({
-        top: rect.bottom + 6,
-        left: rect.left,
-        width: rect.width,
-        maxHeight: Math.max(160, window.innerHeight - rect.bottom - 16),
-      })
-    }
-
-    function closeOnOutside(event) {
-      if (!buttonRef.current?.contains(event.target) && !popupRef.current?.contains(event.target)) {
-        setOpen(false)
-      }
-    }
-
-    updatePosition()
-    window.addEventListener('mousedown', closeOnOutside)
-    window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
-    return () => {
-      window.removeEventListener('mousedown', closeOnOutside)
-      window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
-    }
-  }, [open])
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-expanded={open}
-        className="focus-ring flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm text-slate-700"
-      >
-        <span className="truncate">{selected?.label}</span>
-        <ChevronDown className="size-4 shrink-0 text-slate-400" />
-      </button>
-
-      {open &&
-        createPortal(
-          <div
-            ref={popupRef}
-            style={{ position: 'fixed', top: position.top, left: position.left, width: position.width }}
-            className="z-[100] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
-          >
-            <div className="overflow-y-auto p-1" style={{ maxHeight: position.maxHeight }}>
-              {options.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => {
-                    onChange(option.value)
-                    setOpen(false)
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm ${
-                    option.value === value
-                      ? 'bg-primary-50 font-semibold text-slate-800'
-                      : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="truncate">{option.label}</span>
-                  {option.value === value && <Check className="size-4 shrink-0 text-primary-600" />}
-                </button>
-              ))}
-            </div>
-          </div>,
-          document.body,
-        )}
-    </>
-  )
-}
-
-function departmentLabelFor(value, departments) {
-  const values = Array.isArray(value) ? value : [value]
-  if (values.includes('ALL')) return '전체 공개'
-  const names = values
-    .map((departmentId) =>
-      departments.find((department) => String(department.departmentId) === String(departmentId))?.name,
-    )
-    .filter(Boolean)
-  return names.length > 0 ? names.join(', ') : '부서별 지정'
-}
-
-function DepartmentSummary({ values, departments }) {
-  const [open, setOpen] = useState(false)
-  const buttonRef = useRef(null)
-  const popupRef = useRef(null)
-  const [position, setPosition] = useState({ top: 0, left: 0 })
-  const allVisible = values.includes('ALL')
-  const names = values
-    .map((departmentId) =>
-      departments.find((department) => String(department.departmentId) === String(departmentId))?.name,
-    )
-    .filter(Boolean)
-  const label = allVisible
-    ? '전체 공개'
-    : names.length > 2
-      ? `${names[0]} 외 ${names.length - 1}팀`
-      : names.join(', ') || '부서별 지정'
-
-  useEffect(() => {
-    if (!open) return undefined
-
-    function updatePosition() {
-      const rect = buttonRef.current?.getBoundingClientRect()
-      if (!rect) return
-      setPosition({
-        top: rect.bottom + 6,
-        left: rect.left + rect.width / 2,
-      })
-    }
-
-    function closeOnOutside(event) {
-      if (!buttonRef.current?.contains(event.target) && !popupRef.current?.contains(event.target)) {
-        setOpen(false)
-      }
-    }
-
-    updatePosition()
-    window.addEventListener('mousedown', closeOnOutside)
-    window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
-    return () => {
-      window.removeEventListener('mousedown', closeOnOutside)
-      window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
-    }
-  }, [open])
-
-  if (allVisible || names.length <= 2) return <span>{label}</span>
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        className="focus-ring inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 hover:bg-slate-100"
-        aria-expanded={open}
-      >
-        {label}
-        <ChevronDown className="size-3.5 text-slate-400" />
-      </button>
-      {open &&
-        createPortal(
-          <div
-            ref={popupRef}
-            style={{
-              position: 'fixed',
-              top: position.top,
-              left: position.left,
-              transform: 'translateX(-50%)',
-            }}
-            className="z-[100] min-w-44 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-xl"
-          >
-            <div className="border-b border-slate-100 bg-slate-50 px-3 py-2">
-              <p className="text-xs font-semibold text-slate-700">공개 부서</p>
-              <p className="mt-0.5 text-[11px] text-slate-400">총 {names.length}팀</p>
-            </div>
-            <div className="space-y-1 p-2">
-              {names.map((name) => (
-                <span
-                  key={name}
-                  className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600"
-                >
-                  <span className="size-1.5 rounded-full bg-primary-500" />
-                  {name}
-                </span>
-              ))}
-            </div>
-          </div>,
-          document.body,
-        )}
-    </>
-  )
-}
-
-function CategoryDeleteDialog({ open, category, departmentLabel, onClose, onConfirm, loading }) {
+function CategoryDeleteDialog({ open, category, spaceName, onClose, onConfirm, loading }) {
   return (
     <Modal
       open={open}
@@ -617,7 +365,7 @@ function CategoryDeleteDialog({ open, category, departmentLabel, onClose, onConf
         </span>
         <div>
           <p className="text-sm font-bold text-slate-800">{category?.name}</p>
-          <p className="mt-0.5 text-xs text-slate-400">문서 0건 · 기본 공개 부서 {departmentLabel}</p>
+          <p className="mt-0.5 text-xs text-slate-400">문서 0건 · {spaceName}</p>
         </div>
       </div>
 

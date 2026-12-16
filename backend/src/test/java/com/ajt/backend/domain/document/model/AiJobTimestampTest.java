@@ -27,7 +27,7 @@ class AiJobTimestampTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", List.of(15L));
 
         Instant beforeStart = Instant.now();
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Instant afterStart = Instant.now();
 
         assertThat(job.startedAt()).isBetween(beforeStart, afterStart);
@@ -44,7 +44,7 @@ class AiJobTimestampTest {
     @DisplayName("소요 시간은 시작·종료 시각의 차이로 계산할 수 있다")
     void measuresDuration() {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", List.of(15L));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(15L, "rule.md", "요약")));
 
         assertThat(job.finishedAt()).isAfterOrEqualTo(job.startedAt());

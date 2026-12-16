@@ -40,9 +40,9 @@ public class ScheduleController {
             @RequestParam(required = false) String endDate,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String visibilityType,
-            @RequestParam(required = false) String departmentId
+            @RequestParam(required = false) String scopeKey
     ) {
-        return scheduleService.list(loginMember, startDate, endDate, status, visibilityType, departmentId);
+        return scheduleService.list(loginMember, startDate, endDate, status, visibilityType, scopeKey);
     }
 
     /**

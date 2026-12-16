@@ -4,7 +4,7 @@ import java.util.Locale;
 
 public enum ScheduleVisibility {
     ALL,
-    DEPARTMENT,
+    SPACE,
     PERSONAL;
 
     public String apiValue() {

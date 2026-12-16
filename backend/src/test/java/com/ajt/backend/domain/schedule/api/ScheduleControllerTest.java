@@ -32,8 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=create-drop",
-        "ajt.local-data.enabled=false",
-        "ajt.super-admin.email=admin@ajt.com"
+        "ajt.local-data.enabled=false"
 })
 @AutoConfigureMockMvc
 @Transactional
@@ -83,7 +82,7 @@ class ScheduleControllerTest {
                                   "targetText": "본인",
                                   "location": "본사",
                                   "visibilityType": "personal",
-                                  "departmentIds": [],
+                                  "scopeKeys": [],
                                   "startAt": "2026-08-03T01:00:00Z",
                                   "endAt": "2026-08-03T03:00:00Z"
                                 }
@@ -108,7 +107,7 @@ class ScheduleControllerTest {
                                 {
                                   "title": "전체 공지",
                                   "visibilityType": "all",
-                                  "departmentIds": [],
+                                  "scopeKeys": [],
                                   "startAt": "2026-08-03T01:00:00Z",
                                   "endAt": "2026-08-03T03:00:00Z"
                                 }
@@ -131,7 +130,7 @@ class ScheduleControllerTest {
                                 {
                                   "title": "잘못된 일정",
                                   "visibilityType": "all",
-                                  "departmentIds": [],
+                                  "scopeKeys": [],
                                   "startAt": "2026-08-03T03:00:00Z",
                                   "endAt": "2026-08-03T01:00:00Z"
                                 }
@@ -287,8 +286,8 @@ class ScheduleControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/schedules/{id}/source-file은 사원을 403으로 거절한다")
-    void sourceFileByEmployeeRejected() throws Exception {
+    @DisplayName("GET /api/v1/schedules/{id}/source-file은 구성원에게 원본이 없는 것으로 답한다")
+    void sourceFileHiddenFromMember() throws Exception {
         Member employee = memberRepository.save(employee(departmentRepository.save(new Department("개발부"))));
         Schedule schedule = scheduleRepository.save(Schedule.create(
                 employee.getId(), "개인", null, null, null, ScheduleVisibility.PERSONAL,
@@ -296,8 +295,8 @@ class ScheduleControllerTest {
 
         mockMvc.perform(get("/api/v1/schedules/{scheduleId}/source-file", schedule.id())
                         .cookie(accessTokenCookie(employee)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ADMIN_PERMISSION_REQUIRED"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SCHEDULE_NOT_FOUND"));
     }
 
     private Cookie accessTokenCookie(Member member) {
@@ -309,7 +308,7 @@ class ScheduleControllerTest {
     }
 
     private Member employee(Department department) {
-        return Member.approvedEmployee(
+        return Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001");
     }
@@ -317,6 +316,6 @@ class ScheduleControllerTest {
     private Member admin(Department department) {
         return Member.approved(
                 department, "admin@ajt.com", "관리자",
-                passwordEncoder.encode("password123!"), "AJT-2026-9001", Role.ADMIN);
+                passwordEncoder.encode("password123!"), "AJT-2026-9001", Role.SUPER_ADMIN);
     }
 }

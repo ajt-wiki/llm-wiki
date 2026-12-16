@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { aiJobs, findAiJobById, findDocumentById } from '../db'
+import { aiJobs, canManageSpace, findAiJobById, findDocumentById, issueJobId, session } from '../db'
 
 function errorBody(status, code, message, path, fieldErrors = []) {
   return { timestamp: new Date().toISOString(), status, error: code, code, message, path, fieldErrors }
@@ -12,7 +12,7 @@ const STAGE_SEQUENCE = ['parsing', 'wiki_transform', 'wiki_applied']
 // 폴링 요청을 받을 때마다 작업을 한 단계씩 진행시켜 최종 completed 까지 도달하게 하는 목 동작.
 // 문서는 documentResults 배열 순서(=업로드 순서)대로 한 건씩만 진행한다(FR-AI-003).
 function advanceJob(job) {
-  // waiting → processing 전이는 POST /ai-jobs/:jobId/start 만 한다. 폴링은 시작된 작업만 전진시킨다.
+  // 실제 서버는 작업자가 대기 작업을 알아서 집는다. 목에는 작업자가 없어 시작 API 가 그 일을 대신한다.
   if (job.status !== 'processing') return
 
   const current = job.documentResults.find((r) => !TERMINAL_DOC_STATUSES.has(r.status))
@@ -52,7 +52,7 @@ export const aiJobHandlers = [
     const url = new URL(request.url)
     const page = Number(url.searchParams.get('page') ?? 1)
     const size = Number(url.searchParams.get('size') ?? 20)
-    const sorted = [...aiJobs].sort(
+    const sorted = aiJobs.filter((job) => canManageSpace(job.scopeKey)).sort(
       (left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0),
     )
     const start = (page - 1) * size
@@ -67,43 +67,77 @@ export const aiJobHandlers = [
 
   http.get('/api/v1/ai-jobs/:jobId', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', 'AI 작업을 찾을 수 없습니다.', `/api/v1/ai-jobs/${params.jobId}`),
         { status: 404 },
       )
     }
-    // 대기(waiting) 작업은 폴링으로 진행되지 않는다 — 관리자가 4-2R 대기 화면에서 공개 범위를
-    // 확정하고 시작 API를 호출해야 processing으로 넘어간다.
     if (!TERMINAL_JOB_STATUSES.has(job.status)) {
       advanceJob(job)
     }
     return HttpResponse.json(job)
   }),
 
+  // 공간마다 작업을 하나씩 만든다.
+  http.post('/api/v1/ai-jobs', async ({ request }) => {
+    const { documentIds } = await request.json()
+    const bySpace = Map.groupBy(documentIds.map(findDocumentById), (doc) => doc.scopeKey)
+    const jobs = [...bySpace].map(([scopeKey, docs]) => {
+      const now = new Date().toISOString()
+      const job = {
+        jobId: issueJobId(),
+        scopeKey,
+        requesterId: session.userId,
+        documentIds: docs.map((doc) => doc.documentId),
+        status: 'processing',
+        documentResults: docs.map((doc, index) => ({
+          documentId: doc.documentId,
+          originalFileName: doc.originalFileName,
+          changeType: 'document_added',
+          order: index + 1,
+          status: doc.status,
+          currentStage: null,
+          summary: null,
+          failureReason: null,
+          affectedWikis: [],
+        })),
+        createdAt: now,
+        startedAt: now,
+        finishedAt: null,
+        failureReason: null,
+      }
+      aiJobs.push(job)
+      return { jobId: job.jobId, scopeKey, status: job.status, documentIds: job.documentIds }
+    })
+    return HttpResponse.json({ jobs }, { status: 202 })
+  }),
+
   http.post('/api/v1/ai-jobs/:jobId/start', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', '존재하지 않는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
         { status: 404 },
       )
     }
-    // 백엔드와 같은 규칙: waiting 작업만 시작할 수 있어 중복 시작이 막힌다.
-    if (job.status !== 'waiting') {
+    // 백엔드와 같은 규칙: 이미 처리 중이면 지금 상태를 그대로 돌려주고, 끝난 작업만 거절한다.
+    if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return HttpResponse.json(
-        errorBody(409, 'RESOURCE_CONFLICT', '이미 시작되었거나 종료된 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
+        errorBody(409, 'RESOURCE_CONFLICT', '이미 종료된 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
         { status: 409 },
       )
     }
-    job.status = 'processing'
-    job.startedAt = new Date().toISOString()
+    if (job.status === 'waiting') {
+      job.status = 'processing'
+      job.startedAt = new Date().toISOString()
+    }
     return HttpResponse.json({ jobId: job.jobId, status: job.status }, { status: 202 })
   }),
 
   http.post('/api/v1/ai-jobs/:jobId/cancel', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', '존재하지 않는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
         { status: 404 },

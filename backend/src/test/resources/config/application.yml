@@ -1,0 +1,5 @@
+# 모든 시험에 함께 적용되는 설정. src/main/resources/application.yml 위에 덮어쓴다.
+ajt:
+  ai-job-queue:
+    # 작업자가 시험 도중 끼어들지 않게 끈다. 대기열을 확인하는 시험만 켠다.
+    enabled: false

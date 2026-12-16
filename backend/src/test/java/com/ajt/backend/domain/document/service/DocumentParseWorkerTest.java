@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -14,7 +15,9 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
+import com.ajt.backend.domain.wiki.service.WikiScopeChangedException;
 import com.ajt.backend.domain.wiki.service.WikiTransformationService;
 import com.ajt.backend.domain.document.service.DocumentWikiTransformationTransactionService.WikiTransformationResult;
 import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
@@ -45,29 +48,76 @@ class DocumentParseWorkerTest {
         Document first = document(15L, "first.md");
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        AiJob cancelled = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
-        assignId(cancelled, 42L);
-        cancelled.start();
-        cancelled.cancel();
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job), Optional.of(cancelled));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("15", "# first"));
         given(fileStorage.storeParsedMarkdown(eq("ALL"), eq(15L), anyString()))
                 .willReturn("wiki/ALL/sources/15/parsed.md");
         given(wikiTransformationService.requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any()))
-                .willReturn(transformationResponse("반영 완료"));
-        given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
-                .willReturn(new WikiTransformationResult(List.of(101L), "반영 완료"));
+                .willReturn(versioned(transformationResponse("반영 완료")));
+        given(transactionService.applyAddedDocument(anyLong(), anyString(), any())).willAnswer(invocation -> {
+            job.cancel();
+            return new WikiTransformationResult(List.of(101L), "반영 완료");
+        });
 
         worker.parse(job);
 
+        assertThat(job.status()).isEqualTo(AiJobStatus.CANCELLED);
+        assertThat(job.documentResults()).singleElement()
+                .satisfies(result -> assertThat(result.documentId()).isEqualTo(15L));
         org.mockito.Mockito.verify(aiClient).parseSource(org.mockito.ArgumentMatchers.argThat(
                 request -> request.sourceId().equals("15")));
         org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.never()).parseSource(org.mockito.ArgumentMatchers.argThat(
                 request -> request.sourceId().equals("16")));
         assertThat(second.status()).isEqualTo(DocumentStatus.UPLOADED);
+    }
+
+    @Test
+    @DisplayName("반영하기 전에 위키가 바뀌면 새 내용으로 다시 요청하고, 계속 바뀌면 세 번째에 실패로 남긴다")
+    void requestsAgainWhenWikiChangedAndGivesUpAfterThreeAttempts() throws Exception {
+        Document first = document(15L, "first.md");
+        Document second = document(16L, "second.md");
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
+        given(fileStorage.load(anyString())).willReturn(resource("본문"));
+        given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("15", "# 본문"));
+        given(fileStorage.storeParsedMarkdown(eq("ALL"), anyLong(), anyString()))
+                .willReturn("wiki/ALL/sources/parsed.md");
+        given(wikiTransformationService.requestForDocumentChange(
+                anyLong(), anyLong(), anyString(), any(), anyString(), any()))
+                .willReturn(versioned(transformationResponse("반영 완료")));
+        given(transactionService.applyAddedDocument(eq(15L), eq("ALL"), any()))
+                .willThrow(new WikiScopeChangedException())
+                .willReturn(new WikiTransformationResult(List.of(101L), "반영 완료"));
+        given(transactionService.applyAddedDocument(eq(16L), eq("ALL"), any()))
+                .willThrow(new WikiScopeChangedException());
+
+        worker.parse(job);
+
+        assertReflected(job, 15L);
+        assertThat(second.status()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(second.failureReason()).contains("Wiki 공간이 변경");
+        org.mockito.Mockito.verify(transactionService, org.mockito.Mockito.times(2))
+                .applyAddedDocument(eq(15L), eq("ALL"), any());
+        org.mockito.Mockito.verify(transactionService, org.mockito.Mockito.times(3))
+                .applyAddedDocument(eq(16L), eq("ALL"), any());
+    }
+
+    @Test
+    @DisplayName("처리할 수 없는 상태의 문서가 섞여도 작업이 처리 중으로 굳지 않는다")
+    void finishesJobWhenDocumentCannotStart() throws Exception {
+        Document deleting = document(15L, "deleting.md");
+        deleting.markForDeletion();
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(deleting));
+
+        worker.parse(job);
+
+        assertThat(job.status()).isEqualTo(AiJobStatus.FAILED);
+        assertThat(deleting.status()).isEqualTo(DocumentStatus.DELETING);
     }
 
     private final DocumentRepository documentRepository = org.mockito.Mockito.mock(DocumentRepository.class);
@@ -80,11 +130,13 @@ class DocumentParseWorkerTest {
             org.mockito.Mockito.mock(DocumentWikiTransformationTransactionService.class);
     private final DocumentParseWorker worker = new DocumentParseWorker(
             documentRepository,
-            aiJobRepository,
             fileStorage,
             aiClient,
             wikiTransformationService,
-            transactionService
+            transactionService,
+            new AiJobProgressRecorder(aiJobRepository, documentRepository),
+            new DocumentEraser(
+                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage)
     );
 
     @Test
@@ -93,7 +145,7 @@ class DocumentParseWorkerTest {
         Document first = document(15L, "first.md");
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
@@ -103,8 +155,8 @@ class DocumentParseWorkerTest {
                 .willReturn("wiki/ALL/sources/parsed.md");
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), anyString(), any()))
-                .willReturn(new com.ajt.backend.global.ai.client.WikiTransformationResponse(
-                        "변환 완료", List.of(), List.of(), List.of(), List.of()));
+                .willReturn(versioned(new com.ajt.backend.global.ai.client.WikiTransformationResponse(
+                        "변환 완료", List.of(), List.of(), List.of(), List.of())));
         given(transactionService.applyAddedDocument(eq(15L), eq("ALL"), any()))
                 .willThrow(new IllegalStateException("반영 실패"));
         given(transactionService.applyAddedDocument(eq(16L), eq("ALL"), any()))
@@ -114,8 +166,7 @@ class DocumentParseWorkerTest {
 
         assertThat(first.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(first.failureReason()).isEqualTo("반영 실패");
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(second.documentWikiRefs()).containsExactly(301L);
+        assertReflected(job, 16L);
         org.mockito.Mockito.verify(transactionService)
                 .applyAddedDocument(eq(16L), eq("ALL"), any());
     }
@@ -134,7 +185,7 @@ class DocumentParseWorkerTest {
         Document first = document(15L, "first.md");
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(second, first));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
@@ -154,17 +205,16 @@ class DocumentParseWorkerTest {
                 any(),
                 anyString(),
                 any()
-        )).willReturn(transformationResponse("휴가 규정을 Wiki에 반영했습니다."));
+        )).willReturn(versioned(transformationResponse("휴가 규정을 Wiki에 반영했습니다.")));
         given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L, 205L), "휴가 규정을 Wiki에 반영했습니다."));
 
         worker.parse(job);
 
         assertThat(capturedSourceIds).containsExactly("15", "16");
-        assertThat(first.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
         assertThat(first.parsedPath()).isEqualTo("wiki/ALL/sources/15/parsed.md");
-        assertThat(first.documentWikiRefs()).containsExactly(101L, 205L);
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 16L);
         assertThat(second.parsedPath()).isEqualTo("wiki/ALL/sources/16/parsed.md");
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
@@ -174,7 +224,7 @@ class DocumentParseWorkerTest {
     void passesSelectedWikiIdsToTransformation() throws Exception {
         Document document = document(15L, "first.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(fileStorage.load(document.originalPath())).willReturn(resource("first"));
         given(aiClient.parseSource(any(SourceParseRequest.class)))
@@ -188,14 +238,13 @@ class DocumentParseWorkerTest {
                 eq(WikiDocumentChangeType.DOCUMENT_ADDED),
                 eq("# 취업 규칙"),
                 eq(null)
-        )).willReturn(transformationResponse("반영 완료"));
+        )).willReturn(versioned(transformationResponse("반영 완료")));
         given(transactionService.applyAddedDocument(eq(15L), eq("ALL"), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "반영 완료"));
 
         worker.parse(job);
 
-        assertThat(document.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(document.documentWikiRefs()).containsExactly(101L);
+        assertReflected(job, 15L);
     }
 
     @Test
@@ -205,7 +254,7 @@ class DocumentParseWorkerTest {
         Document second = document(16L, "second.md");
         Document third = document(17L, "third.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L, 17L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L, 17L))).willReturn(List.of(first, second, third));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
@@ -229,17 +278,17 @@ class DocumentParseWorkerTest {
                 any(),
                 anyString(),
                 any()
-        )).willReturn(transformationResponse("반영 완료"));
+        )).willReturn(versioned(transformationResponse("반영 완료")));
         given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(300L), "반영 완료"));
 
         worker.parse(job);
 
         assertThat(capturedSourceIds).containsExactly("15", "16", "17");
-        assertThat(first.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
         assertThat(second.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(second.failureReason()).isEqualTo("FastAPI 응답 시간이 초과되었습니다.");
-        assertThat(third.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 17L);
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -249,7 +298,7 @@ class DocumentParseWorkerTest {
         Document first = document(15L, "first.md");
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
@@ -272,7 +321,7 @@ class DocumentParseWorkerTest {
                 any(),
                 anyString(),
                 any()
-        )).willReturn(transformationResponse("반영 완료"));
+        )).willReturn(versioned(transformationResponse("반영 완료")));
         given(transactionService.applyAddedDocument(eq(16L), eq("ALL"), any()))
                 .willReturn(new WikiTransformationResult(List.of(301L), "반영 완료"));
 
@@ -280,8 +329,7 @@ class DocumentParseWorkerTest {
 
         assertThat(first.status()).isEqualTo(DocumentStatus.FAILED);
         assertThat(first.failureReason()).isEqualTo("FastAPI 응답 시간이 초과되었습니다.");
-        assertThat(second.status()).isEqualTo(DocumentStatus.COMPLETED);
-        assertThat(second.documentWikiRefs()).containsExactly(301L);
+        assertReflected(job, 16L);
     }
 
     @Test
@@ -290,7 +338,7 @@ class DocumentParseWorkerTest {
         Document first = document(15L, "first.md");
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
         given(fileStorage.load(first.originalPath())).willReturn(resource("first"));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
@@ -305,7 +353,7 @@ class DocumentParseWorkerTest {
                 any(),
                 anyString(),
                 any()
-        )).willReturn(transformationResponse("휴가 규정을 Wiki에 반영했습니다."));
+        )).willReturn(versioned(transformationResponse("휴가 규정을 Wiki에 반영했습니다.")));
         given(transactionService.applyAddedDocument(eq(15L), eq("ALL"), any()))
                 .willReturn(new WikiTransformationResult(
                         List.of(101L),
@@ -346,7 +394,7 @@ class DocumentParseWorkerTest {
     void failsJobWhenEveryDocumentFails() throws Exception {
         Document only = document(15L, "first.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(only));
         given(fileStorage.load(only.originalPath())).willReturn(resource("first"));
         given(aiClient.parseSource(any(SourceParseRequest.class))).willThrow(timeout());
@@ -364,7 +412,7 @@ class DocumentParseWorkerTest {
     void recordsMissingDocumentAsFailure() throws Exception {
         Document second = document(16L, "second.md");
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(second));
         given(fileStorage.load(second.originalPath())).willReturn(resource("second"));
         given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("16", "# parsed"));
@@ -377,7 +425,7 @@ class DocumentParseWorkerTest {
                 any(),
                 anyString(),
                 any()
-        )).willReturn(transformationResponse("반영 완료"));
+        )).willReturn(versioned(transformationResponse("반영 완료")));
         given(transactionService.applyAddedDocument(eq(16L), eq("ALL"), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "반영 완료"));
 
@@ -400,7 +448,7 @@ class DocumentParseWorkerTest {
     @DisplayName("문서 저장소 조회 자체가 실패하면 작업 자체를 실패로 끝낸다")
     void failsJobWhenRepositoryFails() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L)))
                 .willThrow(new IllegalStateException("DB 연결 실패"));
 
@@ -443,19 +491,19 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         setScopeKey(document, "D1-D3");
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
-                .willReturn(transformationResponse("걷어내기 완료"));
+                .willReturn(versioned(transformationResponse("걷어내기 완료")));
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 파싱·파일 접근이 전혀 없다 — 원본은 이미 새 범위로 옮겨졌다.
         org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.never())
@@ -467,7 +515,7 @@ class DocumentParseWorkerTest {
         org.mockito.Mockito.verify(wikiTransformationService).requestForDocumentChange(
                 eq(42L), eq(15L), eq("ALL"), eq(WikiDocumentChangeType.DOCUMENT_REMOVED),
                 eq(null), eq("# 옛 취업규칙\n본문"));
-        org.mockito.Mockito.verify(transactionService).applyRemovedDocument(15L, "ALL", transformationResponse("걷어내기 완료"));
+        org.mockito.Mockito.verify(transactionService).applyRemovedDocument(15L, "ALL", versioned(transformationResponse("걷어내기 완료")));
 
         // 문서 상태는 새 범위 작업이 관리한다 — 걷어내기가 건드리지 않는다.
         assertThat(document.status()).isEqualTo(DocumentStatus.UPLOADED);
@@ -480,20 +528,20 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
-                .willReturn(transformationResponse("걷어내기 완료"));
+                .willReturn(versioned(transformationResponse("걷어내기 완료")));
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 걷어내기가 끝난 뒤에야 지운다 — 되돌릴 수 없는 일이 마지막이다 (S15P11B106-195).
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository, fileStorage);
@@ -509,18 +557,18 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
                 .willThrow(timeout());
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         // 원본이 남아 있어야 관리자가 다시 삭제할 수 있다 — 이것이 이 설계의 요점이다.
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
@@ -536,11 +584,10 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "정보보안 정책")),
                         0, 0, 1));
@@ -548,7 +595,8 @@ class DocumentParseWorkerTest {
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
                 .willThrow(timeout());
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         assertThat(job.documentResults().getFirst().success()).isFalse();
         assertThat(job.documentResults().getFirst().affectedWikis())
@@ -562,20 +610,20 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         setScopeKey(document, "D1-D3");
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
-                .willReturn(transformationResponse("걷어내기 완료"));
+                .willReturn(versioned(transformationResponse("걷어내기 완료")));
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "걷어내기 완료"));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
                 .delete(any(Document.class));
@@ -589,22 +637,22 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         // AI 가 변경을 하나도 주지 않았다.
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
-                .willReturn(transformationResponse("걷어낼 내용을 찾지 못했습니다"));
+                .willReturn(versioned(transformationResponse("걷어낼 내용을 찾지 못했습니다")));
         // 그런데 이 문서를 근거로 삼던 Wiki 가 2건 있었다.
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(), "걷어낼 내용을 찾지 못했습니다", 2));
 
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 1));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never())
                 .delete(any(Document.class));
@@ -621,14 +669,14 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
-        given(transactionService.pruneFullyDependentWikis(anyLong(), anyString(), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), anyLong(), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(List.of(), 0, 0, 0));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 취업규칙\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
@@ -643,16 +691,16 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "AJT 정보보안 기본 정책")),
                         1, 0, 0));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
@@ -669,24 +717,24 @@ class DocumentParseWorkerTest {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
-        given(transactionService.pruneFullyDependentWikis(eq(15L), eq("ALL"), any()))
+        given(transactionService.pruneFullyDependentWikis(any(), eq(15L), any()))
                 .willReturn(new WikiTransformationApplier.PruneResult(
                         List.of(new WikiTransformationApplier.PrunedWiki(201L, "정보보안 정책")),
                         0, 0, 1));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), any(), anyString()))
-                .willReturn(transformationResponse("남은 인용을 걷어냈습니다"));
+                .willReturn(versioned(transformationResponse("남은 인용을 걷어냈습니다")));
         given(transactionService.applyRemovedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(
                         List.of(101L),
                         List.of(new AiJob.AffectedWiki(101L, "취업규칙")),
                         "남은 인용을 걷어냈습니다"));
 
-        worker.parse(job, DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문"));
+        DocumentReprocessPlan.removed(15L, "# 옛 정책\n본문").recordTo(job);
+        worker.parse(job);
 
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
         assertThat(job.documentResults().get(0).summary())
@@ -702,26 +750,26 @@ class DocumentParseWorkerTest {
     void sendsReplacedChangeTypeWithBothBodies() throws Exception {
         Document document = document(15L, "updated.md");
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
-        assignId(job, 42L);
+        stored(job);
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(fileStorage.load(document.originalPath())).willReturn(resource("new"));
         given(fileStorage.storeParsedMarkdown(eq("ALL"), eq(15L), anyString()))
                 .willReturn("wiki/ALL/sources/15/parsed.md");
         given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("15", "# 새 취업규칙"));
         given(wikiTransformationService.requestForDocumentChange(
                 anyLong(), anyLong(), anyString(), any(), anyString(), any()))
-                .willReturn(transformationResponse("교체 반영 완료"));
+                .willReturn(versioned(transformationResponse("교체 반영 완료")));
         given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
                 .willReturn(new WikiTransformationResult(List.of(101L), "교체 반영 완료"));
 
-        worker.parse(job, DocumentReprocessPlan.replaced(15L, "# 옛 취업규칙"));
+        DocumentReprocessPlan.replaced(15L, "# 옛 취업규칙").recordTo(job);
+        worker.parse(job);
 
         // 문맥 선택·변환 모두 새 본문과 교체 전 본문을 함께 실어야 한다.
         org.mockito.Mockito.verify(wikiTransformationService).requestForDocumentChange(
                 eq(42L), eq(15L), eq("ALL"), eq(WikiDocumentChangeType.DOCUMENT_REPLACED),
                 eq("# 새 취업규칙"), eq("# 옛 취업규칙"));
-        assertThat(document.status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertReflected(job, 15L);
     }
 
     private void setScopeKey(Document document, String scopeKey) throws ReflectiveOperationException {
@@ -750,6 +798,28 @@ class DocumentParseWorkerTest {
 
     private SourceParseResponse response(String sourceId, String parsedMarkdown) {
         return new SourceParseResponse("req-" + sourceId, SourceType.WIKI, sourceId, parsedMarkdown, List.of());
+    }
+
+    /** 작업 행을 저장소에 둡니다. 작업자는 상태를 바꿀 때마다 이 행을 잠그고 다시 읽는다. */
+    private void stored(AiJob job) throws Exception {
+        assignId(job, 42L);
+        job.claim(Instant.now().plusSeconds(60));
+        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
+    }
+
+    /** 문서를 완료로 바꾸는 일은 반영 트랜잭션이 한다. 여기서는 그 트랜잭션이 가짜라 작업에 남은 결과를 본다. */
+    private static void assertReflected(AiJob job, long documentId) {
+        assertThat(job.documentResults())
+                .filteredOn(result -> result.documentId() == documentId)
+                .singleElement()
+                .satisfies(result -> assertThat(result.success()).isTrue());
+    }
+
+    private static com.ajt.backend.domain.wiki.service.WikiTransformationService.VersionedTransformation versioned(
+            com.ajt.backend.global.ai.client.WikiTransformationResponse response
+    ) {
+        return new com.ajt.backend.domain.wiki.service.WikiTransformationService.VersionedTransformation(0L, response);
     }
 
     private com.ajt.backend.global.ai.client.WikiTransformationResponse transformationResponse(String summary) {

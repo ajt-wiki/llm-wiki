@@ -116,7 +116,7 @@ class QuestionControllerTest {
 
     private Member saveMember(String email, String employeeNo) {
         Department department = departmentRepository.save(new Department("개발부"));
-        return memberRepository.save(Member.approvedEmployee(
+        return memberRepository.save(Member.approvedMember(
                 department,
                 email,
                 "홍길동",

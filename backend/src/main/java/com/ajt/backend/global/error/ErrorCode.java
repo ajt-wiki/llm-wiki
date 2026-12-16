@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청값을 확인해주세요."),
     INVALID_DOCUMENT_UPLOAD(HttpStatus.BAD_REQUEST, "파일 형식, 개수 또는 용량 제한을 확인해주세요."),
+    DUPLICATE_DOCUMENT(HttpStatus.CONFLICT, "이 공간에 같은 파일이 이미 있습니다."),
+    DOCUMENT_CHANGED(HttpStatus.CONFLICT, "확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요."),
     INVALID_DOCUMENT_STATUS(HttpStatus.CONFLICT, "문서 처리 상태를 확인해주세요."),
     DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 자료를 찾을 수 없습니다."),
     DOCUMENT_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 문서 카테고리입니다."),
@@ -41,8 +43,11 @@ public enum ErrorCode {
     DEPARTMENT_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 존재하는 부서명입니다."),
     DEPARTMENT_IN_USE(HttpStatus.CONFLICT, "사용 중인 부서는 삭제할 수 없습니다."),
     DEFAULT_DEPARTMENT_PROTECTED(HttpStatus.CONFLICT, "기본 부서('미지정')은 이름을 변경하거나 삭제할 수 없습니다."),
-    DEPARTMENT_MANAGER_INVALID(HttpStatus.BAD_REQUEST, "부서 관리자는 승인된 활성 관리자만 지정할 수 있습니다."),
-    DEPARTMENT_MANAGER_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "이미 다른 부서를 담당 중인 관리자입니다."),
+    SPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않거나 접근할 수 없는 공간입니다."),
+    SPACE_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 있는 공간 이름입니다."),
+    SPACE_PROTECTED(HttpStatus.CONFLICT, "전체 공개 공간은 이름을 바꾸거나 지우거나 구성원을 정할 수 없습니다."),
+    SPACE_MEMBER_NOT_ELIGIBLE(HttpStatus.CONFLICT, "가입이 승인된 활성 사용자만 공간에 넣을 수 있습니다."),
+    SPACE_MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "공간에 없는 사용자입니다."),
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
     SIGNUP_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "가입 신청을 찾을 수 없습니다."),
     INVALID_SIGNUP_STATUS(HttpStatus.CONFLICT, "승인 대기 상태의 신청만 처리할 수 있습니다."),
@@ -51,10 +56,7 @@ public enum ErrorCode {
     USER_NOT_MODIFIABLE(HttpStatus.CONFLICT, "승인된 사용자만 수정할 수 있습니다."),
     // 수정(S15P11B106-78): 신규 추가. 관리자가 사용자 수정 API로 자기 자신을 사원으로 강등하거나 비활성화하려는
     //   경우의 409 코드. 본인이 관리자 권한을 잃어 관리자 화면에 접근하지 못하는 운영 사고를 막는다.
-    SELF_PRIVILEGE_REMOVAL_FORBIDDEN(HttpStatus.CONFLICT, "자기 자신을 사원으로 강등하거나 비활성화할 수 없습니다."),
-    // 수정(S15P11B106-104): 부서관리자(최고관리자가 아닌 ADMIN)가 다른 관리자 계정을 수정하려는 경우의 403.
-    //   부서관리자는 사원 계정만 관리할 수 있고, 가입 승인/거절 등 최고관리자 전용 작업은 할 수 없다.
-    DEPARTMENT_MANAGER_CANNOT_MANAGE_ADMIN(HttpStatus.FORBIDDEN, "부서관리자는 사원 계정만 관리할 수 있습니다."),
+    SELF_PRIVILEGE_REMOVAL_FORBIDDEN(HttpStatus.CONFLICT, "자기 자신의 최고관리자 역할을 해제하거나 계정을 비활성화할 수 없습니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     SIGNUP_ALREADY_PENDING(HttpStatus.CONFLICT, "이미 가입 승인 대기 중인 이메일입니다."),
     SIGNUP_ALREADY_APPROVED(HttpStatus.CONFLICT, "이미 가입 완료된 이메일입니다."),
@@ -86,7 +88,7 @@ public enum ErrorCode {
     INQUIRY_ASSIGNEE_NOT_ELIGIBLE(HttpStatus.CONFLICT, "선택한 회원은 문의 담당자로 지정할 수 없습니다."),
     // 수정(S15P11B106-71): 신규 추가. 미처리(PENDING) 문의 담당자를 사원 강등·비활성화하려는 경우의 409 코드
     //   (DR-027: 미처리 문의가 남은 담당자의 비활성화 또는 사원 전환은 충돌로 거부). 문의가 담당자 없이 붕 뜨는 것을 막는다.
-    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "처리되지 않은 문의가 남은 담당자는 사원으로 전환하거나 비활성화할 수 없습니다."),
+    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "처리되지 않은 문의가 남은 담당자는 관리자에서 해제하거나 비활성화할 수 없습니다."),
     INQUIRY_FORBIDDEN(HttpStatus.FORBIDDEN, "문의에 대한 권한이 없습니다."),
     INQUIRY_ANSWER_NOT_FOUND(HttpStatus.NOT_FOUND, "문의 답변이 존재하지 않습니다."),
     // 수정(S15P11B106-105): 신규 추가. 두 담당자가 거의 동시에 같은 문의에 답변을 등록해 inquiry_id UNIQUE 제약에

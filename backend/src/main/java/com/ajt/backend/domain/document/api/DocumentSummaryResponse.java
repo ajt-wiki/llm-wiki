@@ -2,11 +2,10 @@ package com.ajt.backend.domain.document.api;
 
 import com.ajt.backend.domain.document.model.Document;
 import java.time.Instant;
-import java.util.List;
 
 /**
  * 원본문서 목록의 한 줄 정보입니다. (관리자 문서 관리 목록 화면용)
- * 프론트 계약(schema.js DocumentListItem)에 맞춰 카테고리·공개범위·업로더를 평탄한 필드로 내려준다.
+ * 프론트 계약(schema.js DocumentListItem)에 맞춰 카테고리·공간·업로더를 평탄한 필드로 내려준다.
  *
  * <p>참고(S15P11B106-70): 이 리치 응답 모양은 프론트 요구에 맞춘 것으로, 현재 Postman 계약의
  * 목록 응답 서술(문서ID·파일명·scopeKey·카테고리·상태·업로드자·시각)보다 넓다.
@@ -20,10 +19,11 @@ public record DocumentSummaryResponse(
         String documentCategoryId,
         String documentCategoryName,
         String scopeKey,
-        String visibilityType,
-        List<DocumentDepartmentResponse> departments,
+        String spaceName,
         String status,
         String failureReason,
+        String approvalStatus,
+        String rejectionReason,
         // 이 문서를 근거로 삼고 있는 Wiki 수입니다(S15P11B106-306).
         // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
         // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
@@ -33,13 +33,12 @@ public record DocumentSummaryResponse(
 ) {
 
     /**
-     * 카테고리명·공개범위(부서 목록)·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
+     * 카테고리명·공간 이름·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
      */
     public static DocumentSummaryResponse from(
             Document document,
             String documentCategoryName,
-            String visibilityType,
-            List<DocumentDepartmentResponse> departments,
+            String spaceName,
             DocumentUploaderResponse uploadedBy
     ) {
         return new DocumentSummaryResponse(
@@ -52,10 +51,11 @@ public record DocumentSummaryResponse(
                 toStringOrNull(document.documentCategoryId()),
                 documentCategoryName,
                 document.scopeKey(),
-                visibilityType,
-                departments,
+                spaceName,
                 document.status().name().toLowerCase(),
                 document.failureReason(),
+                document.approval().name().toLowerCase(),
+                document.rejectionReason(),
                 document.documentWikiRefs().size(),
                 uploadedBy,
                 document.createdAt()

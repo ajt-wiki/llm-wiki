@@ -7,9 +7,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.ajt.backend.domain.document.service.AiJobQueryService;
 import com.ajt.backend.domain.document.service.AiJobCancelService;
 import com.ajt.backend.domain.document.service.AiJobCreateService;
+import com.ajt.backend.domain.document.service.AiJobQueryService;
 import com.ajt.backend.domain.document.service.AiJobStartService;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;

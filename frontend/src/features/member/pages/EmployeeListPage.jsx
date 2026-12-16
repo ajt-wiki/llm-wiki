@@ -11,35 +11,25 @@ import { ACCOUNT_STATUS, ROLES, SIGNUP_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchDepartments, fetchSignupRequests, fetchUsers } from '../api'
-import { canManageUserAccounts } from '../userAccessPolicy'
-import { AccountBadge, EmployeeAvatar, RoleBadge, StatCard } from '../components/MemberUi'
+import { AccountBadge, EmployeeAvatar, RoleBadge, SpaceBadges, StatCard } from '../components/MemberUi'
 
 const PAGE_SIZE = 20
-const SYSTEM_DEPARTMENT_NAME = '최고관리자'
 
 // 상단 통계 카드가 곧 목록 필터다. 각 값은 fetchUsers의 role·status 조건에 매핑된다.
 const CARD_FILTERS = {
   all: 'all',
-  admin: ROLES.ADMIN,
-  employee: ROLES.EMPLOYEE,
+  superAdmin: ROLES.SUPER_ADMIN,
   inactive: ACCOUNT_STATUS.INACTIVE,
-}
-
-function isSuperAdminAccount(member) {
-  return member?.isSuperAdmin === true ||
-    member?.department?.name?.trim() === SYSTEM_DEPARTMENT_NAME ||
-    member?.name?.trim() === SYSTEM_DEPARTMENT_NAME
 }
 
 export default function EmployeeListPage() {
   const navigate = useNavigate()
-  // 사용자 목록 조회는 모든 admin이 가능하지만, 가입 승인 관련 기능은 최고관리자 전용이다(S15P11B106-104).
+  // 공간 관리자는 공간에 넣을 사람을 찾으려고 목록만 본다.
+  // 가입 승인과 상세·수정, 누가 어느 공간에 있는지는 최고관리자만 본다.
   const { isSuperAdmin } = useAuth()
-  // 상세·수정 진입(상세보기 버튼·행 클릭)도 최고관리자 전용이다(S15P11B106-222).
-  const canManageUsers = canManageUserAccounts(isSuperAdmin)
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
-  // 상단 카드로 선택하는 역할·상태 필터('all'|admin|employee|inactive).
+  // 상단 카드로 선택하는 역할·상태 필터('all'|super_admin|inactive).
   const [filter, setFilter] = useState('all')
   // 부서 필터(단일 선택, null이면 전체 부서).
   const [departmentId, setDepartmentId] = useState(null)
@@ -68,7 +58,7 @@ export default function EmployeeListPage() {
     size: PAGE_SIZE,
     signupStatus: SIGNUP_STATUS.APPROVED,
     keyword: keyword || undefined,
-    role: filter === ROLES.ADMIN || filter === ROLES.EMPLOYEE ? filter : undefined,
+    role: filter === ROLES.SUPER_ADMIN ? filter : undefined,
     status: filter === ACCOUNT_STATUS.INACTIVE ? filter : undefined,
     departmentId: departmentId || undefined,
   }
@@ -78,7 +68,7 @@ export default function EmployeeListPage() {
   })
   // 가입 승인 대기 인원은 직원 목록이 아닌 GET /signup-requests 응답에서 받습니다.
   // totalCount가 현재 승인 처리를 기다리는 계정 수이며, '가입 승인' 버튼의 배지로 노출합니다.
-  // 가입 신청 API는 최고관리자 전용(부서관리자는 403)이므로 최고관리자일 때만 조회한다.
+  // 가입 신청 API는 최고관리자 전용(나머지는 403)이므로 최고관리자일 때만 조회한다.
   const pendingSignupQuery = useQuery({
     queryKey: qk.signupRequests.list({ status: SIGNUP_STATUS.PENDING, page: 1, size: 1 }),
     queryFn: () =>
@@ -91,44 +81,37 @@ export default function EmployeeListPage() {
   })
   const pendingCount = pendingSignupQuery.data?.totalCount ?? 0
 
-  // 부서 토글 버튼 목록. 시스템 부서(최고관리자)는 필터 대상에서 제외한다.
   const departmentsQuery = useQuery({
     queryKey: qk.departments.list,
     queryFn: fetchDepartments,
   })
-  const departments = (departmentsQuery.data ?? []).filter(
-    (department) => department?.name?.trim() !== SYSTEM_DEPARTMENT_NAME,
-  )
-
-  const employees = (query.data?.items ?? []).filter((employee) => !isSuperAdminAccount(employee))
+  const departments = departmentsQuery.data ?? []
+  const employees = query.data?.items ?? []
 
   // 상단 카드의 카운트는 현재 페이지가 아니라 전체 승인 계정 기준이어야 하므로
-  // 조건별로 size=1 조회해 totalCount만 받아온다(관리자만 최고관리자 제외를 위해 목록을 받아 센다).
+  // 조건별로 size=1 조회해 totalCount만 받아온다.
   const countQueries = useQueries({
     queries: [
-      { page: 1, size: 100, signupStatus: SIGNUP_STATUS.APPROVED, role: ROLES.ADMIN },
-      { page: 1, size: 1, signupStatus: SIGNUP_STATUS.APPROVED, role: ROLES.EMPLOYEE },
+      { page: 1, size: 1, signupStatus: SIGNUP_STATUS.APPROVED },
+      { page: 1, size: 1, signupStatus: SIGNUP_STATUS.APPROVED, role: ROLES.SUPER_ADMIN },
       { page: 1, size: 1, signupStatus: SIGNUP_STATUS.APPROVED, status: ACCOUNT_STATUS.INACTIVE },
     ].map((countParams) => ({
       queryKey: qk.users.list(countParams),
       queryFn: () => fetchUsers(countParams),
     })),
   })
-  const adminCount = (countQueries[0].data?.items ?? []).filter(
-    (member) => !isSuperAdminAccount(member),
-  ).length
-  const employeeCount = countQueries[1].data?.totalCount ?? 0
-  const inactiveCount = countQueries[2].data?.totalCount ?? 0
-  const totalCount = adminCount + employeeCount
+  const [totalCount, superAdminCount, inactiveCount] = countQueries.map(
+    (countQuery) => countQuery.data?.totalCount ?? 0,
+  )
 
-  // width 를 주면 표가 table-fixed 로 그려진다 — 카드 필터를 바꿔도(전체 직원 ↔ 관리자)
+  // width 를 주면 표가 table-fixed 로 그려진다 — 카드 필터를 바꿔도
   // 남은 행의 이메일·부서 길이에 따라 열이 밀리지 않는다.
-  // '관리' 열이 없는 부서관리자 화면에서는 남는 12% 를 브라우저가 나눠 채운다.
+  // 공간과 '관리' 열이 없는 공간 관리자 화면에서는 남는 폭을 브라우저가 나눠 채운다.
   const columns = [
     {
       key: 'name',
       header: '이름',
-      width: '20%',
+      width: '16%',
       render: (employee) => (
         // 긴 이름이 세 줄로 늘어나 행 높이를 밀지 않도록 한 줄로 줄이고 '…'로 끝낸다.
         <div className="flex min-w-0 items-center gap-3">
@@ -139,14 +122,15 @@ export default function EmployeeListPage() {
         </div>
       ),
     },
-    { key: 'employeeNo', header: '사번', width: '14%' },
-    { key: 'email', header: '이메일', width: '22%' },
+    { key: 'employeeNo', header: '사번', width: '12%' },
+    { key: 'email', header: '이메일', width: '18%' },
     { key: 'department', header: '부서', width: '12%', render: (employee) => employee.department?.name ?? '-' },
+    ...(isSuperAdmin
+      ? [{ key: 'spaces', header: '공간', width: '20%', render: (employee) => <SpaceBadges spaces={employee.spaces} /> }]
+      : []),
     { key: 'role', header: '역할', width: '10%', render: (employee) => <RoleBadge role={employee.role} /> },
-    { key: 'accountStatus', header: '상태', width: '10%', render: (employee) => <AccountBadge status={employee.accountStatus} /> },
-    // 상세보기(상세·수정 화면 진입)는 최고관리자 전용이다(S15P11B106-222).
-    // 부서관리자는 목록만 볼 수 있으므로 '관리' 열 자체를 숨긴다.
-    ...(canManageUsers
+    { key: 'accountStatus', header: '상태', width: '8%', render: (employee) => <AccountBadge status={employee.accountStatus} /> },
+    ...(isSuperAdmin
       ? [
           {
             key: 'manage',
@@ -172,7 +156,7 @@ export default function EmployeeListPage() {
   return (
     <div className="space-y-5">
       {/* 통계 카드는 클릭하면 해당 조건으로 목록을 필터링한다(카드 = 필터). */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-3">
         <StatCard
           label="전체 직원"
           value={totalCount}
@@ -181,20 +165,12 @@ export default function EmployeeListPage() {
           active={filter === CARD_FILTERS.all}
         />
         <StatCard
-          label="관리자"
-          value={adminCount}
+          label="최고관리자"
+          value={superAdminCount}
           tone="blue"
-          caption="관리 권한 보유"
-          onClick={() => handleFilter(CARD_FILTERS.admin)}
-          active={filter === CARD_FILTERS.admin}
-        />
-        <StatCard
-          label="사원"
-          value={employeeCount}
-          tone="amber"
-          caption="일반 계정"
-          onClick={() => handleFilter(CARD_FILTERS.employee)}
-          active={filter === CARD_FILTERS.employee}
+          caption="공간과 계정을 관리"
+          onClick={() => handleFilter(CARD_FILTERS.superAdmin)}
+          active={filter === CARD_FILTERS.superAdmin}
         />
         <StatCard
           label="비활성"
@@ -215,7 +191,7 @@ export default function EmployeeListPage() {
                 {totalCount}명
               </span>
             </div>
-            <p className="mt-1 text-sm text-slate-400">계정 권한과 재직 상태를 한 곳에서 관리합니다.</p>
+            <p className="mt-1 text-sm text-slate-400">{isSuperAdmin ? '직원을 누르면 역할과 계정 상태를 바꿀 수 있습니다.' : '공간에 사람을 넣을 때 이 목록에서 고릅니다.'}</p>
           </div>
           {isSuperAdmin && (
             <Button onClick={() => navigate('/admin/signup-requests')}>
@@ -257,9 +233,8 @@ export default function EmployeeListPage() {
           rows={employees}
           rowKey="userId"
           loading={query.isLoading}
-          // 행 클릭 상세 진입도 최고관리자만. 부서관리자는 목록 조회만 가능(S15P11B106-222).
           onRowClick={
-            canManageUsers ? (employee) => navigate(`/admin/users/${employee.userId}`) : undefined
+            isSuperAdmin ? (employee) => navigate(`/admin/users/${employee.userId}`) : undefined
           }
           emptyState={<EmptyState title="조건에 맞는 직원이 없습니다." />}
         />

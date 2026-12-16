@@ -76,9 +76,9 @@ class WikiSearchChunkPgBigmTest {
         jdbc.execute("delete from wiki_category");
         jdbc.execute("delete from wiki_scope");
         jdbc.execute("""
-                insert into wiki_scope (scope_key, visibility_type, index_path) values
-                    ('ALL', 'ALL', '/ALL/index.md'),
-                    ('D1', 'DEPARTMENT', '/D1/index.md')
+                insert into wiki_scope (scope_key, name, index_path) values
+                    ('ALL', '전체 공개', '/ALL/index.md'),
+                    ('D1', '개발', '/D1/index.md')
                 """);
         jdbc.execute("""
                 insert into wiki_category (wiki_category_id, scope_key, name) values

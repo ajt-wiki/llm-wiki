@@ -26,25 +26,26 @@ public class AiJobQueryService {
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
 
-    private final CurrentMemberProvider currentMemberProvider;
+    private final AiJobAccessPolicy accessPolicy;
     private final AiJobRepository aiJobRepository;
     private final DocumentRepository documentRepository;
 
     public AiJobQueryService(
-            CurrentMemberProvider currentMemberProvider,
+            AiJobAccessPolicy accessPolicy,
             AiJobRepository aiJobRepository,
             DocumentRepository documentRepository
     ) {
-        this.currentMemberProvider = currentMemberProvider;
+        this.accessPolicy = accessPolicy;
         this.aiJobRepository = aiJobRepository;
         this.documentRepository = documentRepository;
     }
 
     @Transactional(readOnly = true)
     public AiJobResponse getAiJob(long jobId) {
-        requireAdmin();
+        accessPolicy.requireAnyManager();
         AiJob job = aiJobRepository.findById(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
+        accessPolicy.requireManageable(job);
         return toResponse(job, documentsById(job.documentIds()));
     }
 
@@ -59,8 +60,7 @@ public class AiJobQueryService {
      */
     @Transactional(readOnly = true)
     public AiJobListResponse listAiJobs(Integer page, Integer size) {
-        requireAdmin();
-        Page<AiJob> jobs = aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(pageable(page, size));
+        Page<AiJob> jobs = accessPolicy.findManageable(pageable(page, size));
         Map<Long, Document> documentsById = documentsById(
                 jobs.getContent().stream().flatMap(job -> job.documentIds().stream()).distinct().toList());
 
@@ -90,13 +90,6 @@ public class AiJobQueryService {
                 job.finishedAt(),
                 job.failureReason()
         );
-    }
-
-    private void requireAdmin() {
-        CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
     }
 
     private Map<Long, Document> documentsById(List<Long> documentIds) {
