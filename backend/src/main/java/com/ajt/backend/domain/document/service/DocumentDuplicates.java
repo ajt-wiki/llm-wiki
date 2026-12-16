@@ -37,10 +37,13 @@ public class DocumentDuplicates {
         if (contentHash == null) {
             return;
         }
-        documentRepository.findFirstByScopeKeyAndContentHashAndDocumentCategoryIdIsNotNullAndIdNot(
+        documentRepository.findSameContent(
                 scopeKey, contentHash, exceptDocumentId == null ? 0 : exceptDocumentId).ifPresent(existing -> {
-                    throw duplicate("'%s' 은(는) 이 공간에 이미 있는 '%s' 와(과) 내용이 같습니다."
-                            .formatted(fileName, existing.originalFileName()));
+                    // 승인 전 자료는 올린 사람과 관리자만 볼 수 있어 이름을 알리지 않는다.
+                    throw duplicate(existing.isApproved()
+                            ? "'%s' 은(는) 이 공간에 이미 있는 '%s' 와(과) 내용이 같습니다."
+                                    .formatted(fileName, existing.originalFileName())
+                            : "'%s' 와(과) 내용이 같은 파일이 이 공간에서 승인을 기다리고 있습니다.".formatted(fileName));
                 });
     }
 

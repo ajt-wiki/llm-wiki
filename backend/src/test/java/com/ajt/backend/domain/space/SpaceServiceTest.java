@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.document.model.AiJob;
@@ -54,6 +55,7 @@ class SpaceServiceTest {
     @Autowired private AiJobRepository aiJobRepository;
     @Autowired private ScheduleRepository scheduleRepository;
     @Autowired private InquiryRepository inquiryRepository;
+    @Autowired private ActivityLogService activityLogs;
 
     private Department company;
     private Member superAdmin;
@@ -231,6 +233,19 @@ class SpaceServiceTest {
         inquiry.markAnswered();
         inquiryRepository.saveAndFlush(inquiry);
         assertThatCode(() -> spaces.removeMember(login, sales, manager.getId())).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("최고관리자가 스스로 공간에 들어가면 그 공간의 관리자도 볼 수 있는 기록이 남는다")
+    void superAdminEntryIsRecorded() {
+        spaces.putMember(auth(superAdmin), sales, superAdmin.getId(), SpaceRole.MEMBER);
+
+        var latest = activityLogs.find(auth(manager), 1, 20, sales).items().getFirst();
+
+        assertThat(latest.action()).isEqualTo("space_entered");
+        assertThat(latest.actorName()).isEqualTo("최고관리자");
+        assertThat(latest.spaceName()).isEqualTo("영업");
+        assertThat(latest.detail()).isEqualTo("구성원");
     }
 
     private Member person(String id, String name) {

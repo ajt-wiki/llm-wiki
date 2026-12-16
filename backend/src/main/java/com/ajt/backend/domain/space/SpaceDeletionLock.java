@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.space;
 
+import com.ajt.backend.domain.member.MemberRepository;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -21,11 +22,6 @@ class SpaceDeletionLock {
 
     private static final List<String> CONTENT_FIRST = List.of(
             """
-            select member_id from member
-            where member_id in (select member_id from space_member where scope_key = ? and role = 'MANAGER')
-            order by member_id for update
-            """,
-            """
             select schedule_id from schedule
             where schedule_id in (select schedule_id from schedule_space where scope_key = ?)
             order by schedule_id for update
@@ -36,15 +32,20 @@ class SpaceDeletionLock {
             order by document_category_id for update
             """);
 
+    private final MemberRepository memberRepository;
     private final JdbcTemplate jdbcTemplate;
 
-    SpaceDeletionLock(JdbcTemplate jdbcTemplate) {
+    SpaceDeletionLock(MemberRepository memberRepository, JdbcTemplate jdbcTemplate) {
+        this.memberRepository = memberRepository;
         this.jdbcTemplate = jdbcTemplate;
     }
 
     /** @return 기다리는 동안 다른 사람이 먼저 지웠으면 {@code false} */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean acquire(String scopeKey) {
+        // 사람 행은 지우지 않으므로 약한 잠금이면 된다. 강하게 잠그면 문서를 잠근 채 작업을 만드는 쪽(작업의 요청자가
+        // 이 사람을 가리킨다)이 이 잠금을 기다리고, 여기서는 그 문서를 기다려 서로 멈춘다.
+        memberRepository.lockManagersOf(scopeKey);
         CONTENT_FIRST.forEach(sql -> jdbcTemplate.queryForList(sql, scopeKey));
         return !jdbcTemplate.queryForList(
                 "select scope_key from wiki_scope where scope_key = ? for update", scopeKey).isEmpty();

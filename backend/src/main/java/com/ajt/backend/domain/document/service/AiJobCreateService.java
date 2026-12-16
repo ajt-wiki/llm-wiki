@@ -120,6 +120,9 @@ public class AiJobCreateService {
         if (!access.canManage(document.scopeKey())) {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
+        if (!document.isApproved()) {
+            throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "승인된 자료만 AI 작업을 시작할 수 있습니다.");
+        }
         // 이미 처리 중이거나 끝난 문서는 다시 넣지 않는다. 재처리는 retry·PATCH 경로가 담당한다.
         if (document.status() != DocumentStatus.UPLOADED) {
             throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
