@@ -83,7 +83,7 @@ public class AiJobCreateService {
         documents.forEach(document -> byId.put(document.id(), document));
         for (Long id : distinctIds) {
             Document document = byId.get(id);
-            validate(document, access);
+            validate(document, access, currentMember.memberId());
             if (activeDocumentIds.contains(id)) {
                 throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
             }
@@ -120,10 +120,10 @@ public class AiJobCreateService {
         return new AiJobCreateResponse(createdJobs);
     }
 
-    private void validate(Document document, ScopeAccess access) {
-        // 부서관리자는 담당 부서 scope 문서만 다룰 수 있다. 담당 밖이면 존재를 숨겨 404다
+    private void validate(Document document, ScopeAccess access, long memberId) {
+        // 맡은 공간의 문서이거나 전체 공개에 본인이 올린 문서만 다룰 수 있다. 그 밖은 존재를 숨겨 404다
         // (DocumentManagementService와 같은 규칙).
-        if (!access.canAccessScopeKey(document.scopeKey())) {
+        if (!access.canManage(document.scopeKey(), document.uploaderId() == memberId)) {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
         if (!document.isClassified()) {

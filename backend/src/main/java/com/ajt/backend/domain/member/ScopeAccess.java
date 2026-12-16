@@ -96,6 +96,21 @@ public final class ScopeAccess {
     }
 
     /**
+     * 이 공간을 맡은 관리자인지 봅니다. 공간에 있는 남의 자료까지 고치고 지울 수 있다는 뜻입니다.
+     *
+     * <p>전체 공개(ALL)는 최고관리자만 맡는다. 부서관리자는 전체 공개에 자료를 올릴 수 있지만
+     * ({@link #canAccessScopeKey}) 남이 올린 것까지 맡지는 않는다.
+     */
+    public boolean managesScopeKey(String scopeKey) {
+        return superAdmin || (!"ALL".equals(scopeKey) && canAccessScopeKey(scopeKey));
+    }
+
+    /** 자료를 고치고 지울 수 있는지 봅니다. 맡은 공간의 자료이거나, 전체 공개에 본인이 올린 자료여야 합니다. */
+    public boolean canManage(String scopeKey, boolean owner) {
+        return managesScopeKey(scopeKey) || (owner && canAccessScopeKey(scopeKey));
+    }
+
+    /**
      * 일정 등 "부서 ID 목록" 스코프의 관리(생성·수정·삭제·승인·조회) 가능 여부입니다.
      * 최고관리자는 모든 부서 목록, 부서관리자는 담당 부서가 포함된 목록을 허용합니다.
      * 담당 부서가 없는 목록은 차단됩니다. 전체 공개(ALL) 허용은 호출부가 따로 판단합니다.

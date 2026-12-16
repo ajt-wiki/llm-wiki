@@ -226,25 +226,34 @@ class ScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("부서관리자는 전체(ALL) 일정을 수정·삭제할 수 있다(S15P11B106-296)")
+    @DisplayName("부서관리자는 본인이 만든 전체(ALL) 일정만 수정·삭제할 수 있다")
     void departmentManagerModifiesAllSchedule() {
         Department dev = departmentRepository.save(new Department("개발부"));
         Member superAdmin = memberRepository.save(admin(dev, "admin@ajt.com"));
         Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
         dev.assignManager(manager);
         departmentRepository.save(dev);
-        Schedule approved = scheduleRepository.save(Schedule.create(superAdmin.getId(), "전사 승인", null, null, null,
+        Schedule byOther = scheduleRepository.save(Schedule.create(superAdmin.getId(), "전사 승인", null, null, null,
+                ScheduleVisibility.ALL, START, END));
+        Schedule own = scheduleRepository.save(Schedule.create(manager.getId(), "영업부 공지", null, null, null,
                 ScheduleVisibility.ALL, START, END));
         ScheduleUpdateRequest request = new ScheduleUpdateRequest();
         request.setTitle("전사 공지 수정");
 
-        // S15P11B106-240 에서는 조회만 허용하고 수정·삭제를 막았다. 296 에서 전체 공개를 공용으로
-        // 보기로 해 문서·Wiki 와 기준을 맞췄다 — 전사 문서를 고칠 수 있는 부서장이 전사 일정은
-        // 못 고치는 상태가 어긋났다.
-        assertThat(scheduleService.update(authOf(manager), approved.id(), request).title())
+        // 전체 공개 일정을 만들 수는 있지만(S15P11B106-296), 남이 만든 것까지 고치거나 지우지는 못한다.
+        assertThatThrownBy(() -> scheduleService.update(authOf(manager), byOther.id(), request))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        assertThatThrownBy(() -> scheduleService.delete(authOf(manager), byOther.id()))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+
+        assertThat(scheduleService.update(authOf(manager), own.id(), request).title())
                 .isEqualTo("전사 공지 수정");
-        scheduleService.delete(authOf(manager), approved.id());
-        assertThat(scheduleRepository.findById(approved.id())).isEmpty();
+        scheduleService.delete(authOf(manager), own.id());
+        assertThat(scheduleRepository.findById(own.id())).isEmpty();
     }
 
     @Test

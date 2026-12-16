@@ -97,13 +97,13 @@ class DepartmentServiceTest {
     }
 
     @Test
-    @DisplayName("부서 생성은 관리자만 수행할 수 있고 선택한 관리자를 함께 지정한다")
+    @DisplayName("부서 생성은 최고관리자가 하고 선택한 관리자를 함께 지정한다")
     void createDepartmentAssignsManager() {
         Department baseDepartment = departmentRepository.save(new Department("기본부"));
         Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
 
         DepartmentResponse response = departmentService.createDepartment(
-                authenticated(admin),
+                superAdminLogin(),
                 new DepartmentCreateRequest(" 플랫폼개발부 ", String.valueOf(admin.getId()))
         );
 
@@ -118,7 +118,7 @@ class DepartmentServiceTest {
         Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
 
         DepartmentResponse response = departmentService.createDepartment(
-                authenticated(admin),
+                superAdminLogin(),
                 new DepartmentCreateRequest("플랫폼개발부", null)
         );
 
@@ -137,7 +137,7 @@ class DepartmentServiceTest {
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "AJT-2026-9001"));
 
         assertThatThrownBy(() -> departmentService.createDepartment(
-                authenticated(admin),
+                superAdminLogin(),
                 new DepartmentCreateRequest("개발부", null)
         ))
                 .isInstanceOf(BusinessException.class)
@@ -154,7 +154,7 @@ class DepartmentServiceTest {
         Member superAdmin = memberRepository.save(approvedAdmin(baseDepartment, "superadmin@ajt.com", "AJT-2026-9000"));
 
         assertThatThrownBy(() -> departmentService.createDepartment(
-                authenticated(actorAdmin),
+                superAdminLogin(),
                 new DepartmentCreateRequest("플랫폼개발부", String.valueOf(superAdmin.getId()))))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
@@ -171,7 +171,7 @@ class DepartmentServiceTest {
         request.setManagerId(String.valueOf(superAdmin.getId()));
 
         assertThatThrownBy(() -> departmentService.updateDepartment(
-                authenticated(actorAdmin), department.getId(), request))
+                superAdminLogin(), department.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEPARTMENT_MANAGER_INVALID);
@@ -186,7 +186,7 @@ class DepartmentServiceTest {
         DepartmentUpdateRequest request = new DepartmentUpdateRequest();
         request.setManagerId(null);
 
-        DepartmentResponse response = departmentService.updateDepartment(authenticated(admin), department.getId(), request);
+        DepartmentResponse response = departmentService.updateDepartment(superAdminLogin(), department.getId(), request);
 
         assertThat(response.manager()).isNull();
     }
@@ -202,7 +202,7 @@ class DepartmentServiceTest {
         DepartmentUpdateRequest request = new DepartmentUpdateRequest();
         request.setManagerId(String.valueOf(admin.getId()));
 
-        assertThatThrownBy(() -> departmentService.updateDepartment(authenticated(admin), secondDepartment.getId(), request))
+        assertThatThrownBy(() -> departmentService.updateDepartment(superAdminLogin(), secondDepartment.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEPARTMENT_MANAGER_ALREADY_ASSIGNED);
@@ -215,7 +215,7 @@ class DepartmentServiceTest {
         Department defaultDept = departmentRepository.save(new Department(Department.DEFAULT_NAME));
         Member admin = memberRepository.save(approvedAdmin(base, "admin@ajt.com", "AJT-2026-9001"));
 
-        assertThatThrownBy(() -> departmentService.deleteDepartment(authenticated(admin), defaultDept.getId()))
+        assertThatThrownBy(() -> departmentService.deleteDepartment(superAdminLogin(), defaultDept.getId()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEFAULT_DEPARTMENT_PROTECTED);
@@ -231,7 +231,7 @@ class DepartmentServiceTest {
         request.setName("전사");
 
         assertThatThrownBy(() -> departmentService.updateDepartment(
-                authenticated(admin), defaultDept.getId(), request))
+                superAdminLogin(), defaultDept.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEFAULT_DEPARTMENT_PROTECTED);
@@ -249,7 +249,7 @@ class DepartmentServiceTest {
         request.setName(Department.DEFAULT_NAME);
 
         assertThatThrownBy(() -> departmentService.updateDepartment(
-                authenticated(admin), other.getId(), request))
+                superAdminLogin(), other.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEPARTMENT_NAME_DUPLICATED);
@@ -266,7 +266,7 @@ class DepartmentServiceTest {
         request.setManagerId(String.valueOf(admin.getId()));
 
         assertThatThrownBy(() -> departmentService.updateDepartment(
-                authenticated(admin), defaultDept.getId(), request))
+                superAdminLogin(), defaultDept.getId(), request))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEFAULT_DEPARTMENT_PROTECTED);
@@ -284,7 +284,7 @@ class DepartmentServiceTest {
         request.setManagerId(null);
 
         DepartmentResponse response = departmentService.updateDepartment(
-                authenticated(admin), defaultDept.getId(), request);
+                superAdminLogin(), defaultDept.getId(), request);
 
         assertThat(response.manager()).isNull();
         assertThat(response.name()).isEqualTo(Department.DEFAULT_NAME);
@@ -296,7 +296,7 @@ class DepartmentServiceTest {
         Department department = departmentRepository.save(new Department("개발부"));
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "AJT-2026-9001"));
 
-        assertThatThrownBy(() -> departmentService.deleteDepartment(authenticated(admin), department.getId()))
+        assertThatThrownBy(() -> departmentService.deleteDepartment(superAdminLogin(), department.getId()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.DEPARTMENT_IN_USE);
@@ -321,7 +321,7 @@ class DepartmentServiceTest {
         schedule.replaceDepartments(List.of(referenced.getId()));
         scheduleRepository.save(schedule);
 
-        departmentService.deleteDepartment(authenticated(admin), referenced.getId());
+        departmentService.deleteDepartment(superAdminLogin(), referenced.getId());
 
         assertThat(departmentRepository.findById(referenced.getId())).isEmpty();
         assertThat(scheduleRepository.findById(schedule.id()).orElseThrow().departmentIds()).isEmpty();
@@ -336,7 +336,7 @@ class DepartmentServiceTest {
         WikiScope scope = wikiScopeRepository.save(WikiScope.department(List.of(referenced.getId())));
         documentCategoryRepository.save(DocumentCategory.create(scope.scopeKey(), "업무 가이드", null));
 
-        departmentService.deleteDepartment(authenticated(admin), referenced.getId());
+        departmentService.deleteDepartment(superAdminLogin(), referenced.getId());
 
         assertThat(departmentRepository.findById(referenced.getId())).isEmpty();
         assertThat(wikiScopeRepository.findById(scope.scopeKey())).isEmpty();
@@ -352,7 +352,7 @@ class DepartmentServiceTest {
         Member admin = memberRepository.save(approvedAdmin(adminDepartment, "admin@ajt.com", "AJT-2026-9001"));
         WikiScope shared = wikiScopeRepository.save(WikiScope.department(List.of(deleted.getId(), retained.getId())));
 
-        departmentService.deleteDepartment(authenticated(admin), deleted.getId());
+        departmentService.deleteDepartment(superAdminLogin(), deleted.getId());
 
         assertThat(departmentRepository.findById(deleted.getId())).isEmpty();
         assertThat(wikiScopeRepository.findById(shared.scopeKey()).orElseThrow().departmentRefs())
@@ -378,7 +378,7 @@ class DepartmentServiceTest {
         otherSchedule.replaceDepartments(List.of(adminDepartment.getId()));
         scheduleRepository.save(otherSchedule);
 
-        departmentService.deleteDepartment(authenticated(admin), unreferenced.getId());
+        departmentService.deleteDepartment(superAdminLogin(), unreferenced.getId());
 
         assertThat(departmentRepository.findById(unreferenced.getId())).isEmpty();
     }
@@ -431,8 +431,9 @@ class DepartmentServiceTest {
                 .isEqualTo(otherManager.getId());
     }
 
-    private AuthenticatedMember authenticated(Member member) {
-        return new AuthenticatedMember(member.getId(), member.getEmail(), member.getRole());
+    /** 부서 관리는 최고관리자만 한다. 설정 이메일(ajt.super-admin.email 기본값)로 식별한다. */
+    private AuthenticatedMember superAdminLogin() {
+        return new AuthenticatedMember(0L, "superadmin@ajt.com", Role.ADMIN);
     }
 
     private Member approvedAdmin(Department department, String email, String employeeNo) {

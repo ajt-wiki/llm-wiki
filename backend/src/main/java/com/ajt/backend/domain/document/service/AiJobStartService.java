@@ -21,27 +21,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AiJobStartService {
 
-    private final CurrentMemberProvider currentMemberProvider;
+    private final AiJobAccessPolicy accessPolicy;
     private final AiJobRepository aiJobRepository;
     private final DocumentParseJobLauncher parseJobLauncher;
 
     public AiJobStartService(
-            CurrentMemberProvider currentMemberProvider,
+            AiJobAccessPolicy accessPolicy,
             AiJobRepository aiJobRepository,
             DocumentParseJobLauncher parseJobLauncher
     ) {
-        this.currentMemberProvider = currentMemberProvider;
+        this.accessPolicy = accessPolicy;
         this.aiJobRepository = aiJobRepository;
         this.parseJobLauncher = parseJobLauncher;
     }
 
     @Transactional
     public AiJobStartResponse start(long jobId) {
-        if (!currentMemberProvider.currentMember().isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        accessPolicy.requireAdmin();
         AiJob job = aiJobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
+        accessPolicy.requireManageable(job);
         if (job.status() != AiJobStatus.WAITING) {
             throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
         }
