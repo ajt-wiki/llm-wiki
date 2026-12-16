@@ -90,15 +90,18 @@ export default function SignupRequestsPage() {
   const totalPages = status === SIGNUP_STATUS.APPROVED
     ? Math.max(1, Math.ceil(statusCounts[SIGNUP_STATUS.APPROVED] / PAGE_SIZE))
     : query.data?.totalPages ?? 1
+  // width 를 주면 표가 table-fixed 로 그려진다 — 상태 카드를 바꿔도(대기 ↔ 승인 완료) 열이 밀리지 않는다.
+  // 특히 '관리' 열은 대기일 때 버튼 2개, 그 외에는 배지 1개라 너비 차이가 가장 크다.
   const columns = [
-    { key: 'name', header: '이름', render: (request) => <div className="flex items-center gap-3"><EmployeeAvatar employee={request} /><span className="font-semibold">{request.name}</span></div> },
-    { key: 'email', header: '이메일' },
-    { key: 'department', header: '신청 부서', render: (request) => request.department?.name ?? '-' },
-    { key: 'employeeNo', header: '사번', render: (request) => request.employeeNo ?? '-' },
-    { key: 'requestedAt', header: '신청일시', render: (request) => formatRequestedAt(request.requestedAt) },
+    { key: 'name', header: '이름', width: '20%', render: (request) => <div className="flex min-w-0 items-center gap-3"><EmployeeAvatar employee={request} /><span className="truncate font-semibold" title={request.name}>{request.name}</span></div> },
+    { key: 'email', header: '이메일', width: '22%' },
+    { key: 'department', header: '신청 부서', width: '14%', render: (request) => request.department?.name ?? '-' },
+    { key: 'employeeNo', header: '사번', width: '12%', render: (request) => request.employeeNo ?? '-' },
+    { key: 'requestedAt', header: '신청일시', width: '16%', render: (request) => formatRequestedAt(request.requestedAt) },
     {
       key: 'manage',
       header: '관리',
+      width: '16%',
       render: (request) => request.signupStatus === SIGNUP_STATUS.PENDING ? (
         <div className="flex gap-2">
           <Button size="sm" onClick={() => action.mutate({ userId: request.userId, type: 'approve' })}>승인</Button>
@@ -111,14 +114,25 @@ export default function SignupRequestsPage() {
   return (
     <div className="space-y-5">
       <Link to="/admin/users" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500"><ChevronLeft className="size-4" /> 직원 관리</Link>
+      {/* 통계 카드가 곧 상태 필터다. 클릭하면 해당 상태의 목록을 본다(직원 관리 페이지와 동일한 패턴). */}
       <section className="grid gap-4 md:grid-cols-3">
-        <StatCard label="승인 대기" value={statusCounts[SIGNUP_STATUS.PENDING]} suffix="건" tone="amber" caption="확인이 필요한 요청" />
+        <StatCard
+          label="승인 대기"
+          value={statusCounts[SIGNUP_STATUS.PENDING]}
+          suffix="건"
+          tone="amber"
+          caption="확인이 필요한 요청"
+          onClick={() => handleStatus(SIGNUP_STATUS.PENDING)}
+          active={status === SIGNUP_STATUS.PENDING}
+        />
         <StatCard
           label="승인 완료"
           value={statusCounts[SIGNUP_STATUS.APPROVED]}
           suffix="건"
           tone="blue"
           caption="누적 승인 인원"
+          onClick={() => handleStatus(SIGNUP_STATUS.APPROVED)}
+          active={status === SIGNUP_STATUS.APPROVED}
         />
         <StatCard
           label="거부"
@@ -126,26 +140,16 @@ export default function SignupRequestsPage() {
           suffix="건"
           tone="slate"
           caption="누적 반려 요청"
+          onClick={() => handleStatus(SIGNUP_STATUS.REJECTED)}
+          active={status === SIGNUP_STATUS.REJECTED}
         />
       </section>
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
           <div><h2 className="text-lg font-bold">가입 요청</h2><p className="text-sm text-slate-400">승인 시 즉시 계정이 활성화됩니다.</p></div>
-          <div className="flex gap-2">
-            {STATUS_TABS.map((tab) => (
-              <Button
-                key={tab.value}
-                size="sm"
-                variant={status === tab.value ? 'secondary' : 'outline'}
-                onClick={() => handleStatus(tab.value)}
-              >
-                {tab.label} {statusCounts[tab.value]}
-              </Button>
-            ))}
-          </div>
         </div>
         <DataTable className="rounded-none border-0 shadow-none" columns={columns} rows={items} rowKey="userId" loading={query.isLoading} emptyState={<EmptyState title="가입 요청이 없습니다." />} />
-        {totalPages > 1 && (
+        {query.data && totalPages > 1 && (
           <div className="border-t border-slate-100 px-5 py-4">
             <Pagination page={query.data.page} totalPages={totalPages} onChange={setPage} />
           </div>

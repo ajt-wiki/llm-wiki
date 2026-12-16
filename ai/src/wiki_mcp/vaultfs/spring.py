@@ -28,13 +28,12 @@
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from pathlib import Path
 
 from wiki_mcp.services.chunker import store_chunks
 
-from .local import SOURCES_PREFIX, LocalVaultFS, kind_for
+from .local import SOURCES_PREFIX, LocalVaultFS, _nfc, kind_for
 
 # `tools.write` imports `tools.references`, which imports `vaultfs` (for the
 # `VaultFS` type) — and `vaultfs/__init__.py` imports this module. A top-level
@@ -53,26 +52,6 @@ def address_from_wiki_path(wiki_path: str, scope_key: str) -> str:
     if wiki_path.startswith(prefix):
         return wiki_path[len(prefix):]
     return wiki_path.lstrip("/")
-
-
-_INDEX_LINK_RE = re.compile(r"\(pages/([^)\s]+?)\.md\)")
-
-
-def rewrite_index_links(index_markdown: str,
-                        address_by_wiki_id: dict[str, str]) -> str:
-    """공간 목차의 `pages/{wikiId}.md` 링크를 실제 페이지 주소로 바꾼다.
-
-    백엔드 `WikiIndex` 는 목차를 **항상 wikiId** 로 링크하지만, 페이지는 본문 교차링크에
-    맞춰 **pageKey(해시)** 주소로 하이드레이션된다. 한 vault 에서 두 이름이 만나면 목차
-    링크가 페이지 주소와 어긋나 `lint` 가 dangling-link 로 죽는다 (두 번째 문서부터 잡
-    실패). 목차 링크를 페이지 주소로 맞춰 vault 안을 한 이름으로 통일한다. 지도에 없는
-    링크(이미 pageKey 이거나 알 수 없는 대상)는 건드리지 않는다.
-    """
-    def _replace(match: "re.Match[str]") -> str:
-        address = address_by_wiki_id.get(match.group(1))
-        return f"({address})" if address else match.group(0)
-
-    return _INDEX_LINK_RE.sub(_replace, index_markdown or "")
 
 
 class SpringVaultFS(LocalVaultFS):
@@ -117,19 +96,17 @@ class SpringVaultFS(LocalVaultFS):
         )
         await db.commit()
 
-    async def live_content(self, scope_id: str, address: str) -> str | None:
-        """라이브 층 본문만. 겹쳐 읽기(`get`)와 달리 작업 층을 보지 않는다.
-
-        에이전트 쓰기는 작업 층으로만 가므로, 이 값은 **에이전트 실행 전 상태**다. 게이트가
-        "이 각주가 원래 있던 것인가"를 판정하는 데 쓴다 (`api/session.py._is_legacy_footnote`).
-        """
-        row = await self._row(scope_id, address, "live")
-        return (row or {}).get("content")
+    # `live_content` 는 `LocalVaultFS` 것을 그대로 쓴다 — 라이브 층은 하이드레이션이 채운
+    # 로컬 행이라 조회 API 를 다시 부를 것이 없다.
 
     async def stage_source(self, scope_id: str, document_id: str, text: str,
                            original_file_name: str | None = None) -> str:
         """Spring 에 없는 원본문서를 라이브 층에 넣는다 (삭제된 문서의 재조정용)."""
         address = f"{SOURCES_PREFIX}{document_id}/parsed/content.md"
+        if original_file_name:
+            # macOS 업로드는 NFD 로 온다 — 각주(NFC)와 만나려면 저장 시 정규화해야 한다
+            # (`local.py::_nfc` 주석, 2026-08-06 job 43).
+            original_file_name = _nfc(original_file_name)
         await self._insert_live(scope_id, address, text, source_id=document_id,
                                 original_file_name=original_file_name or f"document-{document_id}",
                                 title=Path(original_file_name or document_id).stem)

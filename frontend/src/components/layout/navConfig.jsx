@@ -17,6 +17,10 @@ export const NAV_ITEMS = {
     { to: '/wiki', label: '위키', icon: BookOpen },
     { to: '/inquiries', label: '문의하기', icon: MessageSquare },
   ],
+  // 순서 기준(S15P11B106-253): 관련된 것끼리 붙이고, 수동적 업무는 아래로 둔다.
+  //  - 문서 관리 → 위키: 원본 문서가 위키의 재료다. 관리자가 두 화면을 왕복하며 쓴다
+  //  - 직원 관리 → 부서 관리: 조직 관리
+  //  - 문의 관리: 문의가 들어올 때만 처리하는 수동적 업무라 늘 눈에 둘 필요가 없다
   [ROLES.ADMIN]: [
     {
       to: '/admin/users',
@@ -25,17 +29,17 @@ export const NAV_ITEMS = {
       activePaths: ['/admin/signup-requests'],
     },
     { to: '/admin/departments', label: '부서 관리', icon: Building2 },
-    { to: '/admin/inquiries', label: '문의 관리', icon: Inbox },
     { to: '/admin/documents', label: '문서 관리', icon: FileText },
+    { to: '/wiki', label: '위키 관리', icon: BookOpen },
     { to: '/admin/schedules', label: '일정 관리', icon: CalendarDays },
-    { to: '/wiki', label: '위키', icon: BookOpen },
+    { to: '/admin/inquiries', label: '문의 관리', icon: Inbox },
   ],
 }
 
 // 브레드크럼/타이틀용 경로 라벨. 세그먼트 경로 → 사람이 읽는 라벨.
 export const ROUTE_LABELS = {
   '/': '홈',
-  '/wiki': '위키',
+  '/wiki': '위키 관리',
   '/inquiries': '문의 사항',
   '/inquiries/new': '문의 작성',
   '/schedules': '일정',
@@ -65,7 +69,7 @@ export function getPageTitle(pathname) {
   if (/^\/admin\/documents\/jobs\/[^/]+\/summary$/.test(pathname)) return 'AI 작업 요약'
   if (/^\/admin\/documents\/jobs\/[^/]+$/.test(pathname)) return 'AI 작업 대기'
   if (pathname === '/admin/documents/categories') return '카테고리 관리'
-  if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키'
+  if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키 관리'
   return ROUTE_LABELS[pathname] ?? 'AJT'
 }
 

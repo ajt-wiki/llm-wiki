@@ -6,6 +6,7 @@ import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
+import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
 import com.ajt.backend.domain.wiki.service.WikiTransformationService;
 import com.ajt.backend.domain.document.service.DocumentWikiTransformationTransactionService.WikiTransformationResult;
 import com.ajt.backend.global.ai.client.AiClient;
@@ -65,6 +66,10 @@ public class DocumentParseWorker {
     }
 
     public void parse(AiJob job, DocumentReprocessPlan plan) {
+        if (job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst())) {
+            transactionService.startReplacement(job.id()).ifPresent(document -> parseReplacement(job, document));
+            return;
+        }
         // 관리자가 시작한 작업(AiJobStartService)은 중복 시작을 막기 위해 요청 트랜잭션에서 이미
         // PROCESSING으로 넘어와 있다. 재처리·교체·삭제처럼 워커가 직접 여는 작업만 여기서 시작한다.
         if (job.status() == com.ajt.backend.domain.document.model.AiJobStatus.WAITING) {
@@ -127,6 +132,44 @@ public class DocumentParseWorker {
                 .stream()
                 .collect(Collectors.toMap(Document::id, Function.identity()));
     }
+
+    private void parseReplacement(AiJob job, Document document) {
+        String candidatePath = job.workspacePath();
+        try {
+            DocumentReplacement replacement = DocumentReplacement.read(fileStorage, candidatePath);
+            if (!replacement.previousOriginalPath().equals(document.originalPath())
+                    || !java.util.Objects.equals(replacement.previousParsedPath(), document.parsedPath())) {
+                throw new IllegalStateException("교체를 준비하는 동안 원본문서가 변경되었습니다.");
+            }
+            String previousMarkdown = replacement.previousParsedPath() == null
+                    ? null : fileStorage.readText(replacement.previousParsedPath());
+            String parsedMarkdown = parseReplacementCandidate(document, replacement);
+            if (!transactionService.startReplacementTransformation(job.id(), document.id())) {
+                return;
+            }
+
+            var versioned = wikiTransformationService.requestForReplacement(
+                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName());
+            var prepared = transactionService.prepareReplacement(job.scopeKey(), versioned);
+            transactionService.publishReplacement(job.id(), document.id(), job.scopeKey(), replacement, versioned, prepared);
+        } catch (AiClientException exception) {
+            transactionService.failReplacement(job.id(), document.id(), failureReason(exception), exception.failureStage());
+        } catch (IOException | RuntimeException exception) {
+            transactionService.failReplacement(job.id(), document.id(), exception.getMessage(), null);
+        }
+    }
+
+    private String parseReplacementCandidate(Document document, DocumentReplacement replacement) throws IOException {
+        if (fileStorage.load(replacement.parsedPath()).isReadable()) {
+            return fileStorage.readText(replacement.parsedPath());
+        }
+        SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+                UUID.randomUUID().toString(), SourceType.WIKI, String.valueOf(document.id()),
+                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType()));
+        fileStorage.writeText(replacement.parsedPath(), response.parsedMarkdown());
+        return response.parsedMarkdown();
+    }
+
 
     /**
      * 원본문서를 파싱해 Wiki에 반영합니다. 추가({@code DOCUMENT_ADDED})와 교체
@@ -201,7 +244,21 @@ public class DocumentParseWorker {
         String scopeKey = job.scopeKey();
         // 지우기 전에 이름을 잡아 둔다 — 결과에 남길 스냅샷이다 (S15P11B106-202).
         String fileName = document == null ? null : document.originalFileName();
+        // 프리패스는 REQUIRES_NEW로 먼저 커밋된다. 후속 AI 단계가 실패해도
+        // 이미 영구 삭제된 Wiki 이력을 실패 결과에 남겨야 한다.
+        List<AiJob.AffectedWiki> prunedAffectedWikis = List.of();
         try {
+            // 결정적 프리패스: 근거가 이 문서뿐인 Wiki 는 판단이 필요 없으므로 AI 전에 지운다.
+            // 링크받는 페이지의 삭제를 에이전트에게 맡기면 지시 규칙이 충돌해 같은 read 를
+            // 반복하다 호출 상한에서 죽는 데드락이 있었다 (2026-08-07 LangSmith 실측).
+            var prune = transactionService.pruneFullyDependentWikis(documentId, scopeKey, fileName);
+            prunedAffectedWikis = deletedAffectedWikis(prune);
+            if (prune.remainingReferencingWikis() == 0) {
+                // 걷어낼 것이 남지 않았다 — AI 를 부르지 않고 끝낸다 (LLM 비용 0).
+                finishDeletion(documentId);
+                return AiJob.DocumentParseResult.succeeded(
+                        documentId, fileName, pruneSummary(prune), prunedAffectedWikis);
+            }
             var response = wikiTransformationService.requestForDocumentChange(
                     job.id(),
                     documentId,
@@ -224,23 +281,30 @@ public class DocumentParseWorker {
                         documentId, scopeKey, result.referencingWikiCount());
                 markDeletionFailed(documentId, EMPTY_REMOVAL_REASON);
                 return AiJob.DocumentParseResult.failed(
-                        documentId, fileName, EMPTY_REMOVAL_REASON, null);
+                        documentId, fileName, EMPTY_REMOVAL_REASON, null, prunedAffectedWikis);
             }
 
             // 여기까지 왔으면 Wiki 에서 이 문서의 근거가 걷혔다. 이제 지운다.
             finishDeletion(documentId);
-            return AiJob.DocumentParseResult.succeeded(documentId, fileName, result.summary());
+            String summary = prune.deletedWikiTitles().isEmpty()
+                    ? result.summary()
+                    : pruneSummary(prune) + "\n\n" + result.summary();
+            List<AiJob.AffectedWiki> affectedWikis = new ArrayList<>(prunedAffectedWikis);
+            affectedWikis.addAll(result.affectedWikis());
+            return AiJob.DocumentParseResult.succeeded(documentId, fileName, summary, affectedWikis);
         } catch (AiClientException exception) {
             markDeletionFailed(documentId, failureReason(exception));
             return AiJob.DocumentParseResult.failed(
                     documentId,
                     fileName,
                     failureReason(exception),
-                    exception.failureStage()
+                    exception.failureStage(),
+                    prunedAffectedWikis
             );
         } catch (RuntimeException exception) {
             markDeletionFailed(documentId, exception.getMessage());
-            return AiJob.DocumentParseResult.failed(documentId, fileName, exception.getMessage(), null);
+            return AiJob.DocumentParseResult.failed(
+                    documentId, fileName, exception.getMessage(), null, prunedAffectedWikis);
         }
     }
 
@@ -250,6 +314,46 @@ public class DocumentParseWorker {
      * <p>범위 변경 재처리도 이 경로를 쓰지만 그때 문서는 {@code DELETING}이 아니다 — 이미 새 범위로
      * 옮겨져 그쪽 작업이 상태를 관리한다. 그래서 {@code DELETING}일 때만 지운다.
      */
+    /**
+     * 결정적 프리패스 결과를 관리자용 문장으로 만듭니다. AI 요약과 같은 자리(작업 요약)에 실립니다.
+     */
+    private static String pruneSummary(WikiTransformationApplier.PruneResult prune) {
+        if (prune.deletedWikiTitles().isEmpty()) {
+            if (prune.detachedStaleRefWikis() > 0) {
+                return "이 문서를 본문에서 인용하는 위키가 없어 위키 "
+                        + prune.detachedStaleRefWikis()
+                        + "건의 근거 기록만 정리하고 문서를 삭제했습니다.";
+            }
+            return "이 문서를 근거로 삼는 위키가 없어 위키 변경 없이 문서를 삭제했습니다.";
+        }
+        StringBuilder summary = new StringBuilder()
+                .append("근거가 이 문서뿐인 위키 ")
+                .append(prune.deletedWikiTitles().size())
+                .append("건을 삭제했습니다: ")
+                .append(String.join(", ", prune.deletedWikiTitles()))
+                .append(".");
+        if (prune.flattenedLinkPages() > 0) {
+            summary.append(" 삭제된 페이지로 향하는 링크가 있던 위키 ")
+                    .append(prune.flattenedLinkPages())
+                    .append("건에서 링크 표기를 정리했습니다(내용은 유지).");
+        }
+        if (prune.detachedStaleRefWikis() > 0) {
+            summary.append(" 근거 기록만 있고 본문 인용이 없던 위키 ")
+                    .append(prune.detachedStaleRefWikis())
+                    .append("건의 참조를 정리했습니다.");
+        }
+        return summary.toString();
+    }
+
+    /** 하드 삭제 전에 잡아 둔 Wiki를 클릭 불가능한 작업 이력 스냅샷으로 바꿉니다. */
+    private static List<AiJob.AffectedWiki> deletedAffectedWikis(
+            WikiTransformationApplier.PruneResult prune
+    ) {
+        return prune.deletedWikis().stream()
+                .map(wiki -> new AiJob.AffectedWiki(wiki.wikiId(), wiki.title(), true))
+                .toList();
+    }
+
     private void finishDeletion(long documentId) {
         documentRepository.findById(documentId).ifPresent(document -> {
             if (document.status() != DocumentStatus.DELETING) {
@@ -315,7 +419,8 @@ public class DocumentParseWorker {
             // 반영 트랜잭션은 별도로 조회한 엔티티를 완료 처리한다. 이 인스턴스도 작업 결과를
             // 조립할 때 일관된 상태를 보도록만 맞추며, 여기서 다시 저장하지는 않는다.
             document.completeProcessing(result.affectedWikiIds());
-            return AiJob.DocumentParseResult.succeeded(document.id(), document.originalFileName(), result.summary());
+            return AiJob.DocumentParseResult.succeeded(
+                    document.id(), document.originalFileName(), result.summary(), result.affectedWikis());
         } catch (AiClientException exception) {
             document.failProcessing(failureReason(exception));
             documentRepository.save(document);
@@ -334,6 +439,11 @@ public class DocumentParseWorker {
 
     private String storeParsedMarkdown(Document document, String parsedMarkdown) {
         try {
+            if (DocumentReplacement.isVersionedSource(document.scopeKey(), document.id(), document.originalPath())) {
+                String path = DocumentReplacement.parsedPathOf(document.originalPath());
+                fileStorage.writeText(path, parsedMarkdown);
+                return path;
+            }
             return fileStorage.storeParsedMarkdown(document.scopeKey(), document.id(), parsedMarkdown);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);

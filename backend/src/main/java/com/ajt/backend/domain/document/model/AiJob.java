@@ -9,8 +9,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -37,24 +39,41 @@ public class AiJob {
     private AiJobStatus status;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_ids", nullable = false, columnDefinition = "json")
+    @Column(name = "document_ids", nullable = false)
     private List<Long> documentIds = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "document_results", columnDefinition = "json")
+    @Column(name = "document_results")
     private List<DocumentParseResult> documentResults;
+
+    /**
+     * 이 작업이 문서별로 무엇을 하려던 것인지입니다(S15P11B106-304). {@code {"12": "document_removed"}}.
+     *
+     * <p>없거나 문서가 빠져 있으면 {@code document_added} 로 본다 — 업로드·일반 재처리가 그렇다.
+     * 실행 계획({@code DocumentReprocessPlan})은 메모리에만 있어 작업이 끝나면 사라진다. 재처리는
+     * 그 뒤에 눌리므로, 무엇을 하려던 작업이었는지는 여기 남아 있어야 한다.
+     *
+     * <p>값은 문자열로 둔다 — 이 모델이 {@code global.ai.client} 의 열거형을 알 필요가 없다.
+     * 뜻을 아는 쪽(서비스)이 변환한다.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "document_change_types")
+    private Map<String, String> documentChangeTypes;
 
     @Column(name = "failure_reason", length = 1000)
     private String failureReason;
 
+    // 시각은 Instant로 다룬다(S15P11B106-276). LocalDateTime은 시간대가 없어 서버 JVM의 기본
+    // 시간대에 따라 값이 달라졌다 — 배포 컨테이너(UTC)가 만든 값을 브라우저가 KST로 읽어
+    // 9시간 과거로 표시됐다. Document도 Instant를 쓴다.
     @Column(name = "created_at", nullable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(name = "started_at")
-    private LocalDateTime startedAt;
+    private Instant startedAt;
 
     @Column(name = "finished_at")
-    private LocalDateTime finishedAt;
+    private Instant finishedAt;
 
     protected AiJob() {
     }
@@ -71,12 +90,31 @@ public class AiJob {
         return new AiJob(requesterId, scopeKey, workspacePath, documentIds);
     }
 
+    /**
+     * 이 작업이 문서별로 무엇을 하려는지 기록합니다. 실행 계획을 만드는 쪽이 작업을 저장할 때 부릅니다.
+     *
+     * <p>비어 있으면 아무것도 남기지 않는다 — 전부 {@code document_added} 라는 뜻이고, 그것이 기본값이다.
+     */
+    public void recordChangeTypes(Map<String, String> changeTypes) {
+        this.documentChangeTypes = changeTypes == null || changeTypes.isEmpty()
+                ? null
+                : Map.copyOf(changeTypes);
+    }
+
+    /** 이 작업이 그 문서에 하려던 일입니다. 기록이 없으면 비어 있습니다(= document_added). */
+    public Optional<String> changeTypeOf(long documentId) {
+        if (documentChangeTypes == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(documentChangeTypes.get(String.valueOf(documentId)));
+    }
+
     public void start() {
         if (status != AiJobStatus.WAITING) {
             throw new IllegalStateException("WAITING 상태의 작업만 시작할 수 있습니다.");
         }
         status = AiJobStatus.PROCESSING;
-        startedAt = LocalDateTime.now();
+        startedAt = Instant.now();
     }
 
     /**
@@ -94,7 +132,7 @@ public class AiJob {
             this.status = AiJobStatus.FAILED;
             this.failureReason = firstFailureReason(documentResults);
         }
-        this.finishedAt = LocalDateTime.now();
+        this.finishedAt = Instant.now();
     }
 
     /**
@@ -104,7 +142,7 @@ public class AiJob {
         requireProcessing();
         this.status = AiJobStatus.FAILED;
         this.failureReason = failureReason;
-        this.finishedAt = LocalDateTime.now();
+        this.finishedAt = Instant.now();
     }
 
     /**
@@ -117,7 +155,7 @@ public class AiJob {
         }
         this.status = AiJobStatus.FAILED;
         this.failureReason = failureReason;
-        this.finishedAt = LocalDateTime.now();
+        this.finishedAt = Instant.now();
     }
 
     /**
@@ -129,7 +167,7 @@ public class AiJob {
             throw new IllegalStateException("대기 또는 처리 중인 작업만 취소할 수 있습니다.");
         }
         status = AiJobStatus.CANCELLED;
-        finishedAt = LocalDateTime.now();
+        finishedAt = Instant.now();
     }
 
     /** 현재 처리 중이던 문서의 결과를 기존 JSON 결과에 누적한다. */
@@ -160,7 +198,7 @@ public class AiJob {
 
     @PrePersist
     void prePersist() {
-        createdAt = LocalDateTime.now();
+        createdAt = Instant.now();
     }
 
     public Long id() {
@@ -187,15 +225,15 @@ public class AiJob {
         return List.copyOf(documentIds);
     }
 
-    public LocalDateTime createdAt() {
+    public Instant createdAt() {
         return createdAt;
     }
 
-    public LocalDateTime startedAt() {
+    public Instant startedAt() {
         return startedAt;
     }
 
-    public LocalDateTime finishedAt() {
+    public Instant finishedAt() {
         return finishedAt;
     }
 
@@ -205,6 +243,15 @@ public class AiJob {
 
     public List<DocumentParseResult> documentResults() {
         return documentResults == null ? List.of() : List.copyOf(documentResults);
+    }
+
+    /** 작업 결과에 영향을 준 Wiki의 ID·제목·삭제 여부 스냅샷입니다. */
+    public record AffectedWiki(long wikiId, String title, boolean deleted) {
+
+        /** 삭제 표시가 없던 기존 성공 결과는 살아 있는 Wiki입니다. */
+        public AffectedWiki(long wikiId, String title) {
+            this(wikiId, title, false);
+        }
     }
 
     /**
@@ -225,15 +272,42 @@ public class AiJob {
             boolean success,
             String summary,
             String failureReason,
-            String failureStage
+            String failureStage,
+            List<AffectedWiki> affectedWikis
     ) {
+
+        public DocumentParseResult {
+            affectedWikis = affectedWikis == null ? List.of() : List.copyOf(affectedWikis);
+        }
+
         public static DocumentParseResult succeeded(long documentId, String originalFileName, String summary) {
-            return new DocumentParseResult(documentId, originalFileName, true, summary, null, null);
+            return succeeded(documentId, originalFileName, summary, List.of());
+        }
+
+        public static DocumentParseResult succeeded(
+                long documentId,
+                String originalFileName,
+                String summary,
+                List<AffectedWiki> affectedWikis
+        ) {
+            return new DocumentParseResult(
+                    documentId, originalFileName, true, summary, null, null, affectedWikis);
         }
 
         public static DocumentParseResult failed(
                 long documentId, String originalFileName, String failureReason, String failureStage) {
-            return new DocumentParseResult(documentId, originalFileName, false, null, failureReason, failureStage);
+            return failed(documentId, originalFileName, failureReason, failureStage, List.of());
+        }
+
+        public static DocumentParseResult failed(
+                long documentId,
+                String originalFileName,
+                String failureReason,
+                String failureStage,
+                List<AffectedWiki> affectedWikis
+        ) {
+            return new DocumentParseResult(
+                    documentId, originalFileName, false, null, failureReason, failureStage, affectedWikis);
         }
     }
 }

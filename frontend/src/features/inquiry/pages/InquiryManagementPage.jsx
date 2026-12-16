@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
+import { ChevronDown } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import DataTable from '@/components/ui/DataTable'
@@ -8,6 +9,7 @@ import Pagination from '@/components/ui/Pagination'
 import SearchBar from '@/components/ui/SearchBar'
 import { INQUIRY_PRIORITY, INQUIRY_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
+import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchDepartments } from '@/api/departments'
 import { fetchInquiries } from '../api'
@@ -27,7 +29,7 @@ const PRIORITY_ORDER = {
 
 function PriorityBadge({ priority }) {
   const meta = PRIORITY_META[priority] ?? PRIORITY_META[INQUIRY_PRIORITY.NORMAL]
-  return <span className={`rounded-lg px-3 py-1 text-xs font-semibold ${meta.className}`}>{meta.label}</span>
+  return <span className={`shrink-0 rounded-lg px-3 py-1 text-xs font-semibold ${meta.className}`}>{meta.label}</span>
 }
 
 function StatusBadge({ status }) {
@@ -40,30 +42,34 @@ function StatusBadge({ status }) {
   )
 }
 
-// 상단 카드는 상태 필터 버튼을 겸한다(S15P11B106-226). 선택된 카드만 살짝 강조(ring)한다.
+// 상단 카드는 상태 필터 버튼을 겸한다(S15P11B106-226). 선택된 카드는 직원 관리 화면과 동일하게 강하게 강조한다.
 function StatCard({ label, value, suffix = '건', tone, caption, badge, onClick, active }) {
   const colors = {
     primary: 'bg-primary-50 text-primary-600',
     amber: 'bg-amber-50 text-amber-600',
     green: 'bg-emerald-50 text-emerald-600',
   }[tone]
+  // active면 아이콘 칩·badge를 솔리드 primary로 바꿔 진한 배경 위에서도 묻히지 않게 한다.
+  const chipClass = active ? 'bg-primary-600 text-white' : colors
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`focus-ring w-full rounded-2xl border bg-white p-5 text-left shadow-sm transition hover:border-slate-300 ${
-        active ? 'border-primary-300 ring-2 ring-primary-200' : 'border-slate-200'
-      }`}
+      className={cn(
+        'focus-ring w-full rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-primary-300 hover:shadow-md',
+        active &&
+          'scale-[1.03] border-primary-500 bg-primary-50 shadow-xl ring-2 ring-primary-500 ring-offset-2 ring-offset-white',
+      )}
     >
       <div className="flex items-start justify-between">
-        <span className={`flex size-9 items-center justify-center rounded-xl ${colors}`}>
+        <span className={cn('flex size-9 items-center justify-center rounded-xl', chipClass)}>
           <span className="size-3 rounded bg-current" />
         </span>
-        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${colors}`}>{badge}</span>
+        <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', chipClass)}>{badge}</span>
       </div>
-      <p className="mt-3 text-sm text-slate-500">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-slate-900">{value}<span className="ml-1 text-sm font-medium text-slate-400">{suffix}</span></p>
+      <p className={cn('mt-3 text-sm text-slate-500', active && 'font-semibold text-primary-700')}>{label}</p>
+      <p className={cn('mt-2 text-3xl font-bold text-slate-900', active && 'text-primary-700')}>{value}<span className="ml-1 text-sm font-medium text-slate-400">{suffix}</span></p>
       <p className="mt-3 text-xs text-slate-400">{caption}</p>
     </button>
   )
@@ -156,27 +162,30 @@ export default function InquiryManagementPage() {
       )
     : departmentInquiries
 
+  // width 를 주면 표가 table-fixed 로 그려진다 — 상태 카드를 바꿔도(전체 ↔ 미처리 ↔ 처리 완료)
+  // 남은 행의 제목·담당자 길이에 따라 열이 밀리지 않는다.
   const columns = [
     {
       key: 'content',
       header: '문의 내용',
+      width: '30%',
       render: (inquiry) => (
-        <div className="flex items-center gap-3">
+        // 제목이 길어도 한 줄로 줄인다(전체 값은 title).
+        <div className="flex min-w-0 items-center gap-3">
           <PriorityBadge priority={inquiry.priority} />
-          <div>
-            <p className="font-semibold text-slate-800">{inquiry.title}</p>
-            {/* TODO(API): 문의 목록 계약의 author에는 department가 없어 요청자 부서는 '-'로 표시된다. */}
-            <p className="mt-0.5 text-xs text-slate-400">{inquiry.author?.name} · {inquiry.author?.department?.name ?? '-'}</p>
-          </div>
+          <p className="min-w-0 truncate font-semibold text-slate-800" title={inquiry.title}>{inquiry.title}</p>
         </div>
       ),
     },
-    { key: 'assignee', header: '담당자', render: (inquiry) => `${inquiry.assignee?.name} (${inquiry.assignee?.department?.name ?? '-'})` },
-    { key: 'status', header: '상태', render: (inquiry) => <StatusBadge status={inquiry.status} /> },
-    { key: 'createdAt', header: '접수 시간', render: (inquiry) => relativeTime(inquiry.createdAt) },
+    // 요청자는 keyword 검색 대상이므로 담당자와 같은 형식의 독립 열로 보여준다.
+    { key: 'author', header: '요청자', width: '18%', render: (inquiry) => `${inquiry.author?.name} (${inquiry.author?.department?.name ?? '-'})` },
+    { key: 'assignee', header: '담당자', width: '18%', render: (inquiry) => `${inquiry.assignee?.name} (${inquiry.assignee?.department?.name ?? '-'})` },
+    { key: 'status', header: '상태', width: '12%', render: (inquiry) => <StatusBadge status={inquiry.status} /> },
+    { key: 'createdAt', header: '접수 시간', width: '11%', render: (inquiry) => relativeTime(inquiry.createdAt) },
     {
       key: 'manage',
       header: '관리',
+      width: '11%',
       render: (inquiry) => (
         <Button size="sm" variant="outline" onClick={() => navigate(`/admin/inquiries/${inquiry.inquiryId}`)}>상세</Button>
       ),
@@ -233,27 +242,33 @@ export default function InquiryManagementPage() {
         <div className="flex items-center gap-3 border-t border-slate-100 px-5 py-3">
           <SearchBar value={searchInput} onChange={setSearchInput} onSearch={(value) => { setKeyword(value); setPage(1) }} placeholder="문의 제목 또는 요청자로 검색" className="flex-1" />
           {isDepartmentAdmin ? null : (
-            <select
-              value={departmentId}
-              onChange={(event) => {
-                setDepartmentId(event.target.value)
-                setPage(1)
-              }}
-              className="focus-ring h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600"
-            >
-              <option value="">부서별</option>
-              {departments.map((department) => (
-                <option key={department.departmentId} value={String(department.departmentId)}>
-                  {department.name}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                value={departmentId}
+                onChange={(event) => {
+                  setDepartmentId(event.target.value)
+                  setPage(1)
+                }}
+                className="focus-ring h-10 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-9 text-sm text-slate-600"
+              >
+                <option value="">부서별</option>
+                {departments.map((department) => (
+                  <option key={department.departmentId} value={String(department.departmentId)}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-slate-400" />
+            </div>
           )}
-          <select value={sort} onChange={(event) => setSort(event.target.value)} className="focus-ring h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600">
-            <option value="priority,desc">중요도별</option>
-            <option value="createdAt,desc">최신순</option>
-            <option value="createdAt,asc">오래된순</option>
-          </select>
+          <div className="relative">
+            <select value={sort} onChange={(event) => setSort(event.target.value)} className="focus-ring h-10 appearance-none rounded-lg border border-slate-200 bg-white pl-3 pr-9 text-sm text-slate-600">
+              <option value="priority,desc">중요도별</option>
+              <option value="createdAt,desc">최신순</option>
+              <option value="createdAt,asc">오래된순</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-slate-400" />
+          </div>
         </div>
         <DataTable className="rounded-none border-0 shadow-none" columns={columns} rows={visibleInquiries} rowKey="inquiryId" loading={query.isLoading} emptyState={<EmptyState title="담당 문의가 없습니다." />} />
         <Pagination page={query.data?.page ?? page} totalPages={query.data?.totalPages ?? 1} onChange={setPage} className="border-t border-slate-100 py-4" />

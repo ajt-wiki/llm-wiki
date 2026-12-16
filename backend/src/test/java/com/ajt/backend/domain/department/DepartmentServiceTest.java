@@ -7,7 +7,10 @@ import com.ajt.backend.domain.department.dto.DepartmentCreateRequest;
 import com.ajt.backend.domain.department.dto.DepartmentListResponse;
 import com.ajt.backend.domain.department.dto.DepartmentResponse;
 import com.ajt.backend.domain.department.dto.DepartmentUpdateRequest;
+import com.ajt.backend.domain.document.DefaultDocumentCategoryEnsurer;
+import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
@@ -40,6 +43,7 @@ class DepartmentServiceTest {
     private final MemberRepository memberRepository;
     private final ScheduleRepository scheduleRepository;
     private final WikiScopeRepository wikiScopeRepository;
+    private final DocumentCategoryRepository documentCategoryRepository;
     private final PasswordEncoder passwordEncoder;
 
 
@@ -50,6 +54,7 @@ class DepartmentServiceTest {
             MemberRepository memberRepository,
             ScheduleRepository scheduleRepository,
             WikiScopeRepository wikiScopeRepository,
+            DocumentCategoryRepository documentCategoryRepository,
             PasswordEncoder passwordEncoder
     ) {
         this.departmentService = departmentService;
@@ -57,6 +62,7 @@ class DepartmentServiceTest {
         this.memberRepository = memberRepository;
         this.scheduleRepository = scheduleRepository;
         this.wikiScopeRepository = wikiScopeRepository;
+        this.documentCategoryRepository = documentCategoryRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -103,6 +109,25 @@ class DepartmentServiceTest {
 
         assertThat(response.name()).isEqualTo("플랫폼개발부");
         assertThat(response.manager().userId()).isEqualTo(String.valueOf(admin.getId()));
+    }
+
+    @Test
+    @DisplayName("부서 생성 시 부서 문서 공간에 기본 카테고리가 채워진다(S15P11B106-257)")
+    void createDepartmentSeedsDefaultDocumentCategories() {
+        Department baseDepartment = departmentRepository.save(new Department("기본부"));
+        Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
+
+        DepartmentResponse response = departmentService.createDepartment(
+                authenticated(admin),
+                new DepartmentCreateRequest("플랫폼개발부", null)
+        );
+
+        String scopeKey = "D" + response.departmentId();
+        // 카테고리 목록 조회(CAT-01)에 필요한 부서 문서 공간과 기본 카테고리가 함께 생긴다.
+        assertThat(wikiScopeRepository.existsById(scopeKey)).isTrue();
+        assertThat(documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey))
+                .extracting(DocumentCategory::name)
+                .containsExactlyInAnyOrderElementsOf(DefaultDocumentCategoryEnsurer.DEFAULT_CATEGORY_NAMES);
     }
 
     @Test
@@ -278,8 +303,8 @@ class DepartmentServiceTest {
     }
 
     @Test
-    @DisplayName("부서 공개 일정이 참조하는 부서는 삭제할 수 없다")
-    void deleteDepartmentRejectsDepartmentReferencedBySchedule() {
+    @DisplayName("소속 회원이 없으면 일정의 부서 공개 연결을 제거하고 부서를 삭제한다")
+    void deleteDepartmentRemovesScheduleReference() {
         Department adminDepartment = departmentRepository.save(new Department("인사부"));
         Department referenced = departmentRepository.save(new Department("개발부"));
         Member admin = memberRepository.save(approvedAdmin(adminDepartment, "admin@ajt.com", "AJT-2026-9001"));
@@ -296,24 +321,42 @@ class DepartmentServiceTest {
         schedule.replaceDepartments(List.of(referenced.getId()));
         scheduleRepository.save(schedule);
 
-        assertThatThrownBy(() -> departmentService.deleteDepartment(authenticated(admin), referenced.getId()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.DEPARTMENT_IN_USE);
+        departmentService.deleteDepartment(authenticated(admin), referenced.getId());
+
+        assertThat(departmentRepository.findById(referenced.getId())).isEmpty();
+        assertThat(scheduleRepository.findById(schedule.id()).orElseThrow().departmentIds()).isEmpty();
     }
 
     @Test
-    @DisplayName("부서 공개 위키 범위가 참조하는 부서는 삭제할 수 없다")
-    void deleteDepartmentRejectsDepartmentReferencedByWikiScope() {
+    @DisplayName("단독 Wiki 범위와 기본 카테고리를 함께 삭제한 뒤 부서를 삭제한다")
+    void deleteDepartmentRemovesExclusiveWikiScope() {
         Department adminDepartment = departmentRepository.save(new Department("인사부"));
         Department referenced = departmentRepository.save(new Department("개발부"));
         Member admin = memberRepository.save(approvedAdmin(adminDepartment, "admin@ajt.com", "AJT-2026-9001"));
-        wikiScopeRepository.save(WikiScope.department(List.of(referenced.getId())));
+        WikiScope scope = wikiScopeRepository.save(WikiScope.department(List.of(referenced.getId())));
+        documentCategoryRepository.save(DocumentCategory.create(scope.scopeKey(), "업무 가이드", null));
 
-        assertThatThrownBy(() -> departmentService.deleteDepartment(authenticated(admin), referenced.getId()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.DEPARTMENT_IN_USE);
+        departmentService.deleteDepartment(authenticated(admin), referenced.getId());
+
+        assertThat(departmentRepository.findById(referenced.getId())).isEmpty();
+        assertThat(wikiScopeRepository.findById(scope.scopeKey())).isEmpty();
+        assertThat(documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(scope.scopeKey())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공유 Wiki 범위는 유지하고 삭제한 부서의 참조만 제거한다")
+    void deleteDepartmentKeepsSharedWikiScope() {
+        Department adminDepartment = departmentRepository.save(new Department("인사부"));
+        Department deleted = departmentRepository.save(new Department("개발부"));
+        Department retained = departmentRepository.save(new Department("기획부"));
+        Member admin = memberRepository.save(approvedAdmin(adminDepartment, "admin@ajt.com", "AJT-2026-9001"));
+        WikiScope shared = wikiScopeRepository.save(WikiScope.department(List.of(deleted.getId(), retained.getId())));
+
+        departmentService.deleteDepartment(authenticated(admin), deleted.getId());
+
+        assertThat(departmentRepository.findById(deleted.getId())).isEmpty();
+        assertThat(wikiScopeRepository.findById(shared.scopeKey()).orElseThrow().departmentRefs())
+                .containsExactly(retained.getId());
     }
 
     @Test
