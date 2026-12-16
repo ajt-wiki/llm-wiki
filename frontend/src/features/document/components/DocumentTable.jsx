@@ -1,6 +1,7 @@
 import { FileText } from 'lucide-react'
 import { DataTable, Badge, Chip, Button } from '@/components/ui'
 import { QueueCategorySelect, QueueVisibilityDropdown } from './QueueDocumentFields'
+import SimilarDocumentNotice from './SimilarDocumentNotice'
 
 // shared/ui/Chip에는 tone(색상 변형)이 없어 상태 표시는 Badge(tone 지원)를 쓴다.
 // Chip은 계획대로 부서 다중 표시에만 사용한다.
@@ -194,6 +195,12 @@ export default function DocumentTable({
   const queueColumns = [
     {
       ...fileColumn,
+      render: (doc) => (
+        <>
+          {fileColumn.render(doc)}
+          {!doc.previewOnly && <SimilarDocumentNotice document={doc} />}
+        </>
+      ),
       className: 'w-[30%] max-w-0',
       headerClassName: 'w-[30%]',
     },

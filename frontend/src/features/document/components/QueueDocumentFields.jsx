@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button, useToast } from '@/components/ui'
 import { useDepartments } from '@/features/department/useDepartments'
 import { useAuth } from '@/hooks/useAuth'
 import { useDocumentCategories, useUpdateDocument } from '../queries'
@@ -25,6 +25,7 @@ function DropdownButton({ children, open, warning, onClick }) {
 }
 
 export function QueueVisibilityDropdown({ item, onApplied, localOnly = false }) {
+  const toast = useToast()
   const buttonRef = useRef(null)
   const popupRef = useRef(null)
   const expectedSelectionRef = useRef(null)
@@ -154,8 +155,9 @@ export function QueueVisibilityDropdown({ item, onApplied, localOnly = false }) 
           departmentIds: allVisible ? [] : selectedIds,
         },
         {
-          onError: () => {
+          onError: (error) => {
             expectedSelectionRef.current = null
+            toast.error(error?.message ?? '공개 부서를 바꾸지 못했습니다.')
           },
         },
       )
@@ -268,6 +270,7 @@ function CheckOption({ label, checked, onClick }) {
 }
 
 export function QueueCategorySelect({ item, onApplied, localOnly = false }) {
+  const toast = useToast()
   const { data: categories = [] } = useDocumentCategories(item.scopeKey)
   const updateMutation = useUpdateDocument(item.documentId)
   const scopeSelected = Boolean(item.scopeKey)
@@ -294,6 +297,9 @@ export function QueueCategorySelect({ item, onApplied, localOnly = false }) {
       documentCategoryId,
       visibilityType: item.visibilityType,
       departmentIds: (item.departments ?? []).map((department) => department.departmentId),
+    }, {
+      // 같은 파일이 이미 있는 공간이면 여기서 거절된다. 알리지 않으면 고른 값이 조용히 되돌아가 보인다.
+      onError: (error) => toast.error(error?.message ?? '카테고리를 지정하지 못했습니다.'),
     })
   }
 
