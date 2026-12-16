@@ -6,6 +6,8 @@ import {
   aiJobs,
   canManageSpace,
   canReadSpace,
+  currentUser,
+  isSuperAdmin,
   findSpace,
   findWikiById,
   recordActivity,
@@ -144,6 +146,14 @@ function toDetail(doc) {
     relatedWikis: relatedWikisOf(doc),
     downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
   }
+}
+
+const retention = {
+  keepCount: null,
+  minimumAgeDays: 30,
+  stored: { count: 214, bytes: 1288490189 },
+  updatedByName: null,
+  updatedAt: null,
 }
 
 // 실제로는 파일의 SHA-256이다. 목에서는 파일을 바꿀 때마다 달라지기만 하면 된다.
@@ -351,6 +361,8 @@ export const documentHandlers = [
     if (!doc) return notFound()
     const { uploadedBy } = toDetail(doc)
     return HttpResponse.json({
+      keepAllVersions: Boolean(doc.keepAllVersions),
+      keepCount: retention.keepCount,
       items: [{
         versionNo: doc.versionNo ?? 1,
         current: true,
@@ -359,9 +371,46 @@ export const documentHandlers = [
         fileSize: doc.fileSize,
         uploadedBy,
         uploadedAt: doc.uploadedAt,
+        fileRemoved: false,
         downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
       }],
     })
+  }),
+
+  http.put('/api/v1/documents/:documentId/version-retention', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
+    const { keepAll } = await request.json()
+    doc.keepAllVersions = keepAll
+    recordActivity('document_retention_changed', {
+      scopeKey: doc.scopeKey,
+      target: doc.originalFileName,
+      detail: keepAll ? '모든 버전 보관 켬' : '모든 버전 보관 끔',
+    })
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // 옛 버전 보관 설정. 목에는 옛 파일이 없어 개수와 용량은 지어낸 값이다.
+  http.get('/api/v1/version-retention', () => (isSuperAdmin(currentUser()) ? HttpResponse.json(retention) : forbidden())),
+  http.get('/api/v1/version-retention/preview', ({ request }) => {
+    if (!isSuperAdmin(currentUser())) return forbidden()
+    const keepCount = Number(new URL(request.url).searchParams.get('keepCount'))
+    const count = Math.max(0, 47 - keepCount)
+    return HttpResponse.json({ count, bytes: count * 6 * 1024 * 1024 })
+  }),
+  http.put('/api/v1/version-retention', async ({ request }) => {
+    if (!isSuperAdmin(currentUser())) return forbidden()
+    const { keepCount } = await request.json()
+    if (keepCount !== null && !(keepCount >= 1 && keepCount <= 100)) {
+      return mockError(400, 'INVALID_REQUEST', '남길 개수는 1개에서 100개까지 정할 수 있습니다.')
+    }
+    Object.assign(retention, { keepCount, updatedByName: currentUser().name, updatedAt: new Date().toISOString() })
+    recordActivity('version_retention_changed', {
+      target: '옛 버전 보관',
+      detail: keepCount === null ? '모두 보관' : `최근 ${keepCount}개만 남기기`,
+    })
+    return HttpResponse.json(retention)
   }),
 
   // GET /documents/:documentId/similar — 같은 공간에서 이름이 같아 보이는 자료.
