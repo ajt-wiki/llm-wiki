@@ -66,9 +66,9 @@ export default function WikiEvidenceSections({ wikiId }) {
                   <li key={relatedWiki.wikiId}>
                     <Link
                       to={`/wiki/${relatedWiki.wikiId}`}
-                      className="focus-ring flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-600 transition-colors hover:border-violet-200 hover:bg-violet-50 hover:text-violet-600"
+                      className="focus-ring flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-600 transition-colors hover:border-primary-200 hover:bg-primary-50 hover:text-primary-600"
                     >
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-500">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
                         <BookOpen className="size-3.5" />
                       </span>
                       <span className="min-w-0 flex-1 truncate">{relatedWiki.title}</span>

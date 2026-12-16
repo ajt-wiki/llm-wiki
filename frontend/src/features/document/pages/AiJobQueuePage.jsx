@@ -39,7 +39,7 @@ export default function AiJobQueuePage() {
     { key: 'fileName', header: '파일명', width: '46%', render: (r) => docById[r.documentId]?.originalFileName ?? '…' },
     { key: 'category', header: '카테고리', width: '22%', render: (r) => docById[r.documentId]?.documentCategoryName ?? '-' },
     { key: 'space', header: '공간', width: '24%', render: (r) => docById[r.documentId]?.spaceName ?? '…' },
-  ].map((column, index) => ({ ...column, align: index === 0 ? 'left' : 'center' }))
+  ]
 
   if (isLoading) {
     return (
@@ -58,7 +58,7 @@ export default function AiJobQueuePage() {
         </p>
       </div>
 
-      <DataTable columns={columns} rows={results} rowKey="documentId" headerAlign="center" />
+      <DataTable columns={columns} rows={results} rowKey="documentId" />
 
       <div className="flex items-center justify-between">
         <span className="text-sm text-slate-500">

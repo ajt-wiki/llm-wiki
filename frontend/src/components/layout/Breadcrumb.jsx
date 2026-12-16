@@ -22,12 +22,12 @@ export default function Breadcrumb() {
   const crumbs = buildCrumbs(pathname)
 
   return (
-    <nav aria-label="브레드크럼" className="flex items-center gap-1 text-sm">
+    <nav aria-label="브레드크럼" className="flex items-center gap-1 text-xs">
       {crumbs.map((crumb, i) => {
         const last = i === crumbs.length - 1
         return (
           <Fragment key={crumb.to}>
-            {i > 0 && <ChevronRight className="size-4 text-slate-300" />}
+            {i > 0 && <ChevronRight className="size-3.5 text-slate-300" />}
             {last ? (
               <span className="font-medium text-slate-700">{crumb.label}</span>
             ) : (

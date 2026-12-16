@@ -19,7 +19,7 @@ export default function Fab({ items = [] }) {
             className={cn(
               'focus-ring flex size-13 items-center justify-center rounded-full shadow-lg transition-transform hover:scale-105',
               primary
-                ? 'bg-gradient-to-br from-primary-500 to-primary-700 text-white'
+                ? 'bg-primary-600 text-white'
                 : 'border border-slate-200 bg-white text-primary-600',
             )}
           >
