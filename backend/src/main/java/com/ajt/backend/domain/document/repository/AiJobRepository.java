@@ -77,24 +77,13 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
     boolean existsByScopeKeyAndStatusIn(String scopeKey, Collection<AiJobStatus> statuses);
 
     /**
-     * 작업 이력을 최신순으로 조회합니다. 관리자 「요약 목록」 화면이 회차별로 묶어 보여줍니다.
+     * 이 공간들의 작업 이력을 최신순으로 조회합니다. 관리자 「요약 목록」 화면이 회차별로 묶어 보여줍니다.
      *
      * <p>{@code created_at} 동시 생성으로 순서가 흔들리지 않도록 {@code job_id}를 뒤에 둡니다.
      * 업로드 여러 건이 같은 밀리초에 작업을 만들면 정렬만으로는 페이지 경계에서 같은 항목이
      * 두 번 나오거나 빠질 수 있습니다.
      */
-    Page<AiJob> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
-
-    /** 맡은 공간의 작업과 본인이 시작한 전체 공개 작업을 최신순으로 조회합니다. */
-    @Query("""
-            select j from AiJob j
-            where j.scopeKey in :managedScopeKeys or (j.scopeKey = 'ALL' and j.requesterId = :requesterId)
-            order by j.createdAt desc, j.id desc
-            """)
-    Page<AiJob> findAllManagedBy(
-            @Param("managedScopeKeys") Collection<String> managedScopeKeys,
-            @Param("requesterId") long requesterId,
-            Pageable pageable);
+    Page<AiJob> findAllByScopeKeyInOrderByCreatedAtDescIdDesc(Collection<String> scopeKeys, Pageable pageable);
 
     /**
      * 아직 끝나지 않은 작업들입니다(S15P11B106-284).

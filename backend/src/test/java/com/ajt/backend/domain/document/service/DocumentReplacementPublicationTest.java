@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
@@ -15,8 +17,6 @@ import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
@@ -66,7 +66,7 @@ class DocumentReplacementPublicationTest {
     @Autowired private InternalWikiQueryService internalWikiQuery;
 
     @MockitoBean private CurrentMemberProvider currentMember;
-    @MockitoBean private DepartmentScopePolicy scopePolicy;
+    @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private DocumentParseJobLauncher launcher;
     @MockitoBean private AiClient aiClient;
 
@@ -83,8 +83,8 @@ class DocumentReplacementPublicationTest {
     @Test
     void oldPublicationSurvivesRejectedWikiChangeAndRetryPublishesBoth() throws IOException {
         scopes.save(WikiScope.all());
-        when(currentMember.currentMember()).thenReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        when(scopePolicy.resolve(10L)).thenReturn(ScopeAccess.superAdmin());
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(10L));
+        when(scopePolicy.resolve(10L)).thenReturn(TestSpaces.superAdmin());
         Document source = seedSource();
         Wiki wiki = seedWiki(source.id());
         String oldWikiPath = wiki.wikiPath();

@@ -11,7 +11,7 @@ public record AuthenticatedMember(
         String email,
         Role role
 ) {
-    public boolean isAdmin() {
-        return role == Role.ADMIN;
+    public boolean isSuperAdmin() {
+        return role == Role.SUPER_ADMIN;
     }
 }

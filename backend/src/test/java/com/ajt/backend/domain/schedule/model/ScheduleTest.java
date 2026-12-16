@@ -31,7 +31,7 @@ class ScheduleTest {
     @DisplayName("추출 일정은 draft 상태로 생성된다")
     void draftIsDraft() {
         Schedule schedule = Schedule.draft(
-                1L, "회의", null, null, null, ScheduleVisibility.DEPARTMENT, START, END);
+                1L, "회의", null, null, null, ScheduleVisibility.SPACE, START, END);
 
         assertThat(schedule.status()).isEqualTo(ScheduleStatus.DRAFT);
     }
@@ -88,14 +88,14 @@ class ScheduleTest {
     }
 
     @Test
-    @DisplayName("공개 부서 목록은 중복을 제거하고 정렬해 저장한다")
-    void replaceDepartmentsDedupAndSort() {
+    @DisplayName("공개할 공간은 중복 없이 담고 정렬해 돌려준다")
+    void publishToKeepsDistinctSpaces() {
         Schedule schedule = Schedule.create(
-                1L, "회의", null, null, null, ScheduleVisibility.DEPARTMENT, START, END);
+                1L, "회의", null, null, null, ScheduleVisibility.SPACE, START, END);
 
-        schedule.replaceDepartments(List.of(3L, 1L, 3L, 2L));
+        schedule.publishTo(List.of("D3", "D1", "D3", "D2"));
 
-        assertThat(schedule.departmentIds()).containsExactly(1L, 2L, 3L);
+        assertThat(schedule.scopeKeys()).containsExactly("D1", "D2", "D3");
     }
 
     @Test

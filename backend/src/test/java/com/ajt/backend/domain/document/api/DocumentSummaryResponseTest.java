@@ -3,7 +3,6 @@ package com.ajt.backend.domain.document.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ajt.backend.domain.document.model.Document;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,8 +23,7 @@ class DocumentSummaryResponseTest {
                 Document.uploaded(10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf",
                         "application/pdf", 1024L),
                 null,
-                "all",
-                List.of(),
+                "전체 공개",
                 new DocumentUploaderResponse("10", "최고관리자")
         );
 
@@ -40,8 +38,7 @@ class DocumentSummaryResponseTest {
                 Document.uploaded(10L, 7L, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf",
                         "application/pdf", 1024L),
                 "취업규칙",
-                "all",
-                List.of(),
+                "전체 공개",
                 new DocumentUploaderResponse("10", "최고관리자")
         );
 

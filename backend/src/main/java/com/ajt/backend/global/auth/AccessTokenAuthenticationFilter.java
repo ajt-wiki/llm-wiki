@@ -64,8 +64,8 @@ public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
                     .filter(Member::isLoginAllowed)
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ACCESS_TOKEN));
             // 수정(S15P11B106-198): 인증 객체와 권한(GrantedAuthority)을 토큰이 아니라 DB의 최신 회원 기준으로 만든다.
-            //   로그인 후 관리자가 사원(EMPLOYEE)으로 강등되면, 기존 토큰에 admin이 남아 있어도 다음 요청부터
-            //   DB의 현재 role(EMPLOYEE)로 처리돼 관리자 전용 API가 막힌다.
+            //   로그인 후 최고관리자가 역할을 잃으면, 기존 토큰에 super_admin이 남아 있어도 다음 요청부터
+            //   DB의 현재 role로 처리돼 최고관리자 전용 API가 막힌다.
             AuthenticatedMember principal = new AuthenticatedMember(
                     member.getId(),
                     member.getEmail(),

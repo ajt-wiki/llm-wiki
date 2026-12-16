@@ -22,11 +22,6 @@ cat > "${FAKE_BIN}/docker" <<'EOF'
 set -euo pipefail
 
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
-if [[ "$*" == *"exec -T backend"* ]]; then
-  printf '%s' "${FAKE_SUPER_ADMIN_EMAIL:-admin@ajt.local}"
-  exit 0
-fi
-
 sql="$(cat)"
 printf '%s\n%s\n' '---SQL---' "$sql" >> "$FAKE_DOCKER_LOG"
 
@@ -82,30 +77,16 @@ test_rejects_invalid_email_before_database_call() {
   [[ ! -s "$FAKE_DOCKER_LOG" ]] || fail "잘못된 이메일로 DB를 호출함"
 }
 
-test_uses_backend_super_admin_email_when_argument_is_omitted() {
-  local output="${TEST_ROOT}/configured-email.out"
-  : > "$FAKE_DOCKER_LOG"
-
-  FAKE_SUPER_ADMIN_EMAIL=superadmin@ajt.com bash "$BOOTSTRAP_SCRIPT" > "$output"
-
-  assert_equals "1" "$(grep -c '^이메일: superadmin@ajt.com$' "$output")" \
-    "백엔드 최고관리자 이메일 출력 횟수"
-  grep -q "'superadmin@ajt.com'" "$FAKE_DOCKER_LOG" \
-    || fail "백엔드 최고관리자 이메일이 INSERT에 사용되지 않음"
-}
-
-test_rejects_email_that_differs_from_backend_configuration() {
+test_requires_email_before_database_call() {
   : > "$FAKE_DOCKER_LOG"
 
   set +e
-  FAKE_SUPER_ADMIN_EMAIL=superadmin@ajt.com \
-    bash "$BOOTSTRAP_SCRIPT" admin@ajt.local >/dev/null 2>&1
+  bash "$BOOTSTRAP_SCRIPT" >/dev/null 2>&1
   local status=$?
   set -e
 
-  assert_equals "2" "$status" "설정과 다른 최고관리자 이메일 종료 코드"
-  ! grep -q "INSERT INTO member" "$FAKE_DOCKER_LOG" \
-    || fail "설정과 다른 이메일로 member INSERT를 실행함"
+  assert_equals "2" "$status" "이메일을 빠뜨렸을 때의 종료 코드"
+  [[ ! -s "$FAKE_DOCKER_LOG" ]] || fail "이메일 없이 DB를 호출함"
 }
 
 test_existing_admin_does_not_generate_new_password() {
@@ -131,24 +112,24 @@ test_creates_one_admin_with_random_password() {
 
   assert_equals "1" "$(grep -c '^called$' "$FAKE_OPENSSL_LOG")" "랜덤 비밀번호 생성 횟수"
   assert_equals "1" "$(grep -c '^이메일: admin@ajt.local$' "$output")" "이메일 출력 횟수"
-  assert_equals "1" "$(grep -c '^초기 비밀번호: 0123456789abcdef0123456789abcdef$' "$output")" \
+  assert_equals "1" "$(grep -c '^초기 비밀번호: 0123456789abcde$' "$output")" \
     "초기 비밀번호 출력 횟수"
   grep -q "INSERT INTO member" "$FAKE_DOCKER_LOG" || fail "member INSERT가 없음"
   grep -q "VALUES ('최고관리자')" "$FAKE_DOCKER_LOG" \
     || fail "최고관리자 전용 부서를 생성하지 않음"
-  tr -d '[:space:]' < "$FAKE_DOCKER_LOG" | grep -q "'ADMIN','APPROVED','ACTIVE'" \
+  tr -d '[:space:]' < "$FAKE_DOCKER_LOG" | grep -q "'SUPER_ADMIN','APPROVED','ACTIVE'" \
     || fail "최고관리자 상태값이 잘못됨"
 
   normalized_sql="$(tr -d '[:space:]' < "$FAKE_DOCKER_LOG")"
   grep -q "INSERT INTO wiki_scope" "$FAKE_DOCKER_LOG" \
     || fail "ALL Wiki 공간 INSERT가 없음"
-  grep -q "VALUES('ALL','ALL',JSON_ARRAY(),'wiki/ALL/index.md',0)" <<< "$normalized_sql" \
+  grep -q "VALUES('ALL','전체공개','wiki/ALL/index.md',0)" <<< "$normalized_sql" \
     || fail "ALL Wiki 공간 값이 잘못됨"
   grep -q "INSERT INTO document_category" "$FAKE_DOCKER_LOG" \
     || fail "ALL 기본 문서 카테고리 INSERT가 없음"
   grep -q "VALUES('ALL','일반','전체공개문서기본카테고리')" <<< "$normalized_sql" \
     || fail "ALL 기본 문서 카테고리 값이 잘못됨"
-  assert_equals "1" "$(grep -c '^START TRANSACTION;' "$FAKE_DOCKER_LOG")" "트랜잭션 시작 횟수"
+  assert_equals "1" "$(grep -c '^BEGIN;' "$FAKE_DOCKER_LOG")" "트랜잭션 시작 횟수"
   assert_equals "1" "$(grep -c '^COMMIT;' "$FAKE_DOCKER_LOG")" "트랜잭션 커밋 횟수"
   if grep -Eiq '(^|[[:space:];])(DELETE|TRUNCATE|DROP)([[:space:]]|$)' "$FAKE_DOCKER_LOG"; then
     fail "부트스트랩 SQL에 파괴적 명령이 포함됨"
@@ -156,8 +137,7 @@ test_creates_one_admin_with_random_password() {
 }
 
 test_rejects_invalid_email_before_database_call
-test_uses_backend_super_admin_email_when_argument_is_omitted
-test_rejects_email_that_differs_from_backend_configuration
+test_requires_email_before_database_call
 test_existing_admin_does_not_generate_new_password
 test_creates_one_admin_with_random_password
 

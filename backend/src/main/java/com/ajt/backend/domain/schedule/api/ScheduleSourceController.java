@@ -28,10 +28,10 @@ public class ScheduleSourceController {
             @AuthenticationPrincipal AuthenticatedMember loginMember,
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String visibilityType,
-            @RequestParam(required = false) List<String> departmentIds
+            @RequestParam(required = false) List<String> scopeKeys
     ) {
         ScheduleSourceUploadResponse response =
-                scheduleSourceService.upload(loginMember, file, visibilityType, departmentIds);
+                scheduleSourceService.upload(loginMember, file, visibilityType, scopeKeys);
         HttpStatus status = response.hasSchedules() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(response);
     }

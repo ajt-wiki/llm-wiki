@@ -7,7 +7,8 @@ import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageListResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
@@ -18,21 +19,21 @@ import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
-import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.time.Duration;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,7 +67,7 @@ public class WikiChatMessageService {
     private final WikiTransformationApplier applier;
     private final WikiScopeRepository wikiScopeRepository;
     private final WikiCapabilityService wikiCapabilityService;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
     private final TransactionTemplate transaction;
 
     public WikiChatMessageService(
@@ -82,7 +83,7 @@ public class WikiChatMessageService {
             WikiTransformationApplier applier,
             WikiScopeRepository wikiScopeRepository,
             WikiCapabilityService wikiCapabilityService,
-            DepartmentScopePolicy departmentScopePolicy,
+            SpaceAccessPolicy spaceAccessPolicy,
             PlatformTransactionManager transactionManager
     ) {
         this.currentMemberProvider = currentMemberProvider;
@@ -97,15 +98,15 @@ public class WikiChatMessageService {
         this.applier = applier;
         this.wikiScopeRepository = wikiScopeRepository;
         this.wikiCapabilityService = wikiCapabilityService;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
     public WikiChatMessageListResponse getChatMessages(long wikiId) {
-        CurrentMember currentMember = requireAdmin();
+        CurrentMember currentMember = currentMemberProvider.currentMember();
         Wiki wiki = findWiki(wikiId);
-        requireWikiScope(currentMember, wiki);
+        requireManageable(currentMember, wiki);
         return new WikiChatMessageListResponse(
                 chatHistoryForScope(wiki.scopeKey())
                         .stream()
@@ -122,7 +123,7 @@ public class WikiChatMessageService {
      * 그 사이에 위키가 바뀌지 않았는지는 공간 버전으로 확인한다.
      */
     public WikiChatReplyResponse sendChatMessage(long wikiId, String content) {
-        CurrentMember currentMember = requireAdmin();
+        CurrentMember currentMember = currentMemberProvider.currentMember();
         EditDraft draft = transaction.execute(status -> prepareEdit(currentMember, wikiId, content));
         // 자기 트랜잭션을 따로 여는 작업이라 준비 트랜잭션 안에서 부르면 연결을 두 개 쓴다.
         long adminInstructionDocumentId = adminInstructionDocumentService.create(
@@ -134,7 +135,7 @@ public class WikiChatMessageService {
 
     private EditDraft prepareEdit(CurrentMember currentMember, long wikiId, String content) {
         Wiki wiki = findWiki(wikiId);
-        requireWikiScope(currentMember, wiki);
+        requireManageable(currentMember, wiki);
         String instruction = requireContent(content);
         requireNoUnfinishedJob(wiki.scopeKey());
         long scopeVersion = wikiScopeRepository.findById(wiki.scopeKey())
@@ -151,6 +152,8 @@ public class WikiChatMessageService {
             WikiEditResponse response
     ) {
         Wiki wiki = lockUnchangedWiki(draft);
+        // AI 가 답하는 몇 분 사이에 공간 관리자에서 빠졌을 수 있다.
+        requireManageable(currentMember, wiki);
         requireAdminInstructionEvidence(response, adminInstructionDocumentId);
         // 지시 원본은 이미 별도 트랜잭션에서 연결됐다. 현재 연결을 유지하며 반영한다.
         wiki.addDocumentRefs(List.of(adminInstructionDocumentId));
@@ -212,14 +215,12 @@ public class WikiChatMessageService {
         return wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(wikiIdsInScope);
     }
 
-    /**
-     * 부서관리자 스코프 가드입니다(S15P11B106-199).
-     * 부서관리자는 담당 부서 scope의 Wiki만 조회·수정 요청할 수 있고, 담당 밖(전체·타부서) Wiki는 존재를 숨겨
-     * WIKI_NOT_FOUND로 처리한다. 최고관리자는 제한이 없다.
-     */
-    private void requireWikiScope(CurrentMember currentMember, Wiki wiki) {
-        if (!departmentScopePolicy.resolve(currentMember.memberId()).canAccessScopeKey(wiki.scopeKey())) {
-            throw new BusinessException(ErrorCode.WIKI_NOT_FOUND);
+    /** 공간 관리자만 위키를 고칩니다. 볼 수도 없는 위키는 있는지조차 알리지 않습니다. */
+    private void requireManageable(CurrentMember currentMember, Wiki wiki) {
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
+        if (!access.canManage(wiki.scopeKey())) {
+            throw new BusinessException(
+                    access.canRead(wiki.scopeKey()) ? ErrorCode.FORBIDDEN : ErrorCode.WIKI_NOT_FOUND);
         }
     }
 
@@ -373,14 +374,6 @@ public class WikiChatMessageService {
                         related.title()
                 ))
                 .toList();
-    }
-
-    private CurrentMember requireAdmin() {
-        CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        }
-        return currentMember;
     }
 
     private Wiki findWiki(long wikiId) {

@@ -1,7 +1,9 @@
 package com.ajt.backend.domain.member.dto;
 
 import com.ajt.backend.domain.member.Member;
+import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * 관리자 사용자 목록의 한 줄 정보입니다.
@@ -16,12 +18,11 @@ public record UserSummaryResponse(
         UserDepartmentResponse department,
         String signupStatus,
         String accountStatus,
-        boolean isDepartmentManager,
+        // 들어가 있는 공간. 최고관리자에게만 채워 준다.
+        List<SpaceMembershipResponse> spaces,
         Instant createdAt
 ) {
-    // 수정: from(Member) → from(Member, boolean)으로 변경. 부서장 여부를 인자로 받는다.
-    //       (역할로 부서장을 판단하던 로직을 제거하고, 실제 부서장 지정 여부를 호출부에서 넘겨받도록 함)
-    public static UserSummaryResponse from(Member member, boolean isDepartmentManager) {
+    public static UserSummaryResponse from(Member member, List<SpaceMembershipResponse> spaces) {
         return new UserSummaryResponse(
                 String.valueOf(member.getId()),
                 member.getEmail(),
@@ -31,10 +32,7 @@ public record UserSummaryResponse(
                 UserDepartmentResponse.from(member.getDepartment()),
                 member.getSignupStatus().apiValue(),
                 member.getAccountStatus().apiValue(),
-                // 수정: 기존 (member.getRole() == Role.ADMIN)을 제거하고, 실제 부서장 지정 여부로 대체.
-                //       전체 관리자·부서 관리자는 같은 ADMIN 역할이지만, 부서장은 department.manager_id로
-                //       지정된 사람만 해당한다(FR-USR-006).
-                isDepartmentManager,
+                spaces,
                 member.getCreatedAt()
         );
     }
