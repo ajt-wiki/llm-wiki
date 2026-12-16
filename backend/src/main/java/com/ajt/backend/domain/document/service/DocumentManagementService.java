@@ -18,6 +18,7 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentApproval;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
+import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
@@ -280,8 +281,8 @@ public class DocumentManagementService {
         if (!document.isApproved()) {
             return swapUnapprovedFile(admin, document, candidatePath, file, contentHash);
         }
-        return startReplacement(admin.memberId(), document, candidatePath,
-                file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash);
+        return startReplacement(admin.memberId(), document, candidatePath, new StoredFile(candidatePath, null,
+                file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash, admin.memberId()));
     }
 
     /** 승인 전 자료는 위키에 쓰인 적이 없어 AI 를 거치지 않고 파일만 바꿉니다. 반려됐던 자료는 다시 확인을 기다린다. */
@@ -313,7 +314,8 @@ public class DocumentManagementService {
 
     /** 이미 저장된 파일입니다. {@code parsedPath} 가 있으면 다시 읽지 않고 그 본문을 쓴다. */
     record StoredFile(
-            String originalPath, String parsedPath, String fileName, String mimeType, long fileSize, String contentHash
+            String originalPath, String parsedPath, String fileName, String mimeType, long fileSize,
+            String contentHash, long uploaderId
     ) {
     }
 
@@ -340,8 +342,7 @@ public class DocumentManagementService {
             deleteCandidate(candidatePath);
             throw new UncheckedIOException(exception);
         }
-        return startReplacement(currentMemberProvider.currentMember().memberId(), document, candidatePath,
-                file.fileName(), file.mimeType(), file.fileSize(), file.contentHash());
+        return startReplacement(currentMemberProvider.currentMember().memberId(), document, candidatePath, file);
     }
 
     /** 관리하는 공간의 문서를 잠가서 읽습니다. 처리 중이면 거절한다. */
@@ -364,13 +365,12 @@ public class DocumentManagementService {
     }
 
     private DocumentFileReplaceResponse startReplacement(
-            long requesterId, Document document, String candidatePath,
-            String fileName, String mimeType, long fileSize, String contentHash
+            long requesterId, Document document, String candidatePath, StoredFile file
     ) {
         requireApproved(document);
         DocumentReplacement replacement = new DocumentReplacement(
                 candidatePath, document.originalPath(), document.parsedPath(),
-                fileName, mimeType, fileSize, contentHash);
+                file.fileName(), file.mimeType(), file.fileSize(), file.contentHash(), file.uploaderId());
         try {
             replacement.save(documentFileStorage);
             discardPendingReplacementAfterCommit(document);
@@ -868,9 +868,16 @@ public class DocumentManagementService {
                     builder.equal(root.get("approval"), approval));
         }
         // 구성원이 「내가 올린 자료」만 모아 볼 때 쓴다. 볼 수 있는 범위를 넓히지 않고 좁히기만 한다.
+        // 내 파일이 남의 자료의 새 버전으로 합쳐졌을 때 목록에서 사라지지 않게, 버전을 올린 자료도 넣는다.
         if (uploaderId != null) {
-            specification = specification.and((root, query, builder) ->
-                    builder.equal(root.get("uploaderId"), uploaderId));
+            specification = specification.and((root, query, builder) -> {
+                var versions = query.subquery(Long.class);
+                var version = versions.from(DocumentVersion.class);
+                versions.select(version.get("documentId")).where(
+                        builder.equal(version.get("documentId"), root.get("id")),
+                        builder.equal(version.get("replacedBy"), uploaderId));
+                return builder.or(builder.equal(root.get("uploaderId"), uploaderId), builder.exists(versions));
+            });
         }
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 

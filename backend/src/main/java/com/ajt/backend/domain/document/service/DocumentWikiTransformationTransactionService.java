@@ -141,8 +141,10 @@ public class DocumentWikiTransformationTransactionService {
             throw new IllegalStateException("교체를 준비하는 동안 원본문서가 변경되었습니다.");
         }
 
-        // 옛 파일은 지우지 않고 지난 버전으로 남긴다.
-        versions.save(DocumentVersion.archive(document, job.requesterId()));
+        // 옛 파일은 지우지 않고 지난 버전으로 남긴다. 작업을 부른 사람은 합치거나 다시 시도한 관리자일 수 있어
+        // 새 파일을 올린 사람을 따로 적어 둔 값으로 남긴다.
+        long uploaderId = replacement.uploaderId() != null ? replacement.uploaderId() : job.requesterId();
+        versions.save(DocumentVersion.archive(document, uploaderId));
         var retiredFiles = new LinkedHashSet<String>();
         retiredFiles.add(DocumentReplacement.manifestPathOf(replacement.originalPath()));
         List<Long> affectedWikiIds = applier.applyPreparedReplacement(
