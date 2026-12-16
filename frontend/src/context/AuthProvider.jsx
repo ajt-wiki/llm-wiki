@@ -8,6 +8,7 @@ import {
 } from '@/api/auth'
 import { UNAUTHORIZED_EVENT } from '@/api/client'
 import { getStoredUser, setStoredUser, clearStoredUser } from '@/lib/authStorage'
+import { spaceAccessOf } from '@/features/space/spaceAccess'
 
 // 쿠키 기반 인증.
 //  - 부팅 시 GET /me로 실제 로그인 여부를 확정한다(initializing 동안 가드는 대기).
@@ -45,6 +46,11 @@ export default function AuthProvider({ children }) {
     }
   }, [applyUser, clearUser])
 
+  // 공간을 만들거나 나가면 내 공간 목록이 바뀐다. 메뉴와 버튼이 이 값을 보므로 다시 읽는다.
+  const refreshUser = useCallback(async () => {
+    applyUser(await fetchMe())
+  }, [applyUser])
+
   const login = useCallback(
     async ({ email, password }) => {
       const data = await loginRequest({ email, password })
@@ -77,15 +83,15 @@ export default function AuthProvider({ children }) {
     () => ({
       user,
       role: user?.role ?? null,
-      // 최고관리자 여부(S15P11B106-83). 사용자 관리는 role=admin 전체가 가능하지만,
-      // 가입 신청 조회/승인/거절은 이 값이 true인 최고관리자만 가능하다.
-      isSuperAdmin: Boolean(user?.isSuperAdmin),
+      // isSuperAdmin, managesAnySpace, canManageSpace(scopeKey) — 서버와 같은 규칙으로 계산한다.
+      ...spaceAccessOf(user),
       isAuthenticated: Boolean(user),
       initializing,
       login,
       logout,
+      refreshUser,
     }),
-    [user, initializing, login, logout],
+    [user, initializing, login, logout, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

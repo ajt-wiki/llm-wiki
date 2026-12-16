@@ -4,11 +4,9 @@ import { Upload, FileText, CalendarDays, X, AlertTriangle, Check } from 'lucide-
 import { Button, EmptyState, useToast } from '@/components/ui'
 import { useAuth } from '@/hooks/useAuth'
 import {
+  DOCUMENT_APPROVAL,
   FILE_ACCEPT,
-  FILE_MIME_TYPES,
-  MAX_FILE_SIZE_BYTES,
-  MAX_UPLOAD_FILE_COUNT,
-  MAX_UPLOAD_TOTAL_SIZE_BYTES,
+  SCHEDULE_VISIBILITY,
 } from '@/shared/constants/enums'
 import {
   useCreateAiJob,
@@ -23,18 +21,16 @@ import { useAiJobQueue } from '../useAiJobQueue'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
+import { checkUploadFiles } from '../uploadFileChecks'
 import { validateScheduleSourceFile, validateWikiSourceFile } from '../validateWikiSourceFile'
 
 // Figma 4R — 문서 관리 목록. 업로드·처리 현황을 관리자가 확인하는 화면.
-// 카테고리와 공개 부서가 모두 지정된 문서인지 판단한다.
+// AI 작업을 시작할 수 있을 만큼 정해진 문서인지.
 function isAssigned(document) {
   if (document.uploadKind === 'schedule') {
-    return document.visibilityType === 'all' || (document.departments ?? []).length > 0
+    return document.visibilityType === SCHEDULE_VISIBILITY.ALL || (document.scopeKeys ?? []).length > 0
   }
-  return (
-    Boolean(document.documentCategoryId) &&
-    (document.visibilityType === 'all' || (document.departments ?? []).length > 0)
-  )
+  return Boolean(document.scopeKey && document.documentCategoryId)
 }
 
 export default function DocumentListPage() {
@@ -55,8 +51,19 @@ export default function DocumentListPage() {
   // 기준은 status=uploaded다 — 업로드는 끝났고 아직 AI 작업이 시작되지 않은 문서. classified로
   // 거르면 분류를 지정하는 순간 목록에서 사라져 「지정 후 시작」을 할 수 없다. 작업이 시작되면
   // 문서가 parsing으로 넘어가면서 자연히 빠진다.
-  const pendingDocumentsQuery = useDocuments({ status: 'uploaded', size: 100 })
-  const pendingDocuments = pendingDocumentsQuery.data?.items ?? []
+  //
+  // 승인을 기다리는 자료는 여기 두지 않는다(「자료 승인」에서 본다). 그래서 승인된 것과 아직 공간을
+  // 고르지 않은 것을 나눠 부른다 — 한 번에 부르면 승인 대기가 많을 때 앞자리를 차지해 밀려난다.
+  const approvedQuery = useDocuments({
+    status: 'uploaded',
+    approvalStatus: DOCUMENT_APPROVAL.APPROVED,
+    size: 100,
+  })
+  const unclassifiedQuery = useDocuments({ status: 'uploaded', classified: false, size: 100 })
+  const pendingDocuments = [
+    ...(unclassifiedQuery.data?.items ?? []),
+    ...(approvedQuery.data?.items ?? []),
+  ]
   // 일정 파일은 아직 로컬 대기다. POST /schedule-sources가 공개 범위를 필수로 받아
   // 분류 전에 올릴 수 없다 — 일정 쪽 초안 지원은 별건이다.
   const {
@@ -80,7 +87,7 @@ export default function DocumentListPage() {
   // 모달의 「시작 중…」은 작업 생성만 기다린다. 일정 파일 전송은 모달을 닫은 뒤 진행한다 —
   // 파싱·추출이 동기라 오래 걸려서, 기다리면 화면이 붙잡힌다.
   const isStarting = createAiJobMutation.isPending || scheduleUploadCount > 0
-  // 오버레이(queueMetadata)는 서버 문서에도 씌운다. 공개 부서만 먼저 고른 상태는 아직
+  // 오버레이(queueMetadata)는 서버 문서에도 씌운다. 공간만 먼저 고른 상태는 아직
   // 서버에 저장할 수 없어(카테고리와 함께 보내야 한다) 화면에만 담아 둔다.
   const withOverlay = (document) => ({ ...document, ...queueMetadata[document.documentId] })
   const scheduleDocuments = previewQueueDocuments.map(withOverlay)
@@ -131,8 +138,8 @@ export default function DocumentListPage() {
             const extraCount = uploadedFiles.length - 1
             toast.success(
               extraCount > 0
-                ? `${uploadedFiles[0].name} 외 ${extraCount}개 문서를 올렸습니다. 카테고리와 공개 부서를 지정해주세요.`
-                : `${uploadedFiles[0].name}을 올렸습니다. 카테고리와 공개 부서를 지정해주세요.`,
+                ? `${uploadedFiles[0].name} 외 ${extraCount}개 문서를 올렸습니다. 공간과 카테고리를 지정해주세요.`
+                : `${uploadedFiles[0].name}을 올렸습니다. 공간과 카테고리를 지정해주세요.`,
             )
           }}
           onUploadFailed={(file, error) => {
@@ -178,7 +185,7 @@ export default function DocumentListPage() {
             <p className="mt-1 text-xs text-slate-400">
               {waitingDocuments.length && !unassignedCount
                 ? '지정이 끝난 파일부터 AI 작업을 시작할 수 있습니다.'
-                : '카테고리와 공개 부서를 지정한 뒤 AI 작업을 시작하세요.'}
+                : '공간과 카테고리를 지정한 뒤 AI 작업을 시작하세요.'}
             </p>
           </div>
           <Button variant="primary" disabled={!allAssigned} onClick={() => setStartOpen(true)}>
@@ -189,11 +196,11 @@ export default function DocumentListPage() {
         <DocumentTable
           variant="queue"
           documents={waitingDocuments}
-          loading={pendingDocumentsQuery.isLoading}
+          loading={approvedQuery.isLoading || unclassifiedQuery.isLoading}
           // 서버에 있는 문서는 지정 즉시 PATCH로 저장한다 — 그래야 새로고침해도 남는다.
           // 일정 파일은 아직 로컬 대기라 화면 상태만 바꾼다.
           // 지정값은 화면 오버레이에 담는다. 서버 저장은 필드 컴포넌트가 한다 —
-          // 카테고리를 고르는 시점에 공개 범위까지 함께 PATCH로 보낸다.
+          // 카테고리를 고르는 시점에 공간까지 함께 PATCH로 보낸다.
           onQueueMetadataChange={(documentId, changes) => updateMetadata(documentId, changes)}
           renderAction={(doc) => (
             <button
@@ -227,7 +234,7 @@ export default function DocumentListPage() {
           emptyState={
             <EmptyState
               title="업로드가 끝난 파일이 여기에 쌓입니다."
-              description="카테고리와 공개 부서를 지정한 뒤 AI 작업을 시작하세요."
+              description="공간과 카테고리를 지정한 뒤 AI 작업을 시작하세요."
             />
           }
         />
@@ -246,8 +253,8 @@ export default function DocumentListPage() {
             </span>
             <p>
               {unassignedCount
-                ? `${unassignedCount}개 파일에 카테고리·공개 부서가 지정되지 않았습니다. 모두 지정해야 AI 작업을 시작할 수 있습니다.`
-                : `${waitingDocuments.length}개 파일 모두 카테고리와 공개 부서가 지정되었습니다. AI 작업을 시작하세요.`}
+                ? `${unassignedCount}개 파일에 공간·카테고리가 지정되지 않았습니다. 모두 지정해야 AI 작업을 시작할 수 있습니다.`
+                : `${waitingDocuments.length}개 파일 모두 공간과 카테고리가 지정되었습니다. AI 작업을 시작하세요.`}
             </p>
           </div>
         )}
@@ -261,8 +268,8 @@ export default function DocumentListPage() {
           if (!isStarting) setStartOpen(false)
         }}
         onConfirm={async () => {
-          // 문서 파일은 이미 서버에 있다. 작업 생성만 하면 된다 — 공개 범위가 섞여 있어도
-          // 서버가 범위별로 작업을 나눈다(POST /ai-jobs).
+          // 문서 파일은 이미 서버에 있다. 작업 생성만 하면 된다 — 공간이 섞여 있어도
+          // 서버가 공간별로 작업을 나눈다(POST /ai-jobs).
           const serverDocuments = readyDocuments.filter((document) => !document.previewOnly)
           // 일정 파일은 아직 로컬 대기다. 여기서 처음 전송된다.
           const scheduleDocuments = readyDocuments.filter(
@@ -315,7 +322,7 @@ export default function DocumentListPage() {
                 .mutateAsync({
                   file: document.sourceFile,
                   visibilityType: document.visibilityType,
-                  departmentIds: getDepartmentIds(document),
+                  scopeKeys: document.scopeKeys,
                 })
                 .then(() => document.documentId),
             ),
@@ -372,9 +379,7 @@ export default function DocumentListPage() {
 function scopeLabelForJob(job, documents) {
   const jobDocumentIds = new Set((job.documentIds ?? []).map(String))
   const document = documents.find((item) => jobDocumentIds.has(String(item.documentId)))
-  if (!document || document.visibilityType === 'all') return '전체 공개'
-  const names = [...new Set((document.departments ?? []).map((department) => department.name).filter(Boolean))]
-  return names.length ? names.join(' + ') : job.scopeKey
+  return document?.spaceName ?? job.scopeKey
 }
 
 function UploadCard({
@@ -477,62 +482,14 @@ function UploadCard({
     else onClick?.()
   }
 
-  // input의 accept는 파일 대화상자 필터일 뿐이고(‘모든 파일’로 우회 가능), 드래그&드롭은
-  // accept를 아예 무시한다. 그래서 여기서 확장자·용량을 직접 검사한다.
-  // 백엔드(DocumentUploadRequest·ScheduleSourceService)는 확장자+MIME까지 다시 검증한다 —
-  // 이 검사는 대기 목록에 못 쓸 파일이 쌓여 'AI 작업 시작'에서야 400으로 터지는 것을 막는 용도다.
   async function selectFiles(fileList) {
-    const files = Array.from(fileList ?? [])
-    if (!files.length) return
-
-    const rejected = []
-    const accepted = []
-    // 개수·총합은 요청 단위 제한이라, 대기 목록에 이미 쌓인 파일까지 합산해서 본다.
-    let runningCount = queuedCount
-    let runningBytes = queuedBytes
-
-    for (const file of files) {
-      const extension = fileExtensionOf(file.name)
-      if (!accept.includes(extension)) {
-        rejected.push(`${file.name} (지원하지 않는 형식)`)
-        continue
-      }
-      // 확장자만 바꿔치기한 파일 걸러내기. 브라우저가 type을 비워 보내는 경우가 있어
-      // 값이 있을 때만 대조한다(비었으면 백엔드 검증에 맡긴다).
-      const allowedMimeTypes = FILE_MIME_TYPES[extension] ?? []
-      if (file.type && !allowedMimeTypes.includes(file.type)) {
-        rejected.push(`${file.name} (확장자와 파일 형식이 다름)`)
-        continue
-      }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        rejected.push(`${file.name} (20MB 초과)`)
-        continue
-      }
-      if (validateFileContent && !(await validateFileContent(file, extension))) {
-        rejected.push(`${file.name} (확장자와 실제 파일 형식이 다름)`)
-        continue
-      }
-      if (runningCount + 1 > MAX_UPLOAD_FILE_COUNT) {
-        rejected.push(`${file.name} (한 번에 ${MAX_UPLOAD_FILE_COUNT}개까지)`)
-        continue
-      }
-      if (runningBytes + file.size > MAX_UPLOAD_TOTAL_SIZE_BYTES) {
-        rejected.push(`${file.name} (합계 100MB 초과)`)
-        continue
-      }
-      runningCount += 1
-      runningBytes += file.size
-      accepted.push(file)
-    }
-
-    if (rejected.length) {
-      const extra = rejected.length > 1 ? ` 외 ${rejected.length - 1}개` : ''
-      toast.error(
-        `${rejected[0]}${extra}는 업로드할 수 없습니다. ${accept
-          .map((extension) => extension.toUpperCase())
-          .join(' · ')} · 파일당 20MB · 최대 ${MAX_UPLOAD_FILE_COUNT}개 · 합계 100MB까지 가능합니다.`,
-      )
-    }
+    const { accepted, errorMessage } = await checkUploadFiles(fileList, {
+      accept,
+      validateFileContent,
+      queuedCount,
+      queuedBytes,
+    })
+    if (errorMessage) toast.error(errorMessage)
     if (accepted.length) onFilesSelected?.(accepted)
   }
 
@@ -631,7 +588,7 @@ function UploadCard({
                   </p>
                   <p className="text-[11px] text-slate-400">
                     {uploadsToServer
-                      ? '올린 뒤 카테고리와 공개 부서를 지정하세요'
+                      ? '올린 뒤 공간과 카테고리를 지정하세요'
                       : '실제 업로드는 ‘AI 작업 시작’에서 진행됩니다'}
                   </p>
                 </div>
@@ -762,12 +719,6 @@ function shortFileName(fileName) {
   return fileName.length > 40 ? `${fileName.slice(0, 37)}…` : fileName
 }
 
-function fileExtensionOf(fileName) {
-  const extensionStart = fileName?.lastIndexOf('.') ?? -1
-  if (extensionStart < 1) return ''
-  return fileName.slice(extensionStart + 1).toLowerCase()
-}
-
 function formatUploadBytes(bytes) {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
@@ -791,7 +742,7 @@ async function createPreviewDocuments(files, uploader, uploadKind) {
       documentCategoryId: null,
       documentCategoryName: null,
       visibilityType: null,
-      departments: [],
+      scopeKeys: [],
       status: 'uploaded',
       uploadedAt: createdAt,
       uploadedBy: uploader
@@ -800,10 +751,4 @@ async function createPreviewDocuments(files, uploader, uploadKind) {
       previewOnly: true,
     })),
   )
-}
-
-function getDepartmentIds(document) {
-  return (document.departments ?? [])
-    .map((department) => department.departmentId ?? department.id)
-    .filter(Boolean)
 }

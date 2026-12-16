@@ -86,7 +86,7 @@ import { useAuth } from '@/hooks/useAuth'
 - 도메인별 호출은 `src/api/<domain>.js`에 함수로 모읍니다(예: `api/auth.js`).
 
 ### 3. 인증 상태
-`useAuth()`로 접근합니다: `{ user, role, isAuthenticated, login, logout }`.
+`useAuth()`로 접근합니다: `{ user, role, isAuthenticated, login, logout, refreshUser, isSuperAdmin, managesAnySpace, canManageSpace(scopeKey) }`.
 토큰·사용자 정보는 `localStorage`에 영속되어 새로고침 후에도 복원됩니다.
 
 ### 4. 라우트 가드 (역할별 접근 제어)
@@ -96,17 +96,10 @@ import { useAuth } from '@/hooks/useAuth'
 | --- | --- | --- |
 | `GuestRoute` | 비로그인 전용(로그인 화면) | 로그인 상태면 `/`로 |
 | `ProtectedRoute` | 로그인 필요(모든 인증 사용자) | `/login`으로 |
-| `RoleRoute` | 특정 역할 필요 | 비로그인 `/login`, 권한부족 `/403` |
+| `SpaceManagerRoute` | 공간을 하나라도 관리하거나 최고관리자 | 비로그인 `/login`, 권한부족 `/403` |
+| `SuperAdminRoute` | 최고관리자 전용 | 비로그인 `/login`, 권한부족 `/403` |
 
-역할 값은 `@/constants/roles`의 `ROLES.ADMIN`(`admin`) / `ROLES.EMPLOYEE`(`employee`)를 사용합니다(백엔드 `member.role` ENUM과 대응, JSON은 소문자).
-
-관리자 전용 라우트 추가 예시:
-```jsx
-{
-  element: <RoleRoute allowedRoles={[ROLES.ADMIN]} />,
-  children: [{ path: 'admin', element: <AdminPage /> }],
-}
-```
+어느 공간의 무엇을 고칠 수 있는지는 `useAuth()`의 `canManageSpace(scopeKey)`로 판단합니다. 계산은 `features/space/spaceAccess.js` 한 곳에 있고 서버의 `SpaceAccess`와 같은 규칙입니다. 화면에서 버튼을 숨기는 것은 안내일 뿐이며, 막는 것은 서버가 합니다.
 
 ### 5. 스타일링
 Tailwind 유틸리티 클래스를 우선 사용합니다. 전역 스타일은 `src/index.css`에만 둡니다.

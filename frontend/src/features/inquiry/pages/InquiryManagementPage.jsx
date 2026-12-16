@@ -84,7 +84,10 @@ function relativeTime(value) {
 
 export default function InquiryManagementPage() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, isSuperAdmin } = useAuth()
+  // 최고관리자는 전체 문의를, 공간 관리자는 맡은 문의를 본다. 서버는 내가 쓴 문의도 함께 주므로
+  // 여기서는 맡은 것만 고른다 — 내가 쓴 문의는 「문의하기」에서 본다.
+  const assigneeId = isSuperAdmin ? undefined : user?.userId
   const [page, setPage] = useState(1)
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -96,7 +99,7 @@ export default function InquiryManagementPage() {
   const apiSort = sort.startsWith('priority') ? 'createdAt,desc' : sort
   // 상태 필터는 백엔드 status 파라미터(pending|done)를 재사용한다. 전체는 파라미터를 생략한다.
   const status = toInquiryStatusParam(statusFilter)
-  const params = { page, size: 20, keyword: keyword || undefined, sort: apiSort, status }
+  const params = { page, size: 20, keyword: keyword || undefined, sort: apiSort, status, assigneeId }
   const query = useQuery({
     queryKey: qk.inquiries.list(params),
     queryFn: () => fetchInquiries(params),
@@ -108,21 +111,13 @@ export default function InquiryManagementPage() {
     setPage(1)
   }
 
-  // 요구사항 FR-USR-006: 전체 관리자와 부서 관리자는 같은 ADMIN 역할이며 별도 플래그가 없다.
-  // 따라서 "내가 어느 부서의 관리자로 지정됐는지"로 두 범위를 구분한다(Figma 3R vs 3-1R).
+  // 부서별로 걸러 보는 것은 전체 문의를 보는 최고관리자에게만 쓸모가 있다.
   const departmentsQuery = useQuery({
     queryKey: qk.departments.list,
     queryFn: fetchDepartments,
+    enabled: isSuperAdmin,
   })
   const departments = departmentsQuery.data ?? []
-  // manager가 null인 부서와 userId가 없는 사용자가 String(undefined)로 서로 매칭되지 않도록 가드한다.
-  const managedDepartment =
-    (user?.userId &&
-      departments.find(
-        (department) => department.manager && String(department.manager.userId) === String(user.userId),
-      )) ||
-    null
-  const isDepartmentAdmin = Boolean(managedDepartment)
 
   const inquiries = query.data?.items ?? []
 
@@ -131,7 +126,7 @@ export default function InquiryManagementPage() {
   // 자동 적용하고, 검색어(keyword)는 목록과 맞춰 함께 반영한다.
   const countQueries = useQueries({
     queries: [undefined, INQUIRY_STATUS.PENDING, INQUIRY_STATUS.DONE].map((countStatus) => {
-      const countParams = { page: 1, size: 1, keyword: keyword || undefined, status: countStatus }
+      const countParams = { page: 1, size: 1, keyword: keyword || undefined, status: countStatus, assigneeId }
       return {
         queryKey: qk.inquiries.list(countParams),
         queryFn: () => fetchInquiries(countParams),
@@ -150,7 +145,7 @@ export default function InquiryManagementPage() {
         ? doneCount
         : totalCount
 
-  // 전체 관리자만 쓰는 부서별 필터. 문의 목록 API에 부서 파라미터가 없어 현재 페이지에서 걸러낸다.
+  // 최고관리자만 쓰는 부서별 필터. 문의 목록 API에 부서 파라미터가 없어 현재 페이지에서 걸러낸다.
   // 계약에 담당자 부서(assignee.department)만 있으므로 담당자 부서를 기준으로 한다.
   const departmentInquiries = departmentId
     ? inquiries.filter((item) => String(item.assignee?.department?.departmentId) === departmentId)
@@ -199,8 +194,8 @@ export default function InquiryManagementPage() {
           label="전체 문의"
           value={totalCount}
           tone="primary"
-          badge="주간"
-          caption={isDepartmentAdmin ? '이번 주 내 담당' : '이번 주 접수 기준'}
+          badge={isSuperAdmin ? '전체' : '내 담당'}
+          caption="지금까지 접수된 문의"
           onClick={() => handleStatusFilter(INQUIRY_STATUS_FILTER.ALL)}
           active={statusFilter === INQUIRY_STATUS_FILTER.ALL}
         />
@@ -232,16 +227,13 @@ export default function InquiryManagementPage() {
               <span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-600">{selectedCount}</span>
             </div>
             <p className="mt-1 text-sm text-slate-400">
-              {isDepartmentAdmin ? `내 담당 · ${managedDepartment.name} 범위` : '전체 부서 · 전체 관리자 범위'}
+              {isSuperAdmin ? '회사 전체에서 접수된 문의' : '내가 담당자로 지정된 문의'}
             </p>
           </div>
-          <span className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-600">
-            ● {isDepartmentAdmin ? '부서 관리자' : '전체 관리자'}
-          </span>
         </div>
         <div className="flex items-center gap-3 border-t border-slate-100 px-5 py-3">
           <SearchBar value={searchInput} onChange={setSearchInput} onSearch={(value) => { setKeyword(value); setPage(1) }} placeholder="문의 제목 또는 요청자로 검색" className="flex-1" />
-          {isDepartmentAdmin ? null : (
+          {isSuperAdmin && (
             <div className="relative">
               <select
                 value={departmentId}

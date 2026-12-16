@@ -1,14 +1,6 @@
 import { Button, Modal } from '@/components/ui'
 import { FileText } from 'lucide-react'
 
-// 문서의 공개 범위를 짧은 라벨로. (전체 공개 / 부서명 / N개 부서)
-function visibilityLabel(doc) {
-  if (doc?.visibilityType === 'all') return '전체 공개'
-  const names = (doc?.departments ?? []).map((d) => d.name)
-  if (names.length === 0) return '부서 미지정'
-  return names.length <= 2 ? names.join(', ') : `${names[0]} 외 ${names.length - 1}`
-}
-
 // Figma 4-4R — AI 작업 시작 확인.
 // 확인하면 상위가 POST /ai-jobs 로 작업을 만들어 바로 시작한다(S15P11B106-276).
 // 파일은 이미 서버에 있으므로 이 모달에서 전송하는 것은 없다 — 응답은 곧 돌아온다.
@@ -63,7 +55,7 @@ export default function AiJobStartDialog({
           {documents.length}개 파일의 AI 작업을 시작할까요?
         </h2>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          AI가 문서를 파싱·분류하고 위키 문서와 일정을 생성합니다. 지정한 부서 소속 직원에게 공개됩니다.
+          AI가 문서를 읽고 위키와 일정을 만듭니다. 고른 공간에 들어가 있는 사람에게 보입니다.
         </p>
 
         <ul className="mt-4 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -75,7 +67,9 @@ export default function AiJobStartDialog({
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-slate-800">{doc.originalFileName}</p>
                 <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                  {doc.documentCategoryName ?? '미분류'} · {visibilityLabel(doc)}
+                  {doc.uploadKind === 'schedule'
+                    ? '일정 파일'
+                    : `${doc.documentCategoryName ?? '미분류'} · ${doc.spaceName ?? '공간 미지정'}`}
                 </p>
               </div>
             </li>

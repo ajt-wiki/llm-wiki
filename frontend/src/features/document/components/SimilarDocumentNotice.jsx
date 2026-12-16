@@ -8,9 +8,7 @@ export default function SimilarDocumentNotice({ document }) {
   const toast = useToast()
   const [dismissed, setDismissed] = useState(false)
   const mergeMutation = useMergeDocumentAsVersion()
-  const { data: candidates = [] } = useSimilarDocuments(document.documentId, document.scopeKey, {
-    enabled: Boolean(document.visibilityType),
-  })
+  const { data: candidates = [] } = useSimilarDocuments(document.documentId, document.scopeKey)
   const candidate = candidates[0]
   if (!candidate || dismissed) return null
 

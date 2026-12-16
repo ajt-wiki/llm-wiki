@@ -28,14 +28,16 @@ import {
 } from 'lucide-react'
 import CalendarGrid from '@/components/calendar/CalendarGrid'
 import AdminScheduleFormModal from '@/components/calendar/AdminScheduleFormModal'
+import ScheduleDetailModal from '@/components/calendar/ScheduleDetailModal'
 import ScheduleDraftDetailModal from '@/components/calendar/ScheduleDraftDetailModal'
 import { Button, Card, EmptyState, Badge, Spinner, Tabs, DataTable } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
 import { useSchedules } from '@/features/schedule/useSchedules'
 import { useAiJobQueue } from '@/features/document/useAiJobQueue'
-import { useDepartments } from '@/features/department/useDepartments'
-import { filterByDepartmentTab } from '@/features/schedule/adminFilters'
-import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
+import { useReadableSpaces } from '@/features/space/queries'
+import { canManageSchedule, filterBySpaceTab } from '@/features/schedule/scheduleSpaces'
+import { useAuth } from '@/hooks/useAuth'
+import { ALL_SCOPE_KEY, SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 
 const ALL_TAB = 'all'
 
@@ -48,7 +50,7 @@ const VIEW_MODES = [
 // 공개 범위별 강조색(캘린더 밴드 색과 맞춘다).
 const ACCENT = {
   [SCHEDULE_VISIBILITY.ALL]: 'bg-primary-500',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'bg-sky-500',
+  [SCHEDULE_VISIBILITY.SPACE]: 'bg-sky-500',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'bg-emerald-500',
 }
 
@@ -111,13 +113,13 @@ const HOUR_PX = 56
 // 공개 범위별 일정 블록 색(좌측 강조선 + 옅은 배경).
 const WEEK_BLOCK = {
   [SCHEDULE_VISIBILITY.ALL]: 'border-primary-500 bg-primary-50',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'border-sky-500 bg-sky-50',
+  [SCHEDULE_VISIBILITY.SPACE]: 'border-sky-500 bg-sky-50',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'border-emerald-500 bg-emerald-50',
 }
 
 const WEEK_BLOCK_TEXT = {
   [SCHEDULE_VISIBILITY.ALL]: 'text-primary-900',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'text-sky-900',
+  [SCHEDULE_VISIBILITY.SPACE]: 'text-sky-900',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'text-emerald-900',
 }
 
@@ -335,9 +337,11 @@ export default function AdminSchedulePage() {
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
   const [selectedDate, setSelectedDate] = useState(() => new Date())
   const [viewMode, setViewMode] = useState('month')
-  const [deptTab, setDeptTab] = useState(ALL_TAB)
+  const access = useAuth()
+  const [spaceTab, setSpaceTab] = useState(ALL_TAB)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [viewing, setViewing] = useState(null)
   const [draftDetail, setDraftDetail] = useState(null)
 
   const range = useMemo(
@@ -348,7 +352,7 @@ export default function AdminSchedulePage() {
     [month],
   )
 
-  const { data: departments = [] } = useDepartments()
+  const { data: spaces } = useReadableSpaces()
   // 문서 관리에서 시작한 일정 추출이 아직 돌고 있으면 여기서도 알려준다(S15P11B106-287).
   // 셸이 들고 있는 값이라 화면을 옮겨도 유지된다 — 추출은 브라우저가 붙잡은 요청이라 서버에
   // 물어볼 진행 상태가 없다.
@@ -361,17 +365,17 @@ export default function AdminSchedulePage() {
   // (S15P11B106-276 확인) 검수를 놓친 초안이 다른 달에 묻힌다. 캘린더만 달 단위로 둔다.
   const draftQuery = useSchedules({ status: 'draft' })
 
-  const deptId = deptTab === ALL_TAB ? null : deptTab
+  const scopeKey = spaceTab === ALL_TAB ? null : spaceTab
   const approvedEvents = useMemo(
-    () => filterByDepartmentTab(approvedQuery.data ?? [], deptId),
-    [approvedQuery.data, deptId],
+    () => filterBySpaceTab(approvedQuery.data ?? [], scopeKey),
+    [approvedQuery.data, scopeKey],
   )
   const draftEvents = useMemo(
     () =>
-      // 전체 탭에서는 filterByDepartmentTab이 입력 배열을 그대로 돌려주므로,
+      // 전체 탭에서는 filterBySpaceTab이 입력 배열을 그대로 돌려주므로,
       // 쿼리 캐시 배열을 제자리 정렬하지 않도록 복사한 뒤 정렬한다.
-      [...filterByDepartmentTab(draftQuery.data ?? [], deptId)].sort((a, b) => a.start - b.start),
-    [draftQuery.data, deptId],
+      [...filterBySpaceTab(draftQuery.data ?? [], scopeKey)].sort((a, b) => a.start - b.start),
+    [draftQuery.data, scopeKey],
   )
 
   // 선택 날짜에 걸치는 승인 일정(우측 상세 패널용).
@@ -422,13 +426,14 @@ export default function AdminSchedulePage() {
   }
 
   const tabs = [
-    // '전체 일정'이다 — '전체 부서'는 공개 범위의 '전체 공개'와 헷갈린다(S15P11B106-204).
-    // 이 탭은 무엇을 볼지 고르는 필터이지 일정의 공개 범위가 아니다.
+    // '전체 공개'와 헷갈리지 않게 '전체 일정'이라고 쓴다(S15P11B106-204). 이 탭은 무엇을 볼지 고르는 필터이지 일정의 공개 범위가 아니다.
     { value: ALL_TAB, label: '전체 일정' },
-    ...departments.map((d) => ({ value: d.departmentId, label: d.name })),
+    ...spaces
+      .filter((space) => space.scopeKey !== ALL_SCOPE_KEY)
+      .map((space) => ({ value: space.scopeKey, label: space.name })),
   ]
 
-  // width 를 주면 표가 table-fixed 로 그려진다 — 부서 탭을 바꿔 행이 달라져도 열이 밀리지 않는다.
+  // width 를 주면 표가 table-fixed 로 그려진다 — 공간 탭을 바꿔 행이 달라져도 열이 밀리지 않는다.
   // 제목·파일명·장소는 길이가 제각각이라 줄바꿈 대신 '…'로 줄이고 전체 값은 title 로 남긴다.
   const draftColumns = [
     {
@@ -565,7 +570,7 @@ export default function AdminSchedulePage() {
         </div>
       </div>
 
-      <Tabs items={tabs} value={deptTab} onChange={setDeptTab} />
+      <Tabs items={tabs} value={spaceTab} onChange={setSpaceTab} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         {approvedQuery.isError ? (
@@ -626,6 +631,11 @@ export default function AdminSchedulePage() {
                   key={e.id}
                   event={e}
                   onClick={(event) => {
+                    // 구성원으로만 들어간 공간의 일정도 달력에 보인다. 그런 일정은 읽기만 한다.
+                    if (!canManageSchedule(event, access)) {
+                      setViewing(event)
+                      return
+                    }
                     setEditing(event)
                     setFormOpen(true)
                   }}
@@ -707,11 +717,11 @@ export default function AdminSchedulePage() {
         initial={editing}
         defaultDate={selectedDate}
       />
+      <ScheduleDetailModal open={Boolean(viewing)} onClose={() => setViewing(null)} event={viewing} />
       <ScheduleDraftDetailModal
         open={Boolean(draftDetail)}
         onClose={() => setDraftDetail(null)}
         draft={draftDetail}
-        departments={departments}
       />
     </div>
   )

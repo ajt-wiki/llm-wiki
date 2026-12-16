@@ -6,50 +6,61 @@ import {
   Building2,
   Inbox,
   FileText,
+  FolderOpen,
   CalendarDays,
+  ClipboardCheck,
+  History,
+  Layers,
 } from 'lucide-react'
-import { ROLES } from '@/shared/constants/enums'
 
-// 역할별 사이드바 메뉴. 실제 라우트는 각 화면 스토리에서 추가된다.
-export const NAV_ITEMS = {
-  [ROLES.EMPLOYEE]: [
-    { to: '/', label: '홈', icon: Home, end: true },
-    { to: '/wiki', label: '위키', icon: BookOpen },
-    { to: '/inquiries', label: '문의하기', icon: MessageSquare },
-  ],
-  // 순서 기준(S15P11B106-253): 관련된 것끼리 붙이고, 수동적 업무는 아래로 둔다.
-  //  - 문서 관리 → 위키: 원본 문서가 위키의 재료다. 관리자가 두 화면을 왕복하며 쓴다
-  //  - 직원 관리 → 부서 관리: 조직 관리
-  //  - 문의 관리: 문의가 들어올 때만 처리하는 수동적 업무라 늘 눈에 둘 필요가 없다
-  [ROLES.ADMIN]: [
-    {
-      to: '/admin/users',
-      label: '직원 관리',
-      icon: Users,
-      activePaths: ['/admin/signup-requests'],
-    },
-    { to: '/admin/departments', label: '부서 관리', icon: Building2 },
-    { to: '/admin/documents', label: '문서 관리', icon: FileText },
-    { to: '/wiki', label: '위키 관리', icon: BookOpen },
-    { to: '/admin/schedules', label: '일정 관리', icon: CalendarDays },
-    { to: '/admin/inquiries', label: '문의 관리', icon: Inbox },
-  ],
+// 누구나 쓰는 메뉴. 공간 관리자도 자료를 올리고 문의를 쓰는 구성원이라 똑같이 보인다.
+const MEMBER_ITEMS = [
+  { to: '/', label: '홈', icon: Home, end: true },
+  { to: '/wiki', label: '위키', icon: BookOpen },
+  { to: '/my-documents', label: '내 자료', icon: FolderOpen },
+  { to: '/spaces', label: '공간', icon: Layers },
+  { to: '/inquiries', label: '문의하기', icon: MessageSquare },
+]
+
+// 공간을 하나라도 관리하면 보이는 메뉴. 자주 처리할 일을 위에 둔다.
+const MANAGER_ITEMS = [
+  { to: '/admin/reviews', label: '자료 승인', icon: ClipboardCheck },
+  { to: '/admin/documents', label: '문서 관리', icon: FileText },
+  { to: '/admin/schedules', label: '일정 관리', icon: CalendarDays },
+  { to: '/admin/inquiries', label: '담당 문의', icon: Inbox },
+  { to: '/admin/users', label: '직원', icon: Users, activePaths: ['/admin/signup-requests'] },
+  { to: '/admin/activity', label: '활동 기록', icon: History },
+]
+
+const SUPER_ADMIN_ITEMS = [{ to: '/admin/departments', label: '부서 관리', icon: Building2 }]
+
+/** 사이드바 메뉴를 묶음별로 돌려준다. 묶음 사이에는 구분선이 들어간다. */
+export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
+  const groups = [MEMBER_ITEMS]
+  if (managesAnySpace) {
+    groups.push(isSuperAdmin ? [...MANAGER_ITEMS, ...SUPER_ADMIN_ITEMS] : MANAGER_ITEMS)
+  }
+  return groups
 }
 
 // 브레드크럼/타이틀용 경로 라벨. 세그먼트 경로 → 사람이 읽는 라벨.
 export const ROUTE_LABELS = {
   '/': '홈',
-  '/wiki': '위키 관리',
+  '/wiki': '위키',
+  '/my-documents': '내 자료',
+  '/spaces': '공간',
   '/inquiries': '문의 사항',
   '/inquiries/new': '문의 작성',
   '/schedules': '일정',
   '/me': '내 정보',
   '/settings': '설정',
   '/admin': '관리자',
-  '/admin/users': '직원 관리',
+  '/admin/users': '직원',
+  '/admin/reviews': '자료 승인',
+  '/admin/activity': '활동 기록',
   '/admin/signup-requests': '가입 승인 관리',
   '/admin/departments': '부서 관리',
-  '/admin/inquiries': '문의 관리',
+  '/admin/inquiries': '담당 문의',
   '/admin/documents': '문서 관리',
   '/admin/documents/summaries': '문서 관리',
   '/admin/schedules': '일정 관리',
@@ -69,16 +80,21 @@ export function getPageTitle(pathname) {
   if (/^\/admin\/documents\/jobs\/[^/]+\/summary$/.test(pathname)) return 'AI 작업 요약'
   if (/^\/admin\/documents\/jobs\/[^/]+$/.test(pathname)) return 'AI 작업 대기'
   if (pathname === '/admin/documents/categories') return '카테고리 관리'
-  if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키 관리'
+  if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키'
+  if (/^\/spaces\/[^/]+$/.test(pathname)) return '공간 구성원'
   return ROUTE_LABELS[pathname] ?? 'AJT'
 }
 
-// 직원 관리 Figma 프레임에 표기된 상단 경로 문구를 그대로 사용합니다.
+// 큰 제목 위에 작게 나오는 경로 문구.
 export function getPageEyebrow(pathname) {
   if (pathname === '/me') return 'AJT / 계정'
+  if (pathname === '/my-documents') return 'AJT / 자료'
+  if (pathname === '/spaces' || pathname.startsWith('/spaces/')) return 'AJT / 공간'
+  if (pathname === '/admin/reviews') return 'AJT / 문서 관리'
+  if (pathname === '/admin/activity') return 'AJT / 조직 관리'
   if (pathname === '/admin/users') return 'AJT / 조직 관리'
   if (pathname === '/admin/departments') return 'AJT / 조직 관리'
-  if (pathname === '/admin/signup-requests') return 'AJT / 직원 관리'
+  if (pathname === '/admin/signup-requests') return 'AJT / 직원'
   if (pathname === '/admin/inquiries') return 'AJT / 지원 관리'
   if (
     pathname === '/admin/documents' ||
@@ -92,6 +108,6 @@ export function getPageEyebrow(pathname) {
   if (pathname === '/wiki' || pathname.startsWith('/wiki/')) return 'AJT / 지식 관리'
   if (/^\/admin\/inquiries\/[^/]+$/.test(pathname)) return 'AJT / 문의 관리'
   if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return 'AJT / 직원 상세'
-  if (/^\/admin\/users\/[^/]+$/.test(pathname)) return 'AJT / 직원 관리'
+  if (/^\/admin\/users\/[^/]+$/.test(pathname)) return 'AJT / 직원'
   return null
 }

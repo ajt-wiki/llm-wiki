@@ -8,6 +8,7 @@ import EmptyState from '@/components/ui/EmptyState'
 import Spinner from '@/components/ui/Spinner'
 import { INQUIRY_PRIORITY_LABELS, INQUIRY_STATUS, INQUIRY_STATUS_LABELS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
+import { useAuth } from '@/hooks/useAuth'
 import { fetchInquiries, fetchInquiry } from '../api'
 import { resolveSelectedInquiryId } from '../inquirySelection'
 
@@ -48,6 +49,7 @@ function displayNo(inquiry) {
 
 export default function EmployeeInquiriesPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   // 문의 작성 완료 후 넘어온 경우, 방금 작성한 문의를 선택 상태로 연다.
   const location = useLocation()
   const [filter, setFilter] = useState('all')
@@ -58,6 +60,8 @@ export default function EmployeeInquiriesPage() {
     status: ['pending', 'done'].includes(filter) ? filter : undefined,
     // 백엔드는 createdAt/updatedAt 정렬만 허용하므로 중요도는 응답 목록에서 정렬한다.
     sort: 'createdAt,desc',
+    // 공간 관리자에게는 맡은 문의도 함께 내려오므로 내가 쓴 것만 고른다.
+    memberId: user?.userId,
   }
   const listQuery = useQuery({
     queryKey: qk.inquiries.list(params),

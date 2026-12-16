@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeftRight, FileText, History, Info, Upload, X } from 'lucide-react'
 import { Button, Modal, useToast } from '@/components/ui'
-import { FILE_MIME_TYPES } from '@/shared/constants/enums'
+import { DOCUMENT_APPROVAL, FILE_MIME_TYPES } from '@/shared/constants/enums'
 import { useReplaceDocumentFile } from '../queries'
 
 const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md', 'csv', 'xlsx']
@@ -74,7 +74,7 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
     }
     replaceMutation.mutate(payload, {
       onSuccess: (result) => {
-        toast.success('원본 문서 교체 작업을 시작했습니다.')
+        toast.success(result?.jobId ? '원본 문서 교체 작업을 시작했습니다.' : '파일을 바꿨습니다.')
         setFile(null)
         setProgress(null)
         onStarted?.(result)
@@ -97,10 +97,9 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
 
   if (!document) return null
 
-  const departmentLabel =
-    document.visibilityType === 'all'
-      ? '전체 공개'
-      : (document.departments ?? []).map((department) => department.name).join(', ') || '미지정'
+  const spaceName = document.spaceName ?? '미지정'
+  // 승인 전 자료는 AI가 읽은 적이 없다. 파일만 바꾸고 버전도 남기지 않는다.
+  const approved = document.approvalStatus === DOCUMENT_APPROVAL.APPROVED
 
   return (
     <Modal
@@ -132,10 +131,12 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
       </span>
       <h2 className="mt-4 text-xl font-bold text-slate-900">원본 문서를 교체할까요?</h2>
       <p className="mt-1.5 text-sm text-slate-500">
-        새로 올린 문서가 AI 작업을 거쳐 위키에 반영되고, 지금 원본은 지난 버전으로 남습니다.
+        {approved
+          ? '새로 올린 문서가 AI 작업을 거쳐 위키에 반영되고, 지금 원본은 지난 버전으로 남습니다.'
+          : '아직 승인 전이라 파일만 바뀝니다. 공간 관리자가 새 파일을 보고 승인합니다.'}
       </p>
 
-      <p className="mt-5 text-xs font-semibold text-slate-400">지난 버전이 되는 문서</p>
+      <p className="mt-5 text-xs font-semibold text-slate-400">{approved ? '지난 버전이 되는 문서' : '지금 파일'}</p>
       <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
         <div className="flex items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500">
@@ -148,12 +149,12 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
             </p>
           </div>
           <span className="rounded-lg bg-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600">
-            지금 버전
+            {approved ? '지금 버전' : '승인 전'}
           </span>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
           <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600">
-            공개 부서&nbsp; <strong>{departmentLabel}</strong>
+            공간&nbsp; <strong>{spaceName}</strong>
           </span>
           <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600">
             카테고리&nbsp; <strong>{document.documentCategoryName ?? '미분류'}</strong>
@@ -244,21 +245,25 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
       />
 
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <MetadataField label="공개 부서" value={departmentLabel} />
+        <MetadataField label="공간" value={spaceName} />
         <MetadataField label="카테고리" value={document.documentCategoryName ?? '미분류'} />
       </div>
       <p className="mt-2 text-xs text-slate-400">
         기존 문서의 분류가 그대로 적용됩니다.
       </p>
 
-      <div className="mt-3 flex items-center gap-2 rounded-xl bg-primary-50 px-3 py-2.5 text-xs text-slate-500">
-        <Info className="size-4 shrink-0 text-primary-500" />
-        새 문서는 AI 작업을 거쳐 기존 위키 문서에 반영됩니다.
-      </div>
-      <div className="mt-2 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-        <History className="size-4 shrink-0 text-slate-400" />
-        위키 반영이 끝날 때까지는 지금 원본이 그대로 쓰이고, 그 뒤에도 버전 기록에서 되돌릴 수 있습니다.
-      </div>
+      {approved && (
+        <>
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-primary-50 px-3 py-2.5 text-xs text-slate-500">
+            <Info className="size-4 shrink-0 text-primary-500" />
+            새 문서는 AI 작업을 거쳐 기존 위키 문서에 반영됩니다.
+          </div>
+          <div className="mt-2 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+            <History className="size-4 shrink-0 text-slate-400" />
+            위키 반영이 끝날 때까지는 지금 원본이 그대로 쓰이고, 그 뒤에도 버전 기록에서 되돌릴 수 있습니다.
+          </div>
+        </>
+      )}
     </Modal>
   )
 }

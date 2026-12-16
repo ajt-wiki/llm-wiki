@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import apiClient from '@/api/client'
-import { fetchDocumentFile, fetchSimilarDocuments, mergeDocumentAsVersion } from './api'
+import {
+  approveDocument,
+  fetchDocumentFile,
+  fetchDocuments,
+  fetchSimilarDocuments,
+  mergeDocumentAsVersion,
+  uploadDocuments,
+} from './api'
 
 vi.mock('@/api/client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 
@@ -25,14 +32,44 @@ describe('비슷한 자료와 합치기', () => {
 
   it('고른 공간에서 비슷한 자료를 찾는다', async () => {
     apiClient.get.mockResolvedValue({ data: { items: [{ documentId: '3' }] } })
-    await expect(fetchSimilarDocuments('15', 'D1')).resolves.toEqual([{ documentId: '3' }])
-    expect(apiClient.get).toHaveBeenCalledWith('/documents/15/similar', { params: { scopeKey: 'D1' } })
+    await expect(fetchSimilarDocuments('15', 'S1')).resolves.toEqual([{ documentId: '3' }])
+    expect(apiClient.get).toHaveBeenCalledWith('/documents/15/similar', { params: { scopeKey: 'S1' } })
   })
 
   it('남길 자료의 주소로 보내고 올린 자료는 본문에 담는다', async () => {
     // 둘이 바뀌면 원래 있던 자료가 사라진다.
     apiClient.post.mockResolvedValue({ data: { jobId: '42' } })
-    await mergeDocumentAsVersion({ documentId: '3', uploadedDocumentId: '15' })
-    expect(apiClient.post).toHaveBeenCalledWith('/documents/3/versions', { uploadedDocumentId: '15' })
+    await mergeDocumentAsVersion({ documentId: '3', uploadedDocumentId: '15', contentHash: 'seen' })
+    expect(apiClient.post).toHaveBeenCalledWith('/documents/3/versions', {
+      uploadedDocumentId: '15',
+      contentHash: 'seen',
+    })
+  })
+})
+
+describe('올리기와 승인', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('승인할 때 화면에서 본 파일의 해시를 보낸다', async () => {
+    apiClient.post.mockResolvedValue({ data: { approvalStatus: 'approved' } })
+    await approveDocument('15', 'seen')
+    expect(apiClient.post).toHaveBeenCalledWith('/documents/15/approve', { contentHash: 'seen' })
+  })
+
+  it('공간과 카테고리는 둘 다 있을 때만 보낸다', async () => {
+    apiClient.post.mockResolvedValue({ data: {} })
+    const file = new File(['내용'], '규정.txt')
+    await uploadDocuments({ files: [file], documentCategoryId: '1', scopeKey: 'S1' })
+    expect([...apiClient.post.mock.lastCall[1].keys()]).toEqual(['files', 'documentCategoryId', 'scopeKey'])
+    await uploadDocuments({ files: [file] })
+    expect([...apiClient.post.mock.lastCall[1].keys()]).toEqual(['files'])
+  })
+
+  it('공간을 정하지 않은 자료를 전체 공개로 보여 주지 않는다', async () => {
+    apiClient.get.mockResolvedValue({
+      data: { items: [{ documentId: '1', scopeKey: 'ALL', spaceName: '전체 공개', documentCategoryId: null }] },
+    })
+    const { items } = await fetchDocuments()
+    expect(items[0]).toMatchObject({ scopeKey: null, spaceName: null })
   })
 })

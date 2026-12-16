@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import { Pagination, EmptyState, SearchBar, Select } from '@/components/ui'
-import { useDepartments } from '@/features/department/useDepartments'
+import { useSpaces } from '@/features/space/queries'
 import { useDocuments } from '../queries'
 import DocumentTable from '../components/DocumentTable'
 import DocumentSectionTabs from '../components/DocumentSectionTabs'
@@ -16,7 +16,7 @@ function filtersFromParams(params) {
   const filters = { page: Number(params.get('page') ?? '1'), size: PAGE_SIZE }
   // 새 4-7R에서 실제로 노출하는 필터만 API 요청에 포함한다.
   // 제거된 예전 필터가 URL에 남아 목록을 0건으로 만드는 문제를 방지한다.
-  for (const key of ['categoryId', 'keyword', 'departmentId']) {
+  for (const key of ['categoryId', 'keyword', 'scopeKey']) {
     const value = params.get(key)
     if (value) filters[key] = value
   }
@@ -59,7 +59,7 @@ export default function SourceDocumentListPage() {
     size: 100,
     status: DOCUMENT_STATUS.COMPLETED,
   })
-  const { data: departments = [] } = useDepartments()
+  const { data: spaces = [] } = useSpaces()
   const matchingPreviewDocuments = previewDocuments.filter((document) => {
     // 서버 목록과 같은 기준을 적용한다. 이 항목들은 세션스토리지에 남은 옛 미리보기 항목이라
     // 서버 필터를 타지 않는다(S15P11B106-288).
@@ -72,15 +72,7 @@ export default function SourceDocumentListPage() {
     if (filters.categoryId && String(document.documentCategoryId) !== String(filters.categoryId)) {
       return false
     }
-    if (
-      filters.departmentId &&
-      !(document.departments ?? []).some(
-        (department) => String(department.departmentId) === String(filters.departmentId),
-      )
-    ) {
-      return false
-    }
-    return true
+    return !filters.scopeKey || document.scopeKey === filters.scopeKey
   })
   // 삭제를 누른 문서는 목록에서 뺀다 (S15P11B106-248). 관리자 입장에선 이미 치운 것이고,
   // 같은 문서를 또 삭제하려는 것도 막힌다. 걷어내기가 실패하면 실패 문서로 되살아난다
@@ -95,23 +87,16 @@ export default function SourceDocumentListPage() {
     const right = new Date(b.uploadedAt ?? 0).getTime()
     return sortOrder === 'latest' ? right - left : left - right
   })
-  // 사이드바 부서·카테고리 집계도 목록과 같은 기준이어야 한다 — allData 는 서버가 완료만
+  // 사이드바 공간·카테고리 집계도 목록과 같은 기준이어야 한다 — allData 는 서버가 완료만
   // 걸러 주지만, 세션스토리지의 옛 미리보기 항목은 서버 필터를 타지 않는다.
   const completedPreviewDocuments = previewDocuments.filter(
     (document) => document.status === DOCUMENT_STATUS.COMPLETED,
   )
   const allDocuments = [...completedPreviewDocuments, ...(allData?.items ?? [])]
-  const selectedDepartment = departments.find(
-    (department) => String(department.departmentId) === String(filters.departmentId),
-  )
-  const departmentBaseDocuments = filters.departmentId
-    ? allDocuments.filter((document) =>
-        (document.departments ?? []).some(
-          (department) => String(department.departmentId) === String(filters.departmentId),
-        ),
-      )
+  const spaceDocuments = filters.scopeKey
+    ? allDocuments.filter((document) => document.scopeKey === filters.scopeKey)
     : allDocuments
-  const categoryCounts = departmentBaseDocuments.reduce((counts, document) => {
+  const categoryCounts = spaceDocuments.reduce((counts, document) => {
     const categoryId = document.documentCategoryId
       ? String(document.documentCategoryId)
       : null
@@ -150,18 +135,15 @@ export default function SourceDocumentListPage() {
         <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 lg:w-[clamp(14rem,18%,18rem)]">
           <div>
             <div className="flex items-center justify-between px-2 py-1">
-              <h2 className="font-bold text-slate-800">부서</h2>
-              <span className="text-xs font-semibold text-slate-400">{departments.length}</span>
+              <h2 className="font-bold text-slate-800">공간</h2>
+              <span className="text-xs font-semibold text-slate-400">{spaces.length}</span>
             </div>
 
-            <DepartmentDropdown
-              selectedDepartment={selectedDepartment}
-              selectedDepartmentId={filters.departmentId}
-              departments={departments}
+            <SpaceDropdown
+              selectedKey={filters.scopeKey}
+              spaces={spaces}
               documents={allDocuments}
-              onSelect={(departmentId) =>
-                updateFilters({ departmentId: departmentId || undefined, categoryId: undefined })
-              }
+              onSelect={(scopeKey) => updateFilters({ scopeKey, categoryId: undefined })}
             />
           </div>
 
@@ -174,7 +156,7 @@ export default function SourceDocumentListPage() {
           <div className="mt-2 space-y-0.5">
             <FilterItem
               label="전체 문서"
-              count={departmentBaseDocuments.length}
+              count={spaceDocuments.length}
               active={!filters.categoryId}
               onClick={() => updateFilters({ categoryId: undefined })}
             />
@@ -246,7 +228,7 @@ export default function SourceDocumentListPage() {
   )
 }
 
-function DepartmentDropdown({ selectedDepartment, selectedDepartmentId, departments, documents, onSelect }) {
+function SpaceDropdown({ selectedKey, spaces, documents, onSelect }) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef(null)
   const menuRef = useRef(null)
@@ -283,13 +265,13 @@ function DepartmentDropdown({ selectedDepartment, selectedDepartmentId, departme
         type="button"
         onClick={() => setOpen((current) => !current)}
         className={`focus-ring mt-2 flex w-full items-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold ${
-          selectedDepartmentId
+          selectedKey
             ? 'border-primary-300 bg-primary-50 text-primary-600'
             : 'border-slate-200 bg-white text-slate-500'
         }`}
       >
-        <span className={`size-2 rounded-full ${selectedDepartmentId ? 'bg-primary-500' : 'bg-slate-300'}`} />
-        <span className="truncate">{selectedDepartment?.name ?? '전체 부서'}</span>
+        <span className={`size-2 rounded-full ${selectedKey ? 'bg-primary-500' : 'bg-slate-300'}`} />
+        <span className="truncate">{spaces.find((space) => space.scopeKey === selectedKey)?.name ?? '모든 공간'}</span>
         <ChevronDown className={`ml-auto size-4 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -301,33 +283,26 @@ function DepartmentDropdown({ selectedDepartment, selectedDepartmentId, departme
             className="z-[80] max-h-80 space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
           >
             <FilterItem
-              label="전체 부서"
+              label="모든 공간"
               count={documents.length}
-              active={!selectedDepartmentId}
+              active={!selectedKey}
               onClick={() => {
-                onSelect('')
+                onSelect(undefined)
                 setOpen(false)
               }}
             />
-            {departments.map((department) => {
-              const count = documents.filter((document) =>
-                (document.departments ?? []).some(
-                  (item) => String(item.departmentId) === String(department.departmentId),
-                ),
-              ).length
-              return (
-                <FilterItem
-                  key={department.departmentId}
-                  label={department.name}
-                  count={count}
-                  active={String(selectedDepartmentId) === String(department.departmentId)}
-                  onClick={() => {
-                    onSelect(department.departmentId)
-                    setOpen(false)
-                  }}
-                />
-              )
-            })}
+            {spaces.map((space) => (
+              <FilterItem
+                key={space.scopeKey}
+                label={space.name}
+                count={documents.filter((document) => document.scopeKey === space.scopeKey).length}
+                active={selectedKey === space.scopeKey}
+                onClick={() => {
+                  onSelect(space.scopeKey)
+                  setOpen(false)
+                }}
+              />
+            ))}
           </div>,
           document.body,
         )}

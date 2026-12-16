@@ -10,7 +10,8 @@ function formatDate(iso) {
 }
 
 // 자료의 버전 기록. 교체하거나 되돌리면 앞에 하나씩 쌓인다.
-export default function DocumentVersionHistory({ documentId, onRestoreStarted }) {
+// 되돌리면 위키까지 바뀌므로 공간 관리자에게만 되돌리기를 보여 준다.
+export default function DocumentVersionHistory({ documentId, canManage, onRestoreStarted }) {
   const toast = useToast()
   const { data: versions = [] } = useDocumentVersions(documentId)
   const restoreMutation = useRestoreDocumentVersion(documentId)
@@ -47,7 +48,7 @@ export default function DocumentVersionHistory({ documentId, onRestoreStarted })
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="mb-4 font-bold text-slate-800">버전 기록</h2>
-      <VersionList versions={versions} onDownload={download} onRestore={setRestoring} />
+      <VersionList versions={versions} onDownload={download} onRestore={canManage ? setRestoring : undefined} />
       <Modal
         open={Boolean(restoring)}
         onClose={() => !restoreMutation.isPending && setRestoring(null)}
@@ -90,7 +91,7 @@ export function VersionList({ versions, onDownload, onRestore }) {
             </span>
             <span className="flex shrink-0 gap-1">
               <IconButton label={`${version.versionNo}번째 버전 다운로드`} icon={Download} onClick={() => onDownload(version)} />
-              {!version.current && (
+              {onRestore && !version.current && (
                 <IconButton
                   label={`${version.versionNo}번째 버전으로 되돌리기`}
                   icon={RotateCcw}

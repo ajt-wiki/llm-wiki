@@ -5,16 +5,23 @@ import {
   signupRequests,
   inquiries,
   credentials,
+  currentUser,
+  findSpace,
   findUserById,
   isSuperAdmin,
+  managesAnySpace,
+  recordActivity,
   schedules,
+  session,
+  spaceMembers,
+  toUserResponse,
 } from './db'
+import { ROLES, SPACE_ROLES } from '@/shared/constants/enums'
 import { documentHandlers } from './handlers/document'
 import { aiJobHandlers } from './handlers/aiJob'
 import { wikiHandlers } from './handlers/wiki'
+import { spaceHandlers } from './handlers/space'
 
-// 목 세션(데모용). HttpOnly 쿠키를 흉내 내는 대신 메모리 플래그로 로그인 상태를 유지한다.
-let currentUserId = null
 const inquiryAttachmentFiles = new Map()
 const questionHistory = []
 
@@ -33,17 +40,26 @@ function errorBody(status, code, message, path, fieldErrors = []) {
   }
 }
 
-// 가입 신청 조회/승인/거절은 최고관리자 전용(S15P11B106-104). 최고관리자가 아니면 403을 반환하고,
+// 최고관리자 전용 API. 최고관리자가 아니면 403을 반환하고,
 // 아니면 null을 돌려줘 핸들러가 정상 처리를 이어가게 한다.
 function denyIfNotSuperAdmin(path) {
-  const current = findUserById(currentUserId)
-  if (!current || !isSuperAdmin(current)) {
+  if (!isSuperAdmin(currentUser())) {
     return HttpResponse.json(
-      errorBody(403, 'ADMIN_PERMISSION_REQUIRED', '가입 신청 관리는 최고관리자만 사용할 수 있습니다.', path),
+      errorBody(403, 'FORBIDDEN', '최고관리자만 할 수 있습니다.', path),
       { status: 403 },
     )
   }
   return null
+}
+
+// 문의를 맡을 수 있는 사람은 최고관리자와 공간 관리자다.
+function canAnswerInquiry(user) {
+  return (
+    user.signupStatus === 'approved'
+    && user.accountStatus === 'active'
+    && (isSuperAdmin(user)
+      || spaceMembers.some((item) => item.userId === user.userId && item.role === SPACE_ROLES.MANAGER))
+  )
 }
 
 // 공개 API 계약에 맞춘 최소 핸들러 골격. 도메인 확장 시 여기에 추가한다.
@@ -61,30 +77,30 @@ export const handlers = [
         { status: 401 },
       )
     }
-    currentUserId = account.userId
-    const user = findUserById(currentUserId)
-    return HttpResponse.json({ expiresIn: 3600, user: { ...user, isSuperAdmin: isSuperAdmin(user) } })
+    session.userId = account.userId
+    const user = findUserById(session.userId)
+    return HttpResponse.json({ expiresIn: 3600, user: toUserResponse(user) })
   }),
 
   http.post('/api/v1/auth/logout', () => {
-    currentUserId = null
+    session.userId = null
     return HttpResponse.json({ message: '로그아웃되었습니다.' })
   }),
 
   http.get('/api/v1/me', () => {
-    if (!currentUserId) {
+    if (!session.userId) {
       return HttpResponse.json(
         errorBody(401, 'INVALID_ACCESS_TOKEN', '로그인이 필요합니다.', '/api/v1/me'),
         { status: 401 },
       )
     }
-    const me = findUserById(currentUserId)
-    return HttpResponse.json({ ...me, isSuperAdmin: isSuperAdmin(me) })
+    const me = findUserById(session.userId)
+    return HttpResponse.json(toUserResponse(me))
   }),
 
   http.patch('/api/v1/me/password', async ({ request }) => {
     const body = await request.json()
-    const credentialEntry = Object.entries(credentials).find(([, account]) => account.userId === currentUserId)
+    const credentialEntry = Object.entries(credentials).find(([, account]) => account.userId === session.userId)
     if (!credentialEntry || credentialEntry[1].password !== body.currentPassword) {
       return HttpResponse.json(
         errorBody(401, 'INVALID_CURRENT_PASSWORD', '현재 비밀번호가 올바르지 않습니다.', '/api/v1/me/password'),
@@ -92,7 +108,7 @@ export const handlers = [
       )
     }
     credentialEntry[1].password = body.newPassword
-    const user = findUserById(currentUserId)
+    const user = findUserById(session.userId)
     if (user) user.updatedAt = new Date().toISOString()
     return HttpResponse.json({ message: '비밀번호가 변경되었습니다.' })
   }),
@@ -115,7 +131,7 @@ export const handlers = [
         userId: String(users.length + 10),
         email: body.email,
         name: body.name,
-        role: 'employee',
+        role: ROLES.MEMBER,
         departmentId: body.departmentId,
         employeeNo: null,
         signupStatus: 'pending',
@@ -140,7 +156,12 @@ export const handlers = [
   ...documentHandlers,
   ...aiJobHandlers,
   ...wikiHandlers,
+  ...spaceHandlers,
+
   http.get('/api/v1/users', ({ request }) => {
+    if (!managesAnySpace()) {
+      return HttpResponse.json(errorBody(403, 'FORBIDDEN', '권한이 없습니다.', '/api/v1/users'), { status: 403 })
+    }
     const url = new URL(request.url)
     const keyword = (url.searchParams.get('keyword') ?? '').toLowerCase()
     const role = url.searchParams.get('role')
@@ -153,6 +174,7 @@ export const handlers = [
       const matchesKeyword =
         !keyword ||
         employee.name.toLowerCase().includes(keyword) ||
+        employee.email.toLowerCase().includes(keyword) ||
         employee.department?.name.toLowerCase().includes(keyword)
       return matchesKeyword
         && (!role || employee.role === role)
@@ -162,7 +184,10 @@ export const handlers = [
     })
     const start = (page - 1) * size
     return HttpResponse.json({
-      items: filtered.slice(start, start + size),
+      // 어느 공간에 들어가 있는지는 최고관리자에게만 보인다.
+      items: filtered
+        .slice(start, start + size)
+        .map((employee) => (isSuperAdmin(currentUser()) ? toUserResponse(employee) : employee)),
       page,
       size,
       totalCount: filtered.length,
@@ -178,7 +203,7 @@ export const handlers = [
         { status: 404 },
       )
     }
-    return HttpResponse.json({ ...employee, isSuperAdmin: isSuperAdmin(employee) })
+    return HttpResponse.json(toUserResponse(employee))
   }),
 
   http.patch('/api/v1/users/:userId', async ({ params, request }) => {
@@ -195,7 +220,7 @@ export const handlers = [
       updatedAt: new Date().toISOString(),
     })
     delete employee.departmentId
-    return HttpResponse.json({ ...employee, isSuperAdmin: isSuperAdmin(employee) })
+    return HttpResponse.json(toUserResponse(employee))
   }),
 
   http.get('/api/v1/departments', () =>
@@ -210,14 +235,9 @@ export const handlers = [
         { status: 409 },
       )
     }
-    const manager = body.managerId
-      ? users.find((user) => user.userId === body.managerId)
-      : null
     const department = {
       departmentId: String(Math.max(...departments.map((item) => Number(item.departmentId)), 0) + 1),
       name: body.name,
-      manager: manager ? { userId: manager.userId, name: manager.name } : null,
-      memberCount: 0,
     }
     departments.push(department)
     return HttpResponse.json(department, { status: 201 })
@@ -233,12 +253,6 @@ export const handlers = [
     }
     const body = await request.json()
     if (body.name !== undefined) department.name = body.name
-    if (Object.prototype.hasOwnProperty.call(body, 'managerId')) {
-      const manager = body.managerId
-        ? users.find((user) => user.userId === body.managerId)
-        : null
-      department.manager = manager ? { userId: manager.userId, name: manager.name } : null
-    }
     return HttpResponse.json(department)
   }),
 
@@ -250,7 +264,7 @@ export const handlers = [
         { status: 404 },
       )
     }
-    if ((departments[index].memberCount ?? 0) > 0) {
+    if (users.some((user) => user.department?.departmentId === params.departmentId)) {
       return HttpResponse.json(
         errorBody(409, 'DEPARTMENT_HAS_MEMBERS', '소속 직원이 있는 부서는 삭제할 수 없습니다.', `/api/v1/departments/${params.departmentId}`),
         { status: 409 },
@@ -278,7 +292,7 @@ export const handlers = [
     })
   }),
 
-  http.post('/api/v1/signup-requests/:userId/approve', ({ params }) => {
+  http.post('/api/v1/signup-requests/:userId/approve', async ({ params, request }) => {
     const denied = denyIfNotSuperAdmin(`/api/v1/signup-requests/${params.userId}/approve`)
     if (denied) return denied
     const signup = signupRequests.find((item) => item.userId === params.userId)
@@ -295,7 +309,7 @@ export const handlers = [
         email: signup.email,
         name: signup.name,
         employeeNo: signup.employeeNo,
-        role: 'employee',
+        role: ROLES.MEMBER,
         department: signup.department,
         signupStatus: 'approved',
         accountStatus: 'active',
@@ -303,6 +317,13 @@ export const handlers = [
         updatedAt: approvedAt,
       })
     }
+    const target = `${signup.name} (${signup.email})`
+    recordActivity('signup_approved', { target })
+    const { scopeKeys = [] } = await request.json().catch(() => ({}))
+    scopeKeys.filter(findSpace).forEach((scopeKey) => {
+      spaceMembers.push({ scopeKey, userId: signup.userId, role: SPACE_ROLES.MEMBER, joinedAt: approvedAt })
+      recordActivity('space_member_added', { scopeKey, target, detail: '구성원' })
+    })
 
     return HttpResponse.json({
       userId: signup.userId,
@@ -319,6 +340,7 @@ export const handlers = [
     const signup = signupRequests.find((item) => item.userId === params.userId)
     if (!signup) return HttpResponse.json(errorBody(404, 'USER_NOT_FOUND', '가입 요청을 찾을 수 없습니다.', `/api/v1/signup-requests/${params.userId}/reject`), { status: 404 })
     signup.signupStatus = 'rejected'
+    recordActivity('signup_rejected', { target: `${signup.name} (${signup.email})` })
     return HttpResponse.json({ userId: signup.userId, signupStatus: 'rejected', accountStatus: 'inactive', rejectedAt: new Date().toISOString() })
   }),
 
@@ -332,11 +354,22 @@ export const handlers = [
     const [sortField, sortDirection = 'desc'] = (url.searchParams.get('sort') ?? 'createdAt,desc').split(',')
     const priorityOrder = { high: 3, normal: 2, low: 1 }
 
-    const currentUser = findUserById(currentUserId)
-    const visibleInquiries = currentUser?.role === 'employee'
-      ? inquiries.filter((inquiry) => inquiry.author.userId === currentUserId)
-      : inquiries.filter((inquiry) => inquiry.author.userId !== '1')
+    const memberId = url.searchParams.get('memberId')
+    const assigneeId = url.searchParams.get('assigneeId')
+    const departmentId = url.searchParams.get('departmentId')
+    // 최고관리자가 아니면 내가 쓴 문의와 내가 맡은 문의만 보인다.
+    const visibleInquiries = isSuperAdmin(currentUser())
+      ? inquiries
+      : inquiries.filter(
+          (inquiry) => inquiry.author.userId === session.userId || inquiry.assignee.assigneeId === session.userId,
+        )
     const items = visibleInquiries
+      .filter(
+        (inquiry) =>
+          (!memberId || inquiry.author.userId === memberId)
+          && (!assigneeId || inquiry.assignee.assigneeId === assigneeId)
+          && (!departmentId || inquiry.author.department.departmentId === departmentId),
+      )
       .filter((inquiry) => {
         const searchable = `${inquiry.title} ${inquiry.author.name}`.toLowerCase()
         return (!keyword || searchable.includes(keyword))
@@ -363,9 +396,7 @@ export const handlers = [
     const keyword = (new URL(request.url).searchParams.get('keyword') ?? '').toLowerCase()
     const items = users
       .filter((user) =>
-        user.role === 'admin'
-        && user.signupStatus === 'approved'
-        && user.accountStatus === 'active'
+        canAnswerInquiry(user)
         && (!keyword || user.name.toLowerCase().includes(keyword)),
       )
       .map((user) => ({
@@ -377,7 +408,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/inquiries', async ({ request }) => {
-    const author = findUserById(currentUserId)
+    const author = findUserById(session.userId)
     if (!author) {
       return HttpResponse.json(
         errorBody(401, 'INVALID_ACCESS_TOKEN', '로그인이 필요합니다.', '/api/v1/inquiries'),
@@ -387,10 +418,7 @@ export const handlers = [
     const formData = await request.formData()
     const assigneeId = String(formData.get('assigneeId') ?? '')
     const assignee = users.find((user) =>
-      user.userId === assigneeId
-      && user.role === 'admin'
-      && user.signupStatus === 'approved'
-      && user.accountStatus === 'active',
+      user.userId === assigneeId && canAnswerInquiry(user),
     )
     if (!assignee) {
       return HttpResponse.json(
@@ -485,7 +513,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/questions', async ({ request }) => {
-    if (!currentUserId) {
+    if (!session.userId) {
       return HttpResponse.json(
         errorBody(401, 'INVALID_ACCESS_TOKEN', '로그인이 필요합니다.', '/api/v1/questions'),
         { status: 401 },
@@ -539,7 +567,7 @@ export const handlers = [
       sources,
       createdAt: new Date().toISOString(),
     }
-    questionHistory.unshift({ ...result, userId: currentUserId })
+    questionHistory.unshift({ ...result, userId: session.userId })
     return HttpResponse.json(result)
   }),
 
@@ -550,7 +578,7 @@ export const handlers = [
     const conversationId = url.searchParams.get('conversationId')
     const questionType = url.searchParams.get('questionType')
     const items = questionHistory.filter((item) =>
-      item.userId === currentUserId
+      item.userId === session.userId
       && (!conversationId || item.conversationId === conversationId)
       && (!questionType || item.questionType === questionType),
     )
@@ -571,7 +599,7 @@ export const handlers = [
     const endDate = url.searchParams.get('endDate')
     const status = url.searchParams.get('status')
     const visibilityType = url.searchParams.get('visibilityType')
-    const departmentId = url.searchParams.get('departmentId')
+    const scopeKey = url.searchParams.get('scopeKey')
     let items = schedules
     // 기간 필터(겹치는 일정만).
     if (startDate && endDate) {
@@ -583,7 +611,7 @@ export const handlers = [
     }
     if (status) items = items.filter((s) => s.status === status)
     if (visibilityType) items = items.filter((s) => s.visibilityType === visibilityType)
-    if (departmentId) items = items.filter((s) => (s.departmentIds ?? []).includes(departmentId))
+    if (scopeKey) items = items.filter((s) => (s.scopeKeys ?? []).includes(scopeKey))
     return HttpResponse.json({ items })
   }),
 
@@ -603,7 +631,7 @@ export const handlers = [
       targetText: body.targetText ?? null,
       location: body.location ?? null,
       visibilityType: body.visibilityType ?? 'personal',
-      departmentIds: body.departmentIds ?? [],
+      scopeKeys: body.scopeKeys ?? [],
       startAt: body.startAt,
       endAt: body.endAt,
       status: 'approved',

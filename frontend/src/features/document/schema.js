@@ -45,8 +45,9 @@
  * @property {string} documentCategoryId
  * @property {string} documentCategoryName
  * @property {string} scopeKey
- * @property {'all'|'department'} visibilityType
- * @property {{departmentId: string, name: string}[]} departments
+ * @property {string} spaceName
+ * @property {'pending'|'approved'|'rejected'} approvalStatus - approved가 아니면 AI가 읽지 않는다
+ * @property {string|null} rejectionReason
  * @property {'uploaded'|'parsing'|'processing'|'completed'|'failed'|'cancelled'} status
  * @property {string|null} failureReason
  * @property {{userId: string, name: string}} uploadedBy
@@ -58,6 +59,10 @@
  * // TODO(BE): 실제 응답 확인 후 필드명 수정
  * @typedef {DocumentListItem & object} DocumentDetail
  * @property {{wikiId: string, title: string}[]} relatedWikis - 반영 완료·권한 있는 Wiki만 (FR-DOC-013)
+ * @property {number} versionNo
+ * @property {string} contentHash - 승인할 때 되돌려 보낸다
+ * @property {{userId: string, name: string}|null} reviewedBy
+ * @property {string|null} reviewedAt
  * @property {string} downloadUrl - 권한 검증이 적용된 다운로드 URL
  */
 
