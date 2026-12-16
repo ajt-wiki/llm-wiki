@@ -822,6 +822,66 @@ const publicFolders = [
     }),
   ]),
 
+  folder("옛 버전 보관", "옛 버전의 파일을 몇 개까지 남길지 정하는 API", [
+    request({
+      name: "보관 설정 조회",
+      method: "GET",
+      path: "/api/v1/version-retention",
+      description: docs({
+        summary: "자료마다 남길 옛 버전의 개수와 지금 쌓인 용량을 조회합니다.",
+        usage: "최고관리자의 저장 공간 화면에서 사용합니다.",
+        policy: ["개수와 용량만 보여 줍니다. 어느 자료의 것인지는 알 수 없습니다."],
+        response: [
+          "`keepCount`: 남길 개수. null이면 모두 보관",
+          "`minimumAgeDays`: 개수를 넘어도 바뀐 지 이만큼 지나지 않은 파일은 남깁니다",
+          "`stored`: 지금 쌓인 옛 파일의 개수(count)와 용량(bytes)",
+          "`updatedByName`, `updatedAt`: 마지막으로 정한 사람과 시각. 정한 적이 없으면 null",
+        ],
+        errors: ["`403 Forbidden`: 최고관리자가 아님"],
+      }),
+    }),
+    request({
+      name: "보관 설정 미리보기",
+      method: "GET",
+      path: "/api/v1/version-retention/preview",
+      query: [{ key: "keepCount", value: "10", description: "남길 개수" }],
+      description: docs({
+        summary: "이 개수로 정하면 지울 파일의 개수와 용량을 계산합니다. 아무것도 바꾸지 않습니다.",
+        usage: "저장하기 전에 얼마나 지워지는지 보여 줄 때 사용합니다.",
+        queryParams: ["`keepCount`: 1~100"],
+        policy: ["실제로 지울 때와 같은 조건으로 계산합니다."],
+        response: ["`count`: 지울 파일 수", "`bytes`: 줄어드는 용량"],
+        errors: [
+          "`400 Bad Request`: 개수가 1~100이 아님",
+          "`403 Forbidden`: 최고관리자가 아님",
+        ],
+      }),
+    }),
+    request({
+      name: "보관 설정 바꾸기",
+      method: "PUT",
+      path: "/api/v1/version-retention",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ keepCount: 10 }),
+      description: docs({
+        summary: "자료마다 남길 옛 버전의 개수를 정합니다.",
+        usage: "최고관리자의 저장 공간 화면에서 사용합니다.",
+        requestBody: ["`keepCount`: 1~100. null이면 모두 보관"],
+        policy: [
+          "바로 지우지 않습니다. 하루에 한 번 도는 정리가 지웁니다.",
+          "옛 버전 중 최근 것부터 세어 개수를 넘고, 바뀐 지 30일이 지났고, 「모든 버전 보관」이 꺼진 자료의 파일만 지웁니다. 버전 기록은 남습니다.",
+          "정리가 돌고 있을 때 모두 보관으로 바꾸면, 응답을 받은 뒤로는 더 지우지 않습니다.",
+          "바꾼 일은 활동 기록에 남습니다.",
+        ],
+        response: ["바뀐 설정. 조회 응답과 같습니다"],
+        errors: [
+          "`400 Bad Request`: 개수가 1~100이 아님",
+          "`403 Forbidden`: 최고관리자가 아님",
+        ],
+      }),
+    }),
+  ]),
+
   folder("활동 기록", "권한 변경·승인·삭제를 누가 했는지 보는 API", [
     request({
       name: "활동 기록 조회",
@@ -1207,7 +1267,9 @@ const publicFolders = [
         usage: "원본문서 상세 화면의 버전 기록에서 사용합니다.",
         pathParams: ["`documentId`: 조회할 문서 ID"],
         response: [
-          "`items`: 버전 번호(versionNo), 현재 버전인지(current), 파일명, MIME 타입, 파일 크기, 올린 사람(uploadedBy), 올린 시각(uploadedAt), `downloadUrl`",
+          "`keepAllVersions`: 보관 설정과 관계없이 옛 버전을 모두 남기는 문서인지",
+          "`keepCount`: 회사 보관 설정의 남길 개수. null이면 모두 보관",
+          "`items`: 버전 번호(versionNo), 현재 버전인지(current), 파일명, MIME 타입, 파일 크기, 올린 사람(uploadedBy), 올린 시각(uploadedAt), 파일을 정리했는지(fileRemoved), `downloadUrl`(정리했으면 null)",
         ],
         errors: [
           "`401 Unauthorized`: accessToken이 유효하지 않음",
@@ -1225,7 +1287,10 @@ const publicFolders = [
         pathParams: ["`documentId`: 문서 ID", "`versionNo`: 지난 버전 번호"],
         policy: ["현재 버전은 `GET /api/v1/documents/{documentId}/file`로 받습니다."],
         response: ["그 버전의 파일 스트림과 파일명"],
-        errors: ["`404 Not Found`: 문서나 버전이 없거나 접근 권한이 없음"],
+        errors: [
+          "`404 Not Found`: 문서나 버전이 없거나 접근 권한이 없음",
+          "`410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)",
+        ],
       }),
     }),
     request({
@@ -1244,7 +1309,28 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 문서나 버전이 없음",
+          "`410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)",
           "`409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+        ],
+      }),
+    }),
+    request({
+      name: "모든 버전 보관 켜고 끄기",
+      method: "PUT",
+      path: "/api/v1/documents/:documentId/version-retention",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ keepAll: true }),
+      description: docs({
+        summary: "보관 설정과 관계없이 이 문서의 옛 버전을 모두 남길지 정합니다.",
+        usage: "원본문서 상세 화면의 버전 기록에서 사용합니다.",
+        pathParams: ["`documentId`: 문서 ID"],
+        requestBody: ["`keepAll`: 모두 남기면 true"],
+        policy: ["이미 정리한 파일은 켜도 돌아오지 않습니다.", "바꾼 일은 활동 기록에 남습니다."],
+        response: ["`204 No Content`"],
+        errors: [
+          "`400 Bad Request`: keepAll이 없음",
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 문서가 없거나 접근 권한이 없음",
         ],
       }),
     }),

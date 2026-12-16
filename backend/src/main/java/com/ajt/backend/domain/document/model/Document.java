@@ -57,6 +57,15 @@ public class Document {
     @Column(name = "version_no", nullable = false)
     private int versionNo = 1;
 
+    /**
+     * 보관 설정과 관계없이 옛 버전의 파일을 모두 남길지입니다. 공간 관리자가 켠다.
+     *
+     * <p>문서를 읽고 저장하는 다른 작업이 옛 값으로 덮어쓰지 못하게 따로 고친다
+     * ({@code DocumentRepository.changeKeepAllVersions}).
+     */
+    @Column(name = "keep_all_versions", nullable = false, updatable = false)
+    private boolean keepAllVersions;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -424,6 +433,10 @@ public class Document {
 
     public int versionNo() {
         return versionNo;
+    }
+
+    public boolean keepsAllVersions() {
+        return keepAllVersions;
     }
 
     public DocumentStatus status() {
