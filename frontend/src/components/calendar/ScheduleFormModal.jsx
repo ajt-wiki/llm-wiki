@@ -42,7 +42,7 @@ function defaultValuesFor(initial, defaultDate) {
   }
 }
 
-// 개인 일정 추가/수정 모달(사원 통합 달력). visibilityType은 개인으로 고정한다.
+// 개인 일정 추가/수정 모달(홈 달력). visibilityType은 개인으로 고정한다.
 export default function ScheduleFormModal({ open, onClose, initial, defaultDate }) {
   const isEdit = Boolean(initial)
   const toast = useToast()
@@ -77,14 +77,14 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
   }, [open, initial, defaultDate, reset])
 
   const onSubmit = async (values) => {
-    // 개인 일정 생성 계약(docs/api): targetText·departmentIds 포함, visibilityType=personal.
+    // 개인 일정 생성 계약(docs/api): targetText·scopeKeys 포함, visibilityType=personal.
     const payload = {
       title: values.title,
       content: values.content || null,
       targetText: '본인',
       location: values.location || null,
       visibilityType: SCHEDULE_VISIBILITY.PERSONAL,
-      departmentIds: [],
+      scopeKeys: [],
       startAt: new Date(values.startAt).toISOString(),
       endAt: new Date(values.endAt).toISOString(),
     }

@@ -2,19 +2,18 @@ import apiClient from '@/api/client'
 
 // ── Wiki 원본문서 ────────────────────────────────────────────────
 
-// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, createdAt }
+// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, approvalStatus, createdAt }
 //
-// documentCategoryId·visibilityType은 선택이다. 둘 다 없으면 확정 전 업로드이고, 분류는
-// 이후 PATCH로 지정한다 — 하나만 보내면 400이다(계약 v1.14.0).
+// documentCategoryId·scopeKey는 선택이다. 둘 다 없으면 확정 전 업로드이고, 분류는
+// 이후 PATCH로 지정한다 — 하나만 보내면 400이다.
+// 관리하지 않는 공간에 올리면 approvalStatus가 pending이고, 공간 관리자가 승인해야 AI가 읽는다.
 // onUploadProgress: axios 진행률 콜백(선택).
-export async function uploadDocuments({ files, documentCategoryId, visibilityType, departmentIds, onUploadProgress }) {
+export async function uploadDocuments({ files, documentCategoryId, scopeKey, onUploadProgress }) {
   const form = new FormData()
   files.forEach((file) => form.append('files', file))
-  if (documentCategoryId != null && visibilityType) {
+  if (documentCategoryId != null && scopeKey) {
     form.append('documentCategoryId', documentCategoryId)
-    form.append('visibilityType', visibilityType)
-    // 업로드 요청은 배열이 아니라 콤마로 이어붙인 문자열이다(PATCH의 departmentIds 배열과 다름).
-    if (departmentIds?.length) form.append('departmentIds', departmentIds.join(','))
+    form.append('scopeKey', scopeKey)
   }
   const { data } = await apiClient.post('/documents', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -25,11 +24,11 @@ export async function uploadDocuments({ files, documentCategoryId, visibilityTyp
 
 // POST /api/v1/schedule-sources (multipart)
 // 일정 원본은 문서 원본과 API 계약이 달라 파일별로 업로드한다.
-export async function uploadScheduleSource({ file, visibilityType, departmentIds, onUploadProgress }) {
+export async function uploadScheduleSource({ file, visibilityType, scopeKeys, onUploadProgress }) {
   const form = new FormData()
   form.append('file', file)
   if (visibilityType) form.append('visibilityType', visibilityType)
-  if (departmentIds?.length) form.append('departmentIds', departmentIds.join(','))
+  if (scopeKeys?.length) form.append('scopeKeys', scopeKeys.join(','))
   const { data } = await apiClient.post('/schedule-sources', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     onUploadProgress,
@@ -53,11 +52,10 @@ export async function fetchDocument(documentId) {
 }
 
 // PATCH /api/v1/documents/:documentId — 202, 재처리 jobId + 수정된 문서 정보를 함께 반환
-export async function updateDocument(documentId, { documentCategoryId, visibilityType, departmentIds }) {
+export async function updateDocument(documentId, { documentCategoryId, scopeKey }) {
   const { data } = await apiClient.patch(`/documents/${documentId}`, {
     documentCategoryId,
-    visibilityType,
-    departmentIds,
+    scopeKey,
   })
   return normalizeDocument(data)
 }
@@ -115,8 +113,25 @@ export async function fetchSimilarDocuments(documentId, scopeKey) {
 
 // POST /api/v1/documents/:documentId/versions — 202 { jobId, documentId, status }
 // 올린 문서(uploadedDocumentId)를 기존 문서의 새 버전으로 만든다. 올린 문서는 사라진다.
-export async function mergeDocumentAsVersion({ documentId, uploadedDocumentId }) {
-  const { data } = await apiClient.post(`/documents/${documentId}/versions`, { uploadedDocumentId })
+// 남이 올린 승인 전 문서를 합치는 것은 승인과 같아서 contentHash를 함께 보낸다.
+export async function mergeDocumentAsVersion({ documentId, uploadedDocumentId, contentHash }) {
+  const { data } = await apiClient.post(`/documents/${documentId}/versions`, {
+    uploadedDocumentId,
+    contentHash,
+  })
+  return data
+}
+
+// POST /api/v1/documents/:documentId/approve — 202 { documentId, approvalStatus, rejectionReason, jobId }
+// 화면에서 본 파일의 contentHash를 함께 보낸다. 그사이 올린 사람이 파일을 바꿨으면 409 DOCUMENT_CHANGED다.
+export async function approveDocument(documentId, contentHash) {
+  const { data } = await apiClient.post(`/documents/${documentId}/approve`, { contentHash })
+  return data
+}
+
+// POST /api/v1/documents/:documentId/reject — 200. 이유는 올린 사람에게 보인다.
+export async function rejectDocument(documentId, reason) {
+  const { data } = await apiClient.post(`/documents/${documentId}/reject`, { reason })
   return data
 }
 
@@ -183,7 +198,7 @@ export async function fetchAiJob(jobId) {
 }
 
 // POST /api/v1/ai-jobs — 202 { jobs: [{ jobId, scopeKey, status, documentIds }] }
-// 확정된 문서들로 작업을 만들어 대기열에 넣는다(앞선 작업이 없으면 바로 시작된다). 공개 범위가 섞여 있으면 서버가 범위별로
+// 확정된 문서들로 작업을 만들어 대기열에 넣는다(앞선 작업이 없으면 바로 시작된다). 공간이 섞여 있으면 서버가 공간별로
 // 작업을 나누므로, 프론트가 미리 묶어 보낼 필요가 없다.
 export async function createAiJob(documentIds) {
   const { data } = await apiClient.post('/ai-jobs', { documentIds })
@@ -205,13 +220,15 @@ export async function cancelAiJob(jobId) {
 
 function normalizeDocument(document) {
   const category = document.category ?? null
+  const documentCategoryId =
+    document.documentCategoryId ?? category?.documentCategoryId ?? category?.categoryId ?? null
   return {
     ...document,
-    documentCategoryId:
-      document.documentCategoryId ??
-      category?.documentCategoryId ??
-      category?.categoryId ??
-      null,
+    // 공간과 카테고리를 아직 고르지 않은 자료도 서버에는 전체 공개(ALL) 자리에 놓여 있다.
+    // 그대로 보여 주면 전체 공개로 올린 것처럼 읽힌다.
+    scopeKey: documentCategoryId == null ? null : document.scopeKey,
+    spaceName: documentCategoryId == null ? null : document.spaceName,
+    documentCategoryId,
     documentCategoryName:
       document.documentCategoryName ??
       category?.name ??

@@ -44,13 +44,34 @@ stateDiagram-v2
 
 ---
 
+## 1-1. 승인 상태
+
+`document.approval_status` (`docs/db/erd.sql`): `PENDING`, `APPROVED`, `REJECTED`. 처리 상태와 따로 움직입니다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> APPROVED: 공간 관리자가 자기 공간에 올림
+    [*] --> PENDING: 구성원이 올림
+    PENDING --> APPROVED: 공간 관리자가 승인 (AI 작업이 만들어짐)
+    PENDING --> APPROVED: 이미 있는 자료의 새 버전으로 합침
+    PENDING --> REJECTED: 공간 관리자가 이유를 적고 반려
+    REJECTED --> PENDING: 올린 사람이 파일을 바꿈
+```
+
+- 승인 전 자료의 `document.status`는 늘 `UPLOADED`입니다. 화면은 승인 상태를 먼저 보고, 승인된 뒤에만 처리 상태를 보여 줍니다(`features/document/uploadState.js`).
+- 승인 전 자료는 올린 사람과 그 공간의 관리자에게만 보이고, AI가 읽지 않습니다.
+- 승인과 합치기 요청에는 관리자가 **열어 본 파일의 `contentHash`**를 담습니다. 그사이 올린 사람이 파일을 바꿨으면 `409 DOCUMENT_CHANGED`로 거절되어, 보지 않은 파일이 승인되지 않습니다. 미리보기 캐시도 `contentHash`별로 나눕니다.
+- 공간과 카테고리를 아직 정하지 않은 자료는 올린 사람에게만 보이고 승인 대상이 아닙니다.
+
+---
+
 ## 2. AI 작업 상태 전이도
 
 `ai_job.status` (`docs/db/erd.sql`의 `ai_job`): `WAITING`, `PROCESSING`, `COMPLETED`, `FAILED`, `CANCELLED`
 
 ```mermaid
 stateDiagram-v2
-    [*] --> WAITING: 문서별 공개 범위를 확정하고 작업 생성 (POST /ai-jobs, 202 응답)
+    [*] --> WAITING: 문서별 공간을 확정하고 작업 생성 (POST /ai-jobs, 202 응답)
 
     WAITING --> PROCESSING: 작업자가 대기열에서 집음
     PROCESSING --> WAITING: 처리하던 서버가 멈춤 (남은 문서부터 다시 처리)
@@ -66,8 +87,8 @@ stateDiagram-v2
 ```
 
 **도메인 규칙 (반드시 반영)**
-- 작업은 만들어지는 순간 대기열(`ai_job` 테이블)에 들어가고 작업자가 순서대로 집어 처리합니다. 업로드(`POST /documents`)만으로는 작업이 생기지 않으며, 공개 범위를 확정한 뒤 `POST /ai-jobs`를 불러야 생깁니다. `POST /ai-jobs/{jobId}/start`는 작업자를 깨우기만 하므로 여러 번 불러도 안전합니다(끝난 작업은 409).
-- 재처리(`POST /documents/{id}/retry`), 파일 교체, 삭제·공개 범위 변경으로 생기는 작업도 같은 대기열에 들어갑니다.
+- 작업은 만들어지는 순간 대기열(`ai_job` 테이블)에 들어가고 작업자가 순서대로 집어 처리합니다. 업로드(`POST /documents`)만으로는 작업이 생기지 않으며, 공간을 확정한 뒤 `POST /ai-jobs`를 부르거나 관리자가 승인해야 생깁니다. `POST /ai-jobs/{jobId}/start`는 작업자를 깨우기만 하므로 여러 번 불러도 안전합니다(끝난 작업은 409).
+- 재처리(`POST /documents/{id}/retry`), 파일 교체, 삭제·공간 이동으로 생기는 작업도 같은 대기열에 들어갑니다.
 - 작업 1건은 `document_ids`에 담긴 문서를 업로드 순서대로 1건씩 처리합니다(FR-AI-002·003). **같은 공간**의 두 작업이 함께 `PROCESSING`일 수 없습니다(`uk_ai_job_scope_processing`). 공간이 다르면 함께 처리합니다.
 - 개별 문서 실패는 작업 전체 실패가 아닙니다. 실패한 문서만 `document.status = FAILED`로 기록하고 나머지는 계속 진행하며, 작업은 `COMPLETED`로 끝날 수 있습니다(FR-AI-008).
 - 작업 중단(`PROCESSING → CANCELLED`) 시 처리 중이던 문서는 강제 중단하지 않고 완료 후 멈춥니다. 이미 반영된 문서분은 유지하고, 남은 미처리 문서만 `document.status = CANCELLED`로 기록합니다(FR-AI-007). UI에서 "즉시 중단"으로 표현하면 안 됩니다.
@@ -84,8 +105,8 @@ stateDiagram-v2
 | 4R | 문서 관리 목록 | **라우트** | 최초 진입점, 뒤로가기로 복귀해야 함 |
 | 4-1R | 업로드 진행 중 | 상태 (모달) | 4R에서 여는 `DocumentUploadModal`. 업로드 중 닫기 불가 — 별도 URL 불필요 |
 | 4-2R | AI 작업 대기 | **라우트** | 작업(`jobId`) 단위 화면. 새로고침·뒤로가기로 복귀 가능해야 함 |
-| 4-2-1R | 공개 부서 선택 | 상태 (모달) | 4-2R 행에서 여는 부서 지정 모달 |
-| 4-3R | 지정 완료 | 상태 (4-2R과 동일 라우트) | 모든 문서에 공개 범위 지정이 끝난 4-2R의 로컬 상태. 별도 라우트 아님 |
+| 4-2-1R | 공간 선택 | 상태 (4-2R의 행) | 4-2R 행 안의 공간·카테고리 선택 칸 |
+| 4-3R | 지정 완료 | 상태 (4-2R과 동일 라우트) | 모든 문서에 공간 지정이 끝난 4-2R의 로컬 상태. 별도 라우트 아님 |
 | 4-4R | 작업 시작 확인 | 상태 (다이얼로그) | `AiJobStartDialog`. 확인 즉시 진행 화면으로 전환되므로 URL 불필요 |
 | 4-5R | 처리 중 | **라우트** | `ai_job.status = PROCESSING` 표시 화면. 폴링 중 새로고침해도 복귀해야 함 |
 | 4-6R | 작업 요약 목록 | **라우트** | `ai_job.status`가 종료 상태(`COMPLETED`/`FAILED`/`CANCELLED`)일 때의 결과 화면 |
@@ -97,8 +118,10 @@ stateDiagram-v2
 | 4-8R | 카테고리 관리 | **라우트** | `scopeKey` 선택형 목록, 뒤로가기로 복귀해야 함 |
 | 4-8-1R | 카테고리 추가·수정 | 상태 (모달) | 4-8R에서 여는 단일 모달, 추가/수정 모드만 다름 |
 | 4-8-2R | 카테고리 삭제 확인 | 상태 (다이얼로그) | 4-8R 행 액션에서 여는 `ConfirmDialog` |
+| - | 내 자료 (`/my-documents`) | **라우트** | 누구나. 올리기, 승인 상태 확인, 승인 전 파일 바꾸기·거두기 |
+| - | 자료 승인 (`/admin/reviews`) | **라우트** | 공간 관리자. 내용과 비슷한 자료를 보고 승인·새 버전으로 합치기·반려 |
 
-**요약**: 16화면 중 **라우트 7개**, **상태(모달/다이얼로그/로컬 state) 9개**.
+**요약**: 와이어프레임 16화면 중 **라우트 7개**, **상태(모달/다이얼로그/로컬 state) 9개**.
 
 ---
 
@@ -107,7 +130,7 @@ stateDiagram-v2
 | # | 라우트 | 화면 | 하위 상태 |
 |---|---|---|---|
 | 1 | `/documents` | 4R | 목록 로딩/빈 목록(`EmptyState`)/필터링됨 · 업로드 모달(4-1R: idle/uploading/error) |
-| 2 | `/documents/jobs/:jobId` | 4-2R / 4-3R | 부서 미지정(4-2R) ↔ 지정 완료(4-3R, 모든 문서에 `visibilityType` 지정됨) · 부서 선택 모달(4-2-1R) · 시작 확인 다이얼로그(4-4R) |
+| 2 | `/documents/jobs/:jobId` | 4-2R / 4-3R | 공간 미지정(4-2R) ↔ 지정 완료(4-3R, 모든 문서에 공간·카테고리 지정됨) · 시작 확인 다이얼로그(4-4R) |
 | 3 | `/documents/jobs/:jobId/progress` | 4-5R | `ai_job.status = PROCESSING`일 때만 유효. 문서별 진행률 폴링 · 작업 중단 확인 다이얼로그 |
 | 4 | `/documents/jobs/:jobId/summary` | 4-6R | `ai_job.status ∈ {COMPLETED, FAILED, CANCELLED}`일 때 진입. 문서별 요약/실패 사유 + 재처리 버튼 |
 | 5 | `/documents/source` | 4-7R | 목록 로딩/빈 목록/검색·필터링됨 |

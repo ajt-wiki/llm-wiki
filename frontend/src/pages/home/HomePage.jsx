@@ -34,7 +34,7 @@ import {
 
 const VIS_TONE = {
   [SCHEDULE_VISIBILITY.ALL]: 'primary',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'info',
+  [SCHEDULE_VISIBILITY.SPACE]: 'info',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'success',
 }
 
@@ -62,7 +62,7 @@ function ScheduleRow({ event, onClick }) {
           'mt-1 size-2.5 shrink-0 rounded-full ' +
           (event.visibilityType === SCHEDULE_VISIBILITY.ALL
             ? 'bg-primary-500'
-            : event.visibilityType === SCHEDULE_VISIBILITY.DEPARTMENT
+            : event.visibilityType === SCHEDULE_VISIBILITY.SPACE
               ? 'bg-sky-500'
               : 'bg-emerald-500')
         }
@@ -86,7 +86,7 @@ function ScheduleRow({ event, onClick }) {
   )
 }
 
-// S1 홈·통합 달력. 권한 내 전체·부서 일정 + 본인 개인 일정을 한 달력에서 본다.
+// S1 홈·통합 달력. 전체·내 공간 일정 + 본인 개인 일정을 한 달력에서 본다.
 export default function HomePage() {
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
   const [selectedDate, setSelectedDate] = useState(() => new Date())

@@ -8,7 +8,7 @@ import {
 
 const VIS_TONE = {
   [SCHEDULE_VISIBILITY.ALL]: 'primary',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'info',
+  [SCHEDULE_VISIBILITY.SPACE]: 'info',
   [SCHEDULE_VISIBILITY.PERSONAL]: 'success',
 }
 
@@ -23,7 +23,7 @@ function timeRange(event) {
 // 개인 일정만 '수정하기'로 편집(ScheduleFormModal)에 진입할 수 있다.
 export default function ScheduleDetailModal({ open, onClose, event, onEdit }) {
   if (!event) return null
-  const editable = event.visibilityType === SCHEDULE_VISIBILITY.PERSONAL
+  const editable = Boolean(onEdit) && event.visibilityType === SCHEDULE_VISIBILITY.PERSONAL
 
   return (
     <Modal
@@ -37,7 +37,7 @@ export default function ScheduleDetailModal({ open, onClose, event, onEdit }) {
             닫기
           </Button>
           {editable && (
-            <Button onClick={() => onEdit?.(event)}>
+            <Button onClick={() => onEdit(event)}>
               <Pencil className="size-4" />
               수정하기
             </Button>

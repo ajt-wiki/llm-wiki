@@ -13,12 +13,21 @@ const version = (versionNo, current) => ({
 
 describe('버전 기록', () => {
   it('지난 버전만 되돌릴 수 있고, 모든 버전을 받을 수 있다', () => {
-    const html = renderToStaticMarkup(<VersionList versions={[version(2, true), version(1, false)]} />)
+    const html = renderToStaticMarkup(
+      <VersionList versions={[version(2, true), version(1, false)]} onRestore={() => {}} />,
+    )
 
     expect(html).toContain('1번째 버전으로 되돌리기')
     expect(html).not.toContain('2번째 버전으로 되돌리기')
     expect(html).toContain('1번째 버전 다운로드')
     expect(html).toContain('2번째 버전 다운로드')
+  })
+
+  it('고칠 수 없는 사람에게는 되돌리기를 보여 주지 않는다', () => {
+    const html = renderToStaticMarkup(<VersionList versions={[version(2, true), version(1, false)]} />)
+
+    expect(html).not.toContain('되돌리기')
+    expect(html).toContain('1번째 버전 다운로드')
   })
 })
 

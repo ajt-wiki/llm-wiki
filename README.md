@@ -283,7 +283,7 @@ sequenceDiagram
     participant AI as AI 서버
     participant Agent as 위키 편집자 에이전트
 
-    Admin->>BE: 원본문서 업로드 (카테고리 + 공개 범위)
+    Admin->>BE: 원본문서 업로드 (공간 + 카테고리)
     BE->>AI: 텍스트 추출 요청
     AI-->>BE: 파싱 Markdown (실패 시 OCR 폴백)
     Note over BE: 같은 scope_key 안에서는 직렬 큐<br/>문서 1건씩 업로드 순서대로

@@ -16,7 +16,7 @@ export function toCalendarEvent(schedule) {
     start: new Date(schedule.startAt),
     end: new Date(schedule.endAt),
     visibilityType: schedule.visibilityType,
-    departmentIds: schedule.departmentIds ?? [],
+    scopeKeys: schedule.scopeKeys ?? [],
     targetText: schedule.targetText,
     location: schedule.location,
     content: schedule.content,
@@ -29,7 +29,7 @@ export function toCalendarEvent(schedule) {
 }
 
 // 기간·필터로 일정을 조회하고 캘린더 이벤트로 매핑한다.
-// params: { startDate, endDate, status, visibilityType, departmentId }
+// params: { startDate, endDate, status, visibilityType, scopeKey }
 export function useSchedules(params = {}) {
   return useQuery({
     queryKey: qk.schedules.list(params),

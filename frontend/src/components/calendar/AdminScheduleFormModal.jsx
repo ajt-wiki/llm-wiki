@@ -3,13 +3,14 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { format } from 'date-fns'
 import { Trash2 } from 'lucide-react'
-import { Modal, Button, Input, Textarea, Chip, ConfirmDialog } from '@/components/ui'
+import { Modal, Button, Input, Textarea, ConfirmDialog } from '@/components/ui'
 import { useToast } from '@/components/ui'
 import { adminScheduleFormSchema } from '@/shared/validation/scheduleAdmin'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
-import { cn } from '@/shared/lib/cn'
-import { useDepartments } from '@/features/department/useDepartments'
+import { useAuth } from '@/hooks/useAuth'
+import { useManagedSpaces } from '@/features/space/queries'
+import ScheduleScopeField from './ScheduleScopeField'
 import {
   useCreateSchedule,
   useUpdateSchedule,
@@ -20,12 +21,12 @@ function toLocalInput(date) {
   return format(date, "yyyy-MM-dd'T'HH:mm")
 }
 
-function defaultValues(initial, defaultDate) {
+function defaultValues(initial, defaultDate, defaultScope) {
   if (initial) {
     return {
       title: initial.title ?? '',
       visibilityType: initial.visibilityType ?? SCHEDULE_VISIBILITY.ALL,
-      departmentIds: initial.departmentIds ?? [],
+      scopeKeys: initial.scopeKeys ?? [],
       startAt: toLocalInput(new Date(initial.start)),
       endAt: toLocalInput(new Date(initial.end)),
       location: initial.location ?? '',
@@ -38,8 +39,7 @@ function defaultValues(initial, defaultDate) {
   end.setHours(10, 0, 0, 0)
   return {
     title: '',
-    visibilityType: SCHEDULE_VISIBILITY.ALL,
-    departmentIds: [],
+    ...defaultScope,
     startAt: toLocalInput(base),
     endAt: toLocalInput(end),
     location: '',
@@ -47,14 +47,17 @@ function defaultValues(initial, defaultDate) {
   }
 }
 
-// 관리자 전체·부서 일정 등록/수정/삭제 모달(공개 범위 + 부서 다중 선택).
+// 전체·공간 일정 등록/수정/삭제 모달.
 export default function AdminScheduleFormModal({ open, onClose, initial, defaultDate }) {
   const isEdit = Boolean(initial)
   const toast = useToast()
   const createMutation = useCreateSchedule()
   const updateMutation = useUpdateSchedule()
   const deleteMutation = useDeleteSchedule()
-  const { data: departments = [] } = useDepartments()
+  const { isSuperAdmin } = useAuth()
+  const { data: managedSpaces } = useManagedSpaces()
+  // 관리하는 공간이 하나면 고를 것이 없으므로 미리 골라 둔다.
+  const onlySpace = !isSuperAdmin && managedSpaces.length === 1 ? managedSpaces[0].scopeKey : null
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const {
@@ -68,23 +71,16 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
   } = useForm({ resolver: zodResolver(adminScheduleFormSchema) })
 
   useEffect(() => {
-    if (open) reset(defaultValues(initial, defaultDate))
-  }, [open, initial, defaultDate, reset])
+    if (!open) return
+    const defaultScope = isSuperAdmin
+      ? { visibilityType: SCHEDULE_VISIBILITY.ALL, scopeKeys: [] }
+      : { visibilityType: SCHEDULE_VISIBILITY.SPACE, scopeKeys: onlySpace ? [onlySpace] : [] }
+    reset(defaultValues(initial, defaultDate, defaultScope))
+  }, [open, initial, defaultDate, isSuperAdmin, onlySpace, reset])
 
-  const visibilityType = watch('visibilityType')
-  const departmentIds = watch('departmentIds') ?? []
-  const isDept = visibilityType === SCHEDULE_VISIBILITY.DEPARTMENT
-
-  const setVisibility = (value) => {
-    setValue('visibilityType', value, { shouldValidate: true })
-    if (value === SCHEDULE_VISIBILITY.ALL) setValue('departmentIds', [], { shouldValidate: true })
-  }
-
-  const toggleDept = (id) => {
-    const next = departmentIds.includes(id)
-      ? departmentIds.filter((d) => d !== id)
-      : [...departmentIds, id]
-    setValue('departmentIds', next, { shouldValidate: true })
+  const setScope = (scope) => {
+    setValue('visibilityType', scope.visibilityType)
+    setValue('scopeKeys', scope.scopeKeys, { shouldValidate: true })
   }
 
   const onSubmit = async (values) => {
@@ -94,7 +90,7 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
       targetText: null,
       location: values.location || null,
       visibilityType: values.visibilityType,
-      departmentIds: values.visibilityType === SCHEDULE_VISIBILITY.ALL ? [] : values.departmentIds,
+      scopeKeys: values.visibilityType === SCHEDULE_VISIBILITY.ALL ? [] : values.scopeKeys,
       startAt: new Date(values.startAt).toISOString(),
       endAt: new Date(values.endAt).toISOString(),
     }
@@ -161,52 +157,13 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
         {/* 등록 폼에서만 제목을 30자로 하드 캡한다. 공유 스키마(초안 승인)는 200자 유지. */}
         <Input label="제목" required maxLength={30} placeholder="일정 제목" error={errors.title?.message} {...register('title')} />
 
-        <div className="space-y-1.5">
-          <span className="text-sm font-medium text-slate-700">
-            공개 범위<span className="ml-0.5 text-rose-500">*</span>
-          </span>
-          <div className="flex gap-2">
-            {[
-              { value: SCHEDULE_VISIBILITY.ALL, label: '전체 공개' },
-              { value: SCHEDULE_VISIBILITY.DEPARTMENT, label: '부서 공개' },
-            ].map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setVisibility(opt.value)}
-                className={cn(
-                  'focus-ring flex-1 rounded-lg border px-3 py-2 text-sm font-medium',
-                  visibilityType === opt.value
-                    ? 'border-primary-300 bg-primary-50 text-primary-700'
-                    : 'border-slate-300 text-slate-600 hover:bg-slate-50',
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {isDept && (
-          <div className="space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">공개 부서</span>
-            <div className="flex flex-wrap gap-2">
-              {departments.map((d) => (
-                <Chip
-                  key={d.departmentId}
-                  selected={departmentIds.includes(d.departmentId)}
-                  onClick={() => toggleDept(d.departmentId)}
-                  className="cursor-pointer"
-                >
-                  {d.name}
-                </Chip>
-              ))}
-            </div>
-            {errors.departmentIds && (
-              <p className="text-xs text-rose-600">{errors.departmentIds.message}</p>
-            )}
-          </div>
-        )}
+        <ScheduleScopeField
+          visibilityType={watch('visibilityType')}
+          scopeKeys={watch('scopeKeys') ?? []}
+          currentKeys={initial?.scopeKeys}
+          error={errors.scopeKeys?.message}
+          onChange={setScope}
+        />
 
         <div className="grid grid-cols-2 gap-3">
           <Input label="시작" required type="datetime-local" error={errors.startAt?.message} {...register('startAt')} />

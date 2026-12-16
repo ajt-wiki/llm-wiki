@@ -9,6 +9,7 @@ import {
   ACCOUNT_STATUS_LABELS,
   ROLE_LABELS,
 } from '@/shared/constants/enums'
+import { SpaceBadges } from '@/features/member/components/MemberUi'
 import { changeMyPassword } from '../api'
 
 const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$/
@@ -56,6 +57,7 @@ export default function MyProfilePage() {
     ['이메일 (로그인 ID)', user?.email ?? '-'],
     ['부서', user?.department?.name ?? '-'],
     ['사번', user?.employeeNo ?? '-'],
+    ['들어가 있는 공간', <SpaceBadges key="spaces" spaces={user?.spaces} />],
     ['역할', ROLE_LABELS[user?.role] ?? user?.role ?? '-'],
     ['계정 상태', (
       <StatusBadge key="account-status" active={user?.accountStatus === 'active'}>

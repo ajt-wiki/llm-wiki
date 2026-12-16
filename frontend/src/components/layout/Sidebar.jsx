@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
-import { ROLES } from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
-import { NAV_ITEMS } from './navConfig'
+import { navGroupsFor } from './navConfig'
 import ajtLogo from '@/assets/ajt-logo.png'
 
 // 펼침/접힘 선택을 저장하는 공용 키.
 const STORAGE_KEY = 'sidebar-expanded'
 
-// 좌측 사이드바. 역할에 따라 메뉴가 달라진다.
+// 좌측 사이드바. 관리하는 공간이 있으면 관리 메뉴가 아래에 더해진다.
 //
 // **반응형(S15P11B106-234).**
 //   - `md` 이상: 좌측 고정 열. 접기 가능(`collapsible`)이면 사용자가 토글해 아이콘 레일(56px)↔펼침(240px).
@@ -44,10 +43,10 @@ function NavItem({ item, collapsed, onNavigate }) {
   )
 }
 
-export default function Sidebar({ role, collapsible = false, mobileOpen = false, onMobileClose }) {
+export default function Sidebar({ collapsible = false, mobileOpen = false, onMobileClose }) {
   const navigate = useNavigate()
-  const { logout } = useAuth()
-  const items = NAV_ITEMS[role] ?? NAV_ITEMS[ROLES.EMPLOYEE]
+  const { logout, isSuperAdmin, managesAnySpace } = useAuth()
+  const groups = navGroupsFor({ isSuperAdmin, managesAnySpace })
 
   // 저장된 값이 없으면 접힘으로 시작한다.
   const [expanded, setExpanded] = useState(
@@ -143,8 +142,13 @@ export default function Sidebar({ role, collapsible = false, mobileOpen = false,
   const body = (isCollapsed, onNavigate) => (
     <>
       <nav className="flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-3 py-2">
-        {items.map((item) => (
-          <NavItem key={item.to} item={item} collapsed={isCollapsed} onNavigate={onNavigate} />
+        {groups.map((items, index) => (
+          <Fragment key={items[0].to}>
+            {index > 0 && <hr className="my-2 border-white/20" />}
+            {items.map((item) => (
+              <NavItem key={item.to} item={item} collapsed={isCollapsed} onNavigate={onNavigate} />
+            ))}
+          </Fragment>
         ))}
       </nav>
       <div className="px-3 pb-4">

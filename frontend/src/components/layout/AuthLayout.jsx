@@ -32,7 +32,7 @@ export default function AuthLayout() {
             </li>
             <li className="flex items-center gap-2">
               <CheckCircle2 className="size-4 shrink-0 text-white/70" />
-              전사·부서·개인 일정을 한 달력에서 관리
+              전체·공간·개인 일정을 한 달력에서 관리
             </li>
             <li className="flex items-center gap-2">
               <CheckCircle2 className="size-4 shrink-0 text-white/70" />

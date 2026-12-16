@@ -51,6 +51,7 @@ function Message({ title, detail }) {
  */
 export default function DocumentPreview({
   documentId,
+  contentHash,
   fileName,
   mimeType,
   sourceFile,
@@ -63,6 +64,7 @@ export default function DocumentPreview({
 }) {
   const { kind, blob, isLoading, error } = useDocumentPreview({
     documentId,
+    contentHash,
     fileName,
     mimeType,
     sourceFile,

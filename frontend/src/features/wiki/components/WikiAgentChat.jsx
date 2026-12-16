@@ -11,9 +11,9 @@ function formatTime(iso) {
   return new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
 }
 
-// 지금 열려 있는 위키가 실제로 속한 scope(부서)를 그대로 보여준다.
+// 지금 열려 있는 위키가 실제로 속한 공간을 그대로 보여준다.
 //
-// 사이드바의 "부서" 드롭다운으로 짐작하게 두지 않는다 — 검색 결과·관련 위키 링크·직접
+// 사이드바의 "공간" 드롭다운으로 짐작하게 두지 않는다 — 검색 결과·관련 위키 링크·직접
 // 진입처럼 드롭다운을 거치지 않는 경로가 많아서, 드롭다운 상태와 실제로 열린 위키의
 // scope가 항상 같다는 보장이 없다. 이 채팅은 같은 scope의 위키를 넘나들며 이어지므로
 // (S15P11B106-220), "지금 어느 방에 들어와 있는지"를 위키 자신의 scopeKey로 고정해 보여준다.
@@ -22,7 +22,7 @@ function useScopeLabel(wikiId) {
   const { data: spaces = [] } = useWikiSpaces()
   if (!wiki) return null
   const space = spaces.find((item) => item.scopeKey === wiki.scopeKey)
-  return space?.displayName ?? wiki.scopeKey
+  return space?.name ?? wiki.scopeKey
 }
 
 // 에이전트 메시지가 실제로 바꾼 위키로 가는 태그(S15P11B106-243).
