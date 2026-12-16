@@ -14,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.api.DocumentDeleteResponse;
 import com.ajt.backend.domain.document.api.DocumentDetailResponse;
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
@@ -89,7 +90,8 @@ class DocumentManagementServiceTest {
             wikiRepository,
             versionRepository,
             new DocumentDuplicates(documentRepository),
-            new DocumentEraser(documentRepository, versionRepository, documentFileStorage)
+            new DocumentEraser(documentRepository, versionRepository, documentFileStorage),
+            mock(ActivityLogService.class)
     );
 
     @org.junit.jupiter.api.BeforeEach
@@ -159,7 +161,7 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("관리하지 않는 공간으로는 문서를 옮길 수 없다")
+    @DisplayName("들어가 있지 않은 공간으로는 문서를 옮길 수 없고, 그 공간이 있다는 것도 알리지 않는다")
     void cannotMoveDocumentToSpaceNotManaged() throws Exception {
         Document document = Document.uploaded(
                 10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
@@ -168,10 +170,11 @@ class DocumentManagementServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
         given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D2"));
 
-        for (String scopeKey : List.of("D1", "ALL")) {
-            assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, scopeKey)))
-                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
-        }
+        assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "D1")))
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_SCOPE_NOT_FOUND);
+        // 전체 공개는 누구나 보지만 관리하지는 않는다.
+        assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "ALL")))
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test
@@ -536,7 +539,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.page()).isEqualTo(1);
@@ -625,7 +628,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.status()).isEqualTo("failed");
@@ -1016,7 +1019,7 @@ class DocumentManagementServiceTest {
         given(wikiScopeRepository.findAllById(any())).willReturn(List.of(TestSpaces.space(1L, 2L)));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.mimeType()).isEqualTo("text/markdown");

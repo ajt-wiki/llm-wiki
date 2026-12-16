@@ -366,7 +366,8 @@ expect(
 // 61 은 S15P11B106-231 의 `GET /api/v1/wikis/{wikiId}/file`(Wiki 파일 다운로드) 신설분이다.
 // 62 는 S15P11B106-276 의 `POST /api/v1/ai-jobs`(작업 생성·시작) 신설분이다.
 // 67 은 문서 버전 목록·다운로드·되돌리기·합치기와 비슷한 문서 찾기 신설분이다.
-expect(publicRequests.length === 67, `공개 API 수가 67개가 아님: ${publicRequests.length}`);
+// 77 은 공간·구성원 7개, 자료 승인·반려 2개, 활동 기록 1개 신설분이다.
+expect(publicRequests.length === 77, `공개 API 수가 77개가 아님: ${publicRequests.length}`);
 // Spring → FastAPI 6개 + Wiki 조회 API 8개 + 일정 조회 API 2개. 뒤의 10개는 FastAPI 가
 // Spring Boot 를 호출하는 반대 방향이라 같은 내부 컬렉션에 있지만 baseVariable 이
 // backendBaseUrl 이다.
@@ -436,7 +437,7 @@ const collectionVariable = (collection, key) =>
 // 1.15.4 는 AI 작업 문서 결과에 실제로 생성하거나 변경한 Wiki 목록을 더한 것이다.
 // 공개 응답 필드 추가라 patch 다. 내부 AI 계약은 바뀌지 않는다.
 // 1.15.5 는 작업 유형과 Wiki 하드 삭제 스냅샷을 공개 응답에 더한 patch 다.
-const expectedPublicContractVersion = "1.15.5";
+const expectedPublicContractVersion = "2.0.0";
 const expectedInternalContractVersion = "1.15.3";
 expect(
   collectionVariable(publicCollection, "contractVersion") === expectedPublicContractVersion,

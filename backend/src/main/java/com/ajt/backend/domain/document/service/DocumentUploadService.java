@@ -57,14 +57,13 @@ public class DocumentUploadService {
     public DocumentUploadResponse upload(DocumentUploadRequest request) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
         SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
-        if (!access.managesAnySpace()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
         // 공간을 정하지 않은 파일은 올린 사람에게만 보인다. scope_key 는 비울 수 없어 전체 공개 공간에 둔다.
         String scopeKey = request.isClassified() ? request.scopeKey() : WikiScope.ALL_KEY;
-        if (request.isClassified() && !access.canManage(scopeKey)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (request.isClassified() && !access.canRead(scopeKey)) {
+            throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
+        // 관리자가 올리면 바로 쓸 수 있고, 구성원이 올리면 관리자의 승인을 기다린다.
+        boolean approved = request.isClassified() && access.canManage(scopeKey);
         Long categoryId = null;
         if (request.isClassified()) {
             DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
@@ -82,7 +81,7 @@ public class DocumentUploadService {
         List<String> storedPaths = new ArrayList<>();
         try {
             List<Document> documents =
-                    saveDocuments(request, currentMember.memberId(), categoryId, scopeKey, storedPaths);
+                    saveDocuments(request, currentMember.memberId(), categoryId, scopeKey, approved, storedPaths);
             List<Long> documentIds = documents.stream().map(Document::id).toList();
 
             // 업로드는 AI 작업을 만들지 않는다(S15P11B106-276). 카테고리·공개 부서가 확정된 뒤
@@ -91,6 +90,7 @@ public class DocumentUploadService {
                     documentIds.stream().map(String::valueOf).toList(),
                     scopeKey,
                     DocumentStatus.UPLOADED.name().toLowerCase(),
+                    documents.getFirst().approval().name().toLowerCase(),
                     Instant.now()
             );
         } catch (RuntimeException exception) {
@@ -104,6 +104,7 @@ public class DocumentUploadService {
             long uploaderId,
             Long documentCategoryId,
             String scopeKey,
+            boolean approved,
             List<String> storedPaths
     ) {
         List<Document> documents = new ArrayList<>();
@@ -118,6 +119,9 @@ public class DocumentUploadService {
                     file.getSize()
             );
             uploaded.recordContentHash(ContentHash.of(file));
+            if (!approved) {
+                uploaded.requestApproval();
+            }
             if (uploaded.isClassified()) {
                 duplicates.requireAbsent(scopeKey, uploaded.originalFileName(), uploaded.contentHash(), null);
             }

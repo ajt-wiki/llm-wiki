@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.space;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.DefaultDocumentCategoryEnsurer;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -52,6 +54,7 @@ public class SpaceService {
     private final SpaceContentEraser contentEraser;
     private final DefaultDocumentCategoryEnsurer categoryEnsurer;
     private final InquiryAssigneePolicy inquiryAssigneePolicy;
+    private final ActivityLogService activityLog;
 
     public SpaceService(
             WikiScopeRepository spaceRepository,
@@ -63,7 +66,8 @@ public class SpaceService {
             SpaceDeletionLock deletionLock,
             SpaceContentEraser contentEraser,
             DefaultDocumentCategoryEnsurer categoryEnsurer,
-            InquiryAssigneePolicy inquiryAssigneePolicy
+            InquiryAssigneePolicy inquiryAssigneePolicy,
+            ActivityLogService activityLog
     ) {
         this.spaceRepository = spaceRepository;
         this.spaceMemberRepository = spaceMemberRepository;
@@ -75,6 +79,7 @@ public class SpaceService {
         this.contentEraser = contentEraser;
         this.categoryEnsurer = categoryEnsurer;
         this.inquiryAssigneePolicy = inquiryAssigneePolicy;
+        this.activityLog = activityLog;
     }
 
     /** 들어가 있는 공간을 보여 줍니다. 최고관리자에게는 들어가지 않은 공간도 이름과 인원까지 보여 준다. */
@@ -104,6 +109,7 @@ public class SpaceService {
         SpaceMember creator = spaceMemberRepository.save(
                 SpaceMember.of(space.scopeKey(), loginMember.memberId(), SpaceRole.MANAGER));
         categoryEnsurer.ensureFor(space);
+        activityLog.record(loginMember.memberId(), ActivityAction.SPACE_CREATED, space.scopeKey(), space.name(), null);
         return toResponse(space, access(loginMember), List.of(creator));
     }
 
@@ -111,11 +117,14 @@ public class SpaceService {
     public SpaceResponse rename(AuthenticatedMember loginMember, String scopeKey, String name) {
         requireSuperAdmin(loginMember);
         WikiScope space = findChangeable(scopeKey);
+        String oldName = space.name();
         named(() -> {
             space.rename(name);
             return space;
         });
         rejectingRace(ErrorCode.SPACE_NAME_DUPLICATED, () -> spaceRepository.saveAndFlush(space));
+        activityLog.record(loginMember.memberId(), ActivityAction.SPACE_RENAMED, scopeKey,
+                space.name(), "바꾸기 전: " + oldName);
         return toResponse(space, access(loginMember), spaceMemberRepository.findAllByScopeKey(scopeKey));
     }
 
@@ -136,6 +145,7 @@ public class SpaceService {
                 .map(SpaceMember::memberId)
                 .sorted()
                 .toList();
+        activityLog.record(loginMember.memberId(), ActivityAction.SPACE_DELETED, scopeKey, space.name(), null);
         scheduleService.removeSpace(scopeKey);
         spaceMemberRepository.deleteAllInScope(scopeKey);
         contentEraser.eraseAll(space);
@@ -188,7 +198,15 @@ public class SpaceService {
             saved = spaceMemberRepository.saveAndFlush(existing);
             inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
         }
+        recordJoin(loginMember.memberId(), scopeKey, member, existing == null, role);
         return SpaceMemberResponse.of(saved, member);
+    }
+
+    private void recordJoin(long actorId, String scopeKey, Member member, boolean joined, SpaceRole role) {
+        ActivityAction action = !joined ? ActivityAction.SPACE_MEMBER_ROLE_CHANGED
+                : actorId == member.getId() ? ActivityAction.SPACE_ENTERED : ActivityAction.SPACE_MEMBER_ADDED;
+        activityLog.record(actorId, action, scopeKey, ActivityLogService.nameOf(member),
+                role == SpaceRole.MANAGER ? "공간 관리자" : "구성원");
     }
 
     /** 사람을 뺍니다. 스스로 나가는 것은 누구나 할 수 있습니다. */
@@ -210,14 +228,17 @@ public class SpaceService {
         spaceMemberRepository.delete(spaceMember);
         spaceMemberRepository.flush();
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        activityLog.record(loginMember.memberId(), ActivityAction.SPACE_MEMBER_REMOVED, scopeKey,
+                ActivityLogService.nameOf(member), self ? "스스로 나감" : null);
     }
 
     /** 가입을 승인하면서 공간에 넣습니다. 승인한 사람이 최고관리자인지는 부르는 쪽에서 확인합니다. */
     @Transactional
-    public void joinAll(long memberId, Collection<String> scopeKeys) {
+    public void joinAll(long approverId, Member member, Collection<String> scopeKeys) {
         for (String scopeKey : scopeKeys.stream().distinct().sorted().toList()) {
             findChangeable(scopeKey);
-            spaceMemberRepository.save(SpaceMember.of(scopeKey, memberId, SpaceRole.MEMBER));
+            spaceMemberRepository.save(SpaceMember.of(scopeKey, member.getId(), SpaceRole.MEMBER));
+            recordJoin(approverId, scopeKey, member, true, SpaceRole.MEMBER);
         }
     }
 

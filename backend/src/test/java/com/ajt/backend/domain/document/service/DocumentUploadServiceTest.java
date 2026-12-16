@@ -19,15 +19,12 @@ import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.space.SpaceAccess;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
-import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,19 +57,16 @@ class DocumentUploadServiceTest {
     }
 
     @Test
-    @DisplayName("관리하지 않는 공간에는 올릴 수 없다 — 구성원으로만 들어간 공간과 전체 공개도 같다")
-    void rejectsUploadToSpaceNotManaged() {
+    @DisplayName("들어가 있지 않은 공간에는 올릴 수 없고, 그 공간이 있다는 것도 알리지 않는다")
+    void rejectsUploadToUnjoinedSpace() {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(spaceAccessPolicy.resolve(10L)).willReturn(SpaceAccess.of(
-                false, Map.of("D1", SpaceRole.MEMBER, "D2", SpaceRole.MANAGER)));
+        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.managerOf("D2"));
 
-        for (String scopeKey : List.of("D1", "D3", "ALL")) {
-            assertThatThrownBy(() -> service.upload(
-                    DocumentUploadRequest.of(List.of(markdownFile("a.md")), 7L, scopeKey)))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(ErrorCode.FORBIDDEN);
-        }
+        assertThatThrownBy(() -> service.upload(
+                DocumentUploadRequest.of(List.of(markdownFile("a.md")), 7L, "D1")))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         verify(documentRepository, never()).save(any());
     }
 
@@ -147,19 +141,6 @@ class DocumentUploadServiceTest {
         assertThat(savedDocuments.getValue().isClassified()).isFalse();
         // 카테고리를 지정하지 않았으므로 카테고리 조회 자체가 없어야 한다.
         verify(documentCategoryRepository, never()).findById(anyLong());
-    }
-
-    @Test
-    @DisplayName("관리하는 공간이 하나도 없으면 공간을 정하지 않은 업로드도 거절한다")
-    void rejectsUnclassifiedUploadWithoutManagedSpace() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.memberOf("D2"));
-
-        assertThatThrownBy(() -> service.upload(
-                DocumentUploadRequest.of(List.of(markdownFile("one.md")), null, null)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test

@@ -68,6 +68,19 @@ public class Document {
     @Column(name = "failure_reason", length = 1000)
     private String failureReason;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 20)
+    private DocumentApproval approval = DocumentApproval.APPROVED;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -116,7 +129,33 @@ public class Document {
         );
     }
 
+    /** 공간 관리자의 확인을 받게 합니다. 반려된 자료를 고쳤을 때도 이리로 돌아온다. */
+    public void requestApproval() {
+        if (status != DocumentStatus.UPLOADED) {
+            throw new IllegalStateException("AI 처리를 시작한 자료는 승인 대기로 되돌릴 수 없습니다.");
+        }
+        review(DocumentApproval.PENDING, null, null);
+    }
+
+    public void approve(long reviewerId) {
+        review(DocumentApproval.APPROVED, reviewerId, null);
+    }
+
+    public void reject(long reviewerId, String reason) {
+        review(DocumentApproval.REJECTED, reviewerId, reason);
+    }
+
+    private void review(DocumentApproval result, Long reviewerId, String reason) {
+        this.approval = result;
+        this.reviewedBy = reviewerId;
+        this.reviewedAt = reviewerId == null ? null : Instant.now();
+        this.rejectionReason = reason;
+    }
+
     public void startParsing() {
+        if (!isApproved()) {
+            throw new IllegalStateException("승인된 자료만 처리할 수 있습니다.");
+        }
         if (status != DocumentStatus.UPLOADED) {
             throw new IllegalStateException("UPLOADED 상태의 문서만 파싱할 수 있습니다.");
         }
@@ -389,6 +428,26 @@ public class Document {
 
     public DocumentStatus status() {
         return status;
+    }
+
+    public DocumentApproval approval() {
+        return approval;
+    }
+
+    public boolean isApproved() {
+        return approval == DocumentApproval.APPROVED;
+    }
+
+    public String rejectionReason() {
+        return rejectionReason;
+    }
+
+    public Long reviewedBy() {
+        return reviewedBy;
+    }
+
+    public Instant reviewedAt() {
+        return reviewedAt;
     }
 
     public String failureReason() {

@@ -96,7 +96,7 @@ class SpacePermissionConcurrencyTest {
     @BeforeEach
     void seed() {
         jdbc.execute("""
-                truncate table inquiry_reply, inquiry, document_version, document, document_category, ai_job,
+                truncate table activity_log, inquiry_reply, inquiry, document_version, document, document_category, ai_job,
                     space_member, wiki_scope, member, department restart identity cascade
                 """);
         jdbc.update("insert into department (name) values ('본사')");
@@ -144,6 +144,27 @@ class SpacePermissionConcurrencyTest {
             assertThat(errorsOf(results)).as("%d번째", round).isEmpty();
             assertThat(count("space_member where scope_key = '%s' and member_id = 3".formatted(scopeKey)))
                     .isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("한 명은 가입을 승인하고 한 명은 거절하면 먼저 한 쪽만 되고 기록도 하나만 남는다")
+    void signupIsDecidedOnce() throws Exception {
+        String scopeKey = space("공간");
+        for (int round = 0; round < ROUNDS; round++) {
+            long userId = jdbc.queryForObject("""
+                    insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
+                    values (1, ?, '신청자', 'x', 'MEMBER', 'PENDING', 'INACTIVE') returning member_id
+                    """, Long.class, "pending%d@example.test".formatted(round));
+
+            List<Object> results = together(
+                    () -> members.approveSignupRequest(admin(KIM), userId, List.of(scopeKey)),
+                    () -> members.rejectSignupRequest(admin(LEE), userId));
+
+            assertThat(errorsOf(results)).as("%d번째", round).containsExactly(ErrorCode.INVALID_SIGNUP_STATUS);
+            boolean approved = count("member where signup_status = 'APPROVED' and member_id = " + userId) == 1;
+            assertThat(count("space_member where member_id = " + userId)).isEqualTo(approved ? 1 : 0);
+            assertThat(count("activity_log where action like 'SIGNUP_%'")).isEqualTo(round + 1);
         }
     }
 

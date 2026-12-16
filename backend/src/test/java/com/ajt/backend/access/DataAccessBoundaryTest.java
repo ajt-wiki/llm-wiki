@@ -132,7 +132,7 @@ class DataAccessBoundaryTest {
     }
 
     String listedFiles() {
-        return documents.findDocuments(1, 100, null, null, null, null, null, null, null, null, null).toString();
+        return documents.findDocuments(1, 100, null, null, null, null, null, null, null, null, null, null).toString();
     }
 
     String listedWikis() {

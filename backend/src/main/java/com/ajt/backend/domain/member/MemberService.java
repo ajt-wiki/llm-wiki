@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.member;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
@@ -50,6 +52,7 @@ public class MemberService {
     private final InquiryAssigneePolicy inquiryAssigneePolicy;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final SpaceService spaceService;
+    private final ActivityLogService activityLog;
     private final Clock clock;
     // 수정(S15P11B106-72): 사번 재시도는 승인 1회(approveSignupOnce)를 트랜잭션 단위로 실행하는데, 같은 빈의
     //   @Transactional 메서드를 this로 호출하면 프록시를 거치지 않아 트랜잭션 경계가 적용되지 않는다. 프록시
@@ -62,6 +65,7 @@ public class MemberService {
             InquiryAssigneePolicy inquiryAssigneePolicy,
             SpaceAccessPolicy spaceAccessPolicy,
             SpaceService spaceService,
+            ActivityLogService activityLog,
             Clock clock,
             ObjectProvider<MemberService> selfProvider
     ) {
@@ -70,6 +74,7 @@ public class MemberService {
         this.inquiryAssigneePolicy = inquiryAssigneePolicy;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.spaceService = spaceService;
+        this.activityLog = activityLog;
         this.clock = clock;
         this.selfProvider = selfProvider;
     }
@@ -140,7 +145,8 @@ public class MemberService {
     public UserResponse updateUser(AuthenticatedMember loginMember, Long userId, UserUpdateRequest request) {
         // 최고관리자들의 수정을 한 줄로 세운 뒤 내가 아직 최고관리자인지 본다. 잠그지 않으면 두 사람이 동시에
         // 서로를 해제해 최고관리자가 한 명도 남지 않을 수 있다.
-        if (loginMember == null || !memberRepository.lockActiveSuperAdminIds().contains(loginMember.memberId())) {
+        if (loginMember == null || memberRepository.lockActiveSuperAdmins().stream()
+                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
         }
         Member member = findMember(userId);
@@ -167,6 +173,8 @@ public class MemberService {
         //   본인이 관리자 권한을 잃어 관리자 화면에 못 들어가는 운영 사고가 나므로 409로 거절한다. 이름·부서 등
         //   권한과 무관한 필드의 본인 수정은 허용한다.
         rejectSelfPrivilegeRemoval(loginMember, member, role, accountStatus);
+        Role oldRole = member.getRole();
+        AccountStatus oldStatus = member.getAccountStatus();
 
         try {
             member.updateByAdmin(department, request.name(), role, accountStatus);
@@ -174,6 +182,14 @@ public class MemberService {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
         }
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        if (member.getRole() != oldRole) {
+            activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
+                    ActivityLogService.nameOf(member), member.getRole() == Role.SUPER_ADMIN ? "최고관리자로 지정" : "최고관리자 해제");
+        }
+        if (member.getAccountStatus() != oldStatus) {
+            activityLog.record(loginMember.memberId(), ActivityAction.USER_STATUS_CHANGED, null,
+                    ActivityLogService.nameOf(member), member.getAccountStatus() == AccountStatus.ACTIVE ? "활성화" : "비활성화");
+        }
         return UserResponse.from(member, spaceService.membershipsOf(member.getId()));
     }
 
@@ -217,7 +233,7 @@ public class MemberService {
         MemberService self = selfProvider.getObject();
         for (int attempt = 1; attempt <= MAX_EMPLOYEE_NO_ATTEMPTS; attempt++) {
             try {
-                return self.approveSignupOnce(userId, scopeKeys);
+                return self.approveSignupOnce(loginMember.memberId(), userId, scopeKeys);
             } catch (DataIntegrityViolationException conflict) {
                 // 사번 UNIQUE 충돌: 동시 승인으로 같은 번호가 먼저 저장된 경우. 실패한 시도의 트랜잭션은 롤백됐으니
                 // 다음 시도에서 회원을 다시 읽어 새 번호(직전 저장분이 반영된 다음 값)로 재발급한다.
@@ -244,7 +260,7 @@ public class MemberService {
      * 실제 동시성 충돌이 없으므로 합류로 충분하다).
      */
     @Transactional
-    public SignupApprovalResponse approveSignupOnce(Long userId, List<String> scopeKeys) {
+    public SignupApprovalResponse approveSignupOnce(long approverId, Long userId, List<String> scopeKeys) {
         Member member = findSignupRequest(userId);
         try {
             member.approveSignup(generateEmployeeNo());
@@ -255,7 +271,8 @@ public class MemberService {
             );
         }
         memberRepository.flush();
-        spaceService.joinAll(member.getId(), scopeKeys);
+        activityLog.record(approverId, ActivityAction.SIGNUP_APPROVED, null, ActivityLogService.nameOf(member), null);
+        spaceService.joinAll(approverId, member, scopeKeys);
         return SignupApprovalResponse.from(member);
     }
 
@@ -275,6 +292,8 @@ public class MemberService {
                     "승인 대기 상태의 신청만 거절할 수 있습니다."
             );
         }
+        activityLog.record(loginMember.memberId(), ActivityAction.SIGNUP_REJECTED, null,
+                ActivityLogService.nameOf(member), null);
         return SignupRejectionResponse.from(member);
     }
 
@@ -283,8 +302,9 @@ public class MemberService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     }
 
+    /** 한 사람이 승인하는 동안 다른 사람이 거절하면 먼저 처리한 쪽만 남도록 잠가서 읽습니다. */
     private Member findSignupRequest(Long memberId) {
-        return memberRepository.findById(memberId)
+        return memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SIGNUP_REQUEST_NOT_FOUND));
     }
 
