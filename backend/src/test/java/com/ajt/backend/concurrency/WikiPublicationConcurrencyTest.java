@@ -45,6 +45,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -279,7 +280,7 @@ class WikiPublicationConcurrencyTest {
     private AiJob started(Document... targets) {
         AiJob job = AiJob.waiting(adminId, SCOPE, SCOPE + "/jobs/test",
                 java.util.Arrays.stream(targets).map(Document::id).toList());
-        job.start();
+        job.claim(Instant.now().plusSeconds(120));
         return jobs.save(job);
     }
 

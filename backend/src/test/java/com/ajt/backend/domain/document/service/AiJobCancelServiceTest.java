@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import java.time.Instant;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,7 +49,7 @@ class AiJobCancelServiceTest {
     @DisplayName("관리자는 아직 시작하지 않은 문서를 취소하고 작업 상태를 취소로 바꾼다")
     void cancelsPendingDocumentsAndJob() throws Exception {
         AiJob job = job(42L, 15L, 16L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document uploaded = uploadedDocument(15L, "waiting.md");
         Document processing = uploadedDocument(16L, "processing.md");
         processing.startParsing();

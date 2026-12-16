@@ -68,9 +68,9 @@ class AiJobCreateServiceTest {
         assertThat(response.jobs()).hasSize(1);
         assertThat(response.jobs().getFirst().jobId()).isEqualTo("42");
         assertThat(response.jobs().getFirst().scopeKey()).isEqualTo("D1");
-        assertThat(response.jobs().getFirst().status()).isEqualTo("processing");
+        assertThat(response.jobs().getFirst().status()).isEqualTo("waiting");
         assertThat(response.jobs().getFirst().documentIds()).containsExactly("15", "16");
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 
     @Test
@@ -85,7 +85,7 @@ class AiJobCreateServiceTest {
 
         assertThat(response.jobs()).hasSize(2);
         assertThat(response.jobs()).extracting("scopeKey").containsExactly("D1", "ALL");
-        verify(parseJobLauncher, times(2)).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, times(2)).launch(any(AiJob.class));
     }
 
     @Test
@@ -100,7 +100,7 @@ class AiJobCreateServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_REQUEST);
         verify(aiJobRepository, never()).save(any(AiJob.class));
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     @Test
@@ -205,8 +205,8 @@ class AiJobCreateServiceTest {
     }
 
     @Test
-    @DisplayName("만들어진 작업은 WAITING으로 저장된 뒤 PROCESSING으로 시작된다")
-    void startsCreatedJob() throws Exception {
+    @DisplayName("작업은 대기 상태로 저장되고 시작은 작업자에게 맡긴다")
+    void leavesCreatedJobWaiting() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(classifiedDocument(15L, "ALL")));
         List<AiJobStatus> savedStatuses = new ArrayList<>();
@@ -218,7 +218,7 @@ class AiJobCreateServiceTest {
 
         service.create(List.of(15L));
 
-        // 생성(WAITING) → 시작(PROCESSING) 두 번 저장된다. AiJobStartService와 같은 전이를 탄다.
-        assertThat(savedStatuses).containsExactly(AiJobStatus.WAITING, AiJobStatus.PROCESSING);
+        assertThat(savedStatuses).containsExactly(AiJobStatus.WAITING);
+        verify(parseJobLauncher).launch(any(AiJob.class));
     }
 }

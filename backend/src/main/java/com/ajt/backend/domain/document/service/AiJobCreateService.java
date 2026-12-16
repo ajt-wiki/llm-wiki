@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 확정된 문서들로 AI 작업을 만들어 바로 시작하는 서비스입니다(S15P11B106-276).
+ * 확정된 문서들로 AI 작업을 만들어 대기열에 넣는 서비스입니다(S15P11B106-276).
  *
  * <p>업로드는 더 이상 작업을 만들지 않는다({@link DocumentUploadService}). 관리자가 파일을 올린 뒤
  * 카테고리·공개 부서를 지정하고 「AI 작업 시작」을 누르면 이 서비스가 작업을 만든다.
@@ -91,7 +91,6 @@ public class AiJobCreateService {
         }
 
         List<AiJobCreatedJob> createdJobs = new ArrayList<>();
-        List<AiJob> startedJobs = new ArrayList<>();
         for (Map.Entry<String, List<Long>> entry : idsByScope.entrySet()) {
             String scopeKey = entry.getKey();
             AiJob job = aiJobRepository.save(AiJob.waiting(
@@ -100,21 +99,13 @@ public class AiJobCreateService {
                     scopeKey + "/jobs/" + UUID.randomUUID(),
                     entry.getValue()
             ));
-            job.start();
-            aiJobRepository.save(job);
-            startedJobs.add(job);
+            parseJobLauncher.launch(job);
             createdJobs.add(new AiJobCreatedJob(
                     String.valueOf(job.id()),
                     scopeKey,
                     job.status().name().toLowerCase(),
                     entry.getValue().stream().map(String::valueOf).toList()
             ));
-        }
-
-        // 커밋 후에 워커가 뜬다(AsyncDocumentParseJobLauncher). 워커는 PROCESSING 상태를 보고
-        // 다시 start()하지 않는다 — AiJobStartService와 같은 방식이다.
-        for (AiJob job : startedJobs) {
-            parseJobLauncher.launch(job, DocumentReprocessPlan.added());
         }
 
         return new AiJobCreateResponse(createdJobs);
