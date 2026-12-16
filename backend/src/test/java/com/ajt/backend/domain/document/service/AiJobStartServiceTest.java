@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import java.time.Instant;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,42 +43,50 @@ class AiJobStartServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 대기 작업을 시작하면 처리 중으로 전환하고 워커를 띄운다")
-    void startsWaitingJob() throws Exception {
+    @DisplayName("대기 작업을 시작하라는 요청은 작업자를 깨우고 상태는 작업자가 바꾼다")
+    void wakesWorkerForWaitingJob() throws Exception {
         givenAdmin();
         AiJob job = waitingJob(42L);
-        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
+        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
 
         AiJobStartResponse response = service.start(42L);
 
         assertThat(response.jobId()).isEqualTo("42");
-        assertThat(response.status()).isEqualTo("processing");
-        assertThat(job.status()).isEqualTo(AiJobStatus.PROCESSING);
-        assertThat(job.startedAt()).isNotNull();
-        verify(aiJobRepository).save(job);
-        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        assertThat(response.status()).isEqualTo("waiting");
+        verify(parseJobLauncher).launch(job);
     }
 
     @Test
-    @DisplayName("이미 시작된 작업은 다시 시작할 수 없다")
-    void rejectsAlreadyStartedJob() throws Exception {
+    @DisplayName("화면을 보는 사이 작업자가 먼저 집은 작업을 시작하라고 해도 오류가 아니다")
+    void acceptsAlreadyRunningJob() throws Exception {
         givenAdmin();
         AiJob job = waitingJob(42L);
-        job.start();
-        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
+        job.claim(Instant.now().plusSeconds(60));
+        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+
+        assertThat(service.start(42L).status()).isEqualTo("processing");
+    }
+
+    @Test
+    @DisplayName("끝난 작업은 다시 시작할 수 없다")
+    void rejectsFinishedJob() throws Exception {
+        givenAdmin();
+        AiJob job = waitingJob(42L);
+        job.cancel();
+        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
 
         assertThatThrownBy(() -> service.start(42L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     @Test
     @DisplayName("존재하지 않는 작업은 시작할 수 없다")
     void rejectsUnknownJob() {
         givenAdmin();
-        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.empty());
+        given(aiJobRepository.findById(42L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.start(42L))
                 .isInstanceOf(BusinessException.class)
@@ -95,7 +104,7 @@ class AiJobStartServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.FORBIDDEN);
-        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
     private void givenAdmin() {

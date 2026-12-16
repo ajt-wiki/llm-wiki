@@ -54,6 +54,7 @@ class DocumentReplacementPublicationTest {
 
     @Autowired private DocumentManagementService management;
     @Autowired private DocumentParseWorker worker;
+    @Autowired private AiJobQueue queue;
     @Autowired private DocumentRepository documents;
     @Autowired private AiJobRepository jobs;
     @Autowired private WikiScopeRepository scopes;
@@ -111,7 +112,7 @@ class DocumentReplacementPublicationTest {
         AiJob first = jobs.findById(Long.parseLong(replacement.jobId())).orElseThrow();
         assertThat(downloaded(source.id())).isEqualTo("3일 전 신청");
 
-        worker.parse(first);
+        run(first);
 
         assertThat(jobs.findById(first.id()).orElseThrow().status()).isEqualTo(AiJobStatus.FAILED);
         assertThat(documents.findById(source.id()).orElseThrow().status()).isEqualTo(DocumentStatus.FAILED);
@@ -122,7 +123,7 @@ class DocumentReplacementPublicationTest {
         var retry = management.retry(source.id());
         AiJob retried = jobs.findById(Long.parseLong(retry.jobId())).orElseThrow();
         assertThat(retried.workspacePath()).isEqualTo(first.workspacePath());
-        worker.parse(retried);
+        run(retried);
         assertThat(jobs.findById(retried.id()).orElseThrow().status()).isEqualTo(AiJobStatus.FAILED);
         assertThat(jobs.findById(retried.id()).orElseThrow().failureReason()).contains("Wiki 공간이 변경");
         assertThat(downloaded(source.id())).isEqualTo("3일 전 신청");
@@ -131,7 +132,7 @@ class DocumentReplacementPublicationTest {
         var finalRetry = management.retry(source.id());
         AiJob publishedJob = jobs.findById(Long.parseLong(finalRetry.jobId())).orElseThrow();
         assertThat(publishedJob.workspacePath()).isEqualTo(first.workspacePath());
-        worker.parse(publishedJob);
+        run(publishedJob);
 
         assertThat(downloaded(source.id())).isEqualTo("5일 전 신청");
         assertThat(management.downloadFile(source.id()).fileName()).isEqualTo("new.md");
@@ -154,6 +155,13 @@ class DocumentReplacementPublicationTest {
             assertThat(request.replacementFileName()).isEqualTo("new.md");
         });
         verify(aiClient, times(1)).parseSource(any());
+    }
+
+    /** 작업자처럼 대기열에서 집어 처리합니다. */
+    private void run(AiJob expected) {
+        AiJob claimed = queue.claimNext().orElseThrow();
+        assertThat(claimed.id()).isEqualTo(expected.id());
+        worker.parse(claimed);
     }
 
     private Document seedSource() throws IOException {

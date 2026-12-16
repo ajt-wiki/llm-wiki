@@ -2122,7 +2122,7 @@
                 }
               ]
             },
-            "description": "업로드로 만들어진 대기 작업의 파싱·Wiki 변환을 시작합니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 업로드는 작업을 waiting으로만 만들고, 이 API를 호출해야 처리가 시작됩니다.\n- 관리자가 대기 화면에서 문서별 공개 범위를 확정한 뒤 호출합니다.\n- waiting 상태의 작업만 시작할 수 있어 같은 작업을 중복으로 시작할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 시작되었거나 종료된 작업"
+            "description": "대기 중인 작업을 바로 확인하도록 작업자를 깨웁니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작업은 만들어지는 순간 대기열에 들어가며, 이 API를 부르지 않아도 작업자가 순서대로 처리합니다.\n- 같은 공간의 작업은 한 번에 하나만 처리하므로 앞선 작업이 있으면 waiting으로 남습니다.\n- 이미 처리 중인 작업에 다시 불러도 두 번 처리하지 않습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: 지금 상태인 `waiting` 또는 `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 종료된 작업"
           },
           "response": [
             {
@@ -2156,7 +2156,7 @@
                     }
                   ]
                 },
-                "description": "업로드로 만들어진 대기 작업의 파싱·Wiki 변환을 시작합니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 업로드는 작업을 waiting으로만 만들고, 이 API를 호출해야 처리가 시작됩니다.\n- 관리자가 대기 화면에서 문서별 공개 범위를 확정한 뒤 호출합니다.\n- waiting 상태의 작업만 시작할 수 있어 같은 작업을 중복으로 시작할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 시작되었거나 종료된 작업"
+                "description": "대기 중인 작업을 바로 확인하도록 작업자를 깨웁니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작업은 만들어지는 순간 대기열에 들어가며, 이 API를 부르지 않아도 작업자가 순서대로 처리합니다.\n- 같은 공간의 작업은 한 번에 하나만 처리하므로 앞선 작업이 있으면 waiting으로 남습니다.\n- 이미 처리 중인 작업에 다시 불러도 두 번 처리하지 않습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: 지금 상태인 `waiting` 또는 `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 종료된 작업"
               },
               "status": "Accepted",
               "code": 202,
@@ -2172,7 +2172,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"jobId\": \"42\",\n  \"status\": \"processing\"\n}"
+              "body": "{\n  \"jobId\": \"42\",\n  \"status\": \"waiting\"\n}"
             },
             {
               "name": "409 Conflict - 대표 오류",
@@ -2205,7 +2205,7 @@
                     }
                   ]
                 },
-                "description": "업로드로 만들어진 대기 작업의 파싱·Wiki 변환을 시작합니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 업로드는 작업을 waiting으로만 만들고, 이 API를 호출해야 처리가 시작됩니다.\n- 관리자가 대기 화면에서 문서별 공개 범위를 확정한 뒤 호출합니다.\n- waiting 상태의 작업만 시작할 수 있어 같은 작업을 중복으로 시작할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 시작되었거나 종료된 작업"
+                "description": "대기 중인 작업을 바로 확인하도록 작업자를 깨웁니다.\n관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `jobId`: 시작할 AI 작업 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작업은 만들어지는 순간 대기열에 들어가며, 이 API를 부르지 않아도 작업자가 순서대로 처리합니다.\n- 같은 공간의 작업은 한 번에 하나만 처리하므로 앞선 작업이 있으면 waiting으로 남습니다.\n- 이미 처리 중인 작업에 다시 불러도 두 번 처리하지 않습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `status`: 지금 상태인 `waiting` 또는 `processing`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 작업\n- `409 Conflict`: 이미 종료된 작업"
               },
               "status": "Conflict",
               "code": 409,
@@ -2221,7 +2221,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"code\": \"RESOURCE_CONFLICT\",\n  \"message\": \"이미 시작되었거나 종료된 작업입니다.\",\n  \"path\": \"/api/v1/ai-jobs/:jobId/start\",\n  \"fieldErrors\": []\n}"
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"code\": \"RESOURCE_CONFLICT\",\n  \"message\": \"이미 종료된 작업입니다.\",\n  \"path\": \"/api/v1/ai-jobs/:jobId/start\",\n  \"fieldErrors\": []\n}"
             }
           ],
           "event": [
@@ -2464,7 +2464,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"jobs\": [\n    {\n      \"jobId\": \"42\",\n      \"scopeKey\": \"D1-D2\",\n      \"status\": \"processing\",\n      \"documentIds\": [\n        \"15\",\n        \"16\"\n      ]\n    }\n  ]\n}"
+              "body": "{\n  \"jobs\": [\n    {\n      \"jobId\": \"42\",\n      \"scopeKey\": \"D1-D2\",\n      \"status\": \"waiting\",\n      \"documentIds\": [\n        \"15\",\n        \"16\"\n      ]\n    }\n  ]\n}"
             },
             {
               "name": "400 Bad Request - 대표 오류",

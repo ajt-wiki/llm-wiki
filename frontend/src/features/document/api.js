@@ -154,15 +154,15 @@ export async function fetchAiJob(jobId) {
 }
 
 // POST /api/v1/ai-jobs — 202 { jobs: [{ jobId, scopeKey, status, documentIds }] }
-// 확정된 문서들로 작업을 만들고 바로 시작한다. 공개 범위가 섞여 있으면 서버가 범위별로
+// 확정된 문서들로 작업을 만들어 대기열에 넣는다(앞선 작업이 없으면 바로 시작된다). 공개 범위가 섞여 있으면 서버가 범위별로
 // 작업을 나누므로, 프론트가 미리 묶어 보낼 필요가 없다.
 export async function createAiJob(documentIds) {
   const { data } = await apiClient.post('/ai-jobs', { documentIds })
   return data
 }
 
-// POST /api/v1/ai-jobs/:jobId/start — 202 { jobId, status: 'processing' }
-// 업로드는 작업을 waiting으로만 만든다. 이 호출이 있어야 파싱·Wiki 변환이 시작된다.
+// POST /api/v1/ai-jobs/:jobId/start — 202 { jobId, status: 'waiting' | 'processing' }
+// 대기 작업은 서버가 순서대로 처리한다. 이 호출은 작업자를 깨우기만 하므로 여러 번 불러도 안전하다.
 export async function startAiJob(jobId) {
   const { data } = await apiClient.post(`/ai-jobs/${jobId}/start`)
   return data

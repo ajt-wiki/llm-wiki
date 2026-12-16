@@ -171,7 +171,7 @@ public class DocumentManagementService {
                 throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, exception.getMessage());
             }
             job = createReplacementJob(currentMember.memberId(), document, candidatePath);
-            parseJobLauncher.launch(job, DocumentReprocessPlan.added());
+            parseJobLauncher.launch(job);
         } else {
             WikiDocumentChangeType lastChangeType = lastJob
                     .flatMap(previous -> previous.changeTypeOf(documentId))
@@ -231,7 +231,7 @@ public class DocumentManagementService {
                 ? DocumentReprocessPlan.replaced(document.id(), readParsedMarkdownQuietly(document))
                 : DocumentReprocessPlan.added();
         AiJob job = createJob(requesterId, document.scopeKey(), List.of(document.id()), plan);
-        parseJobLauncher.launch(job, plan);
+        parseJobLauncher.launch(job);
         return job;
     }
 
@@ -277,7 +277,7 @@ public class DocumentManagementService {
             document.markForReprocess();
             AiJob job = createReplacementJob(admin.memberId(), document, candidatePath);
             registerCandidateRollback(candidatePath);
-            parseJobLauncher.launch(job, DocumentReprocessPlan.added());
+            parseJobLauncher.launch(job);
             return new DocumentFileReplaceResponse(
                     String.valueOf(job.id()), String.valueOf(documentId), job.status().name().toLowerCase());
         } catch (IOException exception) {
@@ -291,7 +291,7 @@ public class DocumentManagementService {
 
     private AiJob createReplacementJob(long requesterId, Document document, String candidatePath) {
         AiJob job = AiJob.waiting(requesterId, document.scopeKey(), candidatePath, List.of(document.id()));
-        job.recordChangeTypes(Map.of(String.valueOf(document.id()), WikiDocumentChangeType.DOCUMENT_REPLACED.value()));
+        job.recordPlan(Map.of(String.valueOf(document.id()), WikiDocumentChangeType.DOCUMENT_REPLACED.value()), null);
         return aiJobRepository.save(job);
     }
 
@@ -431,7 +431,7 @@ public class DocumentManagementService {
         }
         DocumentReprocessPlan plan = DocumentReprocessPlan.removed(document.id(), removedParsedMarkdown);
         AiJob job = createJob(requesterId, oldScopeKey, List.of(document.id()), plan);
-        parseJobLauncher.launch(job, plan);
+        parseJobLauncher.launch(job);
         return job;
     }
 
@@ -450,7 +450,7 @@ public class DocumentManagementService {
     ) {
         DocumentReprocessPlan plan = DocumentReprocessPlan.removed(documentId, removedParsedMarkdown);
         AiJob job = createJob(requesterId, scopeKey, List.of(documentId), plan);
-        parseJobLauncher.launch(job, plan);
+        parseJobLauncher.launch(job);
         return job;
     }
 
@@ -586,13 +586,13 @@ public class DocumentManagementService {
     private AiJob reprocessDocument(long requesterId, Document document, DocumentReprocessPlan plan) {
         document.markForReprocess();
         AiJob job = createJob(requesterId, document.scopeKey(), List.of(document.id()), plan);
-        parseJobLauncher.launch(job, plan);
+        parseJobLauncher.launch(job);
         return job;
     }
 
     /**
-     * 작업 행을 만들어 저장합니다. <b>계획의 문서별 종류를 작업에 함께 남긴다</b>(S15P11B106-304) —
-     * 실행 계획은 메모리에만 있어, 남기지 않으면 실패 후 재처리가 무엇을 하려던 작업인지 알 수 없다.
+     * 작업 행을 만들어 저장합니다. <b>계획을 작업에 함께 남긴다</b>(S15P11B106-304) — 작업자도, 실패 후
+     * 재처리도 이 행만 보고 무엇을 하려던 작업인지 안다.
      *
      * <p>이 서비스가 만드는 작업은 전부 이 메서드를 지나게 둔다. 한 곳이라도 빠지면 그 경로의 실패는
      * 조용히 {@code document_added} 로 재처리된다. (최초 업로드 변환은 {@code AiJobCreateService} 가
@@ -606,7 +606,7 @@ public class DocumentManagementService {
     ) {
         AiJob job = AiJob.waiting(
                 requesterId, scopeKey, scopeKey + "/jobs/" + UUID.randomUUID(), documentIds);
-        job.recordChangeTypes(plan.asStoredChangeTypes());
+        plan.recordTo(job);
         return aiJobRepository.save(job);
     }
 

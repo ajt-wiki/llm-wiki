@@ -12,7 +12,7 @@ const STAGE_SEQUENCE = ['parsing', 'wiki_transform', 'wiki_applied']
 // 폴링 요청을 받을 때마다 작업을 한 단계씩 진행시켜 최종 completed 까지 도달하게 하는 목 동작.
 // 문서는 documentResults 배열 순서(=업로드 순서)대로 한 건씩만 진행한다(FR-AI-003).
 function advanceJob(job) {
-  // waiting → processing 전이는 POST /ai-jobs/:jobId/start 만 한다. 폴링은 시작된 작업만 전진시킨다.
+  // 실제 서버는 작업자가 대기 작업을 알아서 집는다. 목에는 작업자가 없어 시작 API 가 그 일을 대신한다.
   if (job.status !== 'processing') return
 
   const current = job.documentResults.find((r) => !TERMINAL_DOC_STATUSES.has(r.status))
@@ -73,8 +73,6 @@ export const aiJobHandlers = [
         { status: 404 },
       )
     }
-    // 대기(waiting) 작업은 폴링으로 진행되지 않는다 — 관리자가 4-2R 대기 화면에서 공개 범위를
-    // 확정하고 시작 API를 호출해야 processing으로 넘어간다.
     if (!TERMINAL_JOB_STATUSES.has(job.status)) {
       advanceJob(job)
     }
@@ -89,15 +87,17 @@ export const aiJobHandlers = [
         { status: 404 },
       )
     }
-    // 백엔드와 같은 규칙: waiting 작업만 시작할 수 있어 중복 시작이 막힌다.
-    if (job.status !== 'waiting') {
+    // 백엔드와 같은 규칙: 이미 처리 중이면 지금 상태를 그대로 돌려주고, 끝난 작업만 거절한다.
+    if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return HttpResponse.json(
-        errorBody(409, 'RESOURCE_CONFLICT', '이미 시작되었거나 종료된 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
+        errorBody(409, 'RESOURCE_CONFLICT', '이미 종료된 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
         { status: 409 },
       )
     }
-    job.status = 'processing'
-    job.startedAt = new Date().toISOString()
+    if (job.status === 'waiting') {
+      job.status = 'processing'
+      job.startedAt = new Date().toISOString()
+    }
     return HttpResponse.json({ jobId: job.jobId, status: job.status }, { status: 202 })
   }),
 

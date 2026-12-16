@@ -48,6 +48,9 @@ ajt:
     read-timeout: ${AI_READ_TIMEOUT:10m}
     # 일정 추출은 계약상 최대 180초 동기 처리다. 파싱·Wiki 변환보다 짧게 따로 건다.
     schedule-extraction-read-timeout: ${AI_SCHEDULE_EXTRACTION_READ_TIMEOUT:180s}
+  ai-job-queue:
+    # 이 서버가 동시에 처리할 AI 작업 수. 같은 공간의 작업은 이 값과 상관없이 하나씩만 처리한다.
+    workers: ${AI_JOB_WORKERS:2}
   document:
     storage:
       root-path: ${DOCUMENT_STORAGE_ROOT:build/ajt-documents}

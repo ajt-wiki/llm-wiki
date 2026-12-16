@@ -3,21 +3,72 @@ package com.ajt.backend.domain.document.repository;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
+    /** 잠긴 행을 기다리지 않고 건너뛰라는 Hibernate 의 약속된 값입니다({@code org.hibernate.Timeouts}). */
+    String SKIP_LOCKED = "-2";
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select j from AiJob j where j.id = :id")
     Optional<AiJob> findByIdForUpdate(@Param("id") long id);
+
+    /**
+     * 지금 집을 수 있는 작업을 오래된 순으로 잠급니다.
+     *
+     * <p>다른 작업자가 집고 있는 행은 기다리지 않고 건너뛴다({@code SKIP LOCKED}). 그래서 작업자가 여럿이어도
+     * 서로 줄을 서지 않는다. 대신 공간마다 <b>맨 앞 작업만</b> 후보로 둔다. 그러지 않으면 맨 앞 작업이 잠긴 순간
+     * 다른 작업자가 같은 공간의 뒤 작업을 집어, 같은 문서의 교체와 삭제 순서가 뒤바뀔 수 있다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = SKIP_LOCKED))
+    @Query("""
+            select j from AiJob j
+            where j.status = AiJobStatus.WAITING
+              and not exists (
+                select 1 from AiJob other
+                where other.scopeKey = j.scopeKey
+                  and (other.status = AiJobStatus.PROCESSING
+                    or (other.status = AiJobStatus.WAITING and other.id < j.id)))
+            order by j.id
+            """)
+    List<AiJob> findClaimableForUpdate(Limit limit);
+
+    /**
+     * 작업자가 갱신을 멈춘 작업을 잠급니다. 임대 시각이 아예 없는 처리 중 작업은 이 기능이 생기기 전에 멈춘
+     * 작업이다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = SKIP_LOCKED))
+    @Query("""
+            select j from AiJob j
+            where j.leaseExpiresAt < :now
+               or (j.status = AiJobStatus.PROCESSING and j.leaseExpiresAt is null)
+            order by j.id
+            """)
+    List<AiJob> findAbandonedForUpdate(@Param("now") Instant now, Limit limit);
+
+    /** 아직 내가 주인인 작업만 임대를 늘립니다. 놓았거나 다른 작업자가 이어받은 작업은 건드리지 않는다. */
+    @Modifying
+    @Query("""
+            update AiJob j set j.leaseExpiresAt = :until
+            where j.id = :id and j.attempt = :attempt and j.leaseExpiresAt is not null
+            """)
+    int renewLease(@Param("id") long id, @Param("attempt") int attempt, @Param("until") Instant until);
 
     /**
      * 같은 Wiki 공간에서 아직 끝나지 않은 작업이 있는지 확인합니다.

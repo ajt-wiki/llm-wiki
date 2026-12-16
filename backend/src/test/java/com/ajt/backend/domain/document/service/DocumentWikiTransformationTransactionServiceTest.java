@@ -68,15 +68,15 @@ class DocumentWikiTransformationTransactionServiceTest {
     }
 
     @Test
-    @DisplayName("문서 반영은 새 트랜잭션에서 수행한다")
-    void appliesInNewTransaction() throws Exception {
+    @DisplayName("문서 반영은 작업 결과를 남기는 트랜잭션 안에서만 부를 수 있다")
+    void appliesOnlyInsideResultTransaction() throws Exception {
         Method method = DocumentWikiTransformationTransactionService.class.getMethod(
                 "applyAddedDocument", long.class, String.class, VersionedTransformation.class);
 
         Transactional transactional = method.getAnnotation(Transactional.class);
 
         assertThat(transactional).isNotNull();
-        assertThat(transactional.propagation()).isEqualTo(Propagation.REQUIRES_NEW);
+        assertThat(transactional.propagation()).isEqualTo(Propagation.MANDATORY);
     }
 
     private Document processingDocument(long id) throws ReflectiveOperationException {

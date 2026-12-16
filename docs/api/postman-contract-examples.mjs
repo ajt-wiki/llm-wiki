@@ -270,7 +270,7 @@ const contracts = {
           {
             jobId: "42",
             scopeKey: "D1-D2",
-            status: "processing",
+            status: "waiting",
             documentIds: ["15", "16"],
           },
         ],
@@ -287,13 +287,13 @@ const contracts = {
       httpStatus: 202,
       body: {
         jobId: "42",
-        status: "processing",
+        status: "waiting",
       },
     },
     error: {
       httpStatus: 409,
       errorCode: "RESOURCE_CONFLICT",
-      message: "이미 시작되었거나 종료된 작업입니다.",
+      message: "이미 종료된 작업입니다.",
     },
   },
   "GET /api/v1/ai-jobs": {
