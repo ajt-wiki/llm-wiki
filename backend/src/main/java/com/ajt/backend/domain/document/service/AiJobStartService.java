@@ -40,7 +40,7 @@ public class AiJobStartService {
         if (!currentMemberProvider.currentMember().isAdmin()) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-        AiJob job = aiJobRepository.findById(jobId)
+        AiJob job = aiJobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         if (job.status() != AiJobStatus.WAITING) {
             throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);

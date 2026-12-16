@@ -1,4 +1,5 @@
-export const contractVersion = "1.13.1";
+export const publicContractVersion = "1.15.5";
+export const internalContractVersion = "1.15.3";
 
 const timestamp = "2026-07-27T09:00:00Z";
 const requestId = "01KABCDEF123456789";
@@ -72,7 +73,9 @@ const contracts = {
       httpStatus: 200,
       body: {
         expiresIn: 3600,
-        user: { ...user, isSuperAdmin: false },
+        // managedDepartmentId: 장으로 지정된 부서 ID. 부서장이 아니면 null이며 소속 부서와
+        // 다를 수 있다(S15P11B106-289). 화면이 공개 범위 선택을 제한할 때 쓴다.
+        user: { ...user, isSuperAdmin: false, managedDepartmentId: null },
       },
       headers: [
         {
@@ -166,6 +169,7 @@ const contracts = {
       body: {
         ...user,
         isSuperAdmin: false,
+        managedDepartmentId: null,
         createdAt: "2026-07-01T02:00:00Z",
         updatedAt: "2026-07-27T09:00:00Z",
       },
@@ -240,10 +244,9 @@ const contracts = {
     success: {
       httpStatus: 202,
       body: {
-        jobId: "42",
         documentIds: ["15", "16"],
         scopeKey: "D1-D2",
-        status: "waiting",
+        status: "uploaded",
         createdAt: timestamp,
       },
     },
@@ -257,6 +260,26 @@ const contracts = {
           reason: "파일당 최대 크기는 20MB입니다.",
         },
       ],
+    },
+  },
+  "POST /api/v1/ai-jobs": {
+    success: {
+      httpStatus: 202,
+      body: {
+        jobs: [
+          {
+            jobId: "42",
+            scopeKey: "D1-D2",
+            status: "processing",
+            documentIds: ["15", "16"],
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "카테고리가 지정되지 않은 문서는 AI 작업을 시작할 수 없습니다.",
     },
   },
   "POST /api/v1/ai-jobs/:jobId/start": {
@@ -284,12 +307,20 @@ const contracts = {
             {
               documentId: "15",
               originalFileName: "문서-15.pdf",
+              changeType: "document_added",
               order: 1,
               status: "completed",
               currentStage: "wiki_applied",
               summary: "2024 인사규정 문서에서 연차 산정 기준과 경조사 휴가 항목을 추출해 「2024 인사규정 안내」 Wiki를 새로 만들었습니다.",
               failureReason: null,
               failureStage: null,
+              affectedWikis: [
+                {
+                  wikiId: "101",
+                  title: "2024 인사규정 안내",
+                  deleted: false,
+                },
+              ],
             },
           ],
           createdAt: timestamp,
@@ -304,12 +335,14 @@ const contracts = {
             {
               documentId: "16",
               originalFileName: "문서-16.pdf",
+              changeType: "document_removed",
               order: 1,
               status: "failed",
               currentStage: "parsing",
               summary: null,
               failureReason: "스캔된 PDF에서 텍스트를 읽지 못했습니다.",
               failureStage: "context_load",
+              affectedWikis: [],
             },
           ],
           createdAt: "2026-07-25T09:00:00Z",
@@ -335,22 +368,37 @@ const contracts = {
           {
             documentId: "15",
             originalFileName: "문서-15.pdf",
+            changeType: "document_removed",
             order: 1,
             status: "completed",
             currentStage: "wiki_applied",
             summary: "휴가 규정을 Wiki에 반영했습니다.",
             failureReason: null,
             failureStage: null,
+            affectedWikis: [
+              {
+                wikiId: "101",
+                title: "폐지된 연차 규정",
+                deleted: true,
+              },
+              {
+                wikiId: "102",
+                title: "휴가 규정",
+                deleted: false,
+              },
+            ],
           },
           {
             documentId: "16",
             originalFileName: "문서-16.pdf",
+            changeType: "document_added",
             order: 2,
             status: "processing",
             currentStage: "parsing",
             summary: null,
             failureReason: null,
             failureStage: null,
+            affectedWikis: [],
           },
         ],
         createdAt: timestamp,
@@ -415,6 +463,9 @@ const contracts = {
       body: page([
         {
           wikiId: "101",
+          // 본문 파일명(wiki_path 마지막 세그먼트, 확장자 제외). 본문 내부 링크
+          // `pages/{pageKey}.md` 를 wikiId 로 되돌리는 열쇠다. 구형 Wiki 는 wikiId 와 같다.
+          pageKey: "a3f2c1d4",
           title: "휴가 규정",
           summary: "연차와 반차 사용 기준",
           wikiCategoryId: "9",
@@ -449,7 +500,14 @@ const contracts = {
             downloadUrl: "/api/v1/documents/15/file",
           },
         ],
-        relatedWikis: [],
+        relatedWikis: [
+          {
+            wikiId: "108",
+            // 목록의 pageKey 와 같은 의미 — 본문 내부 링크를 wikiId 로 되돌린다.
+            pageKey: "b6d1e8f3",
+            title: "근태 관리",
+          },
+        ],
         updatedAt: timestamp,
       },
     },

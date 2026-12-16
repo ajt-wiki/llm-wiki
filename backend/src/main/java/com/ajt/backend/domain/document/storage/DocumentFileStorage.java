@@ -15,6 +15,10 @@ public interface DocumentFileStorage {
 
     String storeOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException;
 
+    String storeReplacementOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException;
+
+    void writeText(String storedPath, String content) throws IOException;
+
     /**
      * 새 원본 파일을 최종 경로가 아닌 staging 경로에 저장합니다(S15P11B106-146).
      * 반환값의 finalPath는 커밋 성공 후 promoteStagedOriginal로 확정할 최종 경로입니다.
@@ -25,6 +29,8 @@ public interface DocumentFileStorage {
     void promoteStagedOriginal(String stagingPath, String finalPath) throws IOException;
 
     String storeParsedMarkdown(String scopeKey, long documentId, String parsedMarkdown) throws IOException;
+
+    String storeSynthesizedOriginal(String scopeKey, long documentId, String markdown) throws IOException;
 
     String readText(String storedPath) throws IOException;
 

@@ -3,8 +3,8 @@
 `INDEX.md` 가 경고하던 "한국어 코퍼스 측정은 미실시" 를 메우는 자산이다. 두 곳에서 쓴다.
 
 - AI 서버 SQLite FTS5 의 한국어 토큰화 회귀 테스트 (계획 Task 2)
-- Spring `wiki_search_chunk` 의 MySQL `ngram` 구현 검증 (DR-029) — 같은 셋으로 대조하면
-  두 검색이 같은 품질인지 말할 수 있다
+- Spring `wiki_search_chunk` 의 PostgreSQL `pg_bigm` 구현 검증 (DR-029) — 같은 셋으로
+  대조하면 두 검색이 같은 품질인지 말할 수 있다
 
 ## 이것이 무엇이 아닌가 — 먼저 읽는다
 
@@ -58,11 +58,16 @@ queries.json    질의 40개 = 정확어 20 + 자연어 20.  dev / test 로 반�
 ```bash
 cd ai && uv run python experiments/corpus-ko/evaluate_sqlite.py            # dev
 cd ai && uv run python experiments/corpus-ko/evaluate_sqlite.py --split all
+
+# Spring 쪽(PostgreSQL pg_bigm). 서버를 먼저 띄운다 — 파일 머리말 참고.
+cd ai && uv run python experiments/corpus-ko/evaluate_postgres.py --split all
 ```
 
-`../INDEX.md` 가 수치의 정본이다. 요약하면 2글자 분해 + OR 이 최선이고(R@5 0.60 · 정확어
-0.95 · 0건 7), 현행 공백 분리 AND 가 0.33 · 0.65 · 26 이다. MySQL 8.4.11
-`ngram`(`ngram_token_size=2`) 실측에서도 정확어 0.95 / MRR 0.96 이 일치했다.
+`../INDEX.md` 가 수치의 정본이다. 요약하면 SQLite FTS5 에서 2글자 분해 + OR 이
+최선이고(R@5 0.60 · 정확어 0.95 · 0건 7), 현행 공백 분리 AND 가 0.33 · 0.65 · 26 이다.
+Spring 쪽 PostgreSQL `pg_bigm` 실측(현행 `LIKE` 어절 OR)은 R@5 0.62 · 정확어 0.95 ·
+자연어 0.30 · 0건 4 다 (이관 직후의 `LIKE` phrase 는 0.47 · 0.95 · 0.00 · 20). **두 수치를 나란히 두지 않는다** — 색인 대상도 질의 경로도
+다르다.
 
 **수치를 적을 때 세 가지를 함께 적는다 — 색인 방식 · 질의 방식 · 어느 분할.** 하나라도
 빠지면 비교가 조용히 깨진다. 실제로 깨졌다: 초기 표가 `unicode61` 은 OR 로, `trigram` 은
@@ -86,5 +91,14 @@ cd ai && uv run python experiments/corpus-ko/evaluate_sqlite.py --split all
 
 ## 재현
 
-평가 하네스는 아직 스크래치패드에만 있다 (`ir_ko.py`·`eval2.py`·`mysql_eval.py`). 계획
-Task 2 가 회귀 테스트로 옮기면 그 테스트가 재현 수단이 된다.
+평가 하네스는 저장소에 있다 — `evaluate_sqlite.py`(AI 서버 SQLite FTS5)와
+`evaluate_postgres.py`(Spring PostgreSQL pg_bigm). 스크래치패드의 옛 하네스
+(`ir_ko.py`·`eval2.py`·`mysql_eval.py`)는 더 쓰지 않는다.
+
+MySQL 시절 Spring 경로 하네스 `evaluate_mysql.py` 는 기록으로 남긴다. 2026-08-05 에 다시 쓰다가
+당시 질의 방식이 어절 둘 이상을 전부 0건으로 만드는 것을 발견했다 (`../INDEX.md` 「Spring
+실경로 — 코퍼스 측정」). `pymysql` 은 `pyproject.toml` 에 넣지 않았다 — AI 서버는 DB 에 붙지
+않으므로 이 오프라인 도구만의 의존이었다.
+
+**같은 조건 4회 중 3회가 동일하고 1회가 질의 1건만큼 흔들렸다** (MySQL). ±1건은 잡음으로 본다 —
+InnoDB FTS 순위가 캐시 상태에 따라 조금 달라지는 것으로 보였고, 원인은 짚지 않았다.

@@ -24,6 +24,10 @@ public record DocumentSummaryResponse(
         List<DocumentDepartmentResponse> departments,
         String status,
         String failureReason,
+        // 이 문서를 근거로 삼고 있는 Wiki 수입니다(S15P11B106-306).
+        // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
+        // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
+        int wikiCount,
         DocumentUploaderResponse uploadedBy,
         Instant uploadedAt
 ) {
@@ -43,15 +47,22 @@ public record DocumentSummaryResponse(
                 document.originalFileName(),
                 document.mimeType(),
                 document.fileSize(),
-                String.valueOf(document.documentCategoryId()),
+                // 확정 전 업로드는 카테고리가 없다. String.valueOf(null)은 문자열 "null"을 만들어
+                // 프론트가 값이 있는 것으로 읽는다 — 그러면 분류가 끝난 문서로 보인다.
+                toStringOrNull(document.documentCategoryId()),
                 documentCategoryName,
                 document.scopeKey(),
                 visibilityType,
                 departments,
                 document.status().name().toLowerCase(),
                 document.failureReason(),
+                document.documentWikiRefs().size(),
                 uploadedBy,
                 document.createdAt()
         );
+    }
+
+    private static String toStringOrNull(Long value) {
+        return value == null ? null : String.valueOf(value);
     }
 }

@@ -3,7 +3,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildSavedExamples,
-  contractVersion,
+  internalContractVersion,
+  publicContractVersion,
 } from "./postman-contract-examples.mjs";
 
 const outputDir = dirname(fileURLToPath(import.meta.url));
@@ -439,6 +440,7 @@ const publicFolders = [
         { key: "signupStatus", value: "approved", disabled: true },
         { key: "role", value: "admin", disabled: true },
         { key: "managerAssignable", value: "true", disabled: true },
+        { key: "departmentId", value: "1", disabled: true },
         { key: "keyword", value: "홍길동", disabled: true },
         { key: "sort", value: "createdAt,desc", disabled: true },
       ],
@@ -452,6 +454,7 @@ const publicFolders = [
           "`signupStatus`: `pending`, `approved` 또는 `rejected`",
           "`role`: `employee` 또는 `admin`",
           "`managerAssignable`: 부서 관리자 지정 가능 사용자만 조회할지 여부",
+          "`departmentId`: 특정 부서 소속 사용자만 조회(부서 ID 문자열)",
           "`keyword`: 이름 또는 이메일 검색어",
           "`sort`: 정렬필드와 방향",
         ],
@@ -702,15 +705,18 @@ const publicFolders = [
       name: "문서 카테고리 목록 조회",
       method: "GET",
       path: "/api/v1/document-categories",
-      query: [{ key: "scopeKey", value: "D1-D2" }],
+      query: [{ key: "scopeKey", value: "D1-D2", disabled: true }],
       description: docs({
-        summary: "Wiki 공간에 속한 원본문서 카테고리 목록을 조회합니다.",
-        usage: "원본문서 업로드와 카테고리 관리 화면에서 사용합니다.",
-        queryParams: ["`scopeKey`: 카테고리를 조회할 Wiki 공간 키"],
+        summary: "원본문서 카테고리 목록을 조회합니다.",
+        usage: "원본문서 업로드(scopeKey 지정)와 카테고리 관리 화면(scopeKey 생략, 부서별 조회)에서 사용합니다.",
+        queryParams: [
+          "`scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 로그인 관리자가 접근 가능한 모든 공개 범위의 카테고리를 반환한다(S15P11B106-290). 최고관리자=전체, 부서관리자=담당 부서 범위.",
+        ],
         response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey"],
         errors: [
           "`400 Bad Request`: scopeKey 형식 오류",
-          "`404 Not Found`: 존재하지 않거나 접근할 수 없는 Wiki 공간",
+          "`403 Forbidden`: scopeKey 없이 전체 조회는 관리자만 가능",
+          "`404 Not Found`: (scopeKey 지정 시) 존재하지 않거나 접근할 수 없는 Wiki 공간",
         ],
       }),
     }),
@@ -802,12 +808,12 @@ const publicFolders = [
         {
           key: "documentCategoryId",
           value: "{{categoryId}}",
-          description: "관리자가 지정한 문서 카테고리 ID",
+          description: "선택. 확정 전 업로드는 보내지 않는다",
         },
         {
           key: "visibilityType",
           value: "department",
-          description: "all 또는 department",
+          description: "선택. all 또는 department. documentCategoryId와 함께 보낸다",
         },
         {
           key: "departmentIds",
@@ -820,22 +826,25 @@ const publicFolders = [
         usage: "관리자 Wiki 원본문서 업로드 화면에서 사용합니다.",
         requestBody: [
           "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB",
-          "`documentCategoryId`: 관리자가 선택한 카테고리 ID",
-          "`visibilityType`: `all` 또는 `department`",
+          "`documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.",
+          "`visibilityType`(선택): `all` 또는 `department`. `documentCategoryId`와 함께 보냅니다.",
           "`departmentIds`: 부서 공개일 때 선택한 부서 ID 목록",
         ],
         policy: [
           "부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.",
-          "같은 업로드 묶음은 AI 작업 하나로 만들고 문서별로 직렬 처리합니다.",
+          "카테고리·공개 범위는 선택입니다. 관리자가 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.",
+          "둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 파일은 임시 scope(부서관리자는 담당 부서, 최고관리자는 `ALL`)에 놓입니다. 확정 시 실제 범위로 옮겨집니다.",
+          "둘 중 하나만 보내면 `400`입니다. 카테고리는 공개 범위에 속하므로 반쪽만으로는 검증할 수 없습니다.",
+          "업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.",
         ],
         response: [
           "`202 Accepted`",
-          "`jobId`: AI 작업 ID",
           "`documentIds`: 생성된 문서 ID 목록",
-          "`scopeKey`, `status`, `createdAt`",
+          "`scopeKey`: 문서가 놓인 공개 범위(확정 전이면 임시 scope)",
+          "`status`: 업로드된 문서 상태(`uploaded`), `createdAt`",
         ],
         errors: [
-          "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류",
+          "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류, 카테고리·공개 범위 중 하나만 보낸 경우",
           "`401 Unauthorized`: accessToken이 유효하지 않음",
           "`403 Forbidden`: 관리자 권한 없음",
         ],
@@ -856,6 +865,7 @@ const publicFolders = [
         { key: "departmentId", value: "1", disabled: true },
         { key: "uploadedFrom", value: "2026-07-01", disabled: true },
         { key: "uploadedTo", value: "2026-07-31", disabled: true },
+        { key: "classified", value: "false", disabled: true },
       ],
       description: docs({
         summary: "사용자가 접근 가능한 Wiki 원본문서 목록을 조회합니다.",
@@ -865,6 +875,7 @@ const publicFolders = [
           "`scopeKey`: Wiki 공간 필터",
           "`categoryId`: 문서 카테고리 필터",
           "`status`: 문서 처리 상태 필터",
+          "`classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다.",
           "`keyword`: 파일명 또는 문서 검색어",
           "`fileType`: txt, md, pdf 또는 docx",
           "`departmentId`: 해당 부서를 포함하는 scopeKey 필터",
@@ -922,9 +933,11 @@ const publicFolders = [
         policy: [
           "공개 범위가 바뀌면 새 scopeKey 카테고리를 지정해야 합니다.",
           "기존 범위와 새 범위 Wiki를 각각 최신 문서 기준으로 재처리합니다.",
+          "아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).",
         ],
         response: [
           "`202 Accepted`와 새 scope 재처리 `jobId`",
+          "`jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.",
           "`reprocessJobs`: 공개 범위가 바뀐 경우 이전·새 scope별 재처리 job 목록",
           "수정된 문서 정보",
         ],
@@ -1038,6 +1051,34 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "AI 작업 생성 및 시작",
+      method: "POST",
+      path: "/api/v1/ai-jobs",
+      body: rawJson({ documentIds: ["15", "16"] }),
+      description: docs({
+        summary: "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.",
+        usage: "관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.",
+        requestBody: ["`documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록"],
+        policy: [
+          "업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.",
+          "작업은 scopeKey 하나에 묶이므로, 공개 범위가 섞여 오면 범위별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.",
+          "카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.",
+          "부서관리자는 담당 부서 scope 문서만 넣을 수 있고, 담당 밖 문서는 존재를 숨겨 `404`입니다.",
+        ],
+        response: [
+          "`202 Accepted`",
+          "`jobs[]`: 범위별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`",
+        ],
+        errors: [
+          "`400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`403 Forbidden`: 관리자 권한 없음",
+          "`404 Not Found`: 존재하지 않는 문서, 또는 부서관리자 담당 밖 문서",
+          "`409 Conflict`: 이미 처리 중이거나 처리가 끝난 문서",
+        ],
+      }),
+    }),
+    request({
       name: "AI 작업 이력 목록 조회",
       method: "GET",
       path: "/api/v1/ai-jobs",
@@ -1057,6 +1098,8 @@ const publicFolders = [
         response: [
           "`items`: 단건 조회와 같은 구조. `jobId`, `status`, `documentResults`, `createdAt`, `startedAt`, `finishedAt`, `failureReason`",
           "`documentResults[].summary`: 그 회차에 이 문서로 무엇이 바뀌었는지에 대한 AI 작업 요약",
+          "`documentResults[].changeType`: `document_added`, `document_replaced`, `document_removed`. 필드가 없던 과거 작업은 `document_added`",
+          "`documentResults[].affectedWikis`: 그 작업 회차에서 실제로 생성·변경·삭제한 Wiki 목록. 각 항목은 `wikiId`, 당시 제목 `title`, 하드 삭제 여부 `deleted`를 담고 영향 Wiki가 없으면 빈 배열",
           "`documentResults[].failureStage`: 실제로 어디서 실패했는지. 실패하지 않았거나 단계를 알 수 없으면 `null`",
           "`documentResults[].originalFileName`: 그때 그 파일 이름의 스냅샷. 문서를 하드 삭제해도 이력에 남는다(DR-021·DR-024와 같은 방식). 이 필드가 생기기 전 작업은 `null`",
           "`page`, `size`, `totalCount`, `totalPages`",
@@ -1078,7 +1121,8 @@ const publicFolders = [
         pathParams: ["`jobId`: 조회할 AI 작업 ID"],
         response: [
           "`status`: `waiting`, `processing`, `completed`, `failed`, `cancelled`",
-          "`documentResults`: 문서별 순서, 파일명 스냅샷, 상태, 현재 단계, 요약과 실패 사유·실패 단계",
+          "`documentResults`: 문서별 순서, 파일명 스냅샷, 작업 유형 `changeType`, 상태, 현재 단계, 요약과 실패 사유·실패 단계. 과거 결과에 `changeType`이 없으면 `document_added`",
+          "`documentResults[].affectedWikis`: 그 작업 회차에서 실제로 생성·변경·삭제한 Wiki 목록. `deleted=true`면 하드 삭제된 페이지의 ID·제목 스냅샷이며, 아니면 상세 화면으로 연결할 수 있다",
           "`documentResults[].currentStage`는 문서 상태에서 역산한 진행 위치라 실패 지점이 아니다. 어디서 실패했는지는 `failureStage`가 알려준다",
           "`createdAt`, `startedAt`, `finishedAt`, `failureReason`",
         ],
@@ -1186,6 +1230,7 @@ const publicFolders = [
         policy: ["권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다."],
         response: [
           "`items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각",
+          "`items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다",
           "페이지 정보",
         ],
         errors: [
@@ -1205,7 +1250,7 @@ const publicFolders = [
         response: [
           "Wiki ID, 제목, Markdown 본문, 카테고리와 scopeKey",
           "`evidenceDocuments`: 연결 원본문서 목록",
-          "`relatedWikis`: 연관 Wiki 목록",
+          "`relatedWikis`: 연관 Wiki 목록 (wikiId·pageKey·title. pageKey 는 본문 내부 링크를 wikiId 로 되돌리는 키)",
         ],
         errors: [
           "`401 Unauthorized`: accessToken이 유효하지 않음",
@@ -1682,6 +1727,7 @@ const publicFolders = [
         { key: "createdFrom", value: "2026-07-01", disabled: true },
         { key: "createdTo", value: "2026-07-31", disabled: true },
         { key: "sort", value: "createdAt,desc", disabled: true },
+        { key: "keyword", value: "연차", disabled: true },
       ],
       description: docs({
         summary: "사용자가 조회할 수 있는 문의 목록을 조회합니다.",
@@ -1693,6 +1739,7 @@ const publicFolders = [
           "`memberId`: 등록자 ID 필터",
           "`createdFrom`, `createdTo`: 등록 기간",
           "`sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`",
+          "`keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다",
         ],
         policy: [
           "사원은 본인 문의만 조회합니다.",
@@ -1940,6 +1987,7 @@ const internalFolders = [
         instruction: "중복된 휴가 규정을 하나로 정리해줘.",
         wikiCapability: "{{wikiCapability}}",
         scopeVersion: 47,
+        adminInstructionDocumentId: "817",
         chatHistory: [],
       }),
       description: docs({
@@ -1952,6 +2000,7 @@ const internalFolders = [
           "`chatHistory`: 해당 Wiki 관리자 대화",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 수정 대상 본문을 전혀 읽지 못한 채 수정하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
+          "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다. **필수 문자열입니다.**",
         ],
         policy: [
           "관련 없는 로그와 다른 scopeKey 자료는 전달하지 않습니다.",
@@ -2849,14 +2898,14 @@ const publicCollection = {
   info: {
     name: "AJT Backend Public API",
     description:
-      `Frontend → Spring Boot 공개 API입니다. 개발 계약 v${contractVersion}이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.`,
+      `Frontend → Spring Boot 공개 API입니다. 개발 계약 v${publicContractVersion}이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.`,
     schema: collectionSchema,
   },
   auth: cookieAuth,
   event: publicCollectionEvent,
   variable: [
     { key: "backendBaseUrl", value: "http://localhost:8080", type: "string" },
-    { key: "contractVersion", value: contractVersion, type: "string" },
+    { key: "contractVersion", value: publicContractVersion, type: "string" },
     { key: "userId", value: "1", type: "string" },
     { key: "departmentId", value: "1", type: "string" },
     { key: "categoryId", value: "1", type: "string" },
@@ -2881,13 +2930,13 @@ const internalCollection = {
   info: {
     name: "AJT FastAPI Internal API",
     description:
-      `Spring Boot → FastAPI 내부 API입니다. 개발 계약 v${contractVersion}이며 Frontend는 직접 호출하지 않습니다.`,
+      `Spring Boot → FastAPI 내부 API입니다. 개발 계약 v${internalContractVersion}이며 Frontend는 직접 호출하지 않습니다.`,
     schema: collectionSchema,
   },
   auth: internalApiKeyAuth,
   variable: [
     { key: "aiBaseUrl", value: "http://localhost:8000", type: "string" },
-    { key: "contractVersion", value: contractVersion, type: "string" },
+    { key: "contractVersion", value: internalContractVersion, type: "string" },
     { key: "internalApiKey", value: "local-dev-key", type: "string" },
     { key: "jobId", value: "1", type: "string" },
     { key: "documentId", value: "1", type: "string" },

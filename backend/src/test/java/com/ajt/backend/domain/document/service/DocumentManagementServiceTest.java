@@ -37,11 +37,11 @@ import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.document.storage.DocumentFileMutation;
-import com.ajt.backend.domain.document.storage.StagedOriginalFile;
 import com.ajt.backend.domain.member.DepartmentScopePolicy;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
@@ -76,9 +76,8 @@ class DocumentManagementServiceTest {
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final WikiScopeRepository wikiScopeRepository = mock(WikiScopeRepository.class);
     private final DepartmentRepository departmentRepository = mock(DepartmentRepository.class);
-    private final AiJobFailureMarker aiJobFailureMarker = mock(AiJobFailureMarker.class);
-    private final DocumentFailureMarker documentFailureMarker = mock(DocumentFailureMarker.class);
     private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final WikiRepository wikiRepository = mock(WikiRepository.class);
     private final DocumentManagementService service = new DocumentManagementService(
             currentMemberProvider,
             documentRepository,
@@ -89,10 +88,15 @@ class DocumentManagementServiceTest {
             memberRepository,
             wikiScopeRepository,
             departmentRepository,
-            aiJobFailureMarker,
-            documentFailureMarker,
-            departmentScopePolicy
+            departmentScopePolicy,
+            wikiRepository
     );
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubLockedDocumentLookup() {
+        given(documentRepository.findByIdForUpdate(anyLong()))
+                .willAnswer(invocation -> documentRepository.findById(invocation.getArgument(0)));
+    }
 
     // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
     private static DepartmentScopePolicy superAdminScopePolicy() {
@@ -256,6 +260,120 @@ class DocumentManagementServiceTest {
     }
 
     @Test
+    @DisplayName("삭제가 실패한 문서를 재시도하면 다시 걷어내기로 돈다")
+    void retryResumesRemovalForFailedDeletion() throws Exception {
+        Document document = parsedDocument();
+        assignId(document, 15L);
+        document.markForDeletion();
+        document.failDeleting("걷어내기 실패");
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
+        given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any()))
+                .willReturn(List.of(removalJob(15L)));
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        service.retry(15L);
+
+        // 되돌아갈 자리는 UPLOADED 가 아니라 DELETING 이다 — 걷어내기가 성공해야 행이 지워진다.
+        assertThat(document.status()).isEqualTo(DocumentStatus.DELETING);
+        ArgumentCaptor<DocumentReprocessPlan> plan = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
+        verify(parseJobLauncher).launch(any(AiJob.class), plan.capture());
+        assertThat(plan.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REMOVED);
+        assertThat(plan.getValue().removedParsedMarkdownOf(15L)).isEqualTo("옛 본문");
+    }
+
+    @Test
+    @DisplayName("삭제 재시도인데 옛 파싱 본문이 없으면 추가 반영으로 강등하지 않고 막는다")
+    void rejectsRemovalRetryWithoutParsedMarkdown() throws Exception {
+        // 폴백하면 지우려던 문서를 Wiki 에 도로 넣는다. 그래서 작업을 아예 만들지 않는다.
+        Document document = parsedDocument();
+        assignId(document, 15L);
+        document.markForDeletion();
+        document.failDeleting("걷어내기 실패");
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        willThrow(new IOException("파싱 파일 유실"))
+                .given(documentFileStorage).readText("wiki/ALL/sources/15/parsed.md");
+        given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any()))
+                .willReturn(List.of(removalJob(15L)));
+
+        assertThatThrownBy(() -> service.retry(15L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+
+        assertThat(document.status()).isEqualTo(DocumentStatus.FAILED);
+        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+        verify(aiJobRepository, never()).save(any(AiJob.class));
+    }
+
+    @Test
+    @DisplayName("교체가 실패한 문서를 재시도하면 다시 교체로 돈다")
+    void retryResumesReplacementForFailedReplace() throws Exception {
+        Document document = parsedDocument();
+        assignId(document, 15L);
+        // 교체는 재처리로 돌다가 Wiki 반영 단계에서 실패한다.
+        document.markForReprocess();
+        document.startParsing();
+        document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of(101L));
+        document.failProcessing("교체 반영 실패");
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
+        given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any()))
+                .willReturn(List.of(jobWithChangeType(15L, WikiDocumentChangeType.DOCUMENT_REPLACED)));
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        service.retry(15L);
+
+        ArgumentCaptor<DocumentReprocessPlan> plan = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
+        verify(parseJobLauncher).launch(any(AiJob.class), plan.capture());
+        assertThat(plan.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REPLACED);
+    }
+
+    @Test
+    @DisplayName("삭제 작업을 만들 때 무엇을 하려는 작업인지 함께 남긴다")
+    void deleteRecordsChangeTypeOnJob() throws Exception {
+        Document document = parsedDocument();
+        assignId(document, 15L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        service.delete(15L);
+
+        ArgumentCaptor<AiJob> saved = ArgumentCaptor.forClass(AiJob.class);
+        verify(aiJobRepository).save(saved.capture());
+        assertThat(saved.getValue().changeTypeOf(15L))
+                .contains(WikiDocumentChangeType.DOCUMENT_REMOVED.value());
+    }
+
+    /** 이 문서를 걷어내려던 작업 이력입니다. 재처리가 종류를 이어받는지 볼 때 씁니다. */
+    private AiJob removalJob(long documentId) {
+        return jobWithChangeType(documentId, WikiDocumentChangeType.DOCUMENT_REMOVED);
+    }
+
+    private AiJob jobWithChangeType(long documentId, WikiDocumentChangeType changeType) {
+        AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/old", List.of(documentId));
+        job.recordChangeTypes(java.util.Map.of(String.valueOf(documentId), changeType.value()));
+        return job;
+    }
+
+    @Test
     @DisplayName("실패 또는 취소 상태가 아닌 문서는 재시도할 수 없다")
     void rejectsRetryForNonFailedDocument() throws Exception {
         Document document = uploadedDocument();
@@ -269,400 +387,93 @@ class DocumentManagementServiceTest {
                 .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
     }
 
+    private static final String CANDIDATE = "wiki/ALL/sources/15/versions/v2/original.md";
+
     @Test
-    @DisplayName("파일 교체 시 새 파일을 저장하고 파일 메타를 갱신한 뒤 재처리 작업을 생성한다")
+    @DisplayName("파일 교체 접수 뒤에도 위키 공개 전까지 기존 원본을 계속 제공한다")
     void replaceFileStoresNewFileAndReprocesses() throws Exception {
+        Document document = documentReadyForReplacement();
+        given(documentFileStorage.storeReplacementOriginal(eq("ALL"), eq(15L), any())).willReturn(CANDIDATE);
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        DocumentFileReplaceResponse response = service.replaceFile(15L, replacementUpload());
+
+        assertThat(response.jobId()).isEqualTo("42");
+        assertThat(response.status()).isEqualTo("waiting");
+        assertThat(document.originalFileName()).isEqualTo("rule.md");
+        assertThat(document.originalPath()).isEqualTo("wiki/ALL/sources/15/original.md");
+        verify(documentFileStorage).writeText(eq(CANDIDATE + ".properties"), anyString());
+        verify(documentFileStorage, never()).delete(anyString());
+        verify(parseJobLauncher).launch(org.mockito.ArgumentMatchers.argThat(
+                job -> job.workspacePath().equals(CANDIDATE)), any(DocumentReprocessPlan.class));
+    }
+
+    @Test
+    @DisplayName("교체 작업 등록 롤백 시 후보 파일만 정리한다")
+    void rollbackDiscardsOnlyReplacementCandidate() throws Exception {
+        Document document = documentReadyForReplacement();
+        given(documentFileStorage.storeReplacementOriginal(eq("ALL"), eq(15L), any())).willReturn(CANDIDATE);
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.replaceFile(15L, replacementUpload());
+            fireAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+            verify(documentFileStorage).delete(CANDIDATE);
+            verify(documentFileStorage).delete(CANDIDATE + ".properties");
+            verify(documentFileStorage, never()).delete(document.originalPath());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("실패 후 새 교체를 접수하면 커밋 뒤에 이전 후보만 정리한다")
+    void newReplacementDiscardsSupersededCandidateAfterCommit() throws Exception {
+        Document document = documentReadyForReplacement();
+        String superseded = "wiki/ALL/sources/15/versions/discarded/original.md";
+        AiJob previous = AiJob.waiting(10L, "ALL", superseded, List.of(15L));
+        given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any())).willReturn(List.of(previous));
+        given(documentFileStorage.storeReplacementOriginal(eq("ALL"), eq(15L), any())).willReturn(CANDIDATE);
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 42L);
+            return job;
+        });
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.replaceFile(15L, replacementUpload());
+            verify(documentFileStorage, never()).delete(anyString());
+            fireAfterCommit();
+
+            verify(documentFileStorage).delete(superseded);
+            verify(documentFileStorage).delete("wiki/ALL/sources/15/versions/discarded/parsed.md");
+            verify(documentFileStorage, never()).delete(document.originalPath());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private Document documentReadyForReplacement() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        // 같은 확장자(.md)라 최종 경로는 그대로 → 커밋 후 promote가 덮어쓰고 별도 원본 삭제는 불필요
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.md", "wiki/ALL/sources/15/original.md"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        DocumentFileReplaceResponse response = service.replaceFile(15L,
-                new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes()));
-
-        assertThat(response.jobId()).isEqualTo("42");
-        assertThat(response.documentId()).isEqualTo("15");
-        assertThat(response.status()).isEqualTo("waiting");
-        assertThat(document.originalFileName()).isEqualTo("updated.md");
-        assertThat(document.status().name()).isEqualTo("UPLOADED");
-        verify(documentFileStorage).stageOriginal(any(), anyLong(), any());
-        // 트랜잭션 밖 단위테스트라 즉시 확정 경로: staging→최종 이동이 일어난다.
-        verify(documentFileStorage).promoteStagedOriginal(
-                "wiki/ALL/sources/15/.staging/new.md", "wiki/ALL/sources/15/original.md");
-        // 파싱 전 문서(parsedPath null)+같은 경로라 삭제할 기존 파일이 없다.
-        verify(documentFileStorage, never()).delete(any());
-        // promote 성공 후 즉시 재처리가 실행된다(afterCommit 안에서 launchNow).
-        verify(parseJobLauncher).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
+        return document;
     }
 
-    @Test
-    @DisplayName("파일 교체는 덮어쓰기 전에 읽은 파싱 본문과 함께 document_replaced로 재처리한다")
-    void replaceFileSendsReplacedChangeTypeWithPreviousParsedMarkdown() throws Exception {
-        Document document = parsedDocument(); // parsedPath 있음
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 취업규칙\n본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.md", "wiki/ALL/sources/15/original.md"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        service.replaceFile(15L,
-                new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes()));
-
-        ArgumentCaptor<DocumentReprocessPlan> plans = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher).launchNow(any(AiJob.class), plans.capture());
-        assertThat(plans.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_REPLACED);
-        assertThat(plans.getValue().removedParsedMarkdownOf(15L)).isEqualTo("# 옛 취업규칙\n본문");
-
-        // 파일을 staging에 저장하기 전에 옛 파싱 본문을 읽어야 한다 — 커밋 후 parsed는 정리·재생성된다.
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(documentFileStorage);
-        order.verify(documentFileStorage).readText("wiki/ALL/sources/15/parsed.md");
-        order.verify(documentFileStorage).stageOriginal(any(), anyLong(), any());
-    }
-
-    @Test
-    @DisplayName("파일 교체 시 옛 파싱 본문이 없으면 document_added로 강등한다")
-    void replaceFileFallsBackToAddedWhenParsedMarkdownIsMissing() throws Exception {
-        Document document = uploadedDocument(); // parsedPath 없음(파싱 전 문서)
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.md", "wiki/ALL/sources/15/original.md"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        service.replaceFile(15L,
-                new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes()));
-
-        ArgumentCaptor<DocumentReprocessPlan> plans = ArgumentCaptor.forClass(DocumentReprocessPlan.class);
-        verify(parseJobLauncher).launchNow(any(AiJob.class), plans.capture());
-        assertThat(plans.getValue().changeTypeOf(15L)).isEqualTo(WikiDocumentChangeType.DOCUMENT_ADDED);
-        assertThat(plans.getValue().removedParsedMarkdownOf(15L)).isNull();
-    }
-
-    @Test
-    @DisplayName("파일 교체로 확장자가 바뀌어 경로가 달라지면 이전 파일을 정리한다")
-    void replaceFileDeletesPreviousFileWhenPathChanges() throws Exception {
-        Document document = uploadedDocument(); // 기존 경로: wiki/ALL/sources/15/original.md
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf",
-                        "wiki/ALL/sources/15/original.pdf")); // 확장자 변경 → 최종 경로가 달라짐
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        service.replaceFile(15L,
-                new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-
-        assertThat(document.originalPath()).isEqualTo("wiki/ALL/sources/15/original.pdf");
-        // 커밋 후: staging→최종(.pdf) 확정 + 경로가 달라진 기존 원본(.md) 삭제
-        verify(documentFileStorage).promoteStagedOriginal(
-                "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf");
-        verify(documentFileStorage).delete("wiki/ALL/sources/15/original.md");
-    }
-
-    @Test
-    @DisplayName("교체 중 재처리 작업 생성이 실패하면 기존 파일을 지우지 않고 임시 파일만 정리한다(S15P11B106-146)")
-    void replaceDoesNotTouchOldFilesWhenReprocessJobCreationFails() throws Exception {
-        Document document = parsedDocument(); // 기존 원본 original.md + 파싱 parsed.md
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.md", "wiki/ALL/sources/15/original.md"));
-        // 재처리 작업 저장(=DB 작업) 단계에서 예외 → 트랜잭션 롤백
-        given(aiJobRepository.save(any(AiJob.class))).willThrow(new IllegalStateException("작업 저장 실패"));
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            assertThatThrownBy(() -> service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes())))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("작업 저장 실패");
-            // 롤백 시뮬레이션
-            fireAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
-
-            // 확정(promote)·기존 파일 삭제는 일어나지 않고, 새로 저장한 임시 파일만 정리된다.
-            verify(documentFileStorage, never()).promoteStagedOriginal(anyString(), anyString());
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/original.md");
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/parsed.md");
-            verify(documentFileStorage).delete("wiki/ALL/sources/15/.staging/new.md");
-            // 재처리도 시작되지 않는다.
-            verify(parseJobLauncher, never()).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("교체 확정(promote)이 커밋 후 실패하면 재처리를 시작하지 않고 작업을 FAILED로 남긴다(S15P11B106-146)")
-    void replacePromoteFailureMarksJobFailedAndSkipsReprocess() throws Exception {
-        Document document = parsedDocument(); // 기존 original.md + parsed.md
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-        // 커밋 후 파일 확정(staging→최종 이동)이 실패한다.
-        willThrow(new IOException("이동 실패")).given(documentFileStorage)
-                .promoteStagedOriginal(anyString(), anyString());
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            DocumentFileReplaceResponse response = service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-            assertThat(response.jobId()).isEqualTo("42");
-
-            // 커밋 후 promote 실패 → 예외가 새어 나오지 않고, 재처리·기존 파일 삭제는 하지 않으며 작업을 FAILED로 남긴다.
-            assertThatCode(this::fireAfterCommit).doesNotThrowAnyException();
-            verify(parseJobLauncher, never()).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/original.md");
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/parsed.md");
-            // 작업과 문서 모두 FAILED로 남긴다.
-            verify(aiJobFailureMarker).markFailedBeforeStart(eq(42L), anyString());
-            verify(documentFailureMarker).markFailed(eq(15L), anyString());
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("promote 실패 시 AiJob 마킹이 예외를 던져도 Document 마킹은 시도된다(S15P11B106-146)")
-    void replacePromoteFailureStillMarksDocumentWhenJobMarkingFails() throws Exception {
-        Document document = parsedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-        willThrow(new IOException("이동 실패")).given(documentFileStorage)
-                .promoteStagedOriginal(anyString(), anyString());
-        // AiJob 마킹이 실패해도 Document 마킹은 시도되어야 한다.
-        willThrow(new RuntimeException("작업 마킹 실패")).given(aiJobFailureMarker)
-                .markFailedBeforeStart(anyLong(), anyString());
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-
-            assertThatCode(this::fireAfterCommit).doesNotThrowAnyException();
-            verify(aiJobFailureMarker).markFailedBeforeStart(eq(42L), anyString());
-            verify(documentFailureMarker).markFailed(eq(15L), anyString()); // 여전히 시도됨
-            verify(parseJobLauncher, never()).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/original.md");
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("promote 실패 시 Document 마킹이 예외를 던져도 밖으로 새지 않고 재처리·삭제는 안 한다(S15P11B106-146)")
-    void replacePromoteFailureSwallowsDocumentMarkingException() throws Exception {
-        Document document = parsedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-        willThrow(new IOException("이동 실패")).given(documentFileStorage)
-                .promoteStagedOriginal(anyString(), anyString());
-        willThrow(new RuntimeException("문서 마킹 실패")).given(documentFailureMarker)
-                .markFailed(anyLong(), anyString());
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-
-            // 문서 마킹 예외가 afterCommit 밖으로 새지 않는다.
-            assertThatCode(this::fireAfterCommit).doesNotThrowAnyException();
-            verify(parseJobLauncher, never()).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/original.md");
-            verify(documentFileStorage, never()).delete("wiki/ALL/sources/15/parsed.md");
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("교체는 커밋 전에는 기존 파일을 지우거나 최종 경로를 덮어쓰지 않는다(S15P11B106-146)")
-    void replaceDoesNotFinalizeBeforeCommit() throws Exception {
-        Document document = parsedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-
-            // 커밋 전: 최종 경로 확정(promote)·기존 파일 삭제가 아직 일어나지 않는다.
-            verify(documentFileStorage, never()).promoteStagedOriginal(anyString(), anyString());
-            verify(documentFileStorage, never()).delete(anyString());
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("교체가 커밋되면 새 파일을 확정하고 기존 원본·파싱 파일을 지운다(S15P11B106-146)")
-    void replaceFinalizesAndDeletesOldFilesAfterCommit() throws Exception {
-        Document document = parsedDocument(); // 기존 original.md + parsed.md
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        // 확장자 변경(.pdf) → 최종 경로가 달라져 기존 원본(.md)도 삭제 대상이 된다.
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            DocumentFileReplaceResponse response = service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-
-            verify(documentFileStorage, never()).promoteStagedOriginal(anyString(), anyString());
-            fireAfterCommit(); // 커밋 성공 시뮬레이션
-
-            verify(documentFileStorage).promoteStagedOriginal(
-                    "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf");
-            verify(documentFileStorage).delete("wiki/ALL/sources/15/original.md");
-            verify(documentFileStorage).delete("wiki/ALL/sources/15/parsed.md");
-            assertThat(response.jobId()).isEqualTo("42");
-            verify(parseJobLauncher).launchNow(any(AiJob.class), any(DocumentReprocessPlan.class));
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("파싱 파일이 없는 문서 교체는 원본만 처리하고 null 경로 삭제를 시도하지 않는다(S15P11B106-146)")
-    void replaceWithNullParsedPathHandlesOnlyOriginal() throws Exception {
-        Document document = uploadedDocument(); // parsedPath null(파싱 전)
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        // 확장자 변경 → 기존 원본(.md)만 삭제, 파싱 파일은 없으므로 삭제 시도 없음
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-            fireAfterCommit();
-
-            verify(documentFileStorage).promoteStagedOriginal(
-                    "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf");
-            // 기존 원본만 삭제, parsed 경로 삭제는 시도조차 하지 않는다(정확히 1회 = 원본만).
-            verify(documentFileStorage).delete("wiki/ALL/sources/15/original.md");
-            verify(documentFileStorage, times(1)).delete(anyString());
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
-    }
-
-    @Test
-    @DisplayName("커밋 후 기존 파일 삭제가 IOException으로 실패해도 교체 결과를 뒤집지 않는다(S15P11B106-146)")
-    void replaceFileDeletionFailureDoesNotBreakCommittedReplace() throws Exception {
-        Document document = parsedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 본문");
-        given(documentFileStorage.stageOriginal(any(), anyLong(), any()))
-                .willReturn(new StagedOriginalFile(
-                        "wiki/ALL/sources/15/.staging/new.pdf", "wiki/ALL/sources/15/original.pdf"));
-        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
-            AiJob job = invocation.getArgument(0);
-            assignId(job, 42L);
-            return job;
-        });
-        willThrow(new IOException("파일 삭제 실패")).given(documentFileStorage).delete(anyString());
-
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            DocumentFileReplaceResponse response = service.replaceFile(15L,
-                    new MockMultipartFile("file", "updated.pdf", "application/pdf", "%PDF-1.4".getBytes()));
-            assertThat(response.jobId()).isEqualTo("42");
-
-            // 커밋 후 기존 파일 삭제가 실패해도 예외가 새어 나가지 않는다(경고 로그만).
-            assertThatCode(this::fireAfterCommit).doesNotThrowAnyException();
-        } finally {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
+    private MockMultipartFile replacementUpload() {
+        return new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes());
     }
 
     @Test
@@ -717,7 +528,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.page()).isEqualTo(1);
@@ -732,6 +543,88 @@ class DocumentManagementServiceTest {
         // 관리자는 접근범위 계산이 필요 없으므로 부서/공개범위 조회를 하지 않는다.
         verify(memberRepository, never()).findById(anyLong());
         verify(wikiScopeRepository, never()).findByVisibilityType(any());
+    }
+
+    @Test
+    @DisplayName("상세는 이 문서를 근거로 삼는 Wiki 를 제목과 함께 준다")
+    void detailExposesRelatedWikis() throws Exception {
+        // 예전에는 이 목록을 비워 둬서 화면이 언제나 「이 문서로 반영된 위키가 없습니다」였다.
+        Document document = uploadedDocument();
+        assignId(document, 15L);
+        document.startParsing();
+        document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
+        document.completeProcessing(List.of(101L, 102L));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
+        // 목 생성을 stubbing 안에서 하면 Mockito 가 중첩 stubbing 으로 보고 막는다. 먼저 만든다.
+        var firstWiki = wiki(101L, "연차휴가 사용 절차");
+        var secondWiki = wiki(102L, "복지 포인트 안내");
+        given(wikiRepository.findAllById(List.of(101L, 102L)))
+                .willReturn(List.of(firstWiki, secondWiki));
+
+        DocumentDetailResponse response = service.getDocument(15L);
+
+        // 순서는 문서에 저장된 참조 순서를 지킨다.
+        assertThat(response.relatedWikis())
+                .extracting(DocumentDetailResponse.RelatedWikiResponse::wikiId,
+                        DocumentDetailResponse.RelatedWikiResponse::title)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("101", "연차휴가 사용 절차"),
+                        org.assertj.core.groups.Tuple.tuple("102", "복지 포인트 안내"));
+    }
+
+    @Test
+    @DisplayName("지워진 Wiki 를 가리키는 참조는 상세에서 건너뛴다")
+    void detailSkipsMissingRelatedWikis() throws Exception {
+        Document document = uploadedDocument();
+        assignId(document, 15L);
+        document.startParsing();
+        document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
+        document.completeProcessing(List.of(101L, 999L));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
+        var survivingWiki = wiki(101L, "연차휴가 사용 절차");
+        given(wikiRepository.findAllById(List.of(101L, 999L))).willReturn(List.of(survivingWiki));
+
+        DocumentDetailResponse response = service.getDocument(15L);
+
+        assertThat(response.relatedWikis()).hasSize(1);
+        assertThat(response.relatedWikis().get(0).wikiId()).isEqualTo("101");
+    }
+
+    private com.ajt.backend.domain.wiki.model.Wiki wiki(long id, String title) {
+        com.ajt.backend.domain.wiki.model.Wiki wiki =
+                mock(com.ajt.backend.domain.wiki.model.Wiki.class);
+        given(wiki.id()).willReturn(id);
+        given(wiki.title()).willReturn(title);
+        return wiki;
+    }
+
+    @Test
+    @DisplayName("목록은 문서가 아직 Wiki 근거인지 알 수 있게 위키 수를 함께 준다")
+    void findDocumentsExposesWikiCount() throws Exception {
+        // 삭제·교체가 실패한 문서는 status 가 FAILED 여도 Wiki 근거로는 그대로 남아 있다.
+        // 목록 화면이 그 둘을 구분하려면 상태만으로는 부족하다(S15P11B106-306).
+        Document document = uploadedDocument();
+        assignId(document, 15L);
+        document.startParsing();
+        document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
+        document.completeProcessing(List.of(101L));
+        document.markForDeletion();
+        document.failDeleting("걷어내기 실패");
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
+        given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
+
+        DocumentListResponse response =
+                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null);
+
+        DocumentSummaryResponse item = response.items().get(0);
+        assertThat(item.status()).isEqualTo("failed");
+        assertThat(item.wikiCount()).isEqualTo(1);
     }
 
     @Test
@@ -757,7 +650,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, null, null, null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, null, null, null, null, null, null, null, null, null, null);
 
         assertThat(response.items()).hasSize(1);
         assertThat(response.items().get(0).documentId()).isEqualTo("15");
@@ -781,7 +674,7 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, null, null, null, null, null, 2L, null, null, null);
+                service.findDocuments(1, 20, null, null, null, null, null, 2L, null, null, null, null);
 
         assertThat(response.items()).hasSize(1);
         // 관리자여도 departmentId 필터가 있으면 공개범위 조회가 일어난다.
@@ -792,7 +685,7 @@ class DocumentManagementServiceTest {
     @Test
     @DisplayName("관리자는 문서 메타데이터를 수정하고 재처리 작업을 생성한다")
     void updatesDocumentMetadata() throws Exception {
-        Document document = uploadedDocument();
+        Document document = processedDocument();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -871,7 +764,7 @@ class DocumentManagementServiceTest {
     @Test
     @DisplayName("공개 범위 변경 시 옛 파싱 본문이 없으면 걷어내기를 건너뛰고 새 범위만 반영한다")
     void skipsRemovalWhenParsedMarkdownIsMissing() throws Exception {
-        Document document = uploadedDocument(); // parsedPath 없음(파싱 전)
+        Document document = processedDocument(); // parsedPath 없음
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -902,7 +795,7 @@ class DocumentManagementServiceTest {
     @Test
     @DisplayName("공개 범위 변경은 새 범위에 처리 중 문서가 있으면 막는다")
     void rejectsScopeChangeWhenNewScopeIsProcessing() throws Exception {
-        Document document = uploadedDocument();
+        Document document = processedDocument();
         assignId(document, 15L);
         Document processing = uploadedDocument();
         assignId(processing, 16L);
@@ -926,7 +819,7 @@ class DocumentManagementServiceTest {
     @Test
     @DisplayName("공개 범위 이동 뒤 작업 생성이 실패하면 파일 이동을 되돌린다")
     void rollsBackFilesWhenScopeReprocessCreationFails() throws Exception {
-        Document document = uploadedDocument();
+        Document document = processedDocument();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -1011,8 +904,8 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("삭제 대기 문서는 같은 범위의 다른 문서 작업도 막는다")
-    void deletingDocumentBlocksTheScope() throws Exception {
+    @DisplayName("삭제 대기 문서가 있어도 같은 범위의 다른 문서를 별도 대기 작업으로 삭제한다")
+    void queuesDeletionWhenAnotherDocumentIsDeleting() throws Exception {
         Document deleting = parsedDocument();
         assignId(deleting, 15L);
         deleting.markForDeletion();
@@ -1020,10 +913,21 @@ class DocumentManagementServiceTest {
         assignId(other, 16L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(documentRepository.findById(16L)).willReturn(Optional.of(other));
-        given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(deleting, other));
+        given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 두 번째 문서");
+        given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
+            AiJob job = invocation.getArgument(0);
+            assignId(job, 43L);
+            return job;
+        });
 
-        assertThatThrownBy(() -> service.delete(16L))
-                .isInstanceOf(BusinessException.class);
+        DocumentDeleteResponse response = service.delete(16L);
+
+        assertThat(response.deleted()).isFalse();
+        assertThat(response.reprocessRequired()).isTrue();
+        assertThat(response.jobId()).isEqualTo("43");
+        assertThat(response.status()).isEqualTo("deleting");
+        assertThat(other.status()).isEqualTo(DocumentStatus.DELETING);
+        verify(parseJobLauncher).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
     }
 
     @Test
@@ -1197,7 +1101,7 @@ class DocumentManagementServiceTest {
         given(departmentRepository.findAllById(any())).willReturn(List.of(dev, plan));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.mimeType()).isEqualTo("text/markdown");
@@ -1214,6 +1118,88 @@ class DocumentManagementServiceTest {
         assertThat(item.uploadedBy().name()).isEqualTo("김관리");
     }
 
+    @Test
+    @DisplayName("처리 전 문서의 분류를 확정하면 재처리 작업을 만들지 않는다(S15P11B106-276)")
+    void classifiesUnprocessedDocumentWithoutReprocess() throws Exception {
+        Document document = uploadedDocument(); // 확정 전 업로드: 처리 이력 없음
+        assignId(document, 15L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(mock(WikiScope.class)));
+
+        DocumentUpdateResponse response = service.update(
+                15L, new DocumentMetadataUpdateRequest(7L, "all", List.of()));
+
+        assertThat(response.jobId()).isNull();
+        assertThat(response.status()).isNull();
+        assertThat(response.reprocessJobs()).isEmpty();
+        assertThat(response.document().documentCategoryName()).isEqualTo("취업규칙");
+        verify(aiJobRepository, never()).save(any(AiJob.class));
+        verify(parseJobLauncher, never()).launch(any(AiJob.class), any(DocumentReprocessPlan.class));
+    }
+
+    @Test
+    @DisplayName("처리 전 문서의 공개 범위를 확정하면 파일만 옮기고 걷어내기를 하지 않는다")
+    void movesFileWhenClassifyingUnprocessedDocument() throws Exception {
+        Document document = uploadedDocument();
+        assignId(document, 15L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentCategoryRepository.findById(7L))
+                .willReturn(Optional.of(category(7L, "D1-D3", "부서규정")));
+        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
+        given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L)))
+                .willReturn(documentFileMutation);
+        given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
+        given(documentFileMutation.parsedPath()).willReturn(null);
+
+        DocumentUpdateResponse response = service.update(
+                15L, new DocumentMetadataUpdateRequest(7L, "department", List.of(1L, 3L)));
+
+        assertThat(response.jobId()).isNull();
+        assertThat(document.scopeKey()).isEqualTo("D1-D3");
+        assertThat(document.originalPath()).isEqualTo("wiki/D1-D3/sources/15/original.md");
+        verify(documentFileStorage).moveToScope(anyString(), any(), eq("D1-D3"), eq(15L));
+        verify(aiJobRepository, never()).save(any(AiJob.class));
+    }
+
+    @Test
+    @DisplayName("AI 작업이 진행 중인 문서는 아직 UPLOADED 여도 지울 수 없다(S15P11B106-284)")
+    void rejectsDeleteWhileJobIsActive() throws Exception {
+        Document document = uploadedDocument();
+        assignId(document, 15L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        AiJob running = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", List.of(15L));
+        running.start();
+        given(aiJobRepository.findAllByStatusIn(any())).willReturn(List.of(running));
+
+        assertThatThrownBy(() -> service.delete(15L))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+        // 지우지 않았으므로 파일도 그대로다.
+        verify(documentRepository, never()).delete(any(Document.class));
+    }
+
+    @Test
+    @DisplayName("확정 전 문서(카테고리 없음)도 상세 조회된다")
+    void readsUnclassifiedDocumentDetail() throws Exception {
+        Document document = Document.uploaded(
+                10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L);
+        assignId(document, 15L);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+
+        DocumentDetailResponse response = service.getDocument(15L);
+
+        assertThat(response.documentCategoryId()).isNull();
+        assertThat(response.documentCategoryName()).isNull();
+        // 카테고리가 없으면 조회 자체를 하지 않는다 — findById(null)은 예외를 던진다.
+        verify(documentCategoryRepository, never()).findById(any());
+    }
+
     private Document uploadedDocument() {
         return Document.uploaded(
                 10L,
@@ -1224,6 +1210,20 @@ class DocumentManagementServiceTest {
                 "text/markdown",
                 1024L
         );
+    }
+
+    /**
+     * 이미 AI 작업을 거쳐 Wiki에 반영된 문서입니다. 파싱 본문 경로는 없습니다.
+     *
+     * <p>메타데이터 수정이 재처리·걷어내기를 일으키는 경로를 검증할 때 쓴다. 처리 이력이 없는
+     * 문서(확정 전 업로드)는 그 경로를 타지 않고 분류만 확정되기 때문이다(S15P11B106-276).
+     */
+    private Document processedDocument() throws ReflectiveOperationException {
+        Document document = uploadedDocument();
+        Field refs = Document.class.getDeclaredField("documentWikiRefs");
+        refs.setAccessible(true);
+        refs.set(document, List.of(101L));
+        return document;
     }
 
     /** 파싱까지 끝난 문서입니다. 걷어내기에 필요한 옛 파싱 본문 경로를 갖습니다. */

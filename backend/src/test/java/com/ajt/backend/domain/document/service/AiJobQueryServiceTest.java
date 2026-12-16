@@ -16,8 +16,9 @@ import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ class AiJobQueryServiceTest {
     void getAiJob() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L, 16L));
         assign(job, "id", 42L);
-        assign(job, "createdAt", LocalDateTime.parse("2026-07-28T15:00:00"));
+        assign(job, "createdAt", Instant.parse("2026-07-28T15:00:00Z"));
         job.start();
         Document completed = uploadedDocument(15L, "first.md");
         completed.startParsing();
@@ -57,7 +58,7 @@ class AiJobQueryServiceTest {
 
         assertThat(response.jobId()).isEqualTo("42");
         assertThat(response.status()).isEqualTo("processing");
-        assertThat(response.createdAt()).isEqualTo(LocalDateTime.parse("2026-07-28T15:00:00"));
+        assertThat(response.createdAt()).isEqualTo(Instant.parse("2026-07-28T15:00:00Z"));
         assertThat(response.startedAt()).isNotNull();
         assertThat(response.finishedAt()).isNull();
         assertThat(response.failureReason()).isNull();
@@ -79,8 +80,9 @@ class AiJobQueryServiceTest {
     void getFinishedAiJob() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L, 16L));
         assign(job, "id", 42L);
-        assign(job, "createdAt", LocalDateTime.parse("2026-07-28T15:00:00"));
+        assign(job, "createdAt", Instant.parse("2026-07-28T15:00:00Z"));
         job.start();
+        job.recordChangeTypes(Map.of("15", "document_replaced"));
         Document completed = uploadedDocument(15L, "first.md");
         completed.startParsing();
         completed.completeParsing("wiki/ALL/sources/15/parsed.md");
@@ -90,7 +92,12 @@ class AiJobQueryServiceTest {
         failed.completeParsing("wiki/ALL/sources/16/parsed.md");
         failed.failProcessing("Wiki 변환에 실패했습니다.");
         job.finish(List.of(
-                AiJob.DocumentParseResult.succeeded(15L, "문서-15.pdf", "휴가 규정을 Wiki에 반영했습니다."),
+                AiJob.DocumentParseResult.succeeded(
+                        15L,
+                        "문서-15.pdf",
+                        "휴가 규정을 Wiki에 반영했습니다.",
+                        List.of(new AiJob.AffectedWiki(101L, "휴가 규정"))
+                ),
                 AiJob.DocumentParseResult.failed(16L, "문서-16.pdf", "Wiki 변환에 실패했습니다.", "agent_timeout")
         ));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
@@ -102,13 +109,18 @@ class AiJobQueryServiceTest {
         assertThat(response.status()).isEqualTo("completed");
         assertThat(response.finishedAt()).isNotNull();
         assertThat(response.documentResults().get(0).status()).isEqualTo("completed");
+        assertThat(response.documentResults().get(0).changeType()).isEqualTo("document_replaced");
         assertThat(response.documentResults().get(0).currentStage()).isEqualTo("wiki_applied");
         assertThat(response.documentResults().get(0).summary()).isEqualTo("휴가 규정을 Wiki에 반영했습니다.");
         assertThat(response.documentResults().get(0).failureReason()).isNull();
+        assertThat(response.documentResults().get(0).affectedWikis())
+                .containsExactly(new AiJobResponse.AffectedWikiResponse("101", "휴가 규정", false));
         assertThat(response.documentResults().get(1).status()).isEqualTo("failed");
+        assertThat(response.documentResults().get(1).changeType()).isEqualTo("document_added");
         assertThat(response.documentResults().get(1).summary()).isNull();
         assertThat(response.documentResults().get(1).failureReason()).isEqualTo("Wiki 변환에 실패했습니다.");
         assertThat(response.documentResults().get(1).failureStage()).isEqualTo("agent_timeout");
+        assertThat(response.documentResults().get(1).affectedWikis()).isEmpty();
         // currentStage 는 문서 상태에서 역산해 실패한 문서를 전부 parsing 으로 만든다.
         // 이 문서는 파싱을 끝내고 Wiki 변환에서 죽었으므로 두 값이 갈린다 — 화면은
         // failureStage 를 보여야 한다.
@@ -135,6 +147,28 @@ class AiJobQueryServiceTest {
                     assertThat(result.originalFileName()).isEqualTo("2024_인사규정_최종.pdf");
                     assertThat(result.summary()).isEqualTo("인사규정을 Wiki에 반영했습니다.");
                 });
+    }
+
+    @Test
+    @DisplayName("삭제된 Wiki 스냅샷은 조회 응답에서 삭제 여부를 구분한다")
+    void marksDeletedWikiSnapshotsInResponse() throws Exception {
+        AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L));
+        assign(job, "id", 42L);
+        job.start();
+        job.finish(List.of(AiJob.DocumentParseResult.succeeded(
+                15L,
+                "폐지된-규정.pdf",
+                "위키를 삭제했습니다.",
+                List.of(new AiJob.AffectedWiki(201L, "폐지된 규정", true))
+        )));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of());
+
+        AiJobResponse response = service.getAiJob(42L);
+
+        assertThat(response.documentResults().getFirst().affectedWikis())
+                .containsExactly(new AiJobResponse.AffectedWikiResponse("201", "폐지된 규정", true));
     }
 
     @Test
@@ -324,7 +358,8 @@ class AiJobQueryServiceTest {
     private AiJob finishedJob(long jobId, String createdAt, long documentId, String summary) throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/%d".formatted(jobId), List.of(documentId));
         assign(job, "id", jobId);
-        assign(job, "createdAt", LocalDateTime.parse(createdAt));
+        // 헬퍼에 넘어오는 값은 'Z' 없는 벽시계 문자열이라 UTC로 읽는다.
+        assign(job, "createdAt", Instant.parse(createdAt + "Z"));
         job.start();
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(documentId, "문서.pdf", summary)));
         return job;
@@ -372,7 +407,7 @@ class AiJobQueryServiceTest {
     void missingDocumentWithoutRecordedResult() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/52", List.of(32L));
         assign(job, "id", 52L);
-        assign(job, "createdAt", LocalDateTime.parse("2026-08-03T15:32:00"));
+        assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
         given(aiJobRepository.findById(52L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(32L))).willReturn(List.of());
@@ -384,8 +419,8 @@ class AiJobQueryServiceTest {
     }
 
     @Test
-    @DisplayName("문서 행이 살아 있으면 문서의 실패 사유를 그대로 우선한다")
-    void livingDocumentKeepsExistingPrecedence() throws Exception {
+    @DisplayName("끝난 작업은 문서가 살아 있어도 그때 기록한 사유를 보여준다")
+    void settledJobKeepsRecordedFailureReason() throws Exception {
         AiJob job = finishedJob(53L, 33L, AiJob.DocumentParseResult.failed(
                 33L, "규정.docx", "기록된 사유", "wiki_transform"));
         Document document = uploadedDocument(33L, "규정.docx");
@@ -397,13 +432,51 @@ class AiJobQueryServiceTest {
 
         AiJobResponse.DocumentResultResponse result = service.getAiJob(53L).documentResults().getFirst();
 
-        assertThat(result.failureReason()).isEqualTo("문서의 현재 사유");
+        // 문서의 현재 사유를 얹으면 나중에 난 오류가 지난 회차 이력에 붙는다.
+        assertThat(result.failureReason()).isEqualTo("기록된 사유");
+    }
+
+    @Test
+    @DisplayName("끝난 작업의 상태는 문서의 현재 상태를 따라가지 않는다")
+    void settledJobKeepsRecordedStatus() throws Exception {
+        // 같은 문서를 다시 지우는 중이면, 예전에 성공한 작업까지 「처리 중」으로 바뀌던 증상이다.
+        AiJob job = finishedJob(54L, 34L, AiJob.DocumentParseResult.succeeded(
+                34L, "규정.docx", "휴가 규정 Wiki를 만들었습니다."));
+        Document document = completedDocument(34L, "규정.docx");
+        document.markForDeletion();
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(aiJobRepository.findById(54L)).willReturn(Optional.of(job));
+        given(documentRepository.findAllById(List.of(34L))).willReturn(List.of(document));
+
+        AiJobResponse.DocumentResultResponse result = service.getAiJob(54L).documentResults().getFirst();
+
+        assertThat(result.status()).isEqualTo("completed");
+        assertThat(result.currentStage()).isEqualTo("wiki_applied");
+    }
+
+    @Test
+    @DisplayName("진행 중인 작업은 문서의 현재 상태로 진행 단계를 보여준다")
+    void runningJobFollowsDocumentStatus() throws Exception {
+        AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/55", List.of(35L));
+        assign(job, "id", 55L);
+        assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
+        job.start();
+        Document document = uploadedDocument(35L, "규정.docx");
+        document.startParsing();
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(aiJobRepository.findById(55L)).willReturn(Optional.of(job));
+        given(documentRepository.findAllById(List.of(35L))).willReturn(List.of(document));
+
+        AiJobResponse.DocumentResultResponse result = service.getAiJob(55L).documentResults().getFirst();
+
+        assertThat(result.status()).isEqualTo("processing");
+        assertThat(result.currentStage()).isEqualTo("parsing");
     }
 
     private AiJob finishedJob(long jobId, long documentId, AiJob.DocumentParseResult result) throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/%d".formatted(jobId), List.of(documentId));
         assign(job, "id", jobId);
-        assign(job, "createdAt", LocalDateTime.parse("2026-08-03T15:32:00"));
+        assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
         job.start();
         job.finish(List.of(result));
         return job;

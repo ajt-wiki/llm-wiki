@@ -47,6 +47,10 @@ function formatFileSize(bytes) {
 }
 
 function getDocumentType(doc) {
+  // 어느 카드로 올렸는지가 정답이다. 확장자만 보면 PDF로 올린 일정 파일이 「문서」로 뜬다.
+  // uploadKind는 아직 서버에 없는 일정 대기 항목에만 있어, 없으면 확장자로 추정한다.
+  if (doc.uploadKind === 'schedule') return '일정'
+  if (doc.uploadKind === 'document') return '문서'
   const extension = doc.originalFileName?.split('.').pop()?.toLowerCase()
   if (extension === 'csv' || extension === 'xlsx' || extension === 'xls') return '일정'
   return '문서'
@@ -76,7 +80,15 @@ export default function DocumentTable({
           <p className="block truncate font-semibold text-slate-800" title={doc.originalFileName}>
             {doc.originalFileName}
           </p>
-          <p className="text-xs text-slate-400">{formatFileSize(doc.fileSize)}</p>
+          {/* 이 목록에는 상태 열이 없다(아래 주석). 그런데 삭제·교체가 실패해 되살아난 문서는
+              멀쩡한 근거 문서와 구분돼야 한다 — 관리자가 다시 손봐야 할 줄이다(S15P11B106-306). */}
+          {doc.status === 'failed' ? (
+            <p className="truncate text-xs font-medium text-rose-600" title={doc.failureReason ?? undefined}>
+              처리 실패 — 다시 시도해주세요
+            </p>
+          ) : (
+            <p className="text-xs text-slate-400">{formatFileSize(doc.fileSize)}</p>
+          )}
         </div>
       </div>
     ),
@@ -103,13 +115,20 @@ export default function DocumentTable({
     },
     { key: 'uploadedAt', header: '업로드일', render: (doc) => formatDate(doc.uploadedAt) },
     {
+      // 「위키」만으로는 무엇을 세는 값인지 알 수 없었고, 「—」는 0개인지 알 수 없음인지
+      // 모호했다 (S15P11B106-252). 이 문서를 근거로 만들어진 Wiki 문서 수다.
       key: 'wiki',
-      header: '위키',
-      render: (doc) => (
-        <span className="font-semibold text-primary-600">
-          {doc.relatedWikis?.length ? `● ${doc.relatedWikis.length}건` : '—'}
-        </span>
-      ),
+      header: '관련 위키',
+      render: (doc) => {
+        // 목록 응답에는 relatedWikis 가 없다 — 그래서 이 칸이 언제나 「0개」였다(S15P11B106-310).
+        // 목록은 개수만 필요하므로 wikiCount 를 읽는다. relatedWikis 는 상세 응답에만 있다.
+        const count = doc.wikiCount ?? doc.relatedWikis?.length ?? 0
+        return (
+          <span className={count ? 'font-semibold text-primary-600' : 'text-slate-400'}>
+            {count ? `● ${count}개` : '0개'}
+          </span>
+        )
+      },
     },
     // 상태 컬럼을 두지 않는다 (S15P11B106-248). 이 화면은 「지금 Wiki 의 근거가 무엇인가」를
     // 보는 곳이고, AI 작업이 어떻게 됐는지는 요약 목록의 관심사다. S15P11B106-200 이 진행
@@ -198,7 +217,10 @@ export default function DocumentTable({
         <div className="flex justify-center">
           <QueueVisibilityDropdown
             item={doc}
-            localOnly={doc.previewOnly}
+            // 카테고리가 아직 없으면 서버에 보내지 않는다 — PATCH는 카테고리와 공개 범위를
+            // 함께 받아 서로 맞는지 검증하므로 반쪽만으로는 400이다. 카테고리를 고르는
+            // 순간 QueueCategorySelect가 둘을 함께 저장한다(S15P11B106-276).
+            localOnly={doc.previewOnly || !doc.documentCategoryId}
             onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
           />
         </div>
@@ -209,13 +231,20 @@ export default function DocumentTable({
       header: '카테고리',
       className: 'w-[22%]',
       headerClassName: 'w-[22%]',
-      render: (doc) => (
-        <QueueCategorySelect
-          item={doc}
-          localOnly={doc.previewOnly}
-          onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
-        />
-      ),
+      // 일정 파일은 카테고리 개념이 없어 읽기 전용 '기본 카테고리' 배지로 표시한다(S15P11B106-257).
+      // 문서 파일은 기존처럼 카테고리를 직접 선택한다.
+      render: (doc) =>
+        doc.uploadKind === 'schedule' ? (
+          <Badge tone="neutral" className="whitespace-nowrap">
+            기본 카테고리
+          </Badge>
+        ) : (
+          <QueueCategorySelect
+            item={doc}
+            localOnly={doc.previewOnly}
+            onApplied={(changes) => onQueueMetadataChange?.(doc.documentId, changes)}
+          />
+        ),
     },
     {
       key: 'status',
@@ -248,6 +277,10 @@ export default function DocumentTable({
     align: index === 0 ? 'left' : 'center',
   }))
 
+  // queue는 퍼센트 너비 + table-fixed라 표가 컨테이너를 절대 넘지 않는다. min-w가 없으면
+  // 창을 줄일 때 가로 스크롤 대신 열이 계속 찌그러져 파일명·드롭다운이 잘린다.
+  const queueTableClassName = variant === 'queue' ? 'table-fixed min-w-[860px]' : undefined
+
   return (
     <DataTable
       columns={columns}
@@ -257,7 +290,7 @@ export default function DocumentTable({
       onRowClick={onRowClick}
       emptyState={emptyState}
       headerAlign="center"
-      tableClassName={variant === 'queue' ? 'table-fixed' : undefined}
+      tableClassName={queueTableClassName}
     />
   )
 }

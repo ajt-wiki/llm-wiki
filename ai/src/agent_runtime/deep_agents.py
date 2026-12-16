@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import tempfile
 import time
 import sys
@@ -71,16 +72,189 @@ SERVER_MODULE = "wiki_mcp.local_server"
 # this from a subprocess timeout; here it has to be enforced in the loop.
 CALL_TIMEOUT_SECONDS = 600
 
-# A turn cap is a runaway guard, not a quality lever. Measured ingests run 14–19
-# turns, so this is well clear of normal work while still bounded.
-MAX_TURNS = 60
+# A turn cap is a runaway guard, not a quality lever.
+#
+# 60 은 검색 루프·압축 붕괴를 고치기 전(7월 평균 34턴) 세계의 값이다. 고친 뒤(2026-08-06)
+# 정상 성공은 8~18턴이고 25턴 초과가 이상 신호다 — 즉 40 까지 가는 실행은 전부 병든
+# 실행이며, 컨텍스트가 턴마다 자라 비용은 턴 수의 제곱에 가깝다. 실제로 2026-08-07 삭제
+# 데드락에서 60턴이 토큰 339만 개를 태워 팀 GMS 키를 고갈시켰다. 40 은 정상 최대(18)의
+# 2.2배 — 압축 회복(이력 되읽기 +2~3턴)까지 여유가 있고, 폭발 반경은 절반 이하가 된다.
+MAX_TURNS = 40
 
-# GMS 게이트웨이의 요청 크기벽(~42K 토큰) 아래로 문맥을 유지하기 위한 압축 설정. 긴 병합은
-# 이력이 누적돼 벽을 넘으면 GMS 가 400 을 내고 잡이 죽는다. deepagents 기본 요약 트리거는
-# 170K/0.85 라 벽보다 훨씬 높아 안 터지므로 낮게 재설정한다. 34K = 벽까지 실측 최대 1턴
-# 증가폭(~4.6K) 여유. (spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md)
-COMPACTION_TRIGGER = ("tokens", 34000)
+# `recursion_limit` 배수. LangGraph 는 **턴이 아니라 superstep** 을 센다.
+#
+# 상한은 `turn_limit_middleware` 가 맡는다. 이 값은 **백스톱**이므로 넉넉해야 한다 —
+# 여기가 먼저 걸리면 `GraphRecursionError` 가 나고 그것이 고장으로 뭉개져 상한 도달이
+# 이름을 잃는다. 정확히 그 상태였다(2026-08-06 01:00).
+#
+# **턴당 superstep 은 추정하지 않는다 — 실측이다.** 트레이스에서 3개(`model` ·
+# `TodoListMiddleware.after_model` · `tools`)로 보고 2배(120)를 썼는데, 그 값이 실효 상한을
+# 모델 호출 40회로 만들었다. 4배로 고친 뒤에도 `tests/runtime/test_turn_limit.py` 의 가짜
+# 모델이 **240 superstep / 모델 호출 47회 = 5.1** 을 보여 여전히 백스톱이 먼저 걸렸다.
+# 요약 미들웨어가 도는 턴은 더 쓴다. 8배는 그 실측(5.1)에 여유를 얹은 것이고, 그래도
+# 폭주는 미들웨어가 `MAX_TURNS` 회에서 끊으므로 이 값이 커진다고 잡이 길어지지 않는다.
+RECURSION_LIMIT_PER_TURN = 8
+
+
+# 실패가 관리자 화면(`failure_reason`)에 닿을 때의 번역 원칙: **첫 문장은 관리자의
+# 다음 행동, 괄호 꼬리는 개발팀용 진단 표식.** 2026-08-06 에 ai_job·document 의
+# failure_reason 을 전수 조사했더니 GMS 크기벽 400 이 「Model not found」 문구 그대로
+# 5번, GraphRecursionError 원문이 8번, SDK 예외 원문이 그대로 관리자에게 나가 있었다 —
+# 전부 읽을 수 없는 말이고, 크기벽 400 은 모델 설정 오류로 오독되기까지 한다.
+_SPLIT_GUIDANCE = ("문서가 다루는 내용이 많아 정해진 작업 한도 안에 위키 반영을 "
+                   "끝내지 못했습니다. 문서를 주제별로 나눠 다시 업로드해 주세요. "
+                   "나눠서 올려도 같은 문제가 반복되면 시스템 문제일 수 있으니 "
+                   "개발팀에 알려 주세요.")
+
+
+def _admin_error_message(exc: Exception, last_stage: str) -> str:
+    """예외 1건 → 관리자가 읽고 행동할 수 있는 문장.
+
+    분류는 문구 기반이다 — GMS 는 오류를 전용 예외 타입이 아니라 400 본문 문구로만
+    구분해 주기 때문이다. 문구가 바뀌면 일반 분기로 떨어질 뿐 삼켜지지는 않는다.
+    """
+    text = str(exc)
+    if "Model not found in request" in text:
+        # GMS 요청 크기벽의 오류 문구다 (job 7 사고 기록과 대조로 확정). 문구 그대로
+        # 내보내면 모델 설정 오류로 오독된다 — 실제 처방은 「나눠라」다.
+        return ("문서가 길거나 참조할 내용이 많아 한 번에 처리할 수 있는 용량을 "
+                "넘었습니다. 문서를 주제별로 나눠 다시 업로드해 주세요. "
+                f"(요청 용량 초과, 마지막 도달 단계: {last_stage})")
+    if "credit balance" in text.lower():
+        # 관리자가 고칠 수 없는 문제 — 재시도 유도가 아니라 문의 안내가 맞다.
+        return ("AI 서비스 사용량 한도 문제로 처리가 중단되었습니다. 개발팀에 알려 "
+                f"주세요. (API 과금 한도, 마지막 도달 단계: {last_stage})")
+    if type(exc).__name__ == "RepeatLoopError":
+        # 반복 가드 에스컬레이션 (S15P11B106-325, `wiki_mcp.repeat_guard`). 퇴행 루프는
+        # 같은 문서에서 재현되기도, 재시도 한 번에 풀리기도 한다(잡 61 직전의 잡 43 유형) —
+        # 그래서 처방은 재시도 우선, 반복되면 문의다.
+        return ("AI가 같은 작업을 반복하기만 해서 처리를 중단했습니다. 다시 시도해 "
+                "주시고, 같은 문서에서 반복되면 개발팀에 알려 주세요. "
+                f"(반복 루프 중단, 마지막 도달 단계: {last_stage})")
+    if type(exc).__name__ == "GraphRecursionError":
+        # 턴 상한의 백스톱. 미들웨어(`turn_limit_middleware`)가 먼저 걸리는 것이
+        # 정상이지만, 배수 회귀로 백스톱이 먼저 걸려도 관리자 안내는 같아야 한다.
+        return _SPLIT_GUIDANCE + f" (recursion 백스톱, 마지막 도달 단계: {last_stage})"
+    # 번역표에 없는 오류 — 뭉개지 않는다. 관리자용 첫 문장 뒤에 개발팀용 원문을 남긴다.
+    # failure_reason 은 1,000자 제한이라 꼬리를 자른다.
+    return ("AI 처리 중 예상하지 못한 오류가 발생했습니다. 다시 시도해 보시고, "
+            "반복되면 개발팀에 알려 주세요. "
+            f"({type(exc).__name__}, 마지막 도달 단계: {last_stage}: {text[:300]})")
+
+
+def turn_limit_middleware():
+    """위키 경로의 턴 상한. 챗봇 경로(`_run_with_tools`)와 같은 이유로 미들웨어다.
+
+    `recursion_limit` 만으로는 상한 도달이 `GraphRecursionError` 로 나고, 그것이 위키 경로의
+    `except Exception` 에 걸려 「모델 호출 실패」로 뭉개진다 — 상한 도달과 고장을 구분할 수
+    없게 된다 (2026-08-06 01:00 실패가 그렇게 보고됐다).
+
+    `exit_behavior="error"` 다. `"end"` 는 영어 안내문(`Model call limits exceeded: ...`)을
+    마지막 AI 메시지로 끼워 정상 종료처럼 끝내는데, 위키 경로에서 그 메시지는 관리자가 읽는
+    작업 요약이 될 수 있다.
+    """
+    from langchain.agents.middleware import ModelCallLimitMiddleware
+
+    return ModelCallLimitMiddleware(thread_limit=MAX_TURNS, exit_behavior="error")
+
+# 문맥 압축 설정. **프로바이더 무관 하나의 트리거, 눈금은 실토큰이다** (S15P11B106-320·321).
+#
+# 눈금이 실토큰인 이유: 라이브러리 기본 카운터(글자수/4 근사)는 한국어 실토큰을 약 4배
+# 과소평가한다 (docs/findings/2026-08-07-compaction-summary-starvation.md). 그 눈금 위의
+# 트리거는 이력의 언어에 따라 4배 널뛰어서 — 같은 값이 영문에선 컨텍스트의 17%, 한국어에선
+# 68% 를 뜻했다 — 값 하나로 "일찍 누르지도, 죽기 전에 못 오지도 않게" 잡을 수 없었다.
+# 그래서 CJK 문자에 할증을 얹는 카운터(`_count_tokens_cjk`)를 주입해 눈금을 실토큰에
+# 맞추고, 트리거를 그 눈금으로 정한다.
+#
+# 110K = 컨텍스트 200K 의 55%. 카운터의 최악 실측 오차(한·영 혼합 마크다운 0.76배 —
+# `_count_tokens_cjk` docstring)를 적용해도 실토큰 ~145K 에서 발동하고, 남는 55K 가
+# 시스템 프롬프트+도구 정의(~15K)와 출력 여유를 감당한다. 종전 게이트웨이 값 34K(근사)의
+# 한국어 실효 발동점이 ~136K 실토큰이었으므로, 카운터 눈금의 110K(한국어 실 ~115K)는
+# 실측으로 검증된 그 지점보다 살짝 이른 안전측이다. 영문 이력은 이제 34K 실토큰(17%)이
+# 아니라 같은 110K 에서 눌린다 — 불필요한 조기 압축과 그때마다의 프롬프트 캐시 무효화가
+# 사라진다.
+#
+# GMS 게이트웨이의 요청 크기벽(~42K 실토큰)은 이 값 위에 있(었)다 — GMS 크레딧이 소진돼
+# (2026-08-07) 직접 API 상시라 벽이 없지만, 게이트웨이로 돌아가는 날에는 이 값을 벽 아래로
+# 내려야 한다 (이제 눈금이 실토큰에 가까워 벽과 같은 단위로 비교하면 된다).
+COMPACTION_TRIGGER = ("tokens", 110_000)
+
 COMPACTION_KEEP = ("messages", 6)
+
+# 한글·한자·가나 문자 (호환 자모·전각 포함 주요 블록). Claude 토크나이저 실측
+# (count_tokens API, 2026-08-07): 순수 영문은 글자수/4 근사가 1.01배로 정확하고,
+# 한국어는 한글 1자당 ~1.3토큰이라 근사가 4배쯤 빗나간다.
+_CJK_CHARS = re.compile(
+    r"[ᄀ-ᇿ぀-ヿ㄰-㆏一-鿿가-힣]")
+
+
+def _count_tokens_cjk(messages) -> int:
+    """글자수/4 근사에 CJK 할증(1자당 +1토큰)을 얹어 실토큰에 맞춘 카운터 (S15P11B106-321).
+
+    할증 후 CJK 1자 = 1.25토큰. count_tokens API 대조 실측: 한국어 규정문 0.96배,
+    한·영 혼합 마크다운 0.76배(마크다운 기호·조사 밀도 탓 — 남는 과소평가는 트리거의
+    컨텍스트 여유분이 흡수한다), 영문 1.01배. 텍스트 본문만 보정한다 — 도구 인자·이미지
+    블록 등 나머지는 기본 근사의 몫이다.
+    """
+    from langchain_core.messages.utils import count_tokens_approximately
+
+    extra = 0
+    for message in messages:
+        content = getattr(message, "content", "")
+        if isinstance(content, str):
+            texts = [content]
+        elif isinstance(content, list):
+            texts = [part.get("text", "") for part in content if isinstance(part, dict)]
+        else:
+            texts = []
+        for text in texts:
+            extra += len(_CJK_CHARS.findall(text))
+    return count_tokens_approximately(messages) + extra
+
+# 압축 요약에 **작업 진행 상태를 반드시 남기게** 하는 추가 지시 (2026-08-06 job 41).
+#
+# 기본 요약 프롬프트는 범용 컨텍스트 추출이라, 압축이 터지면 「내가 무엇을 만들었고 이미
+# 끝났는지」가 요약에서 사라졌다. 실측: 문서 48 반영이 13턴에 사실상 끝났는데(create·
+# edit·lint 통과) 압축 후 에이전트가 그 사실을 잃고 guide 4회·lint 6회·이력 되읽기 5회를
+# 돌다 죽었다. 이력 원문을 되읽는 도구(093c866)는 동작했지만 원문은 「끝났다」를 말해 주지
+# 않는다 — 그 판단은 요약이 들고 있어야 한다.
+#
+# deepagents 자신이 media 안내를 끼우는 방식과 같다: `<messages>` 마커 **앞**에 splice 한다.
+# 그 마커 자리에 실제 대화가 삽입되므로 마커를 깨면 요약 전체가 고장난다.
+_WIKI_STATE_SUMMARY_ADDENDUM = """<wiki_work_state>
+이것은 사내 위키 편집 작업의 문맥이다. 요약에 아래 네 가지를 **반드시** 담는다.
+하나라도 빠지면 이후 턴이 이미 끝난 작업을 처음부터 다시 시작한다.
+
+1. 반영 중인 원본문서의 주소 (예: `sources/48/parsed/content.md`)
+2. 이번 작업에서 **만들었거나 고친** 위키 페이지의 주소와 제목, 각각에 무엇을 했는지
+3. 마지막 `lint` 결과 — 통과했으면 「통과」라고 명시한다
+4. **남은 일** — 구체적으로 적는다. 다 끝났으면 「남은 일 없음 — 최종 보고만 남았다」라고
+   적는다. 이 줄이 요약의 마지막 줄이어야 한다
+
+이미 완료한 단계(문서 읽기, 검색, 페이지 생성·수정, lint)는 **반복하지 않는다**고
+명시한다. guide 를 다시 부를 필요도 없다 — 작업 방식은 이미 확인했다.
+</wiki_work_state>"""
+
+
+def _wiki_summary_prompt() -> str:
+    """작업 상태 보존 지시를 끼운 요약 프롬프트. deepagents 가 있어야 계산된다."""
+    from deepagents.middleware.summarization import DEEPAGENTS_DEFAULT_SUMMARY_PROMPT
+
+    return DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.replace(
+        "\n<messages>\n",
+        f"\n{_WIKI_STATE_SUMMARY_ADDENDUM}\n\n<messages>\n",
+        1,
+    )
+
+
+def __getattr__(name: str):
+    # `WIKI_SUMMARY_PROMPT` 는 deepagents 문자열에서 유도되는데 deepagents 는 선택
+    # 의존성이다 — 모듈 상수로 두면 미설치 환경에서 이 모듈 import 자체가 죽는다.
+    # PEP 562 로 첫 접근 때 계산한다.
+    if name == "WIKI_SUMMARY_PROMPT":
+        return _wiki_summary_prompt()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _COMPACTION_MW_CLASS = None
 
@@ -90,7 +264,7 @@ def _compaction_middleware_class():
 
     create_deep_agent 은 기본 요약 미들웨어(같은 클래스)를 무조건 넣는다. 프로필에서 그 base
     클래스를 정확-타입으로 exclude 하면 base 는 빠지지만, 이 서브클래스는 다른 타입이라 살아
-    남는다 — 그래야 우리 낮은 트리거(34K) 요약 하나만 남고 「중복 미들웨어」 어서션을 피한다
+    남는다 — 그래야 우리 낮은 트리거 요약 하나만 남고 「중복 미들웨어」 어서션을 피한다
     (`deepagents/_excluded_middleware.py::_apply_excluded_middleware` docstring). 캐시로 타입을
     고정한다 — 호출마다 새 타입을 만들면 exclude 대상과의 정확-타입 비교가 흔들린다."""
     global _COMPACTION_MW_CLASS
@@ -98,7 +272,47 @@ def _compaction_middleware_class():
         from deepagents.middleware.summarization import SummarizationMiddleware
 
         class _CompactionSummarizationMiddleware(SummarizationMiddleware):
-            pass
+            """trim 이 비어도 상태보존 요약이 침묵 소멸하지 않게 한다 (S15P11B106-313).
+
+            기본 trim 예산(4,000 근사)은 한국어 장문 read 결과 하나(근사 ~4.6K)보다
+            작아서, 프로덕션에서 압축을 가장 자주 유발하는 모양에서 trim 이 빈 목록을
+            내고 베이스가 **LLM 호출 없이** "too long to summarize" 폴백으로 이력을
+            갈아치웠다 — !273 의 프롬프트가 실행될 기회가 없었다
+            (findings/2026-08-07-compaction-summary-starvation.md, 가짜 모델 실측).
+            """
+
+            # 눈금이 실토큰이 되면서(S15P11B106-321, `_count_tokens_cjk`) 종전 근사 8K
+            # (한국어 실 ~32K)를 실토큰으로 환산한 값. 요약 모델(FAST haiku)의 컨텍스트
+            # (200K)에 여유 있게 들어간다.
+            _TRIM_BUDGET_TOKENS = 32_000
+
+            def __init__(self, *args, **kwargs):
+                kwargs.setdefault("trim_tokens_to_summarize", self._TRIM_BUDGET_TOKENS)
+                kwargs.setdefault("token_counter", _count_tokens_cjk)
+                super().__init__(*args, **kwargs)
+                # 요약 생성은 `_lc_helper`(langchain 미들웨어 인스턴스)에 위임된다 —
+                # 이 클래스에 같은 이름의 메서드를 정의해도 위임 경로는 그것을 안 부른다.
+                # 그래서 헬퍼 인스턴스의 trim 을 직접 감싼다. 사설 속성 의존이지만
+                # 아래 폴백이 없으면 요약이 침묵 소멸하므로, 계약은 한국어 장문 모양의
+                # 가짜 모델 테스트가 고정한다 (라이브러리가 바뀌면 그 테스트가 먼저 빨개진다).
+                helper = self._lc_helper
+                original_trim = helper._trim_messages_for_summary
+                budget_chars = self._TRIM_BUDGET_TOKENS  # 실토큰 눈금: 한국어 1토큰 ≈ 1자
+
+                def trim_with_tail_fallback(messages):
+                    trimmed = original_trim(messages)
+                    if trimmed:
+                        return trimmed
+                    # 예산보다 큰 단일 메시지(또는 human 시작점 부재) 때문에 비었다 —
+                    # 꼬리 메시지를 글자수로 잘라서라도 준다. 불완전한 요약이 요약 없음보다
+                    # 낫다: 폴백 문자열은 「무엇이 끝났는지」를 전부 버려 에이전트가
+                    # 처음부터 다시 시작한다 (job 41 의 guide 4회·lint 6회).
+                    from langchain_core.messages import HumanMessage
+                    tail = messages[-1]
+                    text = str(getattr(tail, "content", tail))
+                    return [HumanMessage(content=text[-budget_chars:])]
+
+                helper._trim_messages_for_summary = trim_with_tail_fallback
 
         _COMPACTION_MW_CLASS = _CompactionSummarizationMiddleware
     return _COMPACTION_MW_CLASS
@@ -160,11 +374,21 @@ class AgentReport(BaseModel):
     준다 — 완전한 차단은 아니라 `reply_sanitizer`를 이중으로 걸어둔다.
     """
 
+    # **길이를 여기서 정하지 않는다.** 예전 설명은 "2~3문장 보고" 였는데, 그것이
+    # `base.py::ingest_instruction` 의 표 양식(페이지·처리·카테고리·주요 내용·근거 5열 +
+    # 보충 4줄)과 정면으로 모순됐다. 마지막 답변은 `ToolStrategy(AgentReport)` 로 이 필드
+    # 하나에 담기므로 필드 설명이 프롬프트보다 가깝고, 그쪽이 이겨서 **표가 구조적으로 나올
+    # 수 없었다** — 실기동 job 37 의 「반영 내용」이 "새 페이지 1장을 만들고 기존 페이지
+    # 2장을 고쳤습니다" 한 줄로 끝나 무엇을 고쳤는지 알 수 없었다 (2026-08-06).
+    #
+    # 양식의 정본은 지시문이다. 여기서 다시 정의하면 또 갈라지므로 가리키기만 한다.
+    # 이 필드가 존재하는 이유(용어·경로 누출 차단, S15P11B106-243)는 그대로 남긴다.
     summary: str = Field(description=(
-        "비개발자 관리자에게 보여줄 2~3문장 보고. 시스템 용어(scope·frontmatter·lint·"
-        "error·warn 등)나 내부 파일 경로(pages/*.md, document-N, sources/N 등)를 "
-        "쓰지 않는다. 점검이 끝났다는 말로 시작하거나 끝맺지 않고, 첫 단어부터 곧바로 "
-        "반영된 내용을 설명한다."
+        "비개발자 관리자에게 보여줄 작업 보고. **지시문이 준 양식을 그대로 지킨다** — "
+        "한 줄 요약, 다룬 페이지마다 한 행인 표, 그다음 보충 항목이다. 길이를 줄이려고 "
+        "표를 빼지 않는다. 시스템 용어(scope·frontmatter·lint·error·warn 등)나 내부 파일 "
+        "경로(pages/*.md, document-N, sources/N 등)는 쓰지 않는다. 점검이 끝났다는 말로 "
+        "시작하거나 끝맺지 않고, 첫 단어부터 곧바로 반영된 내용을 설명한다."
     ))
 
 
@@ -328,12 +552,11 @@ class DeepAgentsRuntime:
                                **self._credential_kwargs(self.model))
 
     def _summarization_middleware(self, backend):
-        """GMS 요청 크기벽(~42K) 대응 문맥 압축 미들웨어.
+        """문맥 압축 미들웨어. 트리거는 프로바이더 무관 `COMPACTION_TRIGGER` 하나다 — 근거는
+        그 상수의 주석에 있다 (한국어 근사 과소평가 때문에 170K 는 사실상 「압축 없음」이었다).
 
-        create_deep_agent 은 기본으로 요약 미들웨어를 넣지만 트리거가 170K/0.85 라 GMS 벽보다
-        훨씬 높아 벽에서 죽을 때까지 안 터진다. 트리거를 34K 로 낮춰 벽 전에 압축하고, 최근
-        6메시지는 보존한다. 요약 콜은 FAST 티어(haiku)로 싸게 돈다. 이름이 기본과 같아
-        (`SummarizationMiddleware`) create_deep_agent 이 기본을 이것으로 교체한다.
+        이름이 기본과 같아(`SummarizationMiddleware`) create_deep_agent 이 기본을 이것으로
+        교체한다. 최근 6메시지는 어느 경우든 보존한다.
         (spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md)
         """
         from langchain.chat_models import init_chat_model
@@ -345,9 +568,13 @@ class DeepAgentsRuntime:
             fast = self._model_for(FAST)
             summary_model = init_chat_model(fast, max_retries=0,
                                             **self._credential_kwargs(fast))
+        logger.info("compaction trigger=%s keep=%s", COMPACTION_TRIGGER, COMPACTION_KEEP)
         return _compaction_middleware_class()(
             model=summary_model, backend=backend,
             trigger=COMPACTION_TRIGGER, keep=COMPACTION_KEEP,
+            # 기본 요약은 범용 추출이라 「무엇을 끝냈는지」를 안 남긴다 — 압축 뒤 에이전트가
+            # 완료한 작업을 처음부터 반복했다 (job 41, `_WIKI_STATE_SUMMARY_ADDENDUM` 주석).
+            summary_prompt=_wiki_summary_prompt(),
         )
 
     async def arun_with_tools(self, guide: str, question: str, *, tools: list,
@@ -463,8 +690,12 @@ class DeepAgentsRuntime:
         )
 
         from deepagents.middleware.summarization import SummarizationMiddleware
+        from langchain.agents.middleware.model_call_limit import (
+            ModelCallLimitExceededError,
+        )
         from langchain.agents.structured_output import ToolStrategy
 
+        from .history_tool import history_read_tool
         from .wiki_tools import wiki_agent_tools
 
         limit = timeout or CALL_TIMEOUT_SECONDS
@@ -474,29 +705,40 @@ class DeepAgentsRuntime:
         counts: dict = {}
         specs = wiki_agent_tools(fs, scope_key)
         verify_mcp_tools({spec.name for spec in specs})
-        tools = langchain_tools(specs, counts)
 
         register_harness_profile(
             self.model,
             HarnessProfile(
                 excluded_tools=EXCLUDED_BUILTIN_TOOLS,
                 general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-                # 기본 요약(트리거 170K)을 정확-타입으로 뺀다 — 우리 서브클래스(34K)만 남긴다.
+                # 기본 요약(트리거 170K/근사)을 정확-타입으로 뺀다 — 우리 서브클래스만 남긴다.
                 # frozenset 이다 — 프로필 병합이 `|` 로 합집합하므로 list 면 TypeError.
                 excluded_middleware=frozenset({SummarizationMiddleware}),
             ),
         )
         # GMS 요청 크기벽(~42K) 아래로 문맥을 유지한다. 위 프로필이 기본 요약(170K)을 빼고,
-        # 여기서 낮은 트리거(34K) 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
+        # 여기서 낮은 트리거 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
         # 작업의 임시 루트에 둔다 — 텍스트 요약이라 거의 안 쓰인다.
         from deepagents.backends import FilesystemBackend
         compaction_backend = FilesystemBackend(root_dir=str(root), virtual_mode=True)
+        # **압축이 버린 이력을 되읽을 길을 하나 준다.** 요약 메시지는 "전체 이력을
+        # `/conversation_history/…md` 에 저장했다" 고 안내하는데, `EXCLUDED_BUILTIN_TOOLS`
+        # 가 `read_file` 을 막아 그 안내가 막다른 길이었다 — 에이전트가 시킨 대로 읽으려다
+        # 실패하고 `guide` 부터 다시 시작해 아무것도 못 고쳤다 (2026-08-06 job 40).
+        #
+        # 이 도구는 그 디렉터리 **하나만** 읽는다. `read_file` 을 푸는 것이 아니다 —
+        # 그러면 `write_file` 과 함께 MCP 우회가 열린다 (`history_tool.py` 헤더).
+        specs = [*specs, history_read_tool(compaction_backend)]
+        # 반복 퇴행 가드 — 실행별 인스턴스라 작업 사이 상태가 안 섞인다 (S15P11B106-316).
+        from wiki_mcp.repeat_guard import RepeatCallGuard
+        tools = langchain_tools(specs, counts, repeat_guard=RepeatCallGuard())
         agent = create_deep_agent(
             model=self._chat_model(limit),
             tools=tools,
             subagents=[],
             system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
-            middleware=[self._summarization_middleware(compaction_backend)],
+            middleware=[self._summarization_middleware(compaction_backend),
+                        turn_limit_middleware()],
             response_format=ToolStrategy(AgentReport),
         )
 
@@ -507,10 +749,22 @@ class DeepAgentsRuntime:
             result = await asyncio.wait_for(
                 agent.ainvoke(
                     {"messages": [{"role": "user", "content": instruction}]},
-                    {"recursion_limit": MAX_TURNS * 2},
+                    {"recursion_limit": MAX_TURNS * RECURSION_LIMIT_PER_TURN},
                 ),
                 timeout=limit,
             )
+        except ModelCallLimitExceededError:
+            # 상한 도달은 고장이 아니라 상한 도달이다. `except Exception` 보다 위에 둔다 —
+            # 아래로 내려가면 `GraphRecursionError` 때와 똑같이 뭉개진다. 그때까지 부른
+            # 도구 수를 함께 낸다: 쓰기가 0건이면 검색 루프이고, 도구가 0건이면 상한이
+            # 아니라 모델 호출 실패다 (2026-08-06 실측에서 그 둘을 구분할 수 없었다).
+            # 이 문장은 `failure_reason` 으로 관리자 화면에 그대로 뜬다 — 읽는 사람은
+            # 비개발자다. 「턴」은 내부 용어라 쓰지 않고, 실행 가능한 다음 행동(주제별
+            # 분리 재업로드)과 반복 시 탈출구(문의)를 준다. 「작업 한도」가 진단용
+            # 표식이다 — 로그에서 상한 도달을 grep 하는 쪽이 이 단어에 기댄다.
+            return RunResult(
+                text="", tool_calls=counts, elapsed_seconds=elapsed(),
+                error=_SPLIT_GUIDANCE)
         except (TimeoutError, asyncio.TimeoutError):
             # 작업 공간에 쓰인 것은 남지만 작업이 성공을 보고하지 않았으므로 백엔드가
             # 버린다 (DR-009). `run` 과 같은 규약 — 예외가 아니라 `error` 문장이다.
@@ -522,9 +776,11 @@ class DeepAgentsRuntime:
             raise
         except Exception as exc:
             last = max(counts, key=counts.get) if counts else "시작 전"
+            # 원문은 로그에 남긴다 — 관리자에게는 번역문이 나가므로 여기가 유일한 원본이다.
+            logger.warning("agent 실패 원문 — job=%s stage=%s: %r", job_id, last, exc)
             return RunResult(
                 text="", tool_calls=counts, elapsed_seconds=elapsed(),
-                error=f"{type(exc).__name__} (마지막 도달 단계: {last}): {exc}")
+                error=_admin_error_message(exc, last))
 
         messages = result.get("messages") or []
         # 구조 강제(`response_format`)가 성공하면 답변은 도구 호출 인자로 온다 —
@@ -601,7 +857,8 @@ class DeepAgentsRuntime:
         return text, _usage(messages), _turns(messages)
 
 
-def langchain_tools(tools: list, counter: dict | None = None) -> list:
+def langchain_tools(tools: list, counter: dict | None = None,
+                    repeat_guard=None) -> list:
     """`AgentTool` 목록을 LangChain 도구로 감싼다.
 
     LangChain 임포트를 이 파일 안에 둔다 — 배포 의존성을 깔지 않은 설치에서도
@@ -614,6 +871,10 @@ def langchain_tools(tools: list, counter: dict | None = None) -> list:
     코루틴 객체를 그대로 도구 결과로 삼아 모델이 `<coroutine object ...>` 를 읽는다 —
     도구가 아무 일도 안 하고 성공한 것처럼 보인다. 위키 편집 도구가 전부 async 다
     (S15P11B106-152).
+
+    `repeat_guard` 를 주면 **동일 호출·동일 결과의 연속 반복을 경고로 바꾼다**
+    (S15P11B106-316). MCP 서버 디스패처의 가드(S15P11B106-311)와 같은 규칙인데,
+    운영 위키 경로는 MCP 없이 이 래퍼로 도구를 부르므로 여기가 그 경로의 배선 지점이다.
     """
     import inspect
 
@@ -621,21 +882,33 @@ def langchain_tools(tools: list, counter: dict | None = None) -> list:
 
     def wrap(tool):
         if inspect.iscoroutinefunction(tool.call):
-            if counter is None:
+            if counter is None and repeat_guard is None:
                 return {"coroutine": tool.call}
 
             async def acalled(**kwargs):
-                counter[tool.name] = counter.get(tool.name, 0) + 1
-                return await tool.call(**kwargs)
+                if counter is not None:
+                    counter[tool.name] = counter.get(tool.name, 0) + 1
+                result = await tool.call(**kwargs)
+                if repeat_guard is not None:
+                    warning = repeat_guard.note(tool.name, kwargs, result)
+                    if warning is not None:
+                        return warning
+                return result
 
             return {"coroutine": acalled}
 
-        if counter is None:
+        if counter is None and repeat_guard is None:
             return {"func": tool.call}
 
         def called(**kwargs):
-            counter[tool.name] = counter.get(tool.name, 0) + 1
-            return tool.call(**kwargs)
+            if counter is not None:
+                counter[tool.name] = counter.get(tool.name, 0) + 1
+            result = tool.call(**kwargs)
+            if repeat_guard is not None:
+                warning = repeat_guard.note(tool.name, kwargs, result)
+                if warning is not None:
+                    return warning
+            return result
 
         return {"func": called}
 
