@@ -8,7 +8,7 @@ import SpaceUploadForm from '../components/SpaceUploadForm'
 import { uploadStateOf } from '../uploadState'
 
 const formatDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString('ko-KR', { dateStyle: 'medium' }) : '-'
+  iso ? new Date(iso).toLocaleDateString('ko-KR', { year: '2-digit', month: 'numeric', day: 'numeric' }) : '-'
 
 // 내가 올린 자료. 승인 전까지는 올린 사람이 파일을 바꾸거나 거둘 수 있고, 승인된 뒤에는 공간의 자료가 된다.
 export default function MyDocumentsPage() {
@@ -32,7 +32,7 @@ export default function MyDocumentsPage() {
     {
       key: 'name',
       header: '파일명',
-      width: '30%',
+      width: '25%',
       render: (document) => (
         <p className="truncate font-semibold text-slate-800" title={document.originalFileName}>
           {document.originalFileName}
@@ -42,7 +42,7 @@ export default function MyDocumentsPage() {
     {
       key: 'space',
       header: '공간 · 카테고리',
-      width: '20%',
+      width: '19%',
       render: (document) =>
         document.spaceName ? `${document.spaceName} · ${document.documentCategoryName}` : '-',
     },
@@ -60,14 +60,14 @@ export default function MyDocumentsPage() {
         )
       },
     },
-    { key: 'uploadedAt', header: '올린 날', width: '12%', render: (document) => formatDate(document.uploadedAt) },
+    { key: 'uploadedAt', header: '올린 날', width: '11%', render: (document) => formatDate(document.uploadedAt) },
     {
       key: 'actions',
       header: '',
-      width: '14%',
+      width: '21%',
       render: (document) =>
         document.approvalStatus !== DOCUMENT_APPROVAL.APPROVED && (
-          <div className="flex gap-2">
+          <div className="flex justify-center gap-1">
             <Button size="sm" variant="outline" onClick={() => setReplacing(document)}>
               {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED ? '고쳐서 다시 올리기' : '파일 바꾸기'}
             </Button>
@@ -87,7 +87,7 @@ export default function MyDocumentsPage() {
         rows={data?.items ?? []}
         rowKey="documentId"
         loading={isLoading}
-        tableClassName="min-w-[900px]"
+        tableClassName="min-w-[920px]"
         emptyState={<EmptyState title="아직 올린 자료가 없습니다" />}
       />
       <Pagination page={page} totalPages={data?.totalPages ?? 1} onChange={setPage} />

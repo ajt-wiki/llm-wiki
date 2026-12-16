@@ -93,7 +93,7 @@ export default function SpaceDetailPage() {
         const actions = memberActionsFor(member, { userId: user.userId, isSuperAdmin, isManager })
         const promoted = member.role === SPACE_ROLES.MANAGER
         return (
-          <div className="flex gap-2">
+          <div className="flex justify-center gap-1">
             {actions.canChangeRole && (
               <Button
                 size="sm"
