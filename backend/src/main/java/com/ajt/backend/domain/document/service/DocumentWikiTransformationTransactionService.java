@@ -1,20 +1,20 @@
 package com.ajt.backend.domain.document.service;
 
-import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
-import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
 import com.ajt.backend.domain.wiki.service.WikiTransformationApplier.PreparedPublication;
+import com.ajt.backend.domain.wiki.service.WikiTransformationApplier;
 import com.ajt.backend.domain.wiki.service.WikiTransformationService.VersionedTransformation;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
-import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;

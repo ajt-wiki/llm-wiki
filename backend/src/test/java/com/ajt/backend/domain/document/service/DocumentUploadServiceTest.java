@@ -10,8 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
-import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
 import com.ajt.backend.domain.document.api.DocumentUploadResponse;
+import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -19,13 +19,15 @@ import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceRole;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,48 +42,48 @@ class DocumentUploadServiceTest {
     private final DocumentCategoryRepository documentCategoryRepository = mock(DocumentCategoryRepository.class);
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final DocumentFileStorage fileStorage = mock(DocumentFileStorage.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
     private final DocumentUploadService service = new DocumentUploadService(
             currentMemberProvider,
             wikiScopeRepository,
             documentCategoryRepository,
             documentRepository,
             fileStorage,
-            departmentScopePolicy,
+            spaceAccessPolicy,
             new DocumentDuplicates(documentRepository)
     );
 
-    // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
     @Test
-    @DisplayName("부서관리자는 타부서(D3) 범위로 업로드할 수 없다(S15P11B106-199)")
-    void departmentManagerCannotUploadToAnotherDepartment() {
-        DocumentUploadRequest request = DocumentUploadRequest.of(
-                List.of(markdownFile("a.md")), 7L, "department", List.of(3L));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(departmentScopePolicy.resolve(10L)).willReturn(ScopeAccess.departmentManager(2L));
+    @DisplayName("관리하지 않는 공간에는 올릴 수 없다 — 구성원으로만 들어간 공간과 전체 공개도 같다")
+    void rejectsUploadToSpaceNotManaged() {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(spaceAccessPolicy.resolve(10L)).willReturn(SpaceAccess.of(
+                false, Map.of("D1", SpaceRole.MEMBER, "D2", SpaceRole.MANAGER)));
 
-        assertThatThrownBy(() -> service.upload(request))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
+        for (String scopeKey : List.of("D1", "D3", "ALL")) {
+            assertThatThrownBy(() -> service.upload(
+                    DocumentUploadRequest.of(List.of(markdownFile("a.md")), 7L, scopeKey)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(ErrorCode.FORBIDDEN);
+        }
+        verify(documentRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("부서관리자는 전체 공개(ALL) 범위로 업로드할 수 있다(S15P11B106-289)")
-    void departmentManagerUploadsToAllScope() throws Exception {
+    @DisplayName("전체 공개 공간이 아직 없으면 만들면서 올린다")
+    void preparesAllScope() throws Exception {
         MockMultipartFile file = markdownFile("a.md");
-        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file), 7L, "all", List.of());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(departmentScopePolicy.resolve(10L)).willReturn(ScopeAccess.departmentManager(2L));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공지사항", null)));
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(WikiScope.all()));
+        given(wikiScopeRepository.existsById("ALL")).willReturn(false);
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
             assignId(document, 15L);
@@ -89,22 +91,21 @@ class DocumentUploadServiceTest {
         });
         given(fileStorage.storeOriginal("ALL", 15L, file)).willReturn("ALL/15/original.md");
 
-        assertThat(service.upload(request).scopeKey()).isEqualTo("ALL");
+        assertThat(service.upload(DocumentUploadRequest.of(List.of(file), 7L, "ALL")).scopeKey()).isEqualTo("ALL");
+        verify(wikiScopeRepository).save(any(WikiScope.class));
     }
 
     @Test
-    @DisplayName("관리자 업로드는 scope와 문서들을 생성하고 202 응답 데이터를 반환한다")
+    @DisplayName("공간 관리자가 여러 파일을 올리면 문서들을 생성하고 202 응답 데이터를 반환한다")
     void createsDocuments() throws Exception {
         MockMultipartFile first = markdownFile("one.md");
         MockMultipartFile second = markdownFile("two.md");
         DocumentUploadRequest request = DocumentUploadRequest.of(
-                List.of(first, second), 7L, "department", List.of(2L, 1L)
+                List.of(first, second), 7L, "D1-D2"
         );
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1-D2", "인사규정", null)));
-        given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.empty());
-        given(wikiScopeRepository.save(any(WikiScope.class))).willAnswer(invocation -> invocation.getArgument(0));
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
             assignId(document, nextDocumentId++);
@@ -119,16 +120,16 @@ class DocumentUploadServiceTest {
         assertThat(response.scopeKey()).isEqualTo("D1-D2");
         assertThat(response.status()).isEqualTo("uploaded");
         assertThat(response.createdAt()).isNotNull();
-        verify(wikiScopeRepository).save(any(WikiScope.class));
+        verify(wikiScopeRepository, never()).save(any(WikiScope.class));
     }
 
     @Test
-    @DisplayName("카테고리·공개 범위 없이 올리면 카테고리 null로 임시 scope(최고관리자는 ALL)에 저장한다")
+    @DisplayName("카테고리·공간 없이 올리면 카테고리 null로 저장해 올린 사람만 보게 한다")
     void uploadsWithoutClassification() throws Exception {
         MockMultipartFile file = markdownFile("one.md");
-        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file), null, null, List.of());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(WikiScope.all()));
+        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file), null, null);
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(wikiScopeRepository.existsById("ALL")).willReturn(true);
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
             assignId(document, 15L);
@@ -149,38 +150,33 @@ class DocumentUploadServiceTest {
     }
 
     @Test
-    @DisplayName("부서관리자가 분류 없이 올리면 담당 부서 scope에 저장한다")
-    void uploadsWithoutClassificationToManagedScope() throws Exception {
-        MockMultipartFile file = markdownFile("one.md");
-        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file), null, null, List.of());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(departmentScopePolicy.resolve(10L)).willReturn(ScopeAccess.departmentManager(2L));
-        given(wikiScopeRepository.findById("D2")).willReturn(Optional.of(WikiScope.department(List.of(2L))));
-        given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
-            Document document = invocation.getArgument(0);
-            assignId(document, 15L);
-            return document;
-        });
-        given(fileStorage.storeOriginal("D2", 15L, file)).willReturn("D2/15/original.md");
+    @DisplayName("관리하는 공간이 하나도 없으면 공간을 정하지 않은 업로드도 거절한다")
+    void rejectsUnclassifiedUploadWithoutManagedSpace() {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.memberOf("D2"));
 
-        assertThat(service.upload(request).scopeKey()).isEqualTo("D2");
+        assertThatThrownBy(() -> service.upload(
+                DocumentUploadRequest.of(List.of(markdownFile("one.md")), null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test
-    @DisplayName("카테고리만 오고 공개 범위가 없으면 요청을 거부한다")
-    void rejectsCategoryWithoutVisibility() {
+    @DisplayName("카테고리만 오고 공간이 없으면 요청을 거부한다")
+    void rejectsCategoryWithoutSpace() {
         assertThatThrownBy(() -> DocumentUploadRequest.of(
-                List.of(markdownFile("one.md")), 7L, null, List.of()))
+                List.of(markdownFile("one.md")), 7L, null))
                 .isInstanceOf(DocumentUploadValidationException.class);
     }
 
     @Test
-    @DisplayName("카테고리 공개 범위가 요청 공개 범위와 다르면 업로드를 거부한다")
+    @DisplayName("카테고리가 다른 공간의 것이면 업로드를 거부한다")
     void rejectsCategoryFromAnotherScope() {
         DocumentUploadRequest request = DocumentUploadRequest.of(
-                List.of(markdownFile("one.md")), 7L, "all", List.of()
+                List.of(markdownFile("one.md")), 7L, "ALL"
         );
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1", "부서규정", null)));
 
@@ -195,11 +191,11 @@ class DocumentUploadServiceTest {
     void deletesStoredOriginalFilesWhenSaveFails() throws Exception {
         MockMultipartFile file = markdownFile("one.md");
         MockMultipartFile second = markdownFile("two.md");
-        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file, second), 7L, "all", List.of());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file, second), 7L, "ALL");
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공통규정", null)));
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(WikiScope.all()));
+        given(wikiScopeRepository.existsById("ALL")).willReturn(true);
         given(documentRepository.save(any(Document.class)))
                 .willAnswer(invocation -> {
                     Document document = invocation.getArgument(0);

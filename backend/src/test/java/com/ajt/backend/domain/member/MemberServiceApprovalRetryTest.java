@@ -2,7 +2,9 @@ package com.ajt.backend.domain.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -10,15 +12,18 @@ import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
-import com.ajt.backend.domain.inquiry.InquiryRepository;
+import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceService;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.auth.AuthenticatedMember;
-import com.ajt.backend.global.config.SuperAdminProperties;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +33,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * 가입 승인 시 사번(employeeNo) UNIQUE 충돌에 대한 재시도 동작을 검증한다(S15P11B106-72).
@@ -41,7 +47,11 @@ class MemberServiceApprovalRetryTest {
     @Mock
     private DepartmentRepository departmentRepository;
     @Mock
-    private InquiryRepository inquiryRepository;
+    private InquiryAssigneePolicy inquiryAssigneePolicy;
+    @Mock
+    private SpaceAccessPolicy spaceAccessPolicy;
+    @Mock
+    private SpaceService spaceService;
     @Mock
     private ObjectProvider<MemberService> selfProvider;
 
@@ -50,12 +60,10 @@ class MemberServiceApprovalRetryTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-07-31T00:00:00Z"), ZoneOffset.UTC);
-        // 수정(S15P11B106-146): 최고관리자는 설정 이메일로 식별한다. 이 테스트의 액터(admin@ajt.com)를 최고관리자로
-        //   인식하도록 같은 이메일로 checker를 구성한다.
-        SuperAdminChecker superAdminChecker =
-                new SuperAdminChecker(new SuperAdminProperties("admin@ajt.com"));
         memberService = new MemberService(
-                memberRepository, departmentRepository, inquiryRepository, superAdminChecker, clock, selfProvider);
+                memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
+                clock, selfProvider);
+        when(spaceAccessPolicy.resolve(99L)).thenReturn(TestSpaces.superAdmin());
         // self 프록시 호출이 실제 인스턴스 메서드를 그대로 실행하도록 한다(트랜잭션 경계는 이 단위테스트의 관심사가 아님).
         when(selfProvider.getObject()).thenReturn(memberService);
     }
@@ -71,11 +79,13 @@ class MemberServiceApprovalRetryTest {
                 .doNothing()
                 .when(memberRepository).flush();
 
-        SignupApprovalResponse response = memberService.approveSignupRequest(admin(), 1L);
+        SignupApprovalResponse response = memberService.approveSignupRequest(admin(), 1L, List.of("D1"));
 
         assertThat(response.employeeNo()).startsWith("AJT-");
         assertThat(response.signupStatus()).isEqualTo("approved");
         verify(memberRepository, times(2)).flush();
+        // 실패한 시도에서는 공간에 넣지 않는다. 성공한 시도에서 한 번만 넣는다.
+        verify(spaceService, times(1)).joinAll(anyLong(), eq(List.of("D1")));
     }
 
     @Test
@@ -86,7 +96,7 @@ class MemberServiceApprovalRetryTest {
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .when(memberRepository).flush();
 
-        assertThatThrownBy(() -> memberService.approveSignupRequest(admin(), 1L))
+        assertThatThrownBy(() -> memberService.approveSignupRequest(admin(), 1L, List.of("D1")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
@@ -96,10 +106,12 @@ class MemberServiceApprovalRetryTest {
     }
 
     private Member newPending() {
-        return Member.signup(new Department("개발부"), "pending@ajt.com", "신청자", "hash");
+        Member member = Member.signup(new Department("개발부"), "pending@ajt.com", "신청자", "hash");
+        ReflectionTestUtils.setField(member, "id", 1L);
+        return member;
     }
 
     private AuthenticatedMember admin() {
-        return new AuthenticatedMember(99L, "admin@ajt.com", Role.ADMIN);
+        return new AuthenticatedMember(99L, "admin@ajt.com", Role.SUPER_ADMIN);
     }
 }

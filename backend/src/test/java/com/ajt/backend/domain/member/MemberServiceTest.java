@@ -2,22 +2,30 @@ package com.ajt.backend.domain.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.inquiry.Inquiry;
 import com.ajt.backend.domain.inquiry.InquiryPriority;
 import com.ajt.backend.domain.inquiry.InquiryRepository;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
-import com.ajt.backend.domain.member.dto.SignupRequestListResponse;
 import com.ajt.backend.domain.member.dto.SignupRejectionResponse;
+import com.ajt.backend.domain.member.dto.SignupRequestListResponse;
 import com.ajt.backend.domain.member.dto.UserListResponse;
 import com.ajt.backend.domain.member.dto.UserResponse;
 import com.ajt.backend.domain.member.dto.UserUpdateRequest;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.time.Instant;
+import java.util.List;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,12 +39,11 @@ import org.springframework.transaction.annotation.Transactional;
 })
 @Transactional
 class MemberServiceTest {
-    // 수정(S15P11B106-146): 최고관리자는 설정 이메일(ajt.super-admin.email, 기본값)로 고정 식별한다.
-    private static final String SUPER_ADMIN_EMAIL = "superadmin@ajt.com";
-
     private final MemberService memberService;
     private final DepartmentRepository departmentRepository;
     private final MemberRepository memberRepository;
+    private final WikiScopeRepository spaceRepository;
+    private final SpaceMemberRepository spaceMemberRepository;
     private final InquiryRepository inquiryRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -46,12 +53,16 @@ class MemberServiceTest {
             MemberService memberService,
             DepartmentRepository departmentRepository,
             MemberRepository memberRepository,
+            WikiScopeRepository spaceRepository,
+            SpaceMemberRepository spaceMemberRepository,
             InquiryRepository inquiryRepository,
             PasswordEncoder passwordEncoder
     ) {
         this.memberService = memberService;
         this.departmentRepository = departmentRepository;
         this.memberRepository = memberRepository;
+        this.spaceRepository = spaceRepository;
+        this.spaceMemberRepository = spaceMemberRepository;
         this.inquiryRepository = inquiryRepository;
         this.passwordEncoder = passwordEncoder;
     }
@@ -60,79 +71,34 @@ class MemberServiceTest {
     @DisplayName("내 정보 조회는 토큰의 회원 ID로 최신 회원 정보를 반환한다")
     void findMeReturnsCurrentMember() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member member = memberRepository.save(approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
 
-        UserResponse response = memberService.findMe(new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE));
+        UserResponse response = memberService.findMe(new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER));
 
         assertThat(response.userId()).isEqualTo(String.valueOf(member.getId()));
         assertThat(response.email()).isEqualTo("employee@ajt.com");
         assertThat(response.department().name()).isEqualTo("개발부");
         assertThat(response.signupStatus()).isEqualTo("approved");
         assertThat(response.accountStatus()).isEqualTo("active");
-        // 신규 필드: 사원은 최고관리자가 아니다
-        assertThat(response.isSuperAdmin()).isFalse();
-    }
-
-    @Test
-    @DisplayName("내 정보 조회 응답의 isSuperAdmin은 설정된 최고관리자 이메일 계정이면 true다(S15P11B106-146)")
-    void findMeReturnsSuperAdminTrueForConfiguredEmail() {
-        Department department = departmentRepository.save(new Department("최고관리자"));
-        Member admin = memberRepository.save(superAdmin(department));
-
-        UserResponse response =
-                memberService.findMe(new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN));
-
-        assertThat(response.role()).isEqualTo("admin");
-        // 소속 부서가 있어도 설정 이메일이면 최고관리자다.
-        assertThat(response.isSuperAdmin()).isTrue();
-    }
-
-    @Test
-    @DisplayName("내 정보 조회 응답의 isSuperAdmin은 설정 이메일이 아닌 일반 관리자면 false다(S15P11B106-146)")
-    void findMeReturnsSuperAdminFalseForOrdinaryAdmin() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        // approvedAdmin은 admin@ajt.com(설정 이메일 아님) → 부서장 지정 여부와 무관하게 최고관리자가 아니다.
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-
-        UserResponse response =
-                memberService.findMe(new AuthenticatedMember(manager.getId(), manager.getEmail(), Role.ADMIN));
-
-        assertThat(response.isSuperAdmin()).isFalse();
-    }
-
-    @Test
-    @DisplayName("최고관리자는 어느 부서의 manager로 지정돼도 isSuperAdmin=true를 유지한다(S15P11B106-146)")
-    void superAdminStaysSuperAdminEvenWhenAssignedAsManager() {
-        Department department = departmentRepository.save(new Department("최고관리자"));
-        Member admin = memberRepository.save(superAdmin(department));
-        // API에서는 차단되지만, 데이터가 어떤 경로로 manager로 지정되더라도 최고관리자 자격은 이메일로 유지돼야 한다.
-        department.assignManager(admin);
-        departmentRepository.save(department);
-
-        UserResponse response =
-                memberService.findMe(new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN));
-
-        assertThat(response.isSuperAdmin()).isTrue();
+        assertThat(response.role()).isEqualTo("member");
+        assertThat(response.spaces()).isEmpty();
     }
 
     @Test
     @DisplayName("관리자 사용자 목록 조회는 필터와 검색어에 맞는 사용자만 반환한다")
     void findUsersFiltersByStatusRoleAndKeyword() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(department));
-        memberRepository.save(approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(superAdmin(department));
+        memberRepository.save(approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
         memberRepository.save(Member.signup(department, "pending@ajt.com", "신청자", passwordEncoder.encode("password123!")));
 
         UserListResponse response = memberService.findUsers(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
                 1,
                 20,
                 "active",
                 "approved",
-                "employee",
-                false,
+                "member",
                 null,
                 "홍",
                 "createdAt,desc"
@@ -147,17 +113,17 @@ class MemberServiceTest {
     void findUsersSearchesByDepartmentName() {
         Department dev = departmentRepository.save(new Department("개발부"));
         Department hr = departmentRepository.save(new Department("인사부"));
-        Member admin = memberRepository.save(approvedAdmin(dev)); // admin@ajt.com, 개발부
-        memberRepository.save(approvedEmployee(dev, "dev.emp@ajt.com", "김개발", "AJT-2026-1001"));
-        memberRepository.save(approvedEmployee(hr, "hr.emp@ajt.com", "이인사", "AJT-2026-1002"));
+        Member admin = memberRepository.save(superAdmin(dev)); // admin@ajt.com, 개발부
+        memberRepository.save(approvedMember(dev, "dev.emp@ajt.com", "김개발", "AJT-2026-1001"));
+        memberRepository.save(approvedMember(hr, "hr.emp@ajt.com", "이인사", "AJT-2026-1002"));
 
         UserListResponse response = memberService.findUsers(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
-                1, 20, null, null, null, false, null, "개발부", null);
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
+                1, 20, null, null, null, null, "개발부", null);
 
         // 개발부 소속(관리자 + 김개발)만 조회되고 인사부 소속(이인사)은 제외된다.
         assertThat(response.items()).extracting("email")
-                .contains("admin@ajt.com", "dev.emp@ajt.com")
+                .contains("superadmin@ajt.com", "dev.emp@ajt.com")
                 .doesNotContain("hr.emp@ajt.com");
     }
 
@@ -165,16 +131,16 @@ class MemberServiceTest {
     @DisplayName("직원 현황 검색은 이메일로도 조회된다(기존 유지, S15P11B106-146)")
     void findUsersSearchesByEmail() {
         Department dev = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(dev));
-        memberRepository.save(approvedEmployee(dev, "special.person@ajt.com", "김개발", "AJT-2026-1001"));
+        Member admin = memberRepository.save(superAdmin(dev));
+        memberRepository.save(approvedMember(dev, "special.person@ajt.com", "김개발", "AJT-2026-1001"));
 
         UserListResponse response = memberService.findUsers(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
-                1, 20, null, null, null, false, null, "special.person", null);
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
+                1, 20, null, null, null, null, "special.person", null);
 
         assertThat(response.items()).extracting("email")
                 .contains("special.person@ajt.com")
-                .doesNotContain("admin@ajt.com");
+                .doesNotContain("superadmin@ajt.com");
     }
 
     @Test
@@ -182,16 +148,16 @@ class MemberServiceTest {
     void findUsersFiltersByDepartmentId() {
         Department dev = departmentRepository.save(new Department("개발부"));
         Department hr = departmentRepository.save(new Department("인사부"));
-        Member admin = memberRepository.save(approvedAdmin(dev)); // admin@ajt.com, 개발부
-        memberRepository.save(approvedEmployee(dev, "dev.emp@ajt.com", "김개발", "AJT-2026-1001"));
-        memberRepository.save(approvedEmployee(hr, "hr.emp@ajt.com", "이인사", "AJT-2026-1002"));
+        Member admin = memberRepository.save(superAdmin(dev)); // admin@ajt.com, 개발부
+        memberRepository.save(approvedMember(dev, "dev.emp@ajt.com", "김개발", "AJT-2026-1001"));
+        memberRepository.save(approvedMember(hr, "hr.emp@ajt.com", "이인사", "AJT-2026-1002"));
 
         UserListResponse response = memberService.findUsers(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
-                1, 20, null, null, null, false, String.valueOf(dev.getId()), null, null);
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
+                1, 20, null, null, null, String.valueOf(dev.getId()), null, null);
 
         assertThat(response.items()).extracting("email")
-                .contains("admin@ajt.com", "dev.emp@ajt.com")
+                .contains("superadmin@ajt.com", "dev.emp@ajt.com")
                 .doesNotContain("hr.emp@ajt.com");
     }
 
@@ -199,25 +165,14 @@ class MemberServiceTest {
     @DisplayName("departmentId가 숫자가 아니면 400으로 거절한다(S15P11B106-260)")
     void findUsersRejectsNonNumericDepartmentId() {
         Department dev = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(dev));
-        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        Member admin = memberRepository.save(superAdmin(dev));
+        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
 
         assertThatThrownBy(() ->
-                memberService.findUsers(actor, 1, 20, null, null, null, false, "abc", null, null))
+                memberService.findUsers(actor, 1, 20, null, null, null, "abc", null, null))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_REQUEST);
-    }
-
-    @Test
-    @DisplayName("관리자가 아니면 사용자 목록을 조회할 수 없다")
-    void findUsersRequiresAdmin() {
-        AuthenticatedMember employee = new AuthenticatedMember(1L, "employee@ajt.com", Role.EMPLOYEE);
-
-        assertThatThrownBy(() -> memberService.findUsers(employee, 1, 20, null, null, null, null, null, null, null))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
     }
 
     @Test
@@ -225,18 +180,17 @@ class MemberServiceTest {
     void updateUserChangesOnlyRequestedFields() {
         Department beforeDepartment = departmentRepository.save(new Department("개발부"));
         Department afterDepartment = departmentRepository.save(new Department("인사부"));
-        // role·accountStatus를 바꾸므로 액터는 최고관리자(설정 이메일)여야 한다(S15P11B106-146).
         Member admin = memberRepository.save(superAdmin(beforeDepartment));
-        Member employee = memberRepository.save(approvedEmployee(beforeDepartment, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(beforeDepartment, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
 
         UserResponse response = memberService.updateUser(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
                 employee.getId(),
-                UserUpdateRequest.of("김싸피", "admin", String.valueOf(afterDepartment.getId()), "inactive")
+                UserUpdateRequest.of("김싸피", "super_admin", String.valueOf(afterDepartment.getId()), "inactive")
         );
 
         assertThat(response.name()).isEqualTo("김싸피");
-        assertThat(response.role()).isEqualTo("admin");
+        assertThat(response.role()).isEqualTo("super_admin");
         assertThat(response.department().name()).isEqualTo("인사부");
         assertThat(response.accountStatus()).isEqualTo("inactive");
     }
@@ -245,11 +199,10 @@ class MemberServiceTest {
     @DisplayName("사용자 수정에서 필수 필드에 명시적 null을 보내면 400")
     void updateUserRejectsExplicitNull() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        AuthenticatedMember adminMember = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+                approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+        AuthenticatedMember adminMember = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         // role 키가 전달됐지만 값이 null(명시적 null) → 필수 필드라 400
         UserUpdateRequest request =
                 UserUpdateRequest.of("김싸피", null, String.valueOf(department.getId()), "active");
@@ -261,108 +214,15 @@ class MemberServiceTest {
     }
 
     @Test
-    @DisplayName("부서장인 회원을 사원으로 강등하면 그 부서의 부서장 지정이 자동 해제된다")
-    void updateUserClearsDepartmentManagerOnDemotion() {
-        Department department = departmentRepository.save(new Department("기획부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        // role만 전달(부분 수정): 사원으로 강등
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
-
-        UserResponse response = memberService.updateUser(actor, manager.getId(), request);
-
-        assertThat(response.role()).isEqualTo("employee");
-        assertThat(departmentRepository.findById(department.getId()).orElseThrow().getManager()).isNull();
-    }
-
-    @Test
-    @DisplayName("부서장인 회원을 비활성화하면 그 부서의 부서장 지정이 자동 해제된다")
-    void updateUserClearsDepartmentManagerOnDeactivation() {
-        Department department = departmentRepository.save(new Department("기획부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        // accountStatus만 전달(부분 수정): 비활성화. 역할은 여전히 admin이지만 활성 자격을 잃음
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setAccountStatus("inactive");
-
-        UserResponse response = memberService.updateUser(actor, manager.getId(), request);
-
-        assertThat(response.accountStatus()).isEqualTo("inactive");
-        assertThat(departmentRepository.findById(department.getId()).orElseThrow().getManager()).isNull();
-    }
-
-    @Test
-    @DisplayName("부서장 자격을 유지하면 이름만 수정해도 부서장 지정은 유지된다")
-    void updateUserKeepsDepartmentManagerOnNameChange() {
-        Department department = departmentRepository.save(new Department("기획부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setName("새이름");
-
-        UserResponse response = memberService.updateUser(actor, manager.getId(), request);
-
-        assertThat(response.name()).isEqualTo("새이름");
-        assertThat(response.role()).isEqualTo("admin");
-        assertThat(response.accountStatus()).isEqualTo("active");
-        // 자격을 유지하므로 부서장 지정은 그대로여야 한다
-        assertThat(departmentRepository.findById(department.getId()).orElseThrow().getManager().getId())
-                .isEqualTo(manager.getId());
-    }
-
-    @Test
-    @DisplayName("부서장 자격을 유지하면 부서장인 회원을 다른 부서로 이동할 수 있다")
-    void updateUserAllowsMovingDepartmentManagerToAnotherDepartment() {
-        // 부서장 지정은 담당 부서 소속 여부를 검사하지 않으므로, 부서 이동은 지정 자격을 깨지 않는다.
-        Department department = departmentRepository.save(new Department("기획부"));
-        Department otherDepartment = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setDepartmentId(String.valueOf(otherDepartment.getId()));
-
-        UserResponse response = memberService.updateUser(actor, manager.getId(), request);
-
-        assertThat(response.department().name()).isEqualTo("개발부");
-        // 부서 이동은 부서장 자격을 깨지 않으므로 기획부 부서장 지정은 유지된다(자동 해제 대상 아님)
-        assertThat(departmentRepository.findById(department.getId()).orElseThrow().getManager().getId())
-                .isEqualTo(manager.getId());
-    }
-
-    @Test
-    @DisplayName("부서장이 아닌 관리자는 사원으로 강등할 수 있다")
-    void updateUserAllowsDemotingNonManagerAdmin() {
-        Department department = departmentRepository.save(new Department("기획부"));
-        Member admin = memberRepository.save(approvedAdmin(department));
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
-
-        UserResponse response = memberService.updateUser(actor, admin.getId(), request);
-
-        assertThat(response.role()).isEqualTo("employee");
-    }
-
-    @Test
     @DisplayName("가입 승인되지 않은(PENDING) 계정은 사용자 수정 API로 수정할 수 없다(409)")
     void updateUserRejectsNonApprovedTarget() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member pending = memberRepository.save(Member.signup(
                 department, "pending@ajt.com", "신청자", passwordEncoder.encode("password123!")));
-        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         // 승인 절차 우회 시도: PENDING 계정을 곧바로 활성 관리자로 바꾸려 함
-        UserUpdateRequest request = UserUpdateRequest.of(null, "admin", null, "active");
+        UserUpdateRequest request = UserUpdateRequest.of(null, "super_admin", null, "active");
 
         assertThatThrownBy(() -> memberService.updateUser(actor, pending.getId(), request))
                 .isInstanceOf(BusinessException.class)
@@ -371,65 +231,9 @@ class MemberServiceTest {
     }
 
     @Test
-    @DisplayName("미처리(PENDING) 문의 담당자를 사원으로 강등하면 409로 거절한다(DR-027)")
-    void updateUserRejectsDemotingPendingInquiryAssignee() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(department));
-        Member author = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        savePendingInquiry(author, admin);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
-
-        assertThatThrownBy(() -> memberService.updateUser(actor, admin.getId(), request))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
-    }
-
-    @Test
-    @DisplayName("미처리(PENDING) 문의 담당자를 비활성화하면 409로 거절한다(DR-027)")
-    void updateUserRejectsDeactivatingPendingInquiryAssignee() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(department));
-        Member author = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        savePendingInquiry(author, admin);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setAccountStatus("inactive");
-
-        assertThatThrownBy(() -> memberService.updateUser(actor, admin.getId(), request))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
-    }
-
-    @Test
-    @DisplayName("처리 완료(DONE) 문의만 있는 담당자는 사원으로 강등할 수 있다")
-    void updateUserAllowsDemotingAssigneeWithOnlyDoneInquiry() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(department));
-        Member author = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        Inquiry inquiry = savePendingInquiry(author, admin);
-        inquiry.markAnswered();
-        inquiryRepository.save(inquiry);
-        AuthenticatedMember actor = new AuthenticatedMember(Long.MAX_VALUE, SUPER_ADMIN_EMAIL, Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
-
-        UserResponse response = memberService.updateUser(actor, admin.getId(), request);
-
-        assertThat(response.role()).isEqualTo("employee");
-    }
-
-    @Test
     @DisplayName("가입 신청 승인은 사번을 발급하고 approved active 상태로 바꾼다")
     void approveSignupRequestActivatesMember() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 가입 승인은 최고관리자 전용 → 설정 이메일 계정을 액터로 사용한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member pending = memberRepository.save(Member.signup(
                 department,
@@ -439,8 +243,9 @@ class MemberServiceTest {
         ));
 
         SignupApprovalResponse response = memberService.approveSignupRequest(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
-                pending.getId()
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
+                pending.getId(),
+                List.of()
         );
 
         assertThat(response.employeeNo()).startsWith("AJT-");
@@ -454,12 +259,11 @@ class MemberServiceTest {
     @DisplayName("가입 신청 목록은 승인 완료 항목에 발급된 사번을 담고, 대기 항목은 사번이 null이다")
     void signupRequestListIncludesEmployeeNo() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 가입 신청 목록 조회는 최고관리자 전용 → 설정 이메일 계정을 액터로 사용한다.
         Member admin = memberRepository.save(superAdmin(department));
-        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         Member pending = memberRepository.save(Member.signup(
                 department, "pending@ajt.com", "신청자", passwordEncoder.encode("password123!")));
-        memberService.approveSignupRequest(actor, pending.getId());
+        memberService.approveSignupRequest(actor, pending.getId(), List.of());
 
         // 승인 완료 탭: 발급된 사번이 응답에 포함된다
         SignupRequestListResponse approved = memberService.findSignupRequests(actor, 1, 20, "approved", "신청자");
@@ -475,10 +279,105 @@ class MemberServiceTest {
     }
 
     @Test
+    @DisplayName("가입을 승인하면서 고른 공간에 구성원으로 넣는다")
+    void approveSignupRequestJoinsSpaces() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        AuthenticatedMember actor = auth(memberRepository.save(superAdmin(department)));
+        Member pending = memberRepository.save(Member.signup(department, "pending@ajt.com", "신청자", "hash"));
+        String first = spaceRepository.save(WikiScope.create("개발")).scopeKey();
+        String second = spaceRepository.save(WikiScope.create("신제품 출시")).scopeKey();
+
+        memberService.approveSignupRequest(actor, pending.getId(), List.of(second, first, second));
+
+        assertThat(memberService.findMe(auth(pending)).spaces()).extracting("name", "role")
+                .containsExactly(tuple("개발", "member"), tuple("신제품 출시", "member"));
+    }
+
+    @Test
+    @DisplayName("최고관리자는 다른 사람을 최고관리자로 올리고 내릴 수 있고, 자신은 내릴 수 없어 한 명은 늘 남는다")
+    void superAdminRoleCanBeGivenAndTaken() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member first = memberRepository.save(superAdmin(department));
+        Member second = memberRepository.save(approvedMember(department, "second@ajt.com", "둘째", "AJT-2026-0002"));
+        UserUpdateRequest promote = new UserUpdateRequest();
+        promote.setRole("super_admin");
+        UserUpdateRequest demote = new UserUpdateRequest();
+        demote.setRole("member");
+
+        assertThat(memberService.updateUser(auth(first), second.getId(), promote).role()).isEqualTo("super_admin");
+        assertThat(memberService.updateUser(auth(second), first.getId(), demote).role()).isEqualTo("member");
+        // 토큰에는 아직 최고관리자로 남아 있어도 DB 의 지금 역할로 막는다.
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED, () -> memberService.updateUser(
+                new AuthenticatedMember(first.getId(), first.getEmail(), Role.SUPER_ADMIN), second.getId(), demote));
+        assertError(ErrorCode.SELF_PRIVILEGE_REMOVAL_FORBIDDEN,
+                () -> memberService.updateUser(auth(second), second.getId(), demote));
+    }
+
+    @Test
+    @DisplayName("공간 관리자는 넣을 사람을 찾을 수 있지만 남의 공간은 보지 못하고 회원 정보를 고치지 못한다")
+    void spaceManagerFindsUsersOnly() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member manager = spaceManager(department, "개발");
+        Member other = spaceManager(department, "인사 평가");
+        UserUpdateRequest request = new UserUpdateRequest();
+        request.setName("새이름");
+
+        UserListResponse found = memberService.findUsers(auth(manager), 1, 20, null, null, null, null, null, null);
+
+        assertThat(found.items()).hasSize(2).allSatisfy(user -> assertThat(user.spaces()).isEmpty());
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED, () -> memberService.findUser(auth(manager), other.getId()));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> memberService.updateUser(auth(manager), other.getId(), request));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> memberService.findSignupRequests(auth(manager), 1, 20, "pending", null));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> memberService.approveSignupRequest(auth(manager), other.getId(), List.of()));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> memberService.rejectSignupRequest(auth(manager), other.getId()));
+    }
+
+    @Test
+    @DisplayName("답하지 않은 문의를 맡은 공간 관리자는 비활성화할 수 없고, 답한 뒤에는 된다")
+    void deactivationWaitsForPendingInquiry() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        AuthenticatedMember actor = auth(memberRepository.save(superAdmin(department)));
+        Member manager = spaceManager(department, "개발");
+        Member author = memberRepository.save(
+                approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+        Inquiry inquiry = inquiryRepository.save(
+                Inquiry.create(author, manager, "문의 제목", "문의 내용", InquiryPriority.NORMAL));
+        UserUpdateRequest deactivate = new UserUpdateRequest();
+        deactivate.setAccountStatus("inactive");
+
+        assertError(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
+                () -> memberService.updateUser(actor, manager.getId(), deactivate));
+        inquiry.markAnswered();
+        inquiryRepository.saveAndFlush(inquiry);
+        assertThat(memberService.updateUser(actor, manager.getId(), deactivate).accountStatus())
+                .isEqualTo("inactive");
+    }
+
+    private Member spaceManager(Department department, String spaceName) {
+        String email = "manager%d@ajt.com".formatted(memberRepository.count());
+        Member manager = memberRepository.save(approvedMember(department, email, "공간 관리자", email));
+        String scopeKey = spaceRepository.save(WikiScope.create(spaceName)).scopeKey();
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(scopeKey, manager.getId(), SpaceRole.MANAGER));
+        return manager;
+    }
+
+    private static AuthenticatedMember auth(Member member) {
+        return new AuthenticatedMember(member.getId(), member.getEmail(), member.getRole());
+    }
+
+    private static void assertError(ErrorCode code, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
+                exception -> assertThat(exception.errorCode()).isEqualTo(code));
+    }
+
+    @Test
     @DisplayName("가입 신청 거절은 rejected inactive 상태로 바꾼다")
     void rejectSignupRequestInactivatesMember() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 가입 거절은 최고관리자 전용 → 설정 이메일 계정을 액터로 사용한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member pending = memberRepository.save(Member.signup(
                 department,
@@ -488,7 +387,7 @@ class MemberServiceTest {
         ));
 
         SignupRejectionResponse response = memberService.rejectSignupRequest(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN),
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN),
                 pending.getId()
         );
 
@@ -503,7 +402,7 @@ class MemberServiceTest {
     void memberCreationSetsCreatedAndUpdatedAtEqual() {
         Department department = departmentRepository.save(new Department("개발부"));
         Member member = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+                approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
         memberRepository.flush(); // @PrePersist 반영
 
         assertThat(member.getCreatedAt()).isNotNull();
@@ -515,13 +414,12 @@ class MemberServiceTest {
     @DisplayName("사용자 수정 시 updatedAt이 생성 시각 이후로 갱신된다")
     void updateRefreshesUpdatedAt() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+                approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
         memberRepository.flush();
         Instant createdUpdatedAt = employee.getUpdatedAt();
-        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember actor = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         UserUpdateRequest request = new UserUpdateRequest();
         request.setName("새이름");
 
@@ -536,13 +434,12 @@ class MemberServiceTest {
     @DisplayName("최고관리자는 사용자 단건 조회로 대상 사용자 상세를 받는다(S15P11B106-222)")
     void findUserReturnsDetail() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 상세는 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
         Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
+                approvedMember(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
 
         UserResponse response = memberService.findUser(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN), employee.getId());
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN), employee.getId());
 
         assertThat(response.userId()).isEqualTo(String.valueOf(employee.getId()));
         assertThat(response.email()).isEqualTo("employee@ajt.com");
@@ -550,25 +447,13 @@ class MemberServiceTest {
     }
 
     @Test
-    @DisplayName("일반 사용자는 사용자 단건 조회를 할 수 없다(403)")
-    void findUserRequiresAdmin() {
-        AuthenticatedMember employee = new AuthenticatedMember(1L, "employee@ajt.com", Role.EMPLOYEE);
-
-        assertThatThrownBy(() -> memberService.findUser(employee, 1L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-    }
-
-    @Test
     @DisplayName("존재하지 않는 사용자 단건 조회는 404")
     void findUserNotFound() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 상세는 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
 
         assertThatThrownBy(() -> memberService.findUser(
-                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN), Long.MAX_VALUE))
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN), Long.MAX_VALUE))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.MEMBER_NOT_FOUND);
@@ -578,11 +463,10 @@ class MemberServiceTest {
     @DisplayName("최고관리자가 자기 자신을 사원으로 강등하려 하면 409")
     void updateUserRejectsSelfDemotion() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 자기보호 가드(409)를 확인하려면 액터가 최고관리자여야 한다.
         Member admin = memberRepository.save(superAdmin(department));
-        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
+        request.setRole("member");
 
         assertThatThrownBy(() -> memberService.updateUser(self, admin.getId(), request))
                 .isInstanceOf(BusinessException.class)
@@ -594,9 +478,8 @@ class MemberServiceTest {
     @DisplayName("최고관리자가 자기 자신을 비활성화하려 하면 409")
     void updateUserRejectsSelfDeactivation() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 자기보호 가드(409)를 확인하려면 액터가 최고관리자여야 한다.
         Member admin = memberRepository.save(superAdmin(department));
-        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         UserUpdateRequest request = new UserUpdateRequest();
         request.setAccountStatus("inactive");
 
@@ -610,228 +493,47 @@ class MemberServiceTest {
     @DisplayName("최고관리자가 자기 자신의 이름 등 안전한 필드는 수정할 수 있다")
     void updateUserAllowsSelfSafeFieldEdit() {
         Department department = departmentRepository.save(new Department("개발부"));
-        // 수정(S15P11B106-222): 수정은 최고관리자 전용 → 액터는 설정 이메일 계정이어야 한다.
         Member admin = memberRepository.save(superAdmin(department));
-        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.ADMIN);
+        AuthenticatedMember self = new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN);
         UserUpdateRequest request = new UserUpdateRequest();
         request.setName("새관리자이름");
 
         UserResponse response = memberService.updateUser(self, admin.getId(), request);
 
         assertThat(response.name()).isEqualTo("새관리자이름");
-        assertThat(response.role()).isEqualTo("admin");
+        assertThat(response.role()).isEqualTo("super_admin");
         assertThat(response.accountStatus()).isEqualTo("active");
     }
 
     @Test
-    @DisplayName("최고관리자(부서관리자가 아닌 ADMIN)는 사용자 목록을 조회할 수 있다")
-    void superAdminCanListUsers() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(approvedAdmin(department));
-        AuthenticatedMember actor = new AuthenticatedMember(superAdmin.getId(), superAdmin.getEmail(), Role.ADMIN);
+    @DisplayName("관리하는 공간이 없는 사람은 사용자를 찾을 수도 볼 수도 없다(403)")
+    void memberCannotAccessUserManagement() {
+        Member member = memberRepository.save(approvedMember(
+                departmentRepository.save(new Department("개발부")), "employee@ajt.com", "홍길동", "AJT-2026-0001"));
 
-        UserListResponse response = memberService.findUsers(actor, 1, 20, null, null, null, null, null, null, null);
-
-        assertThat(response.totalCount()).isGreaterThanOrEqualTo(1);
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> memberService.findUsers(auth(member), 1, 20, null, null, null, null, null, null));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED, () -> memberService.findUser(auth(member), member.getId()));
     }
 
-    @Test
-    @DisplayName("부서관리자도 사용자 목록을 조회할 수 있다(S15P11B106-104)")
-    void departmentManagerCanListUsers() {
-        AuthenticatedMember manager = savedDepartmentManagerActor();
-
-        UserListResponse response = memberService.findUsers(manager, 1, 20, null, null, null, null, null, null, null);
-
-        assertThat(response.totalCount()).isGreaterThanOrEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("부서관리자는 사원 상세를 조회할 수 없다(상세는 최고관리자만, S15P11B106-222)")
-    void departmentManagerCannotViewUserDetail() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        AuthenticatedMember managerActor = new AuthenticatedMember(manager.getId(), manager.getEmail(), Role.ADMIN);
-
-        assertThatThrownBy(() -> memberService.findUser(managerActor, employee.getId()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-    }
-
-    @Test
-    @DisplayName("부서관리자는 사원 정보를 수정할 수 없다(수정은 최고관리자만, S15P11B106-222)")
-    void departmentManagerCannotUpdateUser() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        AuthenticatedMember managerActor = new AuthenticatedMember(manager.getId(), manager.getEmail(), Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setName("새이름");
-
-        assertThatThrownBy(() -> memberService.updateUser(managerActor, employee.getId(), request))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        // 실제로 이름이 바뀌지 않았는지 확인
-        assertThat(memberRepository.findById(employee.getId()).orElseThrow().getName()).isEqualTo("홍길동");
-    }
-
-    @Test
-    @DisplayName("최고관리자는 사원의 role·accountStatus를 변경할 수 있다(S15P11B106-86)")
-    void superAdminCanChangeEmployeeRoleAndStatus() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(superAdmin(department)); // 설정 이메일 → 최고관리자
-        Member employee = memberRepository.save(
-                approvedEmployee(department, "employee@ajt.com", "홍길동", "AJT-2026-0001"));
-        AuthenticatedMember superActor = new AuthenticatedMember(superAdmin.getId(), superAdmin.getEmail(), Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("admin");
-        request.setAccountStatus("inactive");
-
-        UserResponse updated = memberService.updateUser(superActor, employee.getId(), request);
-
-        assertThat(updated.role()).isEqualTo("admin");
-        assertThat(updated.accountStatus()).isEqualTo("inactive");
-    }
-
-    // 수정(S15P11B106-222): 부서관리자의 "다른 관리자 수정 차단(403)"·"자기 강등 시 409" 케이스는
-    //   이제 수정 진입 자체가 최고관리자 전용(403)이라 부서관리자에겐 도달할 수 없어 제거했다.
-    //   부서관리자가 수정 API에 접근하면 403이라는 것은 departmentManagerCannotUpdateUser가 확인한다.
-
-    @Test
-    @DisplayName("최고관리자는 부서관리자를 사원으로 강등할 수 있고 부서장 지정도 해제된다(S15P11B106-104)")
-    void superAdminCanDemoteDepartmentManager() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        Member superAdmin = memberRepository.save(Member.approved(
-                department, SUPER_ADMIN_EMAIL, "최고관리자",
-                passwordEncoder.encode("password123!"), "AJT-2026-7777", Role.ADMIN));
-        AuthenticatedMember superActor = new AuthenticatedMember(superAdmin.getId(), superAdmin.getEmail(), Role.ADMIN);
-        UserUpdateRequest request = new UserUpdateRequest();
-        request.setRole("employee");
-
-        UserResponse response = memberService.updateUser(superActor, manager.getId(), request);
-
-        assertThat(response.role()).isEqualTo("employee");
-        assertThat(departmentRepository.findById(department.getId()).orElseThrow().getManager()).isNull();
-    }
-
-    @Test
-    @DisplayName("부서관리자는 가입 요청 목록·승인·거부를 할 수 없다(403)")
-    void departmentManagerCannotAccessSignupRequests() {
-        AuthenticatedMember manager = savedDepartmentManagerActor();
-
-        assertThatThrownBy(() -> memberService.findSignupRequests(manager, 1, 20, "pending", null))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        assertThatThrownBy(() -> memberService.approveSignupRequest(manager, manager.memberId()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        assertThatThrownBy(() -> memberService.rejectSignupRequest(manager, manager.memberId()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-    }
-
-    @Test
-    @DisplayName("managerAssignable=true 후보 목록은 최고관리자를 제외하고 일반 관리자는 포함한다(S15P11B106-146)")
-    void managerAssignableExcludesSuperAdmin() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(superAdmin(department));
-        memberRepository.save(approvedAdmin(department)); // admin@ajt.com, 부서장 미지정 → 후보에 포함돼야 함
-        AuthenticatedMember actor = new AuthenticatedMember(superAdmin.getId(), superAdmin.getEmail(), Role.ADMIN);
-
-        UserListResponse response =
-                memberService.findUsers(actor, 1, 100, null, null, null, true, null, null, null);
-
-        assertThat(response.items()).extracting("email")
-                .contains("admin@ajt.com")
-                .doesNotContain(SUPER_ADMIN_EMAIL);
-    }
-
-    @Test
-    @DisplayName("managerAssignable=true 후보 목록은 이미 다른 부서의 부서장인 관리자를 제외한다(S15P11B106-146)")
-    void managerAssignableExcludesAlreadyAssignedManager() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member assignedManager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(assignedManager);
-        departmentRepository.save(department);
-        Member superAdmin = memberRepository.save(superAdmin(department));
-        AuthenticatedMember actor = new AuthenticatedMember(superAdmin.getId(), superAdmin.getEmail(), Role.ADMIN);
-
-        UserListResponse response =
-                memberService.findUsers(actor, 1, 100, null, null, null, true, null, null, null);
-
-        // 이미 부서장으로 지정된 admin@ajt.com은 후보에서 빠진다.
-        assertThat(response.items()).extracting("email").doesNotContain("admin@ajt.com");
-    }
-
-    @Test
-    @DisplayName("일반 사원은 사용자 관리 API를 사용할 수 없다(403)")
-    void employeeCannotAccessUserManagement() {
-        AuthenticatedMember employee = new AuthenticatedMember(1L, "employee@ajt.com", Role.EMPLOYEE);
-
-        assertThatThrownBy(() -> memberService.findUsers(employee, 1, 20, null, null, null, null, null, null, null))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-    }
-
-    // 부서관리자(어느 부서의 manager_id로 지정된 ADMIN)를 만들어 그 사용자로 동작하는 actor를 반환한다.
-    private AuthenticatedMember savedDepartmentManagerActor() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(approvedAdmin(department));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-        return new AuthenticatedMember(manager.getId(), manager.getEmail(), Role.ADMIN);
-    }
-
-    // 수정(S15P11B106-146): 설정 이메일과 일치하는 최고관리자 계정. 부서 소속이 있어도 최고관리자다.
     private Member superAdmin(Department department) {
         return Member.approved(
                 department,
-                SUPER_ADMIN_EMAIL,
+                "superadmin@ajt.com",
                 "최고관리자",
                 passwordEncoder.encode("password123!"),
                 "AJT-2026-9000",
-                Role.ADMIN
+                Role.SUPER_ADMIN
         );
     }
 
-    private Member approvedAdmin(Department department) {
-        return Member.approved(
-                department,
-                "admin@ajt.com",
-                "관리자",
-                passwordEncoder.encode("password123!"),
-                "AJT-2026-9999",
-                Role.ADMIN
-        );
-    }
-
-    private Member approvedEmployee(Department department, String email, String name, String employeeNo) {
-        return Member.approvedEmployee(
+    private Member approvedMember(Department department, String email, String name, String employeeNo) {
+        return Member.approvedMember(
                 department,
                 email,
                 name,
                 passwordEncoder.encode("password123!"),
                 employeeNo
         );
-    }
-
-    private Inquiry savePendingInquiry(Member author, Member assignee) {
-        return inquiryRepository.save(
-                Inquiry.create(author, assignee, "문의 제목", "문의 내용", InquiryPriority.NORMAL));
     }
 }

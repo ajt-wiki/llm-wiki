@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REQUESTED_ADMIN_EMAIL="${1:-}"
+ADMIN_EMAIL="${1:-}"
 DEPLOY_ENV_FILE="${DEPLOY_ENV_FILE:-/var/lib/jenkins/ajt-secrets/prod.env}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-/var/lib/jenkins/ajt-deploy}"
 DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-${REPO_ROOT}/docker-compose.yml}"
@@ -29,9 +29,9 @@ command -v docker >/dev/null 2>&1 || die_config "docker command not found"
 command -v openssl >/dev/null 2>&1 || die_config "openssl command not found"
 command -v htpasswd >/dev/null 2>&1 || die_config "htpasswd command not found"
 
-if [[ -n "$REQUESTED_ADMIN_EMAIL" \
-      && ! "$REQUESTED_ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid admin email: $REQUESTED_ADMIN_EMAIL"
+[[ -n "$ADMIN_EMAIL" ]] || die_config "admin email is required: bash scripts/bootstrap-admin.sh admin@example.com"
+if [[ ! "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+  die_config "invalid admin email: $ADMIN_EMAIL"
 fi
 
 compose_exec() {
@@ -51,23 +51,6 @@ psql_exec() {
     compose_exec postgres \
       sh -c 'exec psql -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
-
-configured_admin_email="$(
-  compose_exec backend sh -c 'printf "%s" "${SUPER_ADMIN_EMAIL:-}"' |
-    tr -d '\r\n'
-)"
-
-if [[ ! "$configured_admin_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid or missing SUPER_ADMIN_EMAIL in deployed backend"
-fi
-
-ADMIN_EMAIL="${REQUESTED_ADMIN_EMAIL:-$configured_admin_email}"
-if [[ ! "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid admin email: $ADMIN_EMAIL"
-fi
-if [[ "${ADMIN_EMAIL,,}" != "${configured_admin_email,,}" ]]; then
-  die_config "admin email does not match deployed SUPER_ADMIN_EMAIL"
-fi
 
 existing_count="$(psql_exec "SELECT COUNT(*) FROM member WHERE email = '${ADMIN_EMAIL}';" | tr -d '[:space:]')"
 if [[ "$existing_count" != "0" ]]; then
@@ -105,21 +88,19 @@ SELECT
   '${ADMIN_EMAIL}',
   '최고관리자',
   '${password_hash}',
-  'ADMIN',
+  'SUPER_ADMIN',
   'APPROVED',
   'ACTIVE'
 FROM dept;
 INSERT INTO wiki_scope (
   scope_key,
-  visibility_type,
-  department_refs,
+  name,
   index_path,
   scope_version
 )
 VALUES (
   'ALL',
-  'ALL',
-  '[]'::jsonb,
+  '전체 공개',
   'wiki/ALL/index.md',
   0
 )

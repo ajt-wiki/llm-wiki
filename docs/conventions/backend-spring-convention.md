@@ -50,7 +50,8 @@ public class ScheduleService {
 JSON 컬럼에는 FK를 걸 수 없어, 가리키던 행이 지워져도 DB가 막거나 정리하지 못한다.
 양쪽 테이블에 나눠 저장하면 두 목록이 서로 어긋날 수도 있다.
 
-- 예시: `schedule_department` (일정 공개 부서). 부서 삭제를 `ON DELETE RESTRICT`로 막는다.
+- 예시: `schedule_space` (일정을 공개한 공간), `space_member` (공간 구성원). 공간 삭제를 `ON DELETE RESTRICT`로 막고, 지울 때는 애플리케이션이 순서대로 지운다.
+- 부모 행을 지우는 동안 자식이 새로 들어오지 못하게 하려면 네이티브 `FOR UPDATE`로 잠근다. JPA의 `PESSIMISTIC_WRITE`는 PostgreSQL에서 `FOR NO KEY UPDATE`라 FK 검사를 막지 못한다(`SpaceDeletionLock`).
 - 같은 연결이 두 번 들어가지 않도록 두 FK를 묶어 `UNIQUE`를 건다.
 - 삭제할 때의 동작(`RESTRICT`, `CASCADE`)은 관계마다 정하고, 이유를 변경 SQL 파일에 적는다.
 - 조인 테이블을 쓰면 지연 로딩 N+1이 생기므로 컬렉션에 `@BatchSize`를 지정한다.

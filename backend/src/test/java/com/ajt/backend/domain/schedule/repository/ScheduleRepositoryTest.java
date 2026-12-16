@@ -26,12 +26,12 @@ class ScheduleRepositoryTest {
     private TestEntityManager entityManager;
 
     @Test
-    @DisplayName("일정을 저장하면 enum·Instant·부서 목록(조인 테이블)이 그대로 재조회된다")
+    @DisplayName("일정을 저장하면 enum·Instant·공개 공간이 그대로 재조회된다")
     void persistsAndReloadsMapping() {
         Schedule schedule = Schedule.draft(
                 10L, "프로젝트 회의", "주간 진행 공유", "개발부", "3층 회의실",
-                ScheduleVisibility.DEPARTMENT, START, END);
-        schedule.replaceDepartments(List.of(3L, 1L, 2L));
+                ScheduleVisibility.SPACE, START, END);
+        schedule.publishTo(List.of("D3", "D1", "D2"));
 
         Schedule saved = scheduleRepository.saveAndFlush(schedule);
         Long id = saved.id();
@@ -39,38 +39,38 @@ class ScheduleRepositoryTest {
 
         Schedule found = scheduleRepository.findById(id).orElseThrow();
         assertThat(found.status()).isEqualTo(ScheduleStatus.DRAFT);
-        assertThat(found.visibilityType()).isEqualTo(ScheduleVisibility.DEPARTMENT);
+        assertThat(found.visibilityType()).isEqualTo(ScheduleVisibility.SPACE);
         assertThat(found.startAt()).isEqualTo(START);
         assertThat(found.endAt()).isEqualTo(END);
-        assertThat(found.departmentIds()).containsExactly(1L, 2L, 3L);
+        assertThat(found.scopeKeys()).containsExactly("D1", "D2", "D3");
         assertThat(found.createdAt()).isNotNull();
         assertThat(found.updatedAt()).isNotNull();
     }
 
     @Test
-    @DisplayName("같은 부서로 다시 지정해도 uk_schedule_department를 위반하지 않는다")
-    void replacesDepartmentsWithOverlappingSet() {
+    @DisplayName("공개 공간만 바꿔도 갱신 시각이 바뀌어 동시 수정을 알아챈다")
+    void changingSpacesTouchesSchedule() {
         Schedule schedule = Schedule.draft(
                 10L, "프로젝트 회의", null, null, null,
-                ScheduleVisibility.DEPARTMENT, START, END);
-        schedule.replaceDepartments(List.of(1L, 2L));
+                ScheduleVisibility.SPACE, START, END);
+        schedule.publishTo(List.of("D1", "D2"));
         Long id = scheduleRepository.saveAndFlush(schedule).id();
         entityManager.clear();
 
         Schedule found = scheduleRepository.findById(id).orElseThrow();
-        // 부서 1은 그대로 두고 2를 3으로 바꾼다. clear 후 재삽입이므로 삭제가 삽입보다
-        // 먼저 실행되지 않으면 부서 1에서 유니크 제약을 위반한다.
-        found.replaceDepartments(List.of(1L, 3L));
+        Instant before = found.updatedAt();
+        found.publishTo(List.of("D1", "D3"));
         scheduleRepository.saveAndFlush(found);
         entityManager.clear();
 
-        assertThat(scheduleRepository.findById(id).orElseThrow().departmentIds())
-                .containsExactly(1L, 3L);
+        Schedule changed = scheduleRepository.findById(id).orElseThrow();
+        assertThat(changed.scopeKeys()).containsExactly("D1", "D3");
+        assertThat(changed.updatedAt()).isAfter(before);
     }
 
     @Test
-    @DisplayName("부서 목록이 비면 빈 목록으로 저장·조회된다")
-    void persistsEmptyDepartments() {
+    @DisplayName("공개 공간이 없으면 빈 목록으로 저장·조회된다")
+    void persistsEmptySpaces() {
         Schedule schedule = Schedule.create(
                 10L, "개인 일정", null, null, null,
                 ScheduleVisibility.PERSONAL, START, END);
@@ -80,7 +80,7 @@ class ScheduleRepositoryTest {
 
         Schedule found = scheduleRepository.findById(id).orElseThrow();
         assertThat(found.status()).isEqualTo(ScheduleStatus.APPROVED);
-        assertThat(found.departmentIds()).isEmpty();
+        assertThat(found.scopeKeys()).isEmpty();
     }
 
     @Test

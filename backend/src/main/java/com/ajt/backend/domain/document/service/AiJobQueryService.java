@@ -42,7 +42,7 @@ public class AiJobQueryService {
 
     @Transactional(readOnly = true)
     public AiJobResponse getAiJob(long jobId) {
-        accessPolicy.requireAdmin();
+        accessPolicy.requireAnyManager();
         AiJob job = aiJobRepository.findById(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         accessPolicy.requireManageable(job);

@@ -165,7 +165,7 @@ class QuestionServiceTest {
     }
 
     private Member saveMember(Department department, String email, String employeeNo) {
-        return memberRepository.save(Member.approvedEmployee(
+        return memberRepository.save(Member.approvedMember(
                 department,
                 email,
                 "홍길동",
@@ -186,6 +186,6 @@ class QuestionServiceTest {
     }
 
     private AuthenticatedMember auth(Member member) {
-        return new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE);
+        return new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER);
     }
 }

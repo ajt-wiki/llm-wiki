@@ -34,7 +34,7 @@ public class AiJobStartService {
 
     @Transactional(readOnly = true)
     public AiJobStartResponse start(long jobId) {
-        accessPolicy.requireAdmin();
+        accessPolicy.requireAnyManager();
         AiJob job = aiJobRepository.findById(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         accessPolicy.requireManageable(job);

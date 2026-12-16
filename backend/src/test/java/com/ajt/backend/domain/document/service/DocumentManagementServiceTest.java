@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
@@ -14,8 +14,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.ajt.backend.domain.department.Department;
-import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.document.api.DocumentDeleteResponse;
 import com.ajt.backend.domain.document.api.DocumentDetailResponse;
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
@@ -27,42 +25,41 @@ import com.ajt.backend.domain.document.api.DocumentUpdateResponse;
 import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.Document;
-import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.DocumentCategory;
-import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
+import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.document.storage.DocumentFileMutation;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import org.mockito.ArgumentCaptor;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @DisplayName("원본문서 관리 서비스")
 class DocumentManagementServiceTest {
@@ -76,8 +73,7 @@ class DocumentManagementServiceTest {
     private final DocumentFileMutation documentFileMutation = mock(DocumentFileMutation.class);
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final WikiScopeRepository wikiScopeRepository = mock(WikiScopeRepository.class);
-    private final DepartmentRepository departmentRepository = mock(DepartmentRepository.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
     private final WikiRepository wikiRepository = mock(WikiRepository.class);
     private final DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
     private final DocumentManagementService service = new DocumentManagementService(
@@ -89,8 +85,7 @@ class DocumentManagementServiceTest {
             documentFileStorage,
             memberRepository,
             wikiScopeRepository,
-            departmentRepository,
-            departmentScopePolicy,
+            spaceAccessPolicy,
             wikiRepository,
             versionRepository,
             new DocumentDuplicates(documentRepository),
@@ -103,10 +98,9 @@ class DocumentManagementServiceTest {
                 .willAnswer(invocation -> documentRepository.findById(invocation.getArgument(0)));
     }
 
-    // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
@@ -117,7 +111,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         assignTime(document, "createdAt", Instant.parse("2026-07-28T05:00:00Z"));
         assignTime(document, "updatedAt", Instant.parse("2026-07-28T05:01:00Z"));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(category(7L, "취업규칙")));
@@ -130,26 +124,54 @@ class DocumentManagementServiceTest {
         assertThat(response.status()).isEqualTo("uploaded");
         assertThat(response.documentCategoryId()).isEqualTo("7");
         assertThat(response.documentCategoryName()).isEqualTo("취업규칙");
-        assertThat(response.visibilityType()).isEqualTo("all");
-        assertThat(response.departments()).isEmpty();
         assertThat(response.downloadUrl()).isEqualTo("/api/v1/documents/15/file");
         assertThat(response.relatedWikis()).isEmpty();
         assertThat(response.uploadedAt()).isEqualTo(Instant.parse("2026-07-28T05:00:00Z"));
     }
 
     @Test
-    @DisplayName("관리자가 아니면 문서를 고치거나 지울 수 없다")
-    void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+    @DisplayName("공간 구성원은 보기만 하고, 들어가 있지 않은 사람에게는 문서가 없는 것처럼 보인다")
+    void onlySpaceManagerChangesDocument() throws Exception {
+        Document document = Document.uploaded(
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+        assignId(document, 15L);
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "D2", "사규")));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
+        MockMultipartFile file = new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes());
+        List<ThrowingCallable> changes = List.of(
+                () -> service.delete(15L),
+                () -> service.retry(15L),
+                () -> service.replaceFile(15L, file),
+                () -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "D2")));
 
-        assertThatThrownBy(() -> service.delete(15L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> service.retry(15L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.memberOf("D2"));
+        assertThat(service.getDocument(15L).documentId()).isEqualTo("15");
+        for (ThrowingCallable change : changes) {
+            assertThatThrownBy(change).extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        }
+
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D1"));
+        assertThatThrownBy(() -> service.getDocument(15L)).extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+        for (ThrowingCallable change : changes) {
+            assertThatThrownBy(change).extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+        }
+    }
+
+    @Test
+    @DisplayName("관리하지 않는 공간으로는 문서를 옮길 수 없다")
+    void cannotMoveDocumentToSpaceNotManaged() throws Exception {
+        Document document = Document.uploaded(
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+        assignId(document, 15L);
+        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D2"));
+
+        for (String scopeKey : List.of("D1", "ALL")) {
+            assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, scopeKey)))
+                    .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+        }
     }
 
     @Test
@@ -158,7 +180,7 @@ class DocumentManagementServiceTest {
         Document document = uploadedDocument();
         assignId(document, 15L);
         Resource resource = new ByteArrayResource("hello".getBytes());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.load("wiki/ALL/sources/15/original.md")).willReturn(resource);
 
@@ -181,7 +203,7 @@ class DocumentManagementServiceTest {
         document.completeParsing("wiki/ALL/sources/15/parsed.md");
         document.failProcessing("에이전트 실행에 실패했습니다");
         Resource resource = new ByteArrayResource("hello".getBytes());
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.load("wiki/ALL/sources/15/original.md")).willReturn(resource);
 
@@ -199,7 +221,7 @@ class DocumentManagementServiceTest {
         Document document = uploadedDocument();
         assignId(document, 15L);
         document.failReplace("파일 교체 확정(staging→최종 이동) 실패로 문서 처리에 실패했습니다.");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.load("wiki/ALL/sources/15/original.md"))
                 .willReturn(new ByteArrayResource("x".getBytes()) {
@@ -222,7 +244,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         Resource missing = mock(Resource.class);
         given(missing.isReadable()).willReturn(false);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.load("wiki/ALL/sources/15/original.md")).willReturn(missing);
 
@@ -239,7 +261,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         document.startParsing();
         document.failParsing("파싱 실패");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
             AiJob job = invocation.getArgument(0);
@@ -264,7 +286,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         document.markForDeletion();
         document.failDeleting("걷어내기 실패");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
         given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any()))
@@ -293,7 +315,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         document.markForDeletion();
         document.failDeleting("걷어내기 실패");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         willThrow(new IOException("파싱 파일 유실"))
                 .given(documentFileStorage).readText("wiki/ALL/sources/15/parsed.md");
@@ -320,7 +342,7 @@ class DocumentManagementServiceTest {
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of(101L));
         document.failProcessing("교체 반영 실패");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
         given(aiJobRepository.findByScopeKeyOrderByIdDesc(eq("ALL"), any()))
@@ -343,7 +365,7 @@ class DocumentManagementServiceTest {
     void deleteRecordsChangeTypeOnJob() throws Exception {
         Document document = parsedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("옛 본문");
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
@@ -376,7 +398,7 @@ class DocumentManagementServiceTest {
     void rejectsRetryForNonFailedDocument() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
 
         assertThatThrownBy(() -> service.retry(15L))
@@ -465,7 +487,7 @@ class DocumentManagementServiceTest {
     private Document documentReadyForReplacement() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         return document;
     }
@@ -478,7 +500,7 @@ class DocumentManagementServiceTest {
     @DisplayName("허용되지 않는 형식의 파일로 교체하면 업로드 검증 오류를 반환한다")
     void rejectsReplaceForInvalidFile() {
         Document document = uploadedDocument();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
 
         assertThatThrownBy(() -> service.replaceFile(15L,
@@ -492,7 +514,7 @@ class DocumentManagementServiceTest {
         Document document = uploadedDocument();
         assignId(document, 15L);
         document.startParsing(); // PARSING 상태로 전환
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
 
         assertThatThrownBy(() -> service.replaceFile(15L,
@@ -503,30 +525,18 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 파일을 교체할 수 없다")
-    void rejectsNonAdminReplace() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.EMPLOYEE));
-
-        assertThatThrownBy(() -> service.replaceFile(15L,
-                new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes())))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
-    }
-
-    @Test
-    @DisplayName("관리자는 접근범위 제한 없이 필터·페이지 정보로 전체 목록을 조회한다")
+    @DisplayName("목록은 필터·페이지 정보로 조회한다")
     void findDocumentsForAdmin() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
         assignTime(document, "createdAt", Instant.parse("2026-07-28T05:00:00Z"));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "uploaded", null, null, null, null, null, null);
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.page()).isEqualTo(1);
@@ -538,9 +548,6 @@ class DocumentManagementServiceTest {
         assertThat(item.scopeKey()).isEqualTo("ALL");
         assertThat(item.status()).isEqualTo("uploaded");
         assertThat(item.documentCategoryName()).isEqualTo("취업규칙");
-        // 관리자는 접근범위 계산이 필요 없으므로 부서/공개범위 조회를 하지 않는다.
-        verify(memberRepository, never()).findById(anyLong());
-        verify(wikiScopeRepository, never()).findByVisibilityType(any());
     }
 
     @Test
@@ -552,7 +559,7 @@ class DocumentManagementServiceTest {
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
         document.completeProcessing(List.of(101L, 102L));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
         // 목 생성을 stubbing 안에서 하면 Mockito 가 중첩 stubbing 으로 보고 막는다. 먼저 만든다.
@@ -580,7 +587,7 @@ class DocumentManagementServiceTest {
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());
         document.completeProcessing(List.of(101L, 999L));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
         var survivingWiki = wiki(101L, "연차휴가 사용 절차");
@@ -612,13 +619,13 @@ class DocumentManagementServiceTest {
         document.completeProcessing(List.of(101L));
         document.markForDeletion();
         document.failDeleting("걷어내기 실패");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.status()).isEqualTo("failed");
@@ -626,69 +633,13 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("사원은 접근 가능한 문서만 조회하며, 소속 부서·공개범위를 조회해 필터를 만든다")
-    void findDocumentsForEmployee() throws Exception {
-        Document document = uploadedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
-        // 사원(20)의 소속 부서 = 2
-        Department department = mock(Department.class);
-        given(department.getId()).willReturn(2L);
-        Member member = mock(Member.class);
-        given(member.getDepartment()).willReturn(department);
-        given(memberRepository.findById(20L)).willReturn(Optional.of(member));
-        // 부서 2를 포함하는 공개범위(D2)가 존재
-        WikiScope departmentScope = mock(WikiScope.class);
-        given(departmentScope.departmentRefs()).willReturn(List.of(2L));
-        given(departmentScope.scopeKey()).willReturn("D2");
-        given(wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT))
-                .willReturn(List.of(departmentScope));
-        given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
-        given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
-
-        DocumentListResponse response =
-                service.findDocuments(1, 20, null, null, null, null, null, null, null, null, null, null);
-
-        assertThat(response.items()).hasSize(1);
-        assertThat(response.items().get(0).documentId()).isEqualTo("15");
-        verify(memberRepository).findById(20L);
-        verify(wikiScopeRepository).findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT);
-    }
-
-    @Test
-    @DisplayName("departmentId 필터를 주면 해당 부서를 포함하는 공개범위를 조회해 필터로 사용한다")
-    void findDocumentsWithDepartmentFilter() throws Exception {
-        Document document = uploadedDocument();
-        assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        WikiScope departmentScope = mock(WikiScope.class);
-        given(departmentScope.departmentRefs()).willReturn(List.of(2L));
-        given(departmentScope.scopeKey()).willReturn("D2");
-        given(wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT))
-                .willReturn(List.of(departmentScope));
-        given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
-        given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
-
-        DocumentListResponse response =
-                service.findDocuments(1, 20, null, null, null, null, null, 2L, null, null, null, null);
-
-        assertThat(response.items()).hasSize(1);
-        // 관리자여도 departmentId 필터가 있으면 공개범위 조회가 일어난다.
-        verify(wikiScopeRepository).findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT);
-        verify(memberRepository, never()).findById(anyLong());
-    }
-
-    @Test
     @DisplayName("관리자는 문서 메타데이터를 수정하고 재처리 작업을 생성한다")
     void updatesDocumentMetadata() throws Exception {
         Document document = processedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(mock(WikiScope.class)));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
             AiJob job = invocation.getArgument(0);
             assignId(job, 42L);
@@ -696,7 +647,7 @@ class DocumentManagementServiceTest {
         });
 
         DocumentUpdateResponse response = service.update(
-                15L, new DocumentMetadataUpdateRequest(7L, "all", List.of()));
+                15L, new DocumentMetadataUpdateRequest(7L, "ALL"));
 
         assertThat(response.jobId()).isEqualTo("42");
         assertThat(response.status()).isEqualTo("waiting");
@@ -709,14 +660,13 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("공개 범위가 바뀌면 기존 범위는 걷어내고 새 범위에 이 문서만 반영한다")
+    @DisplayName("공간이 바뀌면 기존 범위는 걷어내고 새 범위에 이 문서만 반영한다")
     void updatesDocumentMetadataWithScopeChange() throws Exception {
         Document document = parsedDocument(); // scope "ALL", parsedPath 있음
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
-        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 취업규칙\n본문");
         given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
         given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
@@ -730,7 +680,7 @@ class DocumentManagementServiceTest {
         });
 
         DocumentUpdateResponse response = service.update(
-                15L, new DocumentMetadataUpdateRequest(4L, "department", List.of(1L, 3L)));
+                15L, new DocumentMetadataUpdateRequest(4L, "D1-D3"));
 
         assertThat(response.jobId()).isEqualTo("42");
         assertThat(response.document().scopeKey()).isEqualTo("D1-D3");
@@ -759,14 +709,13 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("공개 범위 변경 시 옛 파싱 본문이 없으면 걷어내기를 건너뛰고 새 범위만 반영한다")
+    @DisplayName("공간 변경 시 옛 파싱 본문이 없으면 걷어내기를 건너뛰고 새 범위만 반영한다")
     void skipsRemovalWhenParsedMarkdownIsMissing() throws Exception {
         Document document = processedDocument(); // parsedPath 없음
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
-        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
         given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
         given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
         given(documentFileMutation.parsedPath()).willReturn(null);
@@ -779,7 +728,7 @@ class DocumentManagementServiceTest {
         });
 
         DocumentUpdateResponse response = service.update(
-                15L, new DocumentMetadataUpdateRequest(4L, "department", List.of(1L, 3L)));
+                15L, new DocumentMetadataUpdateRequest(4L, "D1-D3"));
 
         assertThat(response.reprocessJobs()).hasSize(1);
         assertThat(response.reprocessJobs().get(0).scopeKey()).isEqualTo("D1-D3");
@@ -790,22 +739,21 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("공개 범위 변경은 새 범위에 처리 중 문서가 있으면 막는다")
+    @DisplayName("공간 변경은 새 범위에 처리 중 문서가 있으면 막는다")
     void rejectsScopeChangeWhenNewScopeIsProcessing() throws Exception {
         Document document = processedDocument();
         assignId(document, 15L);
         Document processing = uploadedDocument();
         assignId(processing, 16L);
         processing.startParsing();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
-        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of(processing));
 
         assertThatThrownBy(() -> service.update(
-                15L, new DocumentMetadataUpdateRequest(4L, "department", List.of(1L, 3L))))
+                15L, new DocumentMetadataUpdateRequest(4L, "D1-D3")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_EDIT_IN_PROGRESS);
@@ -814,14 +762,13 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("공개 범위 이동 뒤 작업 생성이 실패하면 파일 이동을 되돌린다")
+    @DisplayName("공간 이동 뒤 작업 생성이 실패하면 파일 이동을 되돌린다")
     void rollsBackFilesWhenScopeReprocessCreationFails() throws Exception {
         Document document = processedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
-        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document), List.of());
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of(), List.of(document));
         given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
@@ -830,22 +777,11 @@ class DocumentManagementServiceTest {
         given(aiJobRepository.save(any(AiJob.class))).willThrow(new IllegalStateException("작업 저장 실패"));
 
         assertThatThrownBy(() -> service.update(
-                15L, new DocumentMetadataUpdateRequest(4L, "department", List.of(1L, 3L))))
+                15L, new DocumentMetadataUpdateRequest(4L, "D1-D3")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("작업 저장 실패");
 
         verify(documentFileMutation).rollback();
-    }
-
-    @Test
-    @DisplayName("관리자가 아니면 문서를 수정할 수 없다")
-    void rejectsNonAdminUpdate() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
-
-        assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "all", List.of())))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
     }
 
     @Test
@@ -854,10 +790,10 @@ class DocumentManagementServiceTest {
         Document document = uploadedDocument();
         assignId(document, 15L);
         document.startParsing(); // UPLOADED -> PARSING (처리 중)
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
 
-        assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "all", List.of())))
+        assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "ALL")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
@@ -868,7 +804,7 @@ class DocumentManagementServiceTest {
     void deletesDocument() throws Exception {
         Document document = parsedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 취업규칙\n본문");
@@ -907,7 +843,7 @@ class DocumentManagementServiceTest {
         deleting.markForDeletion();
         Document other = parsedDocument();
         assignId(other, 16L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(16L)).willReturn(Optional.of(other));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 두 번째 문서");
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
@@ -931,7 +867,7 @@ class DocumentManagementServiceTest {
     void deleteSkipsRemovalWhenDocumentWasNeverParsed() throws Exception {
         Document document = uploadedDocument(); // parsedPath 없음
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
 
@@ -949,22 +885,11 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 문서를 삭제할 수 없다")
-    void rejectsNonAdminDelete() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
-
-        assertThatThrownBy(() -> service.delete(15L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.FORBIDDEN);
-    }
-
-    @Test
     @DisplayName("삭제 중 걷어내기 작업 생성이 실패하면 파일 삭제를 예약하지 않는다(S15P11B106-146)")
     void doesNotDeleteFilesWhenReprocessJobCreationFails() throws Exception {
         Document document = parsedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 취업규칙\n본문");
@@ -991,7 +916,7 @@ class DocumentManagementServiceTest {
         //   지운다. 즉시 삭제는 Wiki 에 반영된 적 없는 문서(파싱 본문 없음)만 탄다.
         Document document = parsedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("   ");
@@ -1018,7 +943,7 @@ class DocumentManagementServiceTest {
     void deletesOnlyOriginalWhenParsedPathIsNull() throws Exception {
         Document document = uploadedDocument(); // parsedPath 없음(파싱 전)
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
 
@@ -1040,7 +965,7 @@ class DocumentManagementServiceTest {
     void fileDeletionFailureDoesNotBreakCommittedDelete() throws Exception {
         Document document = parsedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         // 즉시 삭제 경로만 파일을 지운다 — 걷어낼 근거가 있으면 워커가 나중에 지운다(S15P11B106-195).
@@ -1075,12 +1000,12 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("부서 공개 문서 목록은 공개유형·부서 이름·업로더 이름을 채워 응답한다")
-    void findDocumentsFillsDepartmentAndUploaderNames() throws Exception {
+    @DisplayName("문서 목록은 공간 이름과 업로더 이름을 채워 응답한다")
+    void findDocumentsFillsSpaceAndUploaderNames() throws Exception {
         Document document = Document.uploaded(
                 10L, 7L, "D1-D2", "rule.md", "wiki/D1-D2/sources/15/original.md", "text/markdown", 1024L);
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "D1-D2", "사규")));
@@ -1088,28 +1013,17 @@ class DocumentManagementServiceTest {
         given(uploader.getId()).willReturn(10L);
         given(uploader.getName()).willReturn("김관리");
         given(memberRepository.findAllById(any())).willReturn(List.of(uploader));
-        Department dev = mock(Department.class);
-        given(dev.getId()).willReturn(1L);
-        given(dev.getName()).willReturn("개발부");
-        Department plan = mock(Department.class);
-        given(plan.getId()).willReturn(2L);
-        given(plan.getName()).willReturn("기획부");
-        given(departmentRepository.findAllById(any())).willReturn(List.of(dev, plan));
+        given(wikiScopeRepository.findAllById(any())).willReturn(List.of(TestSpaces.space(1L, 2L)));
 
         DocumentListResponse response =
-                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null, null);
+                service.findDocuments(1, 20, "D1-D2", null, null, null, null, null, null, null, null);
 
         DocumentSummaryResponse item = response.items().get(0);
         assertThat(item.mimeType()).isEqualTo("text/markdown");
         assertThat(item.fileSize()).isEqualTo(1024L);
         assertThat(item.documentCategoryId()).isEqualTo("7");
         assertThat(item.documentCategoryName()).isEqualTo("사규");
-        assertThat(item.visibilityType()).isEqualTo("department");
-        assertThat(item.departments()).hasSize(2);
-        assertThat(item.departments().get(0).departmentId()).isEqualTo("1");
-        assertThat(item.departments().get(0).name()).isEqualTo("개발부");
-        assertThat(item.departments().get(1).departmentId()).isEqualTo("2");
-        assertThat(item.departments().get(1).name()).isEqualTo("기획부");
+        assertThat(item.spaceName()).isEqualTo(TestSpaces.space(1L, 2L).name());
         assertThat(item.uploadedBy().userId()).isEqualTo("10");
         assertThat(item.uploadedBy().name()).isEqualTo("김관리");
     }
@@ -1119,13 +1033,12 @@ class DocumentManagementServiceTest {
     void classifiesUnprocessedDocumentWithoutReprocess() throws Exception {
         Document document = uploadedDocument(); // 확정 전 업로드: 처리 이력 없음
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(mock(WikiScope.class)));
 
         DocumentUpdateResponse response = service.update(
-                15L, new DocumentMetadataUpdateRequest(7L, "all", List.of()));
+                15L, new DocumentMetadataUpdateRequest(7L, "ALL"));
 
         assertThat(response.jobId()).isNull();
         assertThat(response.status()).isNull();
@@ -1136,22 +1049,21 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("처리 전 문서의 공개 범위를 확정하면 파일만 옮기고 걷어내기를 하지 않는다")
+    @DisplayName("처리 전 문서의 공간을 확정하면 파일만 옮기고 걷어내기를 하지 않는다")
     void movesFileWhenClassifyingUnprocessedDocument() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(category(7L, "D1-D3", "부서규정")));
-        given(wikiScopeRepository.findById("D1-D3")).willReturn(Optional.of(mock(WikiScope.class)));
         given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L)))
                 .willReturn(documentFileMutation);
         given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
         given(documentFileMutation.parsedPath()).willReturn(null);
 
         DocumentUpdateResponse response = service.update(
-                15L, new DocumentMetadataUpdateRequest(7L, "department", List.of(1L, 3L)));
+                15L, new DocumentMetadataUpdateRequest(7L, "D1-D3"));
 
         assertThat(response.jobId()).isNull();
         assertThat(document.scopeKey()).isEqualTo("D1-D3");
@@ -1165,7 +1077,7 @@ class DocumentManagementServiceTest {
     void rejectsDeleteWhileJobIsActive() throws Exception {
         Document document = uploadedDocument();
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         AiJob running = AiJob.waiting(10L, "ALL", "ALL/jobs/abc", List.of(15L));
         running.claim(Instant.now().plusSeconds(60));
@@ -1185,7 +1097,7 @@ class DocumentManagementServiceTest {
         Document document = Document.uploaded(
                 10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L);
         assignId(document, 15L);
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
 
         DocumentDetailResponse response = service.getDocument(15L);

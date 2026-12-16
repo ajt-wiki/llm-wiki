@@ -1,16 +1,13 @@
 package com.ajt.backend.domain.wiki.service;
 
-import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.Member;
-import com.ajt.backend.domain.member.MemberRepository;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.api.WikiCategoryListResponse;
 import com.ajt.backend.domain.wiki.api.WikiDetailResponse;
 import com.ajt.backend.domain.wiki.api.WikiListResponse;
@@ -30,13 +27,11 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -51,26 +46,20 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Wiki 조회 서비스입니다.
  * Wiki 목록·검색(WIKI-01)과 Wiki 공간 목록, 공간별 카테고리 목록, Wiki 상세 조회를 담당합니다.
- * 최고관리자는 전체를, 부서관리자와 사원은 접근 가능한 Wiki(전체 공개 ALL + 본인 소속 부서 공개)만
- * 조회한다(FR-ACL-002·003, 조회 범위는 S15P11B106-229에서 부서관리자를 사원과 동일하게 되돌림).
+ * 누구든 전체 공개 공간과 들어가 있는 공간의 Wiki 만 조회한다. 최고관리자도 들어가지 않은 공간은 보지 못한다.
  */
 @Service
 public class WikiQueryService {
-
-    private static final Pattern SCOPE_KEY_PATTERN = Pattern.compile("ALL|D[1-9][0-9]*(-D[1-9][0-9]*)*");
 
     private final CurrentMemberProvider currentMemberProvider;
     private final WikiRepository wikiRepository;
     private final WikiCategoryRepository wikiCategoryRepository;
     private final WikiFileStorage wikiFileStorage;
-    // 사원 접근권한 판정용(소속 부서 → 접근 가능한 공개범위). document 도메인의 것을 재사용한다.
     // TODO(팀 협업): WikiScope가 document 도메인에 있어 wiki 도메인이 document 저장소에 의존한다.
     //  (기존 WikiChatMessageService도 동일) WikiScope를 공용/wiki 도메인으로 옮길지 팀과 정리한다.
     private final WikiScopeRepository wikiScopeRepository;
-    private final MemberRepository memberRepository;
     private final DocumentRepository documentRepository;
-    private final DepartmentRepository departmentRepository;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
 
     public WikiQueryService(
             CurrentMemberProvider currentMemberProvider,
@@ -78,20 +67,16 @@ public class WikiQueryService {
             WikiCategoryRepository wikiCategoryRepository,
             WikiFileStorage wikiFileStorage,
             WikiScopeRepository wikiScopeRepository,
-            MemberRepository memberRepository,
             DocumentRepository documentRepository,
-            DepartmentRepository departmentRepository,
-            DepartmentScopePolicy departmentScopePolicy
+            SpaceAccessPolicy spaceAccessPolicy
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.wikiRepository = wikiRepository;
         this.wikiCategoryRepository = wikiCategoryRepository;
         this.wikiFileStorage = wikiFileStorage;
         this.wikiScopeRepository = wikiScopeRepository;
-        this.memberRepository = memberRepository;
         this.documentRepository = documentRepository;
-        this.departmentRepository = departmentRepository;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
     }
 
     // ===== WIKI-01 Wiki 목록·검색 =====
@@ -107,14 +92,11 @@ public class WikiQueryService {
     ) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
 
-        // 조회 권한(S15P11B106-229): 최고관리자만 전체 Wiki 조회(제한 없음, null). 부서관리자는 사원과
-        //   동일하게 전체공개(ALL) + 본인 소속 부서가 포함된 Wiki를 조회한다. (콘텐츠 관리 제한은 별도로 유지.)
-        Set<String> allowedScopeKeys = isSuperAdmin(currentMember)
-                ? null
-                : accessibleScopeKeys(memberDepartmentId(currentMember.memberId()));
+        Set<String> readableScopeKeys =
+                spaceAccessPolicy.resolve(currentMember.memberId()).readableScopeKeys();
 
         Pageable pageable = createPageable(page, size, sort);
-        Specification<Wiki> specification = wikiSpecification(allowedScopeKeys, scopeKey, wikiCategoryId, keyword);
+        Specification<Wiki> specification = wikiSpecification(readableScopeKeys, scopeKey, wikiCategoryId, keyword);
         Page<Wiki> wikis = wikiRepository.findAll(specification, pageable);
 
         // 카테고리명은 페이지의 카테고리 ID를 한 번에 모아 매핑한다(N+1 방지).
@@ -145,32 +127,26 @@ public class WikiQueryService {
 
     @Transactional(readOnly = true)
     public WikiSpaceListResponse findAccessibleSpaces() {
-        AccessScope access = accessScopeOf(currentMemberProvider.currentMember());
-
-        // TODO(팀 협업): 현재는 모든 공간을 읽어와 메모리에서 접근 필터링한다. 공간(부서 조합) 수가 커지면
-        //  visibility_type='ALL' OR JSON_CONTAINS(department_refs, myDept) 형태의 쿼리로 내려야 한다.
-        //  department_refs가 JSON 컬럼이라 DB 종속적이므로 도입 시점·방식은 팀과 협의한다.
-        List<WikiScope> accessibleScopes = wikiScopeRepository.findAll().stream()
-                .filter(access::canAccess)
+        SpaceAccess access = currentAccess();
+        List<WikiScope> spaces = wikiScopeRepository.findAllById(access.readableScopeKeys()).stream()
+                .sorted(Comparator.comparing((WikiScope scope) -> !scope.isAll()).thenComparing(WikiScope::name))
                 .toList();
-
-        Map<Long, String> departmentNames = resolveDepartmentNames(accessibleScopes);
-        Map<String, Long> wikiCounts = resolveWikiCounts(accessibleScopes);
-        List<WikiSpaceResponse> items = accessibleScopes.stream()
-                .map(scope -> toSpaceResponse(scope, departmentNames, wikiCounts))
-                .toList();
-        return new WikiSpaceListResponse(items);
+        Map<String, Long> wikiCounts = resolveWikiCounts(spaces);
+        return new WikiSpaceListResponse(spaces.stream()
+                .map(scope -> new WikiSpaceResponse(
+                        scope.scopeKey(),
+                        scope.name(),
+                        access.canManage(scope.scopeKey()),
+                        wikiCounts.getOrDefault(scope.scopeKey(), 0L)))
+                .toList());
     }
 
     // ===== Wiki 카테고리 목록 =====
 
     @Transactional(readOnly = true)
     public WikiCategoryListResponse findCategories(String scopeKey) {
-        AccessScope access = accessScopeOf(currentMemberProvider.currentMember());
         String validatedScopeKey = validateScopeKey(scopeKey);
-        WikiScope scope = wikiScopeRepository.findById(validatedScopeKey)
-                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND));
-        if (!access.canAccess(scope)) {
+        if (!currentAccess().canRead(validatedScopeKey) || !wikiScopeRepository.existsById(validatedScopeKey)) {
             throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
         return WikiCategoryListResponse.from(
@@ -202,93 +178,27 @@ public class WikiQueryService {
     }
 
     private Wiki findAccessibleWiki(long wikiId) {
-        AccessScope access = accessScopeOf(currentMemberProvider.currentMember());
-        Wiki wiki = wikiRepository.findById(wikiId)
+        SpaceAccess access = currentAccess();
+        return wikiRepository.findById(wikiId)
+                .filter(wiki -> access.canRead(wiki.scopeKey()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND));
-        WikiScope scope = wikiScopeRepository.findById(wiki.scopeKey())
-                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND));
-        if (!access.canAccess(scope)) {
-            throw new BusinessException(ErrorCode.WIKI_NOT_FOUND);
-        }
-        return wiki;
     }
 
-    // ===== 접근 권한 =====
-
-    private AccessScope accessScopeOf(CurrentMember member) {
-        // 수정(S15P11B106-229): Wiki '조회'는 최고관리자만 전체 접근이고, 부서관리자는 사원과 동일하게
-        //   전체공개(ALL) + 본인 소속 부서 포함 Wiki만 조회한다. (콘텐츠 관리 제한은 WikiChatMessageService 등
-        //   관리 경로에서 별도로 유지한다.)
-        if (isSuperAdmin(member)) {
-            return AccessScope.forSuperAdmin();
-        }
-        return AccessScope.forEmployee(memberDepartmentId(member.memberId()));
-    }
-
-    // 최고관리자 여부(설정 이메일 기준). 부서관리자·사원은 false → 조회 시 사원과 동일한 범위를 쓴다.
-    private boolean isSuperAdmin(CurrentMember member) {
-        return member.isAdmin() && departmentScopePolicy.resolve(member.memberId()).isSuperAdmin();
-    }
-
-    // 수정(S15P11B106-229): 조회 권한은 '최고관리자 전체' vs '그 외(부서관리자·사원) 동일'만 구분한다.
-    private record AccessScope(boolean superAdmin, Long departmentId) {
-
-        static AccessScope forSuperAdmin() {
-            return new AccessScope(true, null);
-        }
-
-        static AccessScope forEmployee(Long departmentId) {
-            return new AccessScope(false, departmentId);
-        }
-
-        boolean canAccess(WikiScope scope) {
-            if (superAdmin) {
-                return true;
-            }
-            // 부서관리자·사원: 전체 공개(ALL) + 소속 부서를 포함하는 부서 공개 범위(복수부서 포함).
-            if (scope.visibilityType() == WikiScopeVisibilityType.ALL) {
-                return true;
-            }
-            return departmentId != null && scope.departmentRefs().contains(departmentId);
-        }
-    }
-
-    // TODO(공통화): 소속 부서 → 접근 가능 scopeKey 판정이 schedule/document/wiki 세 도메인에 중복돼 있다.
-    //  공통 컴포넌트(예: ScopeAccessResolver)로 추출 예정 — 후속 과제. (지금은 도메인별 차이가 있어 섣부른 추상화는 보류)
-    private Long memberDepartmentId(long memberId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
-        return member.getDepartment().getId();
-    }
-
-    /** 사원이 접근 가능한 공개범위: 전체 공개(ALL) + 소속 부서를 포함하는 부서 공개 범위. */
-    private Set<String> accessibleScopeKeys(Long departmentId) {
-        Set<String> scopeKeys = new HashSet<>();
-        scopeKeys.add("ALL");
-        if (departmentId != null) {
-            wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT).stream()
-                    .filter(scope -> scope.departmentRefs().contains(departmentId))
-                    .forEach(scope -> scopeKeys.add(scope.scopeKey()));
-        }
-        return scopeKeys;
+    private SpaceAccess currentAccess() {
+        return spaceAccessPolicy.resolve(currentMemberProvider.currentMember().memberId());
     }
 
     // ===== 목록 검색 스펙 / 페이지네이션 =====
 
     private Specification<Wiki> wikiSpecification(
-            Set<String> allowedScopeKeys,
+            Set<String> readableScopeKeys,
             String scopeKey,
             Long wikiCategoryId,
             String keyword
     ) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (allowedScopeKeys != null) {
-                // 접근 가능한 공개범위로 제한. 접근 가능 범위가 없으면 결과도 없다.
-                predicates.add(allowedScopeKeys.isEmpty()
-                        ? criteriaBuilder.disjunction()
-                        : root.get("scopeKey").in(allowedScopeKeys));
-            }
+            predicates.add(root.get("scopeKey").in(readableScopeKeys));
             if (scopeKey != null && !scopeKey.isBlank()) {
                 predicates.add(criteriaBuilder.equal(root.get("scopeKey"), scopeKey));
             }
@@ -347,50 +257,6 @@ public class WikiQueryService {
     }
 
     // ===== 공간/상세 매핑 =====
-
-    private WikiSpaceResponse toSpaceResponse(
-            WikiScope scope,
-            Map<Long, String> departmentNames,
-            Map<String, Long> wikiCounts
-    ) {
-        List<WikiSpaceResponse.Department> departments = scope.departmentRefs().stream()
-                .map(departmentId -> new WikiSpaceResponse.Department(
-                        String.valueOf(departmentId),
-                        departmentNames.getOrDefault(departmentId, "")
-                ))
-                .toList();
-        return new WikiSpaceResponse(
-                scope.scopeKey(),
-                scope.visibilityType().name().toLowerCase(Locale.ROOT),
-                departments,
-                displayName(scope, departments),
-                wikiCounts.getOrDefault(scope.scopeKey(), 0L)
-        );
-    }
-
-    private String displayName(WikiScope scope, List<WikiSpaceResponse.Department> departments) {
-        if (scope.visibilityType() == WikiScopeVisibilityType.ALL) {
-            // 문서 화면과 같은 표기('전체 공개')를 쓴다. 이전 값 '전체'는 Wiki 사이드바의
-            // 스코프 필터 항목('전체 부서')과 나란히 놓였을 때 무엇이 공개 범위인지 구분되지 않았다.
-            return "전체 공개";
-        }
-        return departments.stream()
-                .map(WikiSpaceResponse.Department::name)
-                .filter(name -> !name.isBlank())
-                .reduce((left, right) -> left + " + " + right)
-                .orElse(scope.scopeKey());
-    }
-
-    private Map<Long, String> resolveDepartmentNames(List<WikiScope> scopes) {
-        List<Long> departmentIds = scopes.stream()
-                .flatMap(scope -> scope.departmentRefs().stream())
-                .distinct()
-                .toList();
-        Map<Long, String> names = new LinkedHashMap<>();
-        departmentRepository.findAllById(departmentIds)
-                .forEach(department -> names.put(department.getId(), department.getName()));
-        return names;
-    }
 
     /**
      * 접근 가능한 공간들의 Wiki 개수를 한 번의 집계 쿼리로 구합니다.
@@ -504,10 +370,6 @@ public class WikiQueryService {
         if (scopeKey == null || scopeKey.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_SCOPE_KEY);
         }
-        String trimmed = scopeKey.trim();
-        if (!SCOPE_KEY_PATTERN.matcher(trimmed).matches()) {
-            throw new BusinessException(ErrorCode.INVALID_SCOPE_KEY);
-        }
-        return trimmed;
+        return scopeKey.trim();
     }
 }

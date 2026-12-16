@@ -14,15 +14,14 @@ import static org.mockito.Mockito.verify;
 
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageListResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
@@ -32,6 +31,7 @@ import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.AiClientFailureType;
@@ -39,14 +39,13 @@ import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
-import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import com.ajt.backend.global.error.FieldErrorResponse;
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -72,7 +71,7 @@ class WikiChatMessageServiceTest {
     private final WikiTransformationApplier applier = mock(WikiTransformationApplier.class);
     private final WikiScopeRepository wikiScopeRepository = mock(WikiScopeRepository.class);
     private final WikiCapabilityService wikiCapabilityService = mock(WikiCapabilityService.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
     private final WikiChatMessageService service = new WikiChatMessageService(
             currentMemberProvider,
             adminInstructionDocumentService,
@@ -86,14 +85,14 @@ class WikiChatMessageServiceTest {
             applier,
             wikiScopeRepository,
             wikiCapabilityService,
-            departmentScopePolicy,
+            spaceAccessPolicy,
             mock(org.springframework.transaction.PlatformTransactionManager.class)
     );
 
     // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
@@ -285,19 +284,24 @@ class WikiChatMessageServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 전송도 조회도 할 수 없다")
-    void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+    @DisplayName("공간 구성원은 위키 채팅을 쓸 수 없고, 들어가 있지 않은 사람에게는 위키가 없는 것으로 보인다")
+    void onlySpaceManagerUsesChat() throws Exception {
+        Wiki wiki = Wiki.create("D1", 9L, "휴가 규정");
+        assign(wiki, "id", 101L);
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
 
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
         assertThatThrownBy(() -> service.getChatMessages(101L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D2"));
+        assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
+        assertThatThrownBy(() -> service.getChatMessages(101L))
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
     }
 
     @Test
@@ -426,7 +430,7 @@ class WikiChatMessageServiceTest {
 
     private void adminLoggedIn() {
         given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(ADMIN_ID, CurrentMemberRole.ADMIN));
+                .willReturn(new CurrentMember(ADMIN_ID));
     }
 
     @Test

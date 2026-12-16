@@ -1,11 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
-import com.ajt.backend.domain.department.Department;
-import com.ajt.backend.domain.department.DepartmentRepository;
-import com.ajt.backend.domain.document.ScopeKey;
 import com.ajt.backend.domain.document.api.DocumentDeleteResponse;
-import com.ajt.backend.domain.document.api.DocumentDepartmentResponse;
-import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.api.DocumentDetailResponse;
 import com.ajt.backend.domain.document.api.DocumentFileReplaceResponse;
 import com.ajt.backend.domain.document.api.DocumentListResponse;
@@ -14,24 +9,24 @@ import com.ajt.backend.domain.document.api.DocumentRetryResponse;
 import com.ajt.backend.domain.document.api.DocumentSummaryResponse;
 import com.ajt.backend.domain.document.api.DocumentUpdateResponse;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
+import com.ajt.backend.domain.document.api.DocumentUploaderResponse;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.document.storage.DocumentFileMutation;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
@@ -44,7 +39,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -82,12 +77,9 @@ public class DocumentManagementService {
     private final DocumentParseJobLauncher parseJobLauncher;
     // 작업: 파일 다운로드용 저장소. 저장된 원본 파일을 Resource로 읽는다.
     private final DocumentFileStorage documentFileStorage;
-    // 작업(DOC-03): 사원 접근권한 판정용. 소속 부서와 접근 가능한 공개범위(scopeKey)를 구한다.
     private final MemberRepository memberRepository;
     private final WikiScopeRepository wikiScopeRepository;
-    // 작업(S15P11B106-70): 목록·상세 응답에 공개범위 부서명을 채우기 위한 부서 조회.
-    private final DepartmentRepository departmentRepository;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
     // 상세 응답의 「연결된 위키 문서」. 문서가 들고 있는 참조(document_wiki_refs)로 제목을 채운다.
     // 반대 방향(wiki → document)은 이미 InternalWikiQueryService 가 DocumentRepository 를 읽는다.
     private final WikiRepository wikiRepository;
@@ -104,8 +96,7 @@ public class DocumentManagementService {
             DocumentFileStorage documentFileStorage,
             MemberRepository memberRepository,
             WikiScopeRepository wikiScopeRepository,
-            DepartmentRepository departmentRepository,
-            DepartmentScopePolicy departmentScopePolicy,
+            SpaceAccessPolicy spaceAccessPolicy,
             WikiRepository wikiRepository,
             DocumentVersionRepository versions,
             DocumentDuplicates duplicates,
@@ -119,8 +110,7 @@ public class DocumentManagementService {
         this.documentFileStorage = documentFileStorage;
         this.memberRepository = memberRepository;
         this.wikiScopeRepository = wikiScopeRepository;
-        this.departmentRepository = departmentRepository;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
         this.wikiRepository = wikiRepository;
         this.versions = versions;
         this.duplicates = duplicates;
@@ -163,7 +153,7 @@ public class DocumentManagementService {
      */
     @Transactional
     public DocumentRetryResponse retry(long documentId) {
-        CurrentMember currentMember = requireAdmin();
+        CurrentMember currentMember = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireManageable(currentMember, document);
         ensureNotInProgress(document);
@@ -266,7 +256,7 @@ public class DocumentManagementService {
     /** 파일을 후보로 저장하고, 위키 반영이 성공할 때까지 기존 원본 경로를 유지합니다. */
     @Transactional
     public DocumentFileReplaceResponse replaceFile(long documentId, MultipartFile file) {
-        CurrentMember admin = requireAdmin();
+        CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireManageable(admin, document);
         DocumentUploadRequest.validateReplacementFile(file);
@@ -313,15 +303,14 @@ public class DocumentManagementService {
             deleteCandidate(candidatePath);
             throw new UncheckedIOException(exception);
         }
-        return startReplacement(requireAdmin().memberId(), document, candidatePath,
+        return startReplacement(currentMemberProvider.currentMember().memberId(), document, candidatePath,
                 file.fileName(), file.mimeType(), file.fileSize(), file.contentHash());
     }
 
     /** 교체·합치기·되돌리기를 시작할 수 있는 문서를 잠가서 읽습니다. */
     Document findReplaceableForUpdate(long documentId) {
-        CurrentMember admin = requireAdmin();
         Document document = findDocumentForUpdate(documentId);
-        requireManageable(admin, document);
+        requireManageable(currentMemberProvider.currentMember(), document);
         ensureNotInProgress(document);
         return document;
     }
@@ -401,12 +390,12 @@ public class DocumentManagementService {
     }
 
     /**
-     * 작업(DOC-05): 원본문서 메타데이터(카테고리·공개범위) 수정.
-     * 공개범위가 바뀌면 기존·새 범위 Wiki를 각각 현재 문서 기준으로 재처리한다(202 + 재처리 jobId + 수정된 문서).
+     * 작업(DOC-05): 원본문서 메타데이터(카테고리·공간) 수정.
+     * 공간이 바뀌면 기존·새 범위 Wiki를 각각 현재 문서 기준으로 재처리한다(202 + 재처리 jobId + 수정된 문서).
      */
     @Transactional
     public DocumentUpdateResponse update(long documentId, DocumentMetadataUpdateRequest request) {
-        CurrentMember admin = requireAdmin();
+        CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireManageable(admin, document);
         ensureNotInProgress(document);
@@ -414,15 +403,12 @@ public class DocumentManagementService {
         if (request.documentCategoryId() == null) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "documentCategoryId는 필수입니다.");
         }
-        ScopeKey newScope;
-        try {
-            newScope = ScopeKey.from(request.visibilityType(), request.departmentIds());
-        } catch (IllegalArgumentException exception) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
+        if (request.scopeKey() == null || request.scopeKey().isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "scopeKey는 필수입니다.");
         }
-        String newScopeKey = newScope.value();
-        // 자료를 올릴 수 없는 범위로는 옮길 수도 없다(S15P11B106-199).
-        if (!departmentScopePolicy.resolve(admin.memberId()).canAccessScopeKey(newScopeKey)) {
+        String newScopeKey = request.scopeKey().trim();
+        // 자료를 올릴 수 없는 공간으로는 옮길 수도 없다.
+        if (!spaceAccessPolicy.resolve(admin.memberId()).canManage(newScopeKey)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
@@ -430,14 +416,13 @@ public class DocumentManagementService {
         DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND));
         if (!category.belongsToScope(newScopeKey)) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "카테고리와 공개 범위가 일치하지 않습니다.");
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "카테고리와 공간이 일치하지 않습니다.");
         }
 
         String oldScopeKey = document.scopeKey();
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
         duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
-        ensureWikiScope(newScope);
 
         // 아직 한 번도 처리되지 않은 문서는 걷어낼 Wiki도, 재처리할 것도 없다(S15P11B106-276).
         // 파일을 올린 직후 분류를 지정하는 경우가 여기다 — 파일만 새 범위로 옮기고 끝낸다.
@@ -625,7 +610,7 @@ public class DocumentManagementService {
      */
     @Transactional
     public DocumentDeleteResponse delete(long documentId) {
-        CurrentMember admin = requireAdmin();
+        CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireManageable(admin, document);
         ensureNotInProgress(document);
@@ -723,13 +708,6 @@ public class DocumentManagementService {
         }
     }
 
-    private void ensureWikiScope(ScopeKey scope) {
-        wikiScopeRepository.findById(scope.value()).orElseGet(() -> wikiScopeRepository.save(
-                "ALL".equals(scope.value())
-                        ? WikiScope.all()
-                        : WikiScope.department(scope.departmentIds())));
-    }
-
     private void deleteQuietly(String storedPath) {
         if (storedPath == null || storedPath.isBlank()) {
             return;
@@ -742,7 +720,6 @@ public class DocumentManagementService {
     }
 
     private DocumentDetailResponse toDetail(Document document, DocumentCategory category) {
-        ScopeKey scope = ScopeKey.parse(document.scopeKey());
         return new DocumentDetailResponse(
                 String.valueOf(document.id()),
                 document.originalFileName(),
@@ -753,8 +730,7 @@ public class DocumentManagementService {
                 document.documentCategoryId() == null ? null : String.valueOf(document.documentCategoryId()),
                 category == null ? null : category.name(),
                 document.scopeKey(),
-                scope.visibilityType(),
-                departmentRefs(scope.departmentIds()),
+                spaceNames(List.of(document.scopeKey())).get(document.scopeKey()),
                 document.status().name().toLowerCase(),
                 document.failureReason(),
                 uploaderRef(document.uploaderId()),
@@ -793,22 +769,15 @@ public class DocumentManagementService {
                 .orElse(null);
     }
 
-    private List<DocumentDepartmentResponse> departmentRefs(List<Long> departmentIds) {
-        if (departmentIds.isEmpty()) {
-            return List.of();
-        }
-        Map<Long, String> names = departmentRepository.findAllById(departmentIds).stream()
-                .collect(Collectors.toMap(Department::getId, Department::getName));
-        return departmentIds.stream()
-                .map(id -> new DocumentDepartmentResponse(String.valueOf(id), names.get(id)))
-                .toList();
+    private Map<String, String> spaceNames(Collection<String> scopeKeys) {
+        return wikiScopeRepository.findAllById(scopeKeys).stream()
+                .collect(Collectors.toMap(WikiScope::scopeKey, WikiScope::name));
     }
 
     /**
      * 작업(DOC-03/DOC-04): 원본문서 목록 조회.
-     * 관리자는 전체를, 사원은 접근 가능한 문서(전체 공개 ALL + 본인 소속 부서 공개)만 조회한다(FR-ACL-002).
-     * 공개범위·카테고리·상태·검색어·파일형식·부서·업로드기간 필터와 페이지네이션을 지원한다.
-     * 인증은 시큐리티 계층에서 강제되므로 여기서는 역할(관리자/사원)에 따라 노출 범위만 나눈다.
+     * 들어가 있는 공간과 전체 공개 공간의 문서만 조회한다.
+     * 공간·카테고리·상태·검색어·파일형식·업로드기간 필터와 페이지네이션을 지원한다.
      */
     @Transactional(readOnly = true)
     public DocumentListResponse findDocuments(
@@ -819,7 +788,6 @@ public class DocumentManagementService {
             String status,
             String keyword,
             String fileType,
-            Long departmentId,
             String uploadedFrom,
             String uploadedTo,
             Boolean classified,
@@ -827,30 +795,8 @@ public class DocumentManagementService {
     ) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
 
-        // 접근 가능한 공개범위(scopeKey) 제한을 계산한다. null이면 제한 없음(관리자이면서 부서 필터도 없는 경우).
-        Set<String> allowedScopeKeys = null;
-        Set<String> managedScopeKeys = null;
-        // 조회 범위(S15P11B106-289): 최고관리자만 제한이 없다. 부서관리자는 사원과 같은 범위에 담당
-        // 부서를 더해 본다 — 전체 공개(ALL) + 소속 부서와 담당 부서가 포함된 공개 범위.
-        //
-        // 예전에는(S15P11B106-199) 부서관리자를 담당 부서 단일 scope 로 좁혔는데, 그러면 전체 공개
-        // 문서가 목록에서 사라져 같은 부서 사원보다 덜 보였고 재처리에도 닿을 수 없었다. Wiki 는
-        // S15P11B106-229 에서 이미 같은 이유로 넓혔다. 고치는 권한은 requireManageable 이 따로 본다.
-        ScopeAccess access = adminAccess(currentMember);
-        if (access == null || !access.isSuperAdmin()) {
-            allowedScopeKeys = accessibleScopeKeys(memberDepartmentId(currentMember.memberId()));
-            managedScopeKeys = access == null || access.managedDepartmentId() == null
-                    ? Set.of() : scopeKeysContaining(access.managedDepartmentId());
-            allowedScopeKeys.addAll(managedScopeKeys);
-        }
-        if (departmentId != null) {
-            // departmentId 필터(계약): 해당 부서를 department_refs에 포함하는 공개범위로 좁힌다. 사원이면 기존 접근권한과 교집합.
-            // 의도된 동작: 전사 공개(ALL)는 이 필터에서 제외한다. "특정 부서 전용 문서만" 보기 위한 필터이기 때문.
-            Set<String> departmentScopeKeys = scopeKeysContaining(departmentId);
-            allowedScopeKeys = (allowedScopeKeys == null)
-                    ? departmentScopeKeys
-                    : intersect(allowedScopeKeys, departmentScopeKeys);
-        }
+        Set<String> readableScopeKeys =
+                spaceAccessPolicy.resolve(currentMember.memberId()).readableScopeKeys();
 
         Pageable pageable = createPageable(page, size, sort);
         // 작업에 들어간 문서는 status=uploaded 조회에서 뺀다(S15P11B106-284).
@@ -863,11 +809,11 @@ public class DocumentManagementService {
                 ? documentIdsInActiveJobs()
                 : Set.of();
         Specification<Document> specification = documentSpecification(
-                allowedScopeKeys, scopeKey, categoryId, status, keyword, fileType, uploadedFrom, uploadedTo,
-                classified, excludedIds).and(classifiedOrManagedBy(currentMember.memberId(), managedScopeKeys));
+                readableScopeKeys, scopeKey, categoryId, status, keyword, fileType, uploadedFrom, uploadedTo,
+                classified, excludedIds).and(classifiedOrUploadedBy(currentMember.memberId()));
         Page<Document> documents = documentRepository.findAll(specification, pageable);
 
-        // 카테고리명·업로더명·공개범위 부서명을 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
+        // 카테고리명·업로더명·공간 이름을 문서마다 개별 조회하면 N+1이 되므로 페이지 단위로 한 번에 모아 매핑한다.
         // 리뷰: 매핑에 없으면(카테고리 삭제 등) 이름은 null로 내려간다(목록 자체는 정상).
         List<Document> content = documents.getContent();
         // 확정 전 문서는 카테고리가 null이다(S15P11B106-276). null을 그대로 넘기면 findAllById가 깨진다.
@@ -884,23 +830,17 @@ public class DocumentManagementService {
         Map<Long, String> uploaderNames = memberRepository.findAllById(uploaderIds).stream()
                 .collect(Collectors.toMap(Member::getId, Member::getName));
 
-        Set<Long> departmentIds = content.stream()
-                .flatMap(document -> ScopeKey.parse(document.scopeKey()).departmentIds().stream())
-                .collect(Collectors.toSet());
-        Map<Long, String> departmentNames = departmentRepository.findAllById(departmentIds).stream()
-                .collect(Collectors.toMap(Department::getId, Department::getName));
+        Map<String, String> spaceNames = spaceNames(content.stream()
+                .map(Document::scopeKey)
+                .collect(Collectors.toSet()));
 
         Page<DocumentSummaryResponse> mapped = documents.map(document -> {
-            ScopeKey scope = ScopeKey.parse(document.scopeKey());
-            List<DocumentDepartmentResponse> departmentRefs = scope.departmentIds().stream()
-                    .map(id -> new DocumentDepartmentResponse(String.valueOf(id), departmentNames.get(id)))
-                    .toList();
             DocumentUploaderResponse uploader = uploaderNames.containsKey(document.uploaderId())
                     ? new DocumentUploaderResponse(String.valueOf(document.uploaderId()), uploaderNames.get(document.uploaderId()))
                     : null;
             return DocumentSummaryResponse.from(
                     document, categoryNames.get(document.documentCategoryId()),
-                    scope.visibilityType(), departmentRefs, uploader);
+                    spaceNames.get(document.scopeKey()), uploader);
         });
         return DocumentListResponse.from(mapped);
     }
@@ -940,7 +880,7 @@ public class DocumentManagementService {
     }
 
     private Specification<Document> documentSpecification(
-            Set<String> allowedScopeKeys,
+            Set<String> readableScopeKeys,
             String scopeKey,
             Long categoryId,
             String status,
@@ -953,12 +893,7 @@ public class DocumentManagementService {
     ) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (allowedScopeKeys != null) {
-                // 접근 가능한 공개범위로 제한한다. 접근 가능 범위가 하나도 없으면 결과도 없어야 한다.
-                predicates.add(allowedScopeKeys.isEmpty()
-                        ? criteriaBuilder.disjunction()
-                        : root.get("scopeKey").in(allowedScopeKeys));
-            }
+            predicates.add(root.get("scopeKey").in(readableScopeKeys));
             if (scopeKey != null && !scopeKey.isBlank()) {
                 predicates.add(criteriaBuilder.equal(root.get("scopeKey"), scopeKey));
             }
@@ -1033,111 +968,48 @@ public class DocumentManagementService {
                 .replace("_", "\\_");
     }
 
-    private Long memberDepartmentId(long memberId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
-        return member.getDepartment().getId();
-    }
-
-    /** 사원이 접근 가능한 공개범위: 전체 공개(ALL) + 소속 부서를 포함하는 부서 공개 범위(FR-ACL-002/005). */
-    private Set<String> accessibleScopeKeys(Long departmentId) {
-        Set<String> scopeKeys = new HashSet<>();
-        scopeKeys.add("ALL");
-        if (departmentId != null) {
-            scopeKeys.addAll(scopeKeysContaining(departmentId));
-        }
-        return scopeKeys;
-    }
-
-    /**
-     * 해당 부서를 department_refs에 포함하는 부서 공개 scopeKey 집합.
-     * department_refs가 JSON이라 DB 조인이 불가하므로(backend-spring-convention 3절) 메모리에서 판정한다.
-     */
-    private Set<String> scopeKeysContaining(long departmentId) {
-        return wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT).stream()
-                .filter(scope -> scope.departmentRefs().contains(departmentId))
-                .map(WikiScope::scopeKey)
-                .collect(Collectors.toSet());
-    }
-
-    private static Set<String> intersect(Set<String> left, Set<String> right) {
-        Set<String> result = new HashSet<>(left);
-        result.retainAll(right);
-        return result;
-    }
-
-    private CurrentMember requireAdmin() {
-        CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
-        return currentMember;
-    }
-
-    /** 관리자의 담당 범위입니다. 사원이면 담당이 없으므로 {@code null}입니다. */
-    private ScopeAccess adminAccess(CurrentMember member) {
-        return member.isAdmin() ? departmentScopePolicy.resolve(member.memberId()) : null;
-    }
-
     /** 목록에 나오는 문서만 열 수 있습니다. 목록({@link #findDocuments})과 같은 기준이어야 합니다. */
     Document findReadableDocument(long documentId) {
         CurrentMember member = currentMemberProvider.currentMember();
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (!isReadable(member, adminAccess(member), document)) {
+        if (!isReadable(member, spaceAccessPolicy.resolve(member.memberId()), document)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         return document;
     }
 
-    /**
-     * 볼 수 있는 문서인지 판정합니다. 전체 공개이거나 소속·담당 부서의 문서여야 합니다.
-     *
-     * <p>분류하기 전의 문서는 올린 사람과 그 공간을 맡은 관리자만 본다. 공개 부서를 고르기 전까지 임시
-     * 범위에 두는데, 최고관리자의 임시 범위가 전체 공개라서 그대로 두면 모두에게 보인다.
-     */
-    private boolean isReadable(CurrentMember member, ScopeAccess access, Document document) {
-        boolean owner = document.uploaderId() == member.memberId();
-        if (access != null && access.canManage(document.scopeKey(), owner)) {
-            return true;
-        }
-        if (!document.isClassified()) {
-            return owner;
-        }
-        ScopeKey scope = ScopeKey.parse(document.scopeKey());
-        return scope.isAll() || scope.departmentIds().contains(memberDepartmentId(member.memberId()));
+    /** 공간을 정하기 전의 문서는 올린 사람만 봅니다. 정한 뒤에는 그 공간에 들어가 있는 사람이 봅니다. */
+    private boolean isReadable(CurrentMember member, SpaceAccess access, Document document) {
+        return document.isClassified()
+                ? access.canRead(document.scopeKey())
+                : document.uploaderId() == member.memberId();
     }
 
     /** 자료를 볼 수 있는 공간인지 확인합니다. 볼 수 없으면 있는지조차 알리지 않는다. */
     void requireReadableScope(String scopeKey) {
         CurrentMember member = currentMemberProvider.currentMember();
-        ScopeAccess access = adminAccess(member);
-        if (access != null && access.canAccessScopeKey(scopeKey)) {
-            return;
-        }
-        if (!accessibleScopeKeys(memberDepartmentId(member.memberId())).contains(scopeKey)) {
+        if (!spaceAccessPolicy.resolve(member.memberId()).canRead(scopeKey)) {
             throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
     }
 
     /** 고치거나 지울 수 있는 문서인지 확인합니다. 볼 수도 없는 문서는 404 로 숨깁니다. */
     private void requireManageable(CurrentMember member, Document document) {
-        ScopeAccess access = departmentScopePolicy.resolve(member.memberId());
-        if (access.canManage(document.scopeKey(), document.uploaderId() == member.memberId())) {
-            return;
+        SpaceAccess access = spaceAccessPolicy.resolve(member.memberId());
+        boolean manageable = document.isClassified()
+                ? access.canManage(document.scopeKey())
+                : document.uploaderId() == member.memberId();
+        if (!manageable) {
+            throw new BusinessException(
+                    isReadable(member, access, document) ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND);
         }
-        throw new BusinessException(
-                isReadable(member, access, document) ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND);
     }
 
-    /** 분류 전 문서를 올린 사람과 맡은 관리자에게만 보이게 합니다. {@code null}이면 제한하지 않습니다. */
-    private static Specification<Document> classifiedOrManagedBy(long memberId, Set<String> managedScopeKeys) {
-        return (root, query, criteriaBuilder) -> managedScopeKeys == null
-                ? criteriaBuilder.conjunction()
-                : criteriaBuilder.or(
-                        criteriaBuilder.isNotNull(root.get("documentCategoryId")),
-                        criteriaBuilder.equal(root.get("uploaderId"), memberId),
-                        root.get("scopeKey").in(managedScopeKeys));
+    private static Specification<Document> classifiedOrUploadedBy(long memberId) {
+        return (root, query, criteriaBuilder) -> criteriaBuilder.or(
+                criteriaBuilder.isNotNull(root.get("documentCategoryId")),
+                criteriaBuilder.equal(root.get("uploaderId"), memberId));
     }
 
     private Document findDocumentForUpdate(long documentId) {

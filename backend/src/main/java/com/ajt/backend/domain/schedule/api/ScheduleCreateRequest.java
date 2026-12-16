@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * SCH 수동/개인 일정 생성 요청입니다.
- * visibilityType은 all/department/personal, departmentIds는 department 공개일 때만 사용합니다.
+ * visibilityType은 all/space/personal, scopeKeys는 space 공개일 때만 사용합니다.
  */
 public record ScheduleCreateRequest(
         @NotBlank(message = "제목을 입력해주세요.")
@@ -26,7 +26,7 @@ public record ScheduleCreateRequest(
         @NotBlank(message = "공개 범위를 입력해주세요.")
         String visibilityType,
 
-        List<String> departmentIds,
+        List<String> scopeKeys,
 
         @NotNull(message = "시작 시각을 입력해주세요.")
         Instant startAt,

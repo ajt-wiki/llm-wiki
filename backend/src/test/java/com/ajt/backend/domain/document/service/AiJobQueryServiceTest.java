@@ -1,22 +1,23 @@
 package com.ajt.backend.domain.document.service;
 
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.ajt.backend.domain.member.ScopeAccess;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.api.AiJobListResponse;
 import com.ajt.backend.domain.document.api.AiJobResponse;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
@@ -37,15 +38,16 @@ class AiJobQueryServiceTest {
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final AiJobQueryService service = new AiJobQueryService(
             new AiJobAccessPolicy(
-                    currentMemberProvider, superAdminPolicy(), aiJobRepository, mock(WikiScopeRepository.class)),
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository),
             aiJobRepository,
             documentRepository
     );
 
     /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
-    private static DepartmentScopePolicy superAdminPolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminPolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
+        given(policy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
         return policy;
     }
 
@@ -62,7 +64,7 @@ class AiJobQueryServiceTest {
         Document failed = uploadedDocument(16L, "second.md");
         failed.startParsing();
         failed.failParsing("FastAPI timeout");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(failed, completed));
 
@@ -112,7 +114,7 @@ class AiJobQueryServiceTest {
                 ),
                 AiJob.DocumentParseResult.failed(16L, "문서-16.pdf", "Wiki 변환에 실패했습니다.", "agent_timeout")
         ));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(completed, failed));
 
@@ -147,7 +149,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 15L, "2024_인사규정_최종.pdf", "인사규정을 Wiki에 반영했습니다.")));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         // 문서는 하드 삭제됐다(DR-014) — 조회에서 빠진다.
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of());
@@ -173,7 +175,7 @@ class AiJobQueryServiceTest {
                 "위키를 삭제했습니다.",
                 List.of(new AiJob.AffectedWiki(201L, "폐지된 규정", true))
         )));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of());
 
@@ -191,7 +193,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(15L, "옛이름.pdf", "반영했습니다.")));
         Document renamed = completedDocument(15L, "새이름.pdf");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(renamed));
 
@@ -209,7 +211,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         // 이 필드가 생기기 전에 저장된 결과 (S15P11B106-202 이전)
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(15L, null, "반영했습니다.")));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L)))
                 .willReturn(List.of(completedDocument(15L, "살아있는이름.pdf")));
@@ -227,7 +229,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         Document processing = uploadedDocument(15L, "first.md");
         processing.startParsing();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(processing));
 
@@ -244,7 +246,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         Document processing = uploadedDocument(15L, "first.md");
         processing.startParsing();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(processing));
 
@@ -265,8 +267,8 @@ class AiJobQueryServiceTest {
         AiJob older = finishedJob(41L, "2026-07-24T10:02:00", 16L, "영업전략을 Wiki에 반영했습니다.");
         Document first = completedDocument(15L, "2024_인사규정_최종.pdf");
         Document second = completedDocument(16L, "Q3_영업전략.pdf");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 20)))
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findAllByScopeKeyInOrderByCreatedAtDescIdDesc(any(), eq(PageRequest.of(0, 20))))
                 .willReturn(new PageImpl<>(List.of(recent, older), PageRequest.of(0, 20), 2));
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(first, second));
 
@@ -292,8 +294,8 @@ class AiJobQueryServiceTest {
     void loadsDocumentsOncePerPage() throws Exception {
         AiJob one = finishedJob(42L, "2026-07-26T15:24:00", 15L, "요약 하나");
         AiJob two = finishedJob(41L, "2026-07-24T10:02:00", 16L, "요약 둘");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 20)))
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findAllByScopeKeyInOrderByCreatedAtDescIdDesc(any(), eq(PageRequest.of(0, 20))))
                 .willReturn(new PageImpl<>(List.of(one, two), PageRequest.of(0, 20), 2));
         given(documentRepository.findAllById(List.of(15L, 16L)))
                 .willReturn(List.of(completedDocument(15L, "a.pdf"), completedDocument(16L, "b.pdf")));
@@ -308,8 +310,8 @@ class AiJobQueryServiceTest {
     @Test
     @DisplayName("작업이 하나도 없으면 빈 배열을 돌려준다")
     void listsNothingWhenNoJobs() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 20)))
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findAllByScopeKeyInOrderByCreatedAtDescIdDesc(any(), eq(PageRequest.of(0, 20))))
                 .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
         AiJobListResponse response = service.listAiJobs(null, null);
@@ -321,7 +323,7 @@ class AiJobQueryServiceTest {
     @Test
     @DisplayName("잘못된 page·size 는 400 오류로 처리한다")
     void rejectsBadPaging() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
 
         assertThatThrownBy(() -> service.listAiJobs(0, null))
                 .isInstanceOf(BusinessException.class)
@@ -334,9 +336,9 @@ class AiJobQueryServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 작업 이력 목록도 조회할 수 없다")
+    @DisplayName("관리하는 공간이 없으면 작업 이력 목록도 조회할 수 없다")
     void rejectsNonAdminOnList() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
 
         assertThatThrownBy(() -> service.listAiJobs(null, null))
                 .isInstanceOf(BusinessException.class)
@@ -345,9 +347,9 @@ class AiJobQueryServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 AI 작업 상태를 조회할 수 없다")
+    @DisplayName("관리하는 공간이 없으면 AI 작업 상태를 조회할 수 없다")
     void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
 
         assertThatThrownBy(() -> service.getAiJob(42L))
                 .isInstanceOf(BusinessException.class)
@@ -358,7 +360,7 @@ class AiJobQueryServiceTest {
     @Test
     @DisplayName("존재하지 않는 AI 작업은 404 오류로 처리한다")
     void rejectsUnknownJob() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getAiJob(42L))
@@ -384,7 +386,7 @@ class AiJobQueryServiceTest {
     void missingDocumentWithSucceededResult() throws Exception {
         AiJob job = finishedJob(50L, 30L, AiJob.DocumentParseResult.succeeded(
                 30L, "노트북 보관 및 반출_예시.docx", "노트북 반출 규정 항목을 걷어냈습니다."));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(50L)).willReturn(Optional.of(job));
         // 걷어내기가 끝나 행이 지워졌다(S15P11B106-195).
         given(documentRepository.findAllById(List.of(30L))).willReturn(List.of());
@@ -402,7 +404,7 @@ class AiJobQueryServiceTest {
     void missingDocumentWithFailedResult() throws Exception {
         AiJob job = finishedJob(51L, 31L, AiJob.DocumentParseResult.failed(
                 31L, "규정.docx", "FastAPI 응답에 걷어낼 변경이 없습니다.", "wiki_transform"));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(51L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(31L))).willReturn(List.of());
 
@@ -420,7 +422,7 @@ class AiJobQueryServiceTest {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/52", List.of(32L));
         assign(job, "id", 52L);
         assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(52L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(32L))).willReturn(List.of());
 
@@ -438,7 +440,7 @@ class AiJobQueryServiceTest {
         Document document = uploadedDocument(33L, "규정.docx");
         document.startParsing();
         document.failParsing("문서의 현재 사유");
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(53L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(33L))).willReturn(List.of(document));
 
@@ -456,7 +458,7 @@ class AiJobQueryServiceTest {
                 34L, "규정.docx", "휴가 규정 Wiki를 만들었습니다."));
         Document document = completedDocument(34L, "규정.docx");
         document.markForDeletion();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(54L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(34L))).willReturn(List.of(document));
 
@@ -475,7 +477,7 @@ class AiJobQueryServiceTest {
         job.claim(Instant.now().plusSeconds(60));
         Document document = uploadedDocument(35L, "규정.docx");
         document.startParsing();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(55L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(35L))).willReturn(List.of(document));
 
