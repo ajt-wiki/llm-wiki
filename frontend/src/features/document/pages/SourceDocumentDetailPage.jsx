@@ -45,7 +45,7 @@ export default function SourceDocumentDetailPage() {
   const { documentId } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const { user } = useAuth()
+  const { user, canManageSpace } = useAuth()
   const [downloading, setDownloading] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
@@ -55,6 +55,8 @@ export default function SourceDocumentDetailPage() {
   )
   const { data: serverDocument, isLoading } = useDocument(previewDocument ? undefined : documentId)
   const doc = previewDocument ?? serverDocument
+  // 자료를 바꾸거나 지우면 위키까지 바뀐다. 그 공간의 관리자만 할 수 있다.
+  const canManage = Boolean(doc) && (doc.previewOnly || canManageSpace(doc.scopeKey))
 
   async function handleDownload() {
     setDownloading(true)
@@ -132,6 +134,7 @@ export default function SourceDocumentDetailPage() {
         <div className="mt-4 flex flex-1 flex-col rounded-2xl bg-slate-50 p-8">
           <DocumentPreview
             documentId={doc.documentId}
+            contentHash={doc.contentHash}
             fileName={doc.originalFileName}
             mimeType={doc.mimeType}
             sourceFile={doc.sourceFile}
@@ -145,16 +148,24 @@ export default function SourceDocumentDetailPage() {
               <Download className="size-4" />
               다운로드
             </Button>
-            <Button variant="outline" onClick={() => setReplaceOpen(true)}>
-              <ArrowLeftRight className="size-4" />
-              수정
-            </Button>
-            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="size-4" />
-              삭제
-            </Button>
+            {canManage && (
+              <>
+                <Button variant="outline" onClick={() => setReplaceOpen(true)}>
+                  <ArrowLeftRight className="size-4" />
+                  새 파일로 바꾸기
+                </Button>
+                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                  <Trash2 className="size-4" />
+                  삭제
+                </Button>
+              </>
+            )}
           </div>
-          <p className="text-xs text-slate-400">삭제하면 위키 반영이 먼저 정리되고, 완료된 뒤 원본과 지난 버전이 모두 삭제됩니다.</p>
+          <p className="text-xs text-slate-400">
+            {canManage
+              ? '삭제하면 위키 반영이 먼저 정리되고, 완료된 뒤 원본과 지난 버전이 모두 삭제됩니다.'
+              : '이 공간의 관리자만 자료를 바꾸거나 지울 수 있습니다.'}
+          </p>
         </div>
       </div>
 
@@ -164,14 +175,8 @@ export default function SourceDocumentDetailPage() {
             <h2 className="font-bold text-slate-800">문서 정보</h2>
           </div>
           <dl>
-            <InfoRow label="공개 부서">
-              <MetadataDisplay>
-                {doc.visibilityType === 'all'
-                  ? '전체 공개'
-                  : (doc.departments ?? []).length > 1
-                    ? `${doc.departments[0].name} 외 ${doc.departments.length - 1}`
-                    : doc.departments?.[0]?.name ?? '미지정'}
-              </MetadataDisplay>
+            <InfoRow label="공간">
+              <MetadataDisplay>{doc.spaceName ?? '미지정'}</MetadataDisplay>
             </InfoRow>
             <InfoRow label="카테고리">
               <MetadataDisplay>{doc.documentCategoryName ?? '미분류'}</MetadataDisplay>
@@ -186,6 +191,11 @@ export default function SourceDocumentDetailPage() {
               </span>
             </InfoRow>
             <InfoRow label="업로드일">{formatDateTime(doc.uploadedAt)}</InfoRow>
+            {doc.reviewedBy && (
+              <InfoRow label="승인">
+                {doc.reviewedBy.name} · {formatDateTime(doc.reviewedAt)}
+              </InfoRow>
+            )}
             <InfoRow label="용량 · 형식">
               {formatBytes(doc.fileSize)} · {fileExtension(doc.originalFileName)}
             </InfoRow>
@@ -220,6 +230,7 @@ export default function SourceDocumentDetailPage() {
         {!doc.previewOnly && (
           <DocumentVersionHistory
             documentId={doc.documentId}
+            canManage={canManage}
             onRestoreStarted={(result) => {
               if (result?.jobId) navigate(`/admin/documents/jobs/${result.jobId}/progress`)
             }}

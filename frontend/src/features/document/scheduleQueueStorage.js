@@ -9,7 +9,7 @@
 // 넣고 꺼낼 수 있다.
 //
 // 한계: 브라우저·기기를 옮기면 목록이 따라오지 않고, 저장공간을 비우면 사라진다. 일정 파일은
-// 공개 부서만 지정하면 바로 처리되어 대기 시간이 짧아 감수한다.
+// 공간만 지정하면 바로 처리되어 대기 시간이 짧아 감수한다.
 
 const DB_NAME = 'ajt-schedule-queue'
 const DB_VERSION = 1
@@ -145,7 +145,7 @@ export async function readScheduleQueue() {
       documentCategoryId: null,
       documentCategoryName: null,
       visibilityType: null,
-      departments: [],
+      scopeKeys: [],
       status: 'uploaded',
       uploadedAt: record.uploadedAt,
       uploadedBy: record.uploadedBy,

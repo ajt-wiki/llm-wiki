@@ -5,7 +5,6 @@ import { fetchDocumentFile } from '@/features/document/api'
 import { DocumentPreview } from '@/features/document/preview'
 import { useDocument } from '@/features/document/queries'
 import { useAuth } from '@/hooks/useAuth'
-import { ROLES } from '@/shared/constants/enums'
 
 function formatBytes(bytes) {
   if (!bytes && bytes !== 0) return '-'
@@ -28,9 +27,8 @@ function fileExtension(name) {
 
 export default function WikiSourcePreviewModal({ open, onClose, evidenceDocument }) {
   const toast = useToast()
-  const { role } = useAuth()
-  // 문서 상세는 ADMIN 전용 라우트(routes/index.jsx)라 관리자에게만 링크를 노출한다.
-  const isAdmin = role === ROLES.ADMIN
+  // 문서 상세 화면은 공간을 관리하는 사람만 들어갈 수 있다(routes/index.jsx).
+  const { managesAnySpace } = useAuth()
   const documentId = evidenceDocument?.documentId
   const { data: doc, isLoading } = useDocument(open ? documentId : undefined)
   const fileName = evidenceDocument?.originalFileName ?? doc?.originalFileName
@@ -59,7 +57,7 @@ export default function WikiSourcePreviewModal({ open, onClose, evidenceDocument
         <span className="block truncate text-sm font-bold text-slate-800">{fileName ?? '원본 문서'}</span>
         <span className="mt-0.5 block text-xs font-normal text-slate-400">
           원본 문서 · {fileExtension(fileName)} · {formatBytes(doc?.fileSize)} · {formatDate(doc?.uploadedAt)}
-          {isAdmin && documentId && (
+          {managesAnySpace && documentId && (
             <Link
               to={`/admin/documents/source/${documentId}`}
               onClick={onClose}
@@ -97,6 +95,7 @@ export default function WikiSourcePreviewModal({ open, onClose, evidenceDocument
             // 이 화면 자체가 모달이라 전체보기를 끈다 — 모달 위에 모달이 겹친다.
             expandable={false}
             documentId={documentId}
+            contentHash={doc?.contentHash}
             fileName={fileName}
             mimeType={doc?.mimeType}
             enabled={open}

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { aiJobs, findAiJobById, findDocumentById } from '../db'
+import { aiJobs, canManageSpace, findAiJobById, findDocumentById, issueJobId, session } from '../db'
 
 function errorBody(status, code, message, path, fieldErrors = []) {
   return { timestamp: new Date().toISOString(), status, error: code, code, message, path, fieldErrors }
@@ -52,7 +52,7 @@ export const aiJobHandlers = [
     const url = new URL(request.url)
     const page = Number(url.searchParams.get('page') ?? 1)
     const size = Number(url.searchParams.get('size') ?? 20)
-    const sorted = [...aiJobs].sort(
+    const sorted = aiJobs.filter((job) => canManageSpace(job.scopeKey)).sort(
       (left, right) => new Date(right.createdAt ?? 0) - new Date(left.createdAt ?? 0),
     )
     const start = (page - 1) * size
@@ -67,7 +67,7 @@ export const aiJobHandlers = [
 
   http.get('/api/v1/ai-jobs/:jobId', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', 'AI 작업을 찾을 수 없습니다.', `/api/v1/ai-jobs/${params.jobId}`),
         { status: 404 },
@@ -79,9 +79,43 @@ export const aiJobHandlers = [
     return HttpResponse.json(job)
   }),
 
+  // 공간마다 작업을 하나씩 만든다.
+  http.post('/api/v1/ai-jobs', async ({ request }) => {
+    const { documentIds } = await request.json()
+    const bySpace = Map.groupBy(documentIds.map(findDocumentById), (doc) => doc.scopeKey)
+    const jobs = [...bySpace].map(([scopeKey, docs]) => {
+      const now = new Date().toISOString()
+      const job = {
+        jobId: issueJobId(),
+        scopeKey,
+        requesterId: session.userId,
+        documentIds: docs.map((doc) => doc.documentId),
+        status: 'processing',
+        documentResults: docs.map((doc, index) => ({
+          documentId: doc.documentId,
+          originalFileName: doc.originalFileName,
+          changeType: 'document_added',
+          order: index + 1,
+          status: doc.status,
+          currentStage: null,
+          summary: null,
+          failureReason: null,
+          affectedWikis: [],
+        })),
+        createdAt: now,
+        startedAt: now,
+        finishedAt: null,
+        failureReason: null,
+      }
+      aiJobs.push(job)
+      return { jobId: job.jobId, scopeKey, status: job.status, documentIds: job.documentIds }
+    })
+    return HttpResponse.json({ jobs }, { status: 202 })
+  }),
+
   http.post('/api/v1/ai-jobs/:jobId/start', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', '존재하지 않는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/start`),
         { status: 404 },
@@ -103,7 +137,7 @@ export const aiJobHandlers = [
 
   http.post('/api/v1/ai-jobs/:jobId/cancel', ({ params }) => {
     const job = findAiJobById(params.jobId)
-    if (!job) {
+    if (!job || !canManageSpace(job.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'AI_JOB_NOT_FOUND', '존재하지 않는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
         { status: 404 },

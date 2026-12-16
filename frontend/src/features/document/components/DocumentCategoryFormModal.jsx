@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Info } from 'lucide-react'
 import { Modal, Button, Field, Input, Textarea, useToast } from '@/components/ui'
 import { useCreateDocumentCategory, useUpdateDocumentCategory } from '../queries'
-import DepartmentMultiSelect from './DepartmentMultiSelect'
 
 // 추가 화면과 같은 이름 제한(20자)에 맞춘다. 설명은 DB(VARCHAR 1000) 안에서 넉넉히 200자로 막는다.
 // (S15P11B106-322: 수정 모달에는 입력 제한이 없어 추가 화면과 규칙이 어긋났다.)
@@ -15,21 +14,14 @@ export default function DocumentCategoryFormModal({
   mode,
   scopeKey,
   category,
-  departments = [],
-  // 부서관리자 제한(S15P11B106-292). 담당 부서를 빼거나 전사 범위로 바꿀 수 없다.
-  requiredDepartmentId = null,
-  allowAllScope = true,
-  defaultDepartments = [],
-  departmentLabel = '부서별 지정',
+  spaceName,
   documentCount = 0,
-  onDefaultDepartmentsChange,
   onClose,
   onSaved,
 }) {
   const toast = useToast()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [departmentValues, setDepartmentValues] = useState([])
 
   const createMutation = useCreateDocumentCategory()
   const updateMutation = useUpdateDocumentCategory()
@@ -39,17 +31,13 @@ export default function DocumentCategoryFormModal({
     if (!open) return
     setName(mode === 'edit' ? (category?.name ?? '') : '')
     setDescription(mode === 'edit' ? (category?.description ?? '') : '')
-    setDepartmentValues(defaultDepartments)
-  }, [open, mode, category, defaultDepartments])
+  }, [open, mode, category])
 
   function handleSave() {
     const trimmed = name.trim()
     if (!trimmed || saving) return
 
     const onSuccess = () => {
-      if (mode === 'edit' && documentCount === 0) {
-        onDefaultDepartmentsChange?.(departmentValues)
-      }
       onSaved?.()
       onClose?.()
     }
@@ -111,29 +99,10 @@ export default function DocumentCategoryFormModal({
           }
         />
         {mode === 'edit' && (
-          <Field label="공개 부서">
-            {documentCount === 0 ? (
-              <DepartmentMultiSelect
-                value={departmentValues}
-                departments={departments}
-                onChange={setDepartmentValues}
-                placeholder="공개 부서 (선택)"
-                allowWrap
-                requiredDepartmentId={requiredDepartmentId}
-                allowAllScope={allowAllScope}
-              />
-            ) : (
-              <div className="flex min-h-10 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2">
-                <span className="whitespace-normal break-keep text-sm text-slate-500">
-                  {departmentLabel}
-                </span>
-              </div>
-            )}
-            {documentCount > 0 && (
-              <p className="text-left text-xs text-rose-500">
-                * 해당 카테고리에 문서가 존재합니다.
-              </p>
-            )}
+          <Field label="공간">
+            <div className="flex min-h-10 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2">
+              <span className="text-sm text-slate-500">{spaceName}</span>
+            </div>
           </Field>
         )}
         <Textarea
