@@ -1,6 +1,7 @@
 import {
   Home,
   BookOpen,
+  Calendar,
   MessageSquare,
   Users,
   Building2,
@@ -18,6 +19,7 @@ import {
 const MEMBER_ITEMS = [
   { to: '/', label: '홈', icon: Home, end: true },
   { to: '/wiki', label: '위키', icon: BookOpen },
+  { to: '/calendar', label: '달력', icon: Calendar },
   { to: '/my-documents', label: '내 자료', icon: FolderOpen },
   { to: '/spaces', label: '공간', icon: Layers },
   { to: '/inquiries', label: '문의하기', icon: MessageSquare },
@@ -52,6 +54,8 @@ export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
 export const ROUTE_LABELS = {
   '/': '홈',
   '/wiki': '위키',
+  '/search': '찾은 결과',
+  '/calendar': '달력',
   '/my-documents': '내 자료',
   '/spaces': '공간',
   '/inquiries': '문의 사항',
@@ -78,9 +82,7 @@ export function getPageTitle(pathname) {
   if (/^\/admin\/users\/[^/]+\/edit$/.test(pathname)) return '직원 정보 수정'
   if (/^\/admin\/users\/[^/]+$/.test(pathname)) return '직원 상세'
   if (/^\/admin\/inquiries\/[^/]+$/.test(pathname)) return '문의 상세'
-  if (pathname === '/admin/documents') return '업로드'
-  if (pathname === '/admin/documents/source') return '원본 문서'
-  if (pathname === '/admin/documents/summaries') return '요약 목록'
+  if (pathname === '/admin/documents/source') return '문서 관리'
   if (/^\/admin\/documents\/source\/[^/]+$/.test(pathname)) return '원본 문서 상세'
   if (/^\/admin\/documents\/jobs\/[^/]+\/progress$/.test(pathname)) return 'AI 작업 처리 중'
   if (/^\/admin\/documents\/jobs\/[^/]+\/summary$/.test(pathname)) return 'AI 작업 요약'

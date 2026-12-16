@@ -43,6 +43,9 @@
   --color-rail: #e7eaf0;
   --color-ground: #fbfcfd;
 
+  /* 찾은 낱말과 근거 문장 */
+  --color-evidence: #d9e5fa;
+
   /* 가장 작은 글씨를 12px 에서 13px 로 올린다. */
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.5;
@@ -147,4 +150,15 @@ body {
     bottom: -8px;
     background: radial-gradient(circle at 0 100%, transparent 7.6px, var(--color-ground) 8px);
   }
+}
+
+/* 찾은 낱말과 근거 문장에 칠하는 연한 파랑. 줄이 바뀌어도 양 끝이 잘려 보이지 않게 한다. */
+@utility evidence-mark {
+  margin: 0 -2px;
+  border-radius: 3px;
+  background-color: var(--color-evidence);
+  padding: 1px 2px;
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
