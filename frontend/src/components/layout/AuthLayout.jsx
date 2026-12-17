@@ -1,7 +1,7 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import Logo from '@/components/ui/Logo'
+import AuthScene from '@/components/authScene/AuthScene'
 import { useDocumentTitle } from '@/shared/lib/documentTitle'
-import AuthScene from './AuthScene'
 
 const TITLES = {
   '/signup': '회원가입',
@@ -22,12 +22,7 @@ export default function AuthLayout() {
           <Logo className="size-9" />
           <span className="text-2xl font-extrabold tracking-tight text-primary-800">AJT</span>
         </div>
-        <p className="mt-[clamp(1.5rem,7vh,7rem)] text-4xl leading-snug short:mt-7 short:text-3xl short:leading-snug font-extrabold tracking-tight text-primary-800 2xl:text-5xl 2xl:leading-snug">
-          흩어진 회사 자료를
-          <br />
-          위키 하나로 정리합니다
-        </p>
-        <AuthScene className="mt-[clamp(3.25rem,8.5vh,6.5rem)] flex-1 short:mt-12 min-[2200px]:[zoom:1.35]" />
+        <AuthScene />
       </div>
 
       <div className="flex w-full items-center justify-center px-6 py-12 lg:w-1/2">
