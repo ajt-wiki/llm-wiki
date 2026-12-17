@@ -5,22 +5,20 @@ import { Button, Input, Modal } from '@/components/ui'
 export default function SpaceNameDialog({ title, initialName = '', confirmLabel, pending, onClose, onConfirm }) {
   const [name, setName] = useState(initialName)
   const trimmed = name.trim()
+  const canSave = Boolean(trimmed) && trimmed !== initialName && !pending
 
   return (
     <Modal
       open
       onClose={pending ? undefined : onClose}
       title={title}
+      onSubmit={() => canSave && onConfirm(trimmed)}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={pending}>
             취소
           </Button>
-          <Button
-            loading={pending}
-            disabled={!trimmed || trimmed === initialName}
-            onClick={() => onConfirm(trimmed)}
-          >
+          <Button type="submit" loading={pending} disabled={!canSave}>
             {confirmLabel}
           </Button>
         </>
@@ -29,7 +27,6 @@ export default function SpaceNameDialog({ title, initialName = '', confirmLabel,
       <Input
         label="공간 이름"
         required
-        autoFocus
         maxLength={50}
         value={name}
         onChange={(event) => setName(event.target.value)}

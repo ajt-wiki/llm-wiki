@@ -51,7 +51,6 @@ export default function LoginPage() {
           label="비밀번호"
           type="password"
           autoComplete="current-password"
-          placeholder="••••••••"
           error={errors.password?.message}
           {...register('password')}
         />

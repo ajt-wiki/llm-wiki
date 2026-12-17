@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button, ConfirmDialog, EmptyState, Spinner, Textarea, useToast } from '@/components/ui'
+import LeaveGuard from '@/components/ui/LeaveGuard'
 import FactList from '@/components/ui/FactList'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { INQUIRY_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { listAddress } from '@/shared/lib/listAddress'
 import { fetchInquiry, saveInquiryAnswer } from '../api'
 import InquiryAttachments from '../components/InquiryAttachments'
 import { InquiryPriority, InquiryStatus } from '../components/InquiryLabels'
@@ -38,7 +40,7 @@ export default function InquiryDetailPage() {
       setConfirmOpen(false)
       await queryClient.invalidateQueries({ queryKey: qk.inquiries.all })
       toast.success(pending ? '답변을 보냈습니다.' : '답변을 고쳤습니다.')
-      navigate('/admin/inquiries')
+      navigate(listAddress('/admin/inquiries'), { state: { saved: true } })
     },
     onError: (error) => {
       setConfirmOpen(false)
@@ -111,6 +113,7 @@ export default function InquiryDetailPage() {
         <EmptyState title="문의를 찾을 수 없습니다" />
       )}
 
+      <LeaveGuard dirty={Boolean(inquiry) && answer.trim() !== (inquiry.answer?.content ?? '').trim()} />
       <ConfirmDialog
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}

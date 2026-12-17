@@ -9,12 +9,13 @@ export default function DeleteSpaceDialog({ space, pending, onClose, onConfirm }
       open
       onClose={pending ? undefined : onClose}
       title={`「${space.name}」 공간을 지울까요?`}
+      onSubmit={() => typed === space.name && !pending && onConfirm()}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={pending}>
             취소
           </Button>
-          <Button variant="danger" loading={pending} disabled={typed !== space.name} onClick={onConfirm}>
+          <Button variant="danger" loading={pending} disabled={typed !== space.name} type="submit">
             지우기
           </Button>
         </>
