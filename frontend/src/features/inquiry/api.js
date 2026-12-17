@@ -1,4 +1,5 @@
 import apiClient from '@/api/client'
+import { INQUIRY_PRIORITY } from '@/shared/constants/enums'
 
 // 문의 목록 응답:
 // items=문의 배열, page/size/totalCount/totalPages=페이지 정보
@@ -33,12 +34,13 @@ export async function fetchInquiryAssignees(keyword = '') {
 }
 
 // 문의 등록 API는 이미지 파일을 함께 보내므로 multipart/form-data를 사용합니다.
-export async function createInquiry({ assigneeId, title, content, priority, attachments }) {
+export async function createInquiry({ assigneeId, title, content, attachments }) {
   const formData = new FormData()
   formData.append('assigneeId', assigneeId)
   formData.append('title', title)
   formData.append('content', content)
-  formData.append('priority', priority)
+  // 화면에서는 중요도를 정하지 않지만 서버는 값이 있어야 받는다.
+  formData.append('priority', INQUIRY_PRIORITY.NORMAL)
   attachments.forEach((file) => formData.append('attachments', file))
   const { data } = await apiClient.post('/inquiries', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },

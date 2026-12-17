@@ -154,12 +154,6 @@ export const SCHEDULE_VISIBILITY_LABELS = Object.freeze({
   [SCHEDULE_VISIBILITY.PERSONAL]: '개인',
 })
 
-export const INQUIRY_PRIORITY_LABELS = Object.freeze({
-  [INQUIRY_PRIORITY.HIGH]: '높음',
-  [INQUIRY_PRIORITY.NORMAL]: '보통',
-  [INQUIRY_PRIORITY.LOW]: '낮음',
-})
-
 export const INQUIRY_STATUS_LABELS = Object.freeze({
   [INQUIRY_STATUS.PENDING]: '답변 대기',
   [INQUIRY_STATUS.DONE]: '답변 완료',
