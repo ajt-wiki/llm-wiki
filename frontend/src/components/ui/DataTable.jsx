@@ -60,6 +60,7 @@ export default function DataTable({
                     stickyHeader && 'sticky top-0 z-10 bg-white',
                     // 자료가 오기 전에도 같은 열이 남는 폭을 가져가야 머리글이 튀지 않는다.
                     col.className?.includes('cell-fill') && 'w-full',
+                    col.className?.includes('cell-name') && 'w-72',
                     col.headerClassName,
                   )}
                 >
