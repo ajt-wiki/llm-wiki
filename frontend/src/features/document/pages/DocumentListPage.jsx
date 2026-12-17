@@ -19,6 +19,7 @@ import DocumentTable from '../components/DocumentTable'
 import DocumentSectionTabs from '../components/DocumentSectionTabs'
 import UploadArea from '../components/UploadArea'
 import { useAiJobQueue } from '../useAiJobQueue'
+import { inUploadOrder } from '../waitingOrder'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
@@ -91,7 +92,7 @@ export default function DocumentListPage() {
   // 서버에 저장할 수 없어(카테고리와 함께 보내야 한다) 화면에만 담아 둔다.
   const withOverlay = (document) => ({ ...document, ...queueMetadata[document.documentId] })
   const scheduleDocuments = previewQueueDocuments.map(withOverlay)
-  const waitingDocuments = [...pendingDocuments.map(withOverlay), ...scheduleDocuments]
+  const waitingDocuments = inUploadOrder([...pendingDocuments.map(withOverlay), ...scheduleDocuments])
   // 전송 중인 일정 파일은 시작 대상에서 뺀다 — 버튼을 잠그긴 했지만 중복 전송의 유일한 방어선을
   // 화면 상태 하나에 걸지 않는다.
   const readyDocuments = waitingDocuments
