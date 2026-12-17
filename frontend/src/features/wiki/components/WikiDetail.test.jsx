@@ -60,6 +60,25 @@ describe('WikiDetail', () => {
     expect(html).toContain('읽기만_한_문서.docx 원본 보기')
   })
 
+  it('인용한 원문은 그 근거 문서 아래에 한 번만 보여 준다', () => {
+    const html = render()
+    const sources = html.slice(html.indexOf('<footer'))
+    expect(sources).toMatch(/취업규칙\.pdf.*제32조.*“15일”.*읽기만_한_문서\.docx/)
+    expect(html).not.toContain('인용한 원문 모두 보기')
+  })
+
+  it('근거 문서 목록에 없는 파일을 인용했으면 그 원문도 남긴다', () => {
+    state.wiki = { ...state.wiki, evidenceDocuments: [], relatedWikis: [] }
+    const sources = render().split('<footer')[1]
+    expect(sources).toContain('취업규칙.pdf')
+    expect(sources).toContain('“15일”')
+    expect(sources).toContain('지금은 없는 파일')
+  })
+
+  it('본문 문단이 화면보다 좁게 접히지 않는다', () => {
+    expect(render()).not.toContain('max-w-[64ch]')
+  })
+
   it('어느 공간의 위키인지 적는다', () => {
     expect(render()).toContain('>인사팀</span>')
   })

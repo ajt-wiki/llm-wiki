@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { numberSources } from './evidence'
+import { numberSources, quotesBySource } from './evidence'
 
 const documents = [
   { documentId: '1', originalFileName: '취업규칙_2026개정.pdf' },
@@ -41,5 +41,28 @@ describe('numberSources', () => {
   it('본문에서 쓴 문서만 눌러서 칠할 수 있다', () => {
     const { cited } = numberSources({ 1: { source: '연차_사용_안내.docx' } }, documents)
     expect([...cited]).toEqual(['33'])
+  })
+})
+
+describe('quotesBySource', () => {
+  const group = (footnotes) => quotesBySource(numberSources(footnotes, documents).byLabel)
+
+  it('인용한 원문을 문서마다 모으고 같은 인용은 한 번만 낸다', () => {
+    const { quotes } = group({
+      1: { source: '취업규칙_2026개정.pdf', location: '제32조', quote: '15일' },
+      2: { source: '취업규칙_2026개정.pdf', location: '제32조', quote: '15일' },
+      3: { source: '취업규칙_2026개정.pdf', location: '제33조', quote: null },
+      4: { source: '연차_사용_안내.docx', location: null, quote: null },
+    })
+    expect(quotes['1']).toEqual([
+      { location: '제32조', quote: '15일' },
+      { location: '제33조', quote: null },
+    ])
+    expect(quotes['33']).toBeUndefined()
+  })
+
+  it('근거 문서 목록에 없는 파일의 인용도 잃지 않는다', () => {
+    const { missing } = group({ a: { source: '지워진 문서.pdf', location: '2쪽', quote: '3만 원' } })
+    expect(missing).toEqual([{ number: 3, name: '지워진 문서.pdf', quotes: [{ location: '2쪽', quote: '3만 원' }] }])
   })
 })

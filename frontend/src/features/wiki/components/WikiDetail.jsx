@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/ui'
 import SpaceName from '@/components/ui/SpaceName'
-import { numberSources } from '../evidence'
+import { numberSources, quotesBySource } from '../evidence'
 import { collectFootnotes } from '../footnotes'
 import { extractHeadings, withoutTitleHeading } from '../headings'
 import { useWiki, useWikis, useWikiSpaces } from '../queries'
@@ -56,6 +56,7 @@ export default function WikiDetail({ wikiId, onEdit }) {
     () => numberSources(collectFootnotes(markdown), documents),
     [markdown, documents],
   )
+  const { quotes, missing } = useMemo(() => quotesBySource(byLabel), [byLabel])
   const select = useCallback((documentId) => setActiveId((current) => (current === documentId ? null : documentId)), [])
   const evidence = useMemo(() => ({ byLabel, activeId, onSelect: select }), [byLabel, activeId, select])
 
@@ -121,6 +122,8 @@ export default function WikiDetail({ wikiId, onEdit }) {
       <WikiEvidenceSections
         ref={sourcesRef}
         documents={documents}
+        quotes={quotes}
+        missing={missing}
         related={wiki.relatedWikis ?? NO_ITEMS}
         cited={cited}
         activeId={activeId}
