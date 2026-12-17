@@ -135,6 +135,13 @@ body {
   max-width: 0;
 }
 
+/* 파일 이름 열. 길면 줄이되, 오른쪽 열이 몇 개 없는 표에서 빈자리를 혼자 다 갖지 않는다. */
+@utility cell-file {
+  width: 42%;
+  min-width: 13rem;
+  max-width: 0;
+}
+
 /* 사람이나 부서처럼 짧은 이름 열. 남는 폭을 혼자 가져가면 오른쪽 값과 멀어져 한 줄로 읽기 어렵다. */
 @utility cell-name {
   width: 18rem;

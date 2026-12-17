@@ -19,7 +19,7 @@ export function FileTypeMark({ extension, className }) {
 
 /**
  * 자료 목록의 첫 칸: 형식, 이름, 크기와 버전. `to` 가 있으면 이름을 눌러 그 화면을, `onOpen` 이 있으면 창을 연다.
- * 크기 대신 적을 것이 있으면 `detail` 로 준다.
+ * 크기 대신 적을 것이 있으면 `detail` 로 준다. 빈 글자를 주면 아무것도 적지 않는다.
  */
 export default function FileCell({ document, to, onOpen, detail }) {
   const { name, extension } = splitFileName(document.originalFileName)
@@ -53,14 +53,16 @@ export default function FileCell({ document, to, onOpen, detail }) {
             {name}
           </span>
         )}
-        <span className="block truncate text-xs text-slate-600">
-          {detail ?? (
-            <>
-              {fileSizeLabel(document.fileSize)}
-              {document.versionNo > 1 && `, ${document.versionNo}번째 버전`}
-            </>
-          )}
-        </span>
+        {detail !== '' && (
+          <span className="block truncate text-xs text-slate-600">
+            {detail ?? (
+              <>
+                {fileSizeLabel(document.fileSize)}
+                {document.versionNo > 1 && `, ${document.versionNo}번째 버전`}
+              </>
+            )}
+          </span>
+        )}
       </div>
     </div>
   )

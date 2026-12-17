@@ -44,7 +44,7 @@ export const libraryDocuments = [
   document('23', '회의실_예약_규칙.txt', 3, ALL_SCOPE_KEY, '6', 15, { documentWikiRefs: ['113'] }),
   document('24', '건강검진_안내_2026.pdf', 720, 'S-hr', '2', 12, { documentWikiRefs: ['107'] }),
   document('25', '재택근무_운영_지침.docx', 180, 'S-hr', '1', 20, { versionNo: 2, documentWikiRefs: ['105'] }),
-  document('26', '경조사_지원_기준.pdf', 260, 'S-hr', '2', 24, { documentWikiRefs: ['106'] }),
+  document('26', '경조사_지원_기준.pdf', 260, 'S-hr', '2', 12, { documentWikiRefs: ['106'] }),
 ]
 
 export const libraryWikiCategories = [
