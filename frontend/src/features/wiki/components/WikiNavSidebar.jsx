@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search } from 'lucide-react'
+import { FileText, Search } from 'lucide-react'
 import { Select } from '@/components/ui'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import { cn } from '@/shared/lib/cn'
@@ -110,7 +110,10 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
         ) : (
           groups.map((group) => (
             <section key={group.id}>
-              <h2 className="px-2 pt-3.5 pb-1 text-xs font-semibold text-slate-500">{group.name}</h2>
+              {/* 누르는 줄에만 그림을 둔다. 왼쪽 메뉴에서 제목과 메뉴를 나누는 방식과 같다. */}
+              <h2 className="flex items-center gap-2.5 px-2 pt-5 pb-1.5 text-xs text-slate-500 after:h-px after:flex-1 after:bg-slate-200">
+                {group.name}
+              </h2>
               <ul>
                 {group.wikis.map((wiki) => (
                   <WikiItem
@@ -137,12 +140,17 @@ function WikiItem({ wiki, active, onSelect }) {
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(wiki.wikiId)}
         className={cn(
-          'focus-ring block w-full truncate rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
+          'focus-ring flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
           active ? 'bg-primary-100 font-bold text-slate-900' : 'font-medium text-slate-700 hover:bg-slate-100',
         )}
-        title={wiki.title}
+        // 다 보이는 이름까지 말풍선으로 띄우면 옆줄을 가린다. 잘린 이름만 띄운다.
+        onMouseEnter={({ currentTarget }) => {
+          const name = currentTarget.lastElementChild
+          currentTarget.title = name.scrollWidth > name.clientWidth ? wiki.title : ''
+        }}
       >
-        {wiki.title}
+        <FileText className={cn('size-4 shrink-0', active ? 'text-primary-700' : 'text-slate-400')} />
+        <span className="min-w-0 truncate">{wiki.title}</span>
       </button>
     </li>
   )
