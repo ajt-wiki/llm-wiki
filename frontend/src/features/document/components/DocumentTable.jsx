@@ -20,7 +20,7 @@ export default function DocumentTable({ documents, loading, emptyState, renderAc
     {
       key: 'originalFileName',
       header: '파일',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (doc) => (
         <>
           <FileCell document={doc} />

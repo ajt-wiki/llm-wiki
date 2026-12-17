@@ -143,7 +143,7 @@ function RetentionForm({ retention }) {
 function Choice({ checked, onChange, title, description }) {
   return (
     <label className="flex cursor-pointer items-start gap-3">
-      <input type="radio" name="retention" className="mt-1 size-4 accent-primary-600" checked={checked} onChange={onChange} />
+      <input type="radio" name="retention" className="mt-1 size-4 shrink-0 accent-primary-600" checked={checked} onChange={onChange} />
       <span>
         <span className="block text-sm font-semibold text-slate-900">{title}</span>
         <span className="block text-sm leading-6 break-keep text-slate-600">{description}</span>

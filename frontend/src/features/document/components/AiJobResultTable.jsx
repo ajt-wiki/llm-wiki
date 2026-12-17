@@ -14,7 +14,7 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, o
     {
       key: 'file',
       header: '파일',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: ({ job, result }) => {
         const document = docById[result.documentId]
         return (
@@ -32,7 +32,7 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, o
       header: '공간',
       render: ({ result }) => {
         const document = docById[result.documentId]
-        return document?.spaceName && <SpaceName scopeKey={document.scopeKey} name={document.spaceName} />
+        return document?.spaceName && <SpaceName scopeKey={document.scopeKey} name={document.spaceName} className="max-w-36" />
       },
     },
     {
@@ -62,7 +62,7 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, o
       rowKey={({ job, result }) => `${job.jobId}-${result.documentId}`}
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[740px]"
+      tableClassName="min-w-[720px]"
     />
   )
 }

@@ -11,6 +11,20 @@ function fileExtensionOf(fileName) {
   return fileName.slice(extensionStart + 1).toLowerCase()
 }
 
+// 서버가 읽지 못하는 문서 형식. 안 된다고만 하면 다음에 무엇을 할지 모르므로 바꾸는 방법을 적는다.
+const HOW_TO_CONVERT = {
+  hwp: '한글에서 PDF로 저장해 올려 주세요.',
+  hwpx: '한글에서 PDF로 저장해 올려 주세요.',
+  doc: '워드에서 DOCX나 PDF로 저장해 올려 주세요.',
+  ppt: '파워포인트에서 PDF로 저장해 올려 주세요.',
+  pptx: '파워포인트에서 PDF로 저장해 올려 주세요.',
+  xls: '엑셀에서 PDF로 저장해 올려 주세요.',
+  xlsx: '엑셀에서 PDF로 저장해 올려 주세요.',
+}
+
+const sameFile = (left, right) =>
+  left.name === right.name && left.size === right.size && left.lastModified === right.lastModified
+
 /**
  * 고른 파일을 올릴 수 있는 것과 없는 것으로 나눈다.
  *
@@ -19,11 +33,12 @@ function fileExtensionOf(fileName) {
  * 알려 주는 용도다.
  *
  * @param queuedCount,queuedBytes 이미 쌓인 파일. 개수·총합 제한은 이것까지 합쳐서 본다.
+ * @param queued 이미 담은 파일(File[]). 같은 파일을 다시 고르면 건너뛴다.
  * @returns {Promise<{accepted: File[], errorMessage: string|null}>}
  */
 export async function checkUploadFiles(
   fileList,
-  { accept, validateFileContent, queuedCount = 0, queuedBytes = 0 },
+  { accept, validateFileContent, queuedCount = 0, queuedBytes = 0, queued = [] },
 ) {
   const rejected = []
   const accepted = []
@@ -31,32 +46,34 @@ export async function checkUploadFiles(
   let runningBytes = queuedBytes
 
   for (const file of Array.from(fileList ?? [])) {
+    if ([...queued, ...accepted].some((other) => sameFile(other, file))) continue
+    const reject = (reason) => rejected.push({ name: file.name, reason })
     const extension = fileExtensionOf(file.name)
     if (!accept.includes(extension)) {
-      rejected.push(`${file.name} (지원하지 않는 형식)`)
+      reject(HOW_TO_CONVERT[extension] ?? `${formatNames(accept)} 파일만 올릴 수 있습니다.`)
       continue
     }
     // 확장자만 바꿔치기한 파일 걸러내기. 브라우저가 type을 비워 보내는 경우가 있어
     // 값이 있을 때만 대조한다(비었으면 백엔드 검증에 맡긴다).
     const allowedMimeTypes = FILE_MIME_TYPES[extension] ?? []
     if (file.type && !allowedMimeTypes.includes(file.type)) {
-      rejected.push(`${file.name} (확장자와 파일 형식이 다름)`)
+      reject('이름에 적힌 형식과 실제 형식이 다릅니다. 원래 프로그램에서 다시 저장해 주세요.')
       continue
     }
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      rejected.push(`${file.name} (20MB 초과)`)
+      reject('20MB를 넘습니다. 나누거나 줄여서 올려 주세요.')
       continue
     }
     if (validateFileContent && !(await validateFileContent(file, extension))) {
-      rejected.push(`${file.name} (확장자와 실제 파일 형식이 다름)`)
+      reject('이름에 적힌 형식과 실제 형식이 다릅니다. 원래 프로그램에서 다시 저장해 주세요.')
       continue
     }
     if (runningCount + 1 > MAX_UPLOAD_FILE_COUNT) {
-      rejected.push(`${file.name} (한 번에 ${MAX_UPLOAD_FILE_COUNT}개까지)`)
+      reject(`한 번에 ${MAX_UPLOAD_FILE_COUNT}개까지 올릴 수 있습니다.`)
       continue
     }
     if (runningBytes + file.size > MAX_UPLOAD_TOTAL_SIZE_BYTES) {
-      rejected.push(`${file.name} (합계 100MB 초과)`)
+      reject('한 번에 모두 합쳐 100MB까지 올릴 수 있습니다.')
       continue
     }
     runningCount += 1
@@ -65,11 +82,10 @@ export async function checkUploadFiles(
   }
 
   if (rejected.length === 0) return { accepted, errorMessage: null }
-  const extra = rejected.length > 1 ? ` 외 ${rejected.length - 1}개` : ''
-  return {
-    accepted,
-    errorMessage: `${rejected[0]}${extra}는 업로드할 수 없습니다. ${accept
-      .map((extension) => extension.toUpperCase())
-      .join(' · ')} · 파일당 20MB · 최대 ${MAX_UPLOAD_FILE_COUNT}개 · 합계 100MB까지 가능합니다.`,
-  }
+  const [first, ...rest] = rejected
+  const extra = rest.length > 0 ? ` 외 ${rest.length}개` : ''
+  return { accepted, errorMessage: `「${first.name}」${extra} 파일은 올리지 못했습니다. ${first.reason}` }
 }
+
+/** 올릴 수 있는 형식을 사람이 읽는 말로. ['pdf', 'txt'] → 'PDF, TXT' */
+export const formatNames = (accept) => accept.map((extension) => extension.toUpperCase()).join(', ')

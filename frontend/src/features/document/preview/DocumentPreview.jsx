@@ -107,7 +107,7 @@ export default function DocumentPreview({
       return (
         <Message
           title={forbidden ? '이 문서를 볼 권한이 없습니다.' : '원본 파일을 불러오지 못했습니다.'}
-          detail={forbidden ? null : '잠시 후 다시 시도하거나 다운로드로 확인해주세요.'}
+          detail={forbidden ? null : '잠시 후 다시 열거나 내려받아 확인해 주세요.'}
         />
       )
     }
@@ -116,7 +116,7 @@ export default function DocumentPreview({
       return (
         <Message
           title="원본 파일을 찾을 수 없습니다."
-          detail="업로드 대기 중인 문서라면 페이지를 새로 고친 뒤 다시 업로드해주세요."
+          detail="아직 올리는 중이라면 새로고침한 뒤 다시 올려 주세요."
         />
       )
     }
@@ -125,7 +125,7 @@ export default function DocumentPreview({
       return (
         <Message
           title={`${fileExtension(fileName).toUpperCase() || '이'} 형식은 미리보기를 지원하지 않습니다.`}
-          detail="다운로드해서 확인해주세요."
+          detail="내려받아 확인해 주세요."
         />
       )
     }
@@ -134,7 +134,7 @@ export default function DocumentPreview({
       return (
         <Message
           title="문서를 표시할 수 없습니다."
-          detail="파일이 손상되었거나 암호가 걸려 있을 수 있습니다. 다운로드해서 확인해주세요."
+          detail="파일이 손상되었거나 암호가 걸려 있을 수 있습니다. 내려받아 확인해 주세요."
         />
       )
     }
@@ -185,7 +185,7 @@ export default function DocumentPreview({
               onClick={() => setZoomIndex((index) => Math.max(0, index - 1))}
               disabled={zoomIndex <= 0}
               aria-label="축소"
-              className="focus-ring cursor-pointer rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
+              className="focus-ring cursor-pointer grid size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
             >
               <Minus className="size-4" />
             </button>
@@ -195,7 +195,7 @@ export default function DocumentPreview({
               disabled={zoomIndex === DEFAULT_ZOOM_INDEX}
               aria-label="확대 초기화"
               title="100%로"
-              className="focus-ring flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 hover:text-primary-600 disabled:cursor-default disabled:opacity-60"
+              className="focus-ring flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-600 hover:text-primary-600 disabled:cursor-default disabled:opacity-60"
             >
               <RotateCcw className="size-3" />
               {Math.round(zoom * 100)}%
@@ -205,7 +205,7 @@ export default function DocumentPreview({
               onClick={() => setZoomIndex((index) => Math.min(ZOOM_STEPS.length - 1, index + 1))}
               disabled={zoomIndex >= ZOOM_STEPS.length - 1}
               aria-label="확대"
-              className="focus-ring cursor-pointer rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
+              className="focus-ring cursor-pointer grid size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
             >
               <Plus className="size-4" />
             </button>
@@ -215,7 +215,7 @@ export default function DocumentPreview({
               onClick={() => setExpanded((current) => !current)}
               aria-label={expanded ? '전체화면 닫기' : '전체화면으로 보기'}
               title={expanded ? '전체화면 닫기' : '전체화면으로 보기'}
-              className="focus-ring cursor-pointer rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-primary-600"
+              className="focus-ring cursor-pointer grid size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-primary-600"
             >
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </button>
@@ -229,12 +229,12 @@ export default function DocumentPreview({
             onClick={() => setPageNumber((page) => Math.max(1, page - 1))}
             disabled={pageNumber <= 1}
             aria-label="이전 페이지"
-            className="focus-ring cursor-pointer rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
+            className="focus-ring cursor-pointer grid size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
           >
             <ChevronLeft className="size-4" />
           </button>
         )}
-        <span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-500">
+        <span className="flex h-8 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600 tabular-nums">
           {pageNumber} / {pageCount}
         </span>
         {paged && (
@@ -243,7 +243,7 @@ export default function DocumentPreview({
             onClick={() => setPageNumber((page) => Math.min(pageCount, page + 1))}
             disabled={pageNumber >= pageCount}
             aria-label="다음 페이지"
-            className="focus-ring cursor-pointer rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
+            className="focus-ring cursor-pointer grid size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-primary-600 disabled:cursor-default disabled:opacity-40"
           >
             <ChevronRight className="size-4" />
           </button>
@@ -259,7 +259,7 @@ export default function DocumentPreview({
           'w-full overflow-auto rounded-md border border-slate-200 bg-white p-8 shadow-sm',
           // 전체화면에서는 폭 제한을 풀고 높이를 화면에 맞춘다. PDF는 ResizeObserver로
           // 부모 폭을 보므로 이것만으로 더 크게 렌더된다.
-          expanded ? 'h-[78vh] max-w-none' : 'max-w-2xl',
+          expanded ? 'h-[calc(100dvh-11rem)] max-w-none' : 'max-w-2xl',
         )}
       >
         {cssZoomed ? (

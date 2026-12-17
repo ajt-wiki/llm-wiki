@@ -11,7 +11,7 @@ export default function DocumentSectionTabs() {
     <SectionTabs
       label="문서 관리 화면"
       tabs={[
-        { to: '/admin/documents', label: '업로드', end: true },
+        { to: '/admin/documents', label: '올리기', end: true },
         { to: '/admin/documents/source', label: '원본 문서', count: sources?.totalCount },
         { to: '/admin/documents/summaries', label: '요약 목록' },
       ]}

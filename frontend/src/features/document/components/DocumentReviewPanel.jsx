@@ -26,7 +26,7 @@ export default function DocumentReviewPanel({ documentId }) {
   const toast = useToast()
   const [rejecting, setRejecting] = useState(false)
   const { data: document, isError } = useDocument(documentId)
-  const { data: similar = [] } = useSimilarDocuments(documentId, document?.scopeKey)
+  const { data: similar = [], isLoading: comparing } = useSimilarDocuments(documentId, document?.scopeKey)
   const approveMutation = useApproveDocument()
   const mergeMutation = useMergeDocumentAsVersion()
   const rejectMutation = useRejectDocument()
@@ -95,7 +95,7 @@ export default function DocumentReviewPanel({ documentId }) {
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
             <SpaceName scopeKey={document.scopeKey} name={document.spaceName} />
-            <span>{document.documentCategoryName}</span>
+            <span className="min-w-0 truncate">{document.documentCategoryName}</span>
             <span>
               {document.uploadedBy?.name ?? '알 수 없음'}님이 {dayLabel(document.uploadedAt)}에 올림
             </span>
@@ -105,7 +105,8 @@ export default function DocumentReviewPanel({ documentId }) {
           <Button variant="outline" disabled={pending} onClick={() => setRejecting(true)}>
             <X className="size-4" /> 반려
           </Button>
-          <Button loading={approveMutation.isPending} disabled={pending} onClick={approve}>
+          {/* 비슷한 자료를 찾기 전에는 누를 수 없게 하고 폭을 고정한다. 글자가 바뀌며 반려 자리로 밀려와 잘못 누르기 쉽다. */}
+          <Button className="min-w-36" loading={approveMutation.isPending} disabled={pending || comparing} onClick={approve}>
             <Check className="size-4" /> {similar.length > 0 ? '새 자료로 승인' : '승인'}
           </Button>
         </div>
