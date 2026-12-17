@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button, DataTable, Spinner } from '@/components/ui'
+import SpaceName from '@/components/ui/SpaceName'
+import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useAiJob, useStartAiJob } from '../queries'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import AiJobStartDialog from '../components/AiJobStartDialog'
+import { resultFile } from '../aiJobResultPresentation'
+import FileCell from '../components/FileCell'
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 
@@ -32,13 +36,22 @@ export default function AiJobQueuePage() {
 
   const loaded = results.length > 0 && results.every((r) => Boolean(docById[r.documentId]))
 
-  // width 를 주면 표가 table-fixed 로 그려진다 — 문서마다 파일명 길이가 달라도 열이 흔들리지 않고,
-  // 긴 파일명은 줄바꿈 대신 '…'로 줄어든다(전체 이름은 마우스를 올리면 보인다).
   const columns = [
-    { key: 'order', header: '순서', width: '8%', render: (r) => r.order },
-    { key: 'fileName', header: '파일명', width: '46%', render: (r) => docById[r.documentId]?.originalFileName ?? '…' },
-    { key: 'category', header: '카테고리', width: '22%', render: (r) => docById[r.documentId]?.documentCategoryName ?? '-' },
-    { key: 'space', header: '공간', width: '24%', render: (r) => docById[r.documentId]?.spaceName ?? '…' },
+    {
+      key: 'fileName',
+      header: '파일',
+      className: 'w-full max-w-0 py-2',
+      render: (r) => <FileCell document={resultFile(r, docById[r.documentId])} />,
+    },
+    { key: 'category', header: '카테고리', render: (r) => docById[r.documentId]?.documentCategoryName },
+    {
+      key: 'space',
+      header: '공간',
+      render: (r) => {
+        const document = docById[r.documentId]
+        return document && <SpaceName scopeKey={document.scopeKey} name={document.spaceName} />
+      },
+    },
   ]
 
   if (isLoading) {
@@ -50,24 +63,20 @@ export default function AiJobQueuePage() {
   }
 
   return (
-    <section className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">AI 작업 대기</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          업로드된 문서는 순서대로 1건씩 처리됩니다.
-        </p>
-      </div>
-
-      <DataTable columns={columns} rows={results} rowKey="documentId" />
-
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-slate-500">
-          {!loaded && '문서 정보를 불러오는 중입니다…'}
-        </span>
-        <Button variant="primary" onClick={() => setStartOpen(true)} disabled={!loaded}>
+    <section>
+      <SectionBar>
+        <BackLink to="/admin/documents/summaries">요약 목록</BackLink>
+      </SectionBar>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900">AI가 읽을 자료 {results.length}개</h2>
+          <p className="mt-1 text-sm text-slate-600">올린 순서대로 하나씩 읽습니다.</p>
+        </div>
+        <Button className="h-9 font-semibold" onClick={() => setStartOpen(true)} disabled={!loaded}>
           AI 작업 시작
         </Button>
       </div>
+      <DataTable columns={columns} rows={results} rowKey="documentId" tableClassName="min-w-[520px]" />
 
       <AiJobStartDialog
         open={startOpen}

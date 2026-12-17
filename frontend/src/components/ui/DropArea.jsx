@@ -3,7 +3,15 @@ import { Upload } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 
 /** 파일을 끌어다 놓거나 눌러서 고르는 칸. 고른 파일은 그대로 onFiles 로 넘긴다. */
-export default function DropArea({ accept, hint, disabled = false, onFiles, className, children = '파일을 끌어다 놓거나 눌러서 고르기' }) {
+export default function DropArea({
+  accept,
+  hint,
+  disabled = false,
+  multiple = true,
+  onFiles,
+  className,
+  children = '파일을 끌어다 놓거나 눌러서 고르기',
+}) {
   const inputRef = useRef(null)
   const [over, setOver] = useState(false)
   return (
@@ -35,7 +43,7 @@ export default function DropArea({ accept, hint, disabled = false, onFiles, clas
       <input
         ref={inputRef}
         type="file"
-        multiple
+        multiple={multiple}
         hidden
         accept={accept.map((extension) => `.${extension}`).join(',')}
         onChange={(event) => {
