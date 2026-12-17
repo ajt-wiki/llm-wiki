@@ -41,7 +41,7 @@ export default function SignupRequestsPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'cell-fill py-2',
+      className: 'cell-name py-2',
       render: (request) => <PersonName name={request.name} email={request.email} />,
     },
     { key: 'employeeNo', header: '사번', className: 'tabular-nums', render: (request) => request.employeeNo ?? '없음' },

@@ -43,7 +43,7 @@ export default function EmployeeListPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'cell-fill py-2',
+      className: 'cell-name py-2',
       render: (employee) =>
         isSuperAdmin ? (
           <Link
@@ -57,7 +57,7 @@ export default function EmployeeListPage() {
           <PersonName name={employee.name} email={employee.email} />
         ),
     },
-    { key: 'employeeNo', header: '사번', className: 'tabular-nums' },
+    { key: 'employeeNo', header: '사번', className: 'tabular-nums', render: (employee) => employee.employeeNo ?? '없음' },
     { key: 'department', header: '부서', render: (employee) => employee.department?.name ?? '없음' },
     ...(isSuperAdmin
       ? [
@@ -65,7 +65,7 @@ export default function EmployeeListPage() {
             key: 'spaces',
             header: '들어가 있는 공간',
             className: 'min-w-48 whitespace-normal',
-            render: (employee) => <MemberSpaces spaces={employee.spaces} />,
+            render: (employee) => <MemberSpaces spaces={employee.spaces} limit={3} />,
           },
         ]
       : []),

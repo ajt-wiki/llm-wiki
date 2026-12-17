@@ -98,7 +98,7 @@ export default function DepartmentManagementPage() {
     {
       key: 'name',
       header: '부서',
-      className: 'cell-fill truncate',
+      className: 'cell-name truncate',
       render: (department) => <span className="font-semibold text-slate-900">{department.name}</span>,
     },
     {

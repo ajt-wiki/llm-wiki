@@ -135,6 +135,13 @@ body {
   max-width: 0;
 }
 
+/* 사람이나 부서처럼 짧은 이름 열. 남는 폭을 혼자 가져가면 오른쪽 값과 멀어져 한 줄로 읽기 어렵다. */
+@utility cell-name {
+  width: 18rem;
+  min-width: 11rem;
+  max-width: 18rem;
+}
+
 /* 옆으로 미는 표. 아직 안 보이는 열이 있는 쪽 끝에만 그림자가 나타나고, 끝까지 밀면 사라진다. */
 @utility scroll-edges {
   background:
