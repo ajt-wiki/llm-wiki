@@ -53,10 +53,12 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
       render: (document) => {
         const state = uploadStateOf(document)
         return (
-          <div className="max-w-60 whitespace-normal">
+          <div>
             <StateText tone={state.tone}>{state.label}</StateText>
             {/* 반려 이유는 잘리면 무엇을 고쳐야 할지 알 수 없어 줄을 바꿔 모두 보여 준다. */}
-            {state.detail && <p className="text-xs text-slate-500">{state.detail}</p>}
+            {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED && state.detail && (
+              <p className="mt-0.5 w-56 text-xs leading-5 break-keep whitespace-normal text-slate-600">{state.detail}</p>
+            )}
           </div>
         )
       },

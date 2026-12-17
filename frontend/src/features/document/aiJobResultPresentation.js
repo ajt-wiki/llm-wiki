@@ -28,3 +28,11 @@ export function affectedWikisFor(result, document) {
   }
   return (document?.relatedWikis ?? []).map((wiki) => ({ ...wiki, deleted: false }))
 }
+
+/** 작업 결과에 남은 이름이 먼저다. 자료가 지워져 상세를 못 읽어도 이름은 남는다(S15P11B106-202). */
+export function resultFile(result, document) {
+  return {
+    originalFileName: result.originalFileName ?? document?.originalFileName ?? `문서 ${result.documentId}`,
+    fileSize: document?.fileSize,
+  }
+}

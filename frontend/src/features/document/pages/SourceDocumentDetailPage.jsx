@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowLeftRight, ChevronRight, Download, FileText, Trash2 } from 'lucide-react'
-import { Badge, Button, Spinner, useToast } from '@/components/ui'
+import { ArrowLeftRight, Download, Trash2 } from 'lucide-react'
+import { Button, Spinner, useToast } from '@/components/ui'
+import FactList from '@/components/ui/FactList'
+import SpaceName from '@/components/ui/SpaceName'
+import SectionBar, { BackLink } from '@/components/layout/SectionBar'
+import { dayLabel } from '@/shared/lib/dateLabel'
+import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchDocumentFile } from '../api'
 import { useDocument } from '../queries'
@@ -10,36 +15,6 @@ import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
 import DocumentVersionHistory from '../components/DocumentVersionHistory'
 import { DocumentPreview } from '../preview'
 import { readPreviewSourceDocuments, removePreviewDocument } from '../previewStorage'
-
-function formatBytes(bytes) {
-  if (!bytes && bytes !== 0) return '-'
-  const mb = bytes / (1024 * 1024)
-  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
-function formatDateTime(iso) {
-  if (!iso) return '-'
-  const date = new Date(iso)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hour = String(date.getHours()).padStart(2, '0')
-  const minute = String(date.getMinutes()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hour}:${minute}`
-}
-
-function fileExtension(name) {
-  return name?.includes('.') ? name.split('.').pop().toUpperCase() : '-'
-}
-
-function InfoRow({ label, children }) {
-  return (
-    <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5">
-      <dt className="text-xs text-slate-400">{label}</dt>
-      <dd className="min-w-0 text-sm font-medium text-slate-700">{children}</dd>
-    </div>
-  )
-}
 
 export default function SourceDocumentDetailPage() {
   const { documentId } = useParams()
@@ -104,139 +79,82 @@ export default function SourceDocumentDetailPage() {
 
   return (
     <section>
-      <Link
-        to="/admin/documents/source"
-        className="focus-ring mb-4 inline-flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-semibold text-slate-500 hover:text-primary-600"
-      >
-        <ArrowLeft className="size-3.5" />
-        원본 문서
-      </Link>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="flex min-h-[760px] min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-500">
-              <FileText className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold text-slate-800">{doc.originalFileName}</h1>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {fileExtension(doc.originalFileName)} · {formatBytes(doc.fileSize)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 처리 상태·실패 사유를 여기 두지 않는다 (S15P11B106-248). AI 작업 결과는 요약 목록의
-            관심사이고, 이 화면은 문서 자체를 본다. */}
-
-        <div className="mt-4 flex flex-1 flex-col rounded-2xl bg-slate-50 p-8">
-          <DocumentPreview
-            documentId={doc.documentId}
-            contentHash={doc.contentHash}
-            fileName={doc.originalFileName}
-            mimeType={doc.mimeType}
-            sourceFile={doc.sourceFile}
-            localOnly={Boolean(doc.previewOnly)}
-          />
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
-            <Button variant="primary" onClick={handleDownload} loading={downloading}>
-              <Download className="size-4" />
-              다운로드
-            </Button>
-            {canManage && (
-              <>
-                <Button variant="outline" onClick={() => setReplaceOpen(true)}>
-                  <ArrowLeftRight className="size-4" />
-                  새 파일로 바꾸기
-                </Button>
-                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 className="size-4" />
-                  삭제
-                </Button>
-              </>
-            )}
-          </div>
-          <p className="text-xs text-slate-400">
-            {canManage
-              ? '삭제하면 위키 반영이 먼저 정리되고, 완료된 뒤 원본과 지난 버전이 모두 삭제됩니다.'
-              : '이 공간의 관리자만 자료를 바꾸거나 지울 수 있습니다.'}
-          </p>
+      <SectionBar>
+        <BackLink to="/admin/documents/source">원본 문서</BackLink>
+      </SectionBar>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h2 className="min-w-0 text-xl font-bold tracking-tight break-words text-slate-900">{doc.originalFileName}</h2>
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <>
+              <Button variant="ghost" className="h-9" onClick={() => setDeleteOpen(true)}>
+                <Trash2 className="size-4" /> 지우기
+              </Button>
+              <Button variant="outline" className="h-9" onClick={() => setReplaceOpen(true)}>
+                <ArrowLeftRight className="size-4" /> 새 파일로 바꾸기
+              </Button>
+            </>
+          )}
+          <Button className="h-9" onClick={handleDownload} loading={downloading}>
+            {!downloading && <Download className="size-4" />} 내려받기
+          </Button>
         </div>
       </div>
 
-      <aside className="space-y-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="border-b border-slate-200 pb-4">
-            <h2 className="font-bold text-slate-800">문서 정보</h2>
-          </div>
-          <dl>
-            <InfoRow label="공간">
-              <MetadataDisplay>{doc.spaceName ?? '미지정'}</MetadataDisplay>
-            </InfoRow>
-            <InfoRow label="카테고리">
-              <MetadataDisplay>{doc.documentCategoryName ?? '미분류'}</MetadataDisplay>
-            </InfoRow>
-            <div className="my-2 border-t border-slate-200" />
-            <InfoRow label="업로더">
-              <span className="flex items-center gap-2">
-                <span className="flex size-6 items-center justify-center rounded-full bg-primary-600 text-xs font-bold text-white">
-                  {(doc.previewOnly ? user?.name : doc.uploadedBy?.name)?.slice(0, 1) ?? '?'}
-                </span>
-                {doc.previewOnly ? user?.name ?? '-' : doc.uploadedBy?.name ?? '-'}
-              </span>
-            </InfoRow>
-            <InfoRow label="업로드일">{formatDateTime(doc.uploadedAt)}</InfoRow>
-            {doc.reviewedBy && (
-              <InfoRow label="승인">
-                {doc.reviewedBy.name} · {formatDateTime(doc.reviewedAt)}
-              </InfoRow>
-            )}
-            <InfoRow label="용량 · 형식">
-              {formatBytes(doc.fileSize)} · {fileExtension(doc.originalFileName)}
-            </InfoRow>
-          </dl>
-        </div>
+      {/* 처리 상태와 실패 사유는 여기 두지 않는다(S15P11B106-248). 요약 목록에서 보고, 이 화면은 자료 자체를 본다. */}
+      <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <DocumentPreview
+          documentId={doc.documentId}
+          contentHash={doc.contentHash}
+          fileName={doc.originalFileName}
+          mimeType={doc.mimeType}
+          sourceFile={doc.sourceFile}
+          localOnly={Boolean(doc.previewOnly)}
+        />
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-bold text-slate-800">연결된 위키 문서</h2>
-            {doc.relatedWikis?.length > 0 && <Badge tone="success">반영 완료</Badge>}
-          </div>
-          {doc.relatedWikis?.length > 0 ? (
-            <ul className="space-y-2">
-              {doc.relatedWikis.map((wiki) => (
-                <li key={wiki.wikiId}>
-                  <Link
-                    to={`/wiki/${wiki.wikiId}`}
-                    className="focus-ring flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-primary-50"
-                  >
-                    <span className="size-2 rounded-sm bg-primary-500" />
-                    <span className="min-w-0 flex-1 truncate">{wiki.title}</span>
-                    <ChevronRight className="size-4 text-slate-400" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-slate-400">이 문서로 반영된 위키가 없습니다.</p>
-          )}
-        </div>
-
-        {!doc.previewOnly && (
-          <DocumentVersionHistory
-            documentId={doc.documentId}
-            canManage={canManage}
-            onRestoreStarted={(result) => {
-              if (result?.jobId) navigate(`/admin/documents/jobs/${result.jobId}/progress`)
-            }}
+        <aside className="min-w-0 space-y-7">
+          <FactList
+            labelClassName="w-16"
+            items={[
+              ['공간', doc.spaceName && <SpaceName key="space" scopeKey={doc.scopeKey} name={doc.spaceName} />],
+              ['카테고리', doc.documentCategoryName],
+              ['올린 사람', doc.previewOnly ? user?.name : doc.uploadedBy?.name],
+              ['올린 날', dayLabel(doc.uploadedAt)],
+              ...(doc.reviewedBy ? [['승인', `${doc.reviewedBy.name}, ${dayLabel(doc.reviewedAt)}`]] : []),
+              ['크기', fileSizeLabel(doc.fileSize)],
+            ]}
           />
-        )}
-      </aside>
+
+          <section>
+            <h2 className="mb-2 text-sm font-bold text-slate-900">이 자료로 만든 위키</h2>
+            {doc.relatedWikis?.length > 0 ? (
+              <ul className="divide-y divide-slate-200 border-y border-slate-200 text-sm">
+                {doc.relatedWikis.map((wiki) => (
+                  <li key={wiki.wikiId}>
+                    <Link
+                      to={`/wiki/${wiki.wikiId}`}
+                      className="focus-ring block truncate rounded-sm py-2 font-semibold text-primary-700 hover:underline"
+                    >
+                      {wiki.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-600">아직 없습니다.</p>
+            )}
+          </section>
+
+          {!doc.previewOnly && (
+            <DocumentVersionHistory
+              documentId={doc.documentId}
+              canManage={canManage}
+              onRestoreStarted={(result) => {
+                if (result?.jobId) navigate(`/admin/documents/jobs/${result.jobId}/progress`)
+              }}
+            />
+          )}
+        </aside>
       </div>
 
       <DocumentDeleteDialog
@@ -272,13 +190,5 @@ export default function SourceDocumentDetailPage() {
         }}
       />
     </section>
-  )
-}
-
-function MetadataDisplay({ children }) {
-  return (
-    <div className="flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-sm font-semibold text-slate-700">
-      <span className="truncate">{children}</span>
-    </div>
   )
 }

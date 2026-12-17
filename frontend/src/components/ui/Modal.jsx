@@ -52,15 +52,15 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'relative z-10 w-full overflow-hidden rounded-2xl bg-white shadow-xl',
+          'relative z-10 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-xl bg-white shadow-xl',
           SIZES[size],
         )}
       >
         {(title || (onClose && showClose)) && (
-          <div className="flex items-start justify-between gap-4 px-6 pt-5">
-            <div>
-              {title && <h2 className="text-lg font-semibold text-slate-800">{title}</h2>}
-              {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+          <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5">
+            <div className="min-w-0">
+              {title && <h2 className="text-lg font-bold break-words text-slate-900">{title}</h2>}
+              {description && <p className="mt-1 text-sm leading-6 break-keep text-slate-600">{description}</p>}
             </div>
             {onClose && showClose && (
               <button
@@ -74,9 +74,9 @@ export default function Modal({
             )}
           </div>
         )}
-        <div className="px-6 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
         {footer && (
-          <div className={cn('flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4', footerClassName)}>
+          <div className={cn('flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 px-6 py-4', footerClassName)}>
             {footer}
           </div>
         )}
