@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Search, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { EmptyState, Pagination, Select } from '@/components/ui'
+import SearchField from '@/components/ui/SearchField'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import { useSpaces } from '@/features/space/queries'
 import { cn } from '@/shared/lib/cn'
@@ -67,7 +68,7 @@ export default function SourceDocumentListPage() {
     <section>
       <DocumentSectionTabs />
 
-      <div className="grid gap-6 pt-5 xl:grid-cols-[160px_minmax(0,1fr)]">
+      <div className="grid gap-6 xl:grid-cols-[160px_minmax(0,1fr)]">
         <aside className="hidden xl:block" aria-label="공간과 카테고리">
           <FacetList title="공간" items={spaceItems} selected={filters.scopeKey ?? ''} onSelect={selectSpace} withTab />
           {facets.categories.length > 0 && (
@@ -83,9 +84,9 @@ export default function SourceDocumentListPage() {
 
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-2.5">
-            <FileNameSearch
-              key={filters.keyword ?? ''}
-              value={filters.keyword ?? ''}
+            <SearchField
+              label="파일 이름으로 찾기"
+              value={filters.keyword}
               onSearch={(keyword) => update({ keyword })}
             />
             <FacetSelect
@@ -180,32 +181,5 @@ function FacetSelect({ label, items, selected, onSelect }) {
         className="h-9"
       />
     </div>
-  )
-}
-
-function FileNameSearch({ value, onSearch }) {
-  return (
-    <form
-      role="search"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSearch(new FormData(event.currentTarget).get('keyword').trim())
-      }}
-      className="flex h-9 min-w-0 flex-[1_1_10rem] items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-3 focus-within:border-primary-600 focus-within:shadow-[0_0_0_3px_var(--color-primary-100)]"
-    >
-      <Search className="size-[18px] shrink-0 text-slate-500" />
-      <input
-        name="keyword"
-        type="search"
-        defaultValue={value}
-        // 지우기(×)를 누르면 바로 전체 목록으로 돌아온다.
-        onChange={(event) => {
-          if (!event.target.value && value) onSearch('')
-        }}
-        aria-label="파일 이름으로 찾기"
-        placeholder="파일 이름으로 찾기"
-        className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-      />
-    </form>
   )
 }
