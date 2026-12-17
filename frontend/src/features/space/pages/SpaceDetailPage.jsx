@@ -1,17 +1,27 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, UserPlus } from 'lucide-react'
-import { Badge, Button, ConfirmDialog, DataTable, EmptyState, Spinner, useToast } from '@/components/ui'
+import { useNavigate, useParams } from 'react-router-dom'
+import { UserPlus } from 'lucide-react'
+import SectionBar, { BackLink } from '@/components/layout/SectionBar'
+import { Button, ConfirmDialog, DataTable, EmptyState, Spinner, useToast } from '@/components/ui'
+import { SpaceTab } from '@/components/ui/SpaceName'
+import StateText from '@/components/ui/StateText'
 import { ALL_SCOPE_KEY, SPACE_ROLE_LABELS, SPACE_ROLES } from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
-import { usePutSpaceMember, useRemoveSpaceMember, useSpaceMembers, useSpaces } from '../queries'
+import { dayLabel } from '@/shared/lib/dateLabel'
+import {
+  useDeleteSpace,
+  usePutSpaceMember,
+  useRemoveSpaceMember,
+  useRenameSpace,
+  useSpaceMembers,
+  useSpaces,
+} from '../queries'
 import { memberActionsFor } from '../memberActions'
 import AddMemberDialog from '../components/AddMemberDialog'
+import DeleteSpaceDialog from '../components/DeleteSpaceDialog'
+import SpaceNameDialog from '../components/SpaceNameDialog'
 
-const formatDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString('ko-KR', { dateStyle: 'medium' }) : '-'
-
-// 공간 구성원.
+// 공간 구성원. 공간 이름을 바꾸거나 공간을 지우는 것도 여기서 한다.
 export default function SpaceDetailPage() {
   const { scopeKey } = useParams()
   const navigate = useNavigate()
@@ -21,15 +31,21 @@ export default function SpaceDetailPage() {
   const { data: members = [], isLoading: membersLoading } = useSpaceMembers(scopeKey)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
+  const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const putMutation = usePutSpaceMember()
   const removeMutation = useRemoveSpaceMember()
+  const renameMutation = useRenameSpace()
+  const deleteMutation = useDeleteSpace()
 
   const space = spaces?.find((item) => item.scopeKey === scopeKey)
   const isManager = canManageSpace(scopeKey)
   const removingSelf = removing && String(removing.userId) === String(user.userId)
   const onError = (error) => toast.error(error?.message ?? '처리하지 못했습니다. 다시 시도해주세요.')
 
-  if (spacesLoading) {
+  // 지운 직후에는 목록에서 먼저 사라진다. 목록으로 돌아가기 전에 「볼 수 없는 공간」이 스치지 않게 한다.
+  const deleted = !space && (deleteMutation.isPending || deleteMutation.isSuccess)
+  if (spacesLoading || deleted) {
     return (
       <div className="flex justify-center py-24">
         <Spinner />
@@ -61,43 +77,65 @@ export default function SpaceDetailPage() {
     )
   }
 
+  function rename(name) {
+    renameMutation.mutate(
+      { scopeKey, name },
+      {
+        onSuccess: () => {
+          setRenaming(false)
+          toast.success('공간 이름을 바꿨습니다.')
+        },
+        onError,
+      },
+    )
+  }
+
+  function deleteSpace() {
+    deleteMutation.mutate(scopeKey, {
+      onSuccess: () => {
+        toast.success('공간을 지웠습니다.')
+        navigate('/spaces')
+      },
+      onError,
+    })
+  }
+
   const columns = [
     {
       key: 'name',
       header: '이름',
-      width: '30%',
+      className: 'w-full max-w-0 py-2',
       render: (member) => (
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-slate-800">{member.name}</p>
+        <>
+          <p className="truncate font-semibold text-slate-900">{member.name}</p>
           <p className="truncate text-xs text-slate-500">{member.email}</p>
-        </div>
+        </>
       ),
     },
-    { key: 'department', header: '부서', width: '16%', render: (member) => member.department?.name ?? '-' },
+    { key: 'department', header: '부서', render: (member) => member.department?.name ?? '없음' },
     {
       key: 'role',
       header: '공간 역할',
-      width: '14%',
       render: (member) => (
-        <Badge tone={member.role === SPACE_ROLES.MANAGER ? 'primary' : 'neutral'}>
+        <span className={member.role === SPACE_ROLES.MANAGER ? 'font-semibold text-slate-900' : undefined}>
           {SPACE_ROLE_LABELS[member.role]}
-        </Badge>
+        </span>
       ),
     },
-    { key: 'joinedAt', header: '들어온 날', width: '14%', render: (member) => formatDate(member.joinedAt) },
+    { key: 'joinedAt', header: '들어온 날', className: 'tabular-nums', render: (member) => dayLabel(member.joinedAt) },
     {
       key: 'actions',
       header: '',
-      width: '26%',
+      className: 'py-1.5',
       render: (member) => {
         const actions = memberActionsFor(member, { userId: user.userId, isSuperAdmin, isManager })
         const promoted = member.role === SPACE_ROLES.MANAGER
         return (
-          <div className="flex justify-center gap-1">
+          <div className="ml-auto flex gap-1">
             {actions.canChangeRole && (
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={putMutation.isPending}
                 onClick={() =>
                   promoted
@@ -109,7 +147,7 @@ export default function SpaceDetailPage() {
               </Button>
             )}
             {(actions.canLeave || actions.canRemove) && (
-              <Button size="sm" variant="ghost" className="text-rose-600" onClick={() => setRemoving(member)}>
+              <Button size="sm" variant="ghost" onClick={() => setRemoving(member)}>
                 {actions.canLeave ? '나가기' : '빼기'}
               </Button>
             )}
@@ -120,33 +158,44 @@ export default function SpaceDetailPage() {
   ]
 
   return (
-    <section className="space-y-4">
-      <Link
-        to="/spaces"
-        className="focus-ring inline-flex items-center gap-1 rounded text-sm font-medium text-slate-500 hover:text-primary-600"
-      >
-        <ChevronLeft className="size-4" /> 공간
-      </Link>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section>
+      <SectionBar>
+        <BackLink to="/spaces">공간</BackLink>
+        {isSuperAdmin && (
+          <div className="-mr-3 ml-auto flex">
+            <Button size="sm" variant="ghost" onClick={() => setRenaming(true)}>
+              이름 바꾸기
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+              공간 지우기
+            </Button>
+          </div>
+        )}
+      </SectionBar>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">{space.name}</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {space.memberCount}명 · 관리자 {space.managerCount}명
+          <h2 className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900">
+            <SpaceTab scopeKey={space.scopeKey} className="h-[18px] w-3" />
+            {space.name}
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {space.memberCount}명이 보고 관리자 {space.managerCount}명이 승인합니다
           </p>
         </div>
         {(isManager || isSuperAdmin) && (
-          <Button onClick={() => setAdding(true)}>
+          <Button className="h-9 font-semibold" onClick={() => setAdding(true)}>
             <UserPlus className="size-4" /> 사람 넣기
           </Button>
         )}
       </div>
 
       {!space.myRole && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-5 py-4">
-          <p className="text-sm leading-6 text-slate-600">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-y border-slate-200 py-3">
+          <p className="text-sm text-slate-600">
             들어가 있지 않아 이 공간의 자료와 위키는 볼 수 없습니다. 들어가면 활동 기록에 남습니다.
           </p>
           <Button
+            size="sm"
             variant="outline"
             loading={putMutation.isPending}
             onClick={() => putMember(user, SPACE_ROLES.MEMBER, '공간에 들어왔습니다.')}
@@ -156,10 +205,10 @@ export default function SpaceDetailPage() {
         </div>
       )}
       {space.managerCount === 0 && (
-        <p className="rounded-xl bg-amber-50 px-5 py-3 text-sm text-amber-800">
+        <StateText tone="warning" className="mb-4 items-start whitespace-normal">
           관리자가 없어 올라온 자료를 승인할 사람이 없습니다.
           {isSuperAdmin ? ' 구성원 중에서 관리자를 정해 주세요.' : ' 최고관리자에게 알려 주세요.'}
-        </p>
+        </StateText>
       )}
 
       <DataTable
@@ -167,7 +216,7 @@ export default function SpaceDetailPage() {
         rows={members}
         rowKey="userId"
         loading={membersLoading}
-        tableClassName="min-w-[760px]"
+        tableClassName="min-w-[700px]"
         emptyState={<EmptyState title="아직 들어온 사람이 없습니다" />}
       />
 
@@ -178,6 +227,24 @@ export default function SpaceDetailPage() {
           pending={putMutation.isPending}
           onClose={() => setAdding(false)}
           onAdd={(person, role) => putMember(person, role, `${person.name} 님을 넣었습니다.`)}
+        />
+      )}
+      {renaming && (
+        <SpaceNameDialog
+          title="공간 이름 바꾸기"
+          initialName={space.name}
+          confirmLabel="바꾸기"
+          pending={renameMutation.isPending}
+          onClose={() => setRenaming(false)}
+          onConfirm={rename}
+        />
+      )}
+      {deleting && (
+        <DeleteSpaceDialog
+          space={space}
+          pending={deleteMutation.isPending}
+          onClose={() => setDeleting(false)}
+          onConfirm={deleteSpace}
         />
       )}
       <ConfirmDialog
