@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Info } from 'lucide-react'
 import { Modal, Button, Field, Input, Textarea, useToast } from '@/components/ui'
 import { useCreateDocumentCategory, useUpdateDocumentCategory } from '../queries'
 
@@ -61,9 +60,8 @@ export default function DocumentCategoryFormModal({
       open={open}
       onClose={saving ? undefined : onClose}
       closeOnOverlay={!saving}
-      showClose={false}
-      size="lg"
-      footerClassName="bg-slate-50 px-6 py-4"
+      title={mode === 'edit' ? '카테고리 고치기' : '카테고리 추가'}
+      description={mode === 'edit' ? `이름을 바꿔도 문서 ${documentCount}개의 분류는 그대로입니다.` : undefined}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
@@ -75,26 +73,16 @@ export default function DocumentCategoryFormModal({
         </>
       }
     >
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">
-          {mode === 'edit' ? '카테고리 수정' : '카테고리 추가'}
-        </h2>
-        <p className="mt-1 text-sm text-slate-500">
-          {mode === 'edit' ? '이름과 설명을 변경할 수 있습니다.' : '새 카테고리를 추가합니다.'}
-        </p>
-      </div>
-
-      <div className="mt-5 space-y-4">
+      <div className="space-y-4">
         <Input
-          label="카테고리명"
+          label="이름"
           required
           value={name}
           maxLength={CATEGORY_NAME_MAX_LENGTH}
           onChange={(event) => setName(event.target.value)}
-          placeholder="카테고리 이름"
           error={
             name.length >= CATEGORY_NAME_MAX_LENGTH
-              ? `* 카테고리명은 최대 ${CATEGORY_NAME_MAX_LENGTH}자까지 입력할 수 있습니다.`
+              ? `이름은 최대 ${CATEGORY_NAME_MAX_LENGTH}자까지 입력할 수 있습니다.`
               : undefined
           }
         />
@@ -115,14 +103,10 @@ export default function DocumentCategoryFormModal({
           className="h-16 resize-none overflow-y-auto"
           error={
             description.length >= CATEGORY_DESCRIPTION_MAX_LENGTH
-              ? `* 설명은 최대 ${CATEGORY_DESCRIPTION_MAX_LENGTH}자까지 입력할 수 있습니다.`
+              ? `설명은 최대 ${CATEGORY_DESCRIPTION_MAX_LENGTH}자까지 입력할 수 있습니다.`
               : undefined
           }
         />
-        <div className="flex items-center gap-2 rounded-xl bg-primary-50 px-3 py-2.5 text-xs text-slate-500">
-          <Info className="size-4 shrink-0 text-primary-500" />
-          이름을 바꿔도 기존 문서 {documentCount}건의 분류는 그대로 유지됩니다.
-        </div>
       </div>
     </Modal>
   )
