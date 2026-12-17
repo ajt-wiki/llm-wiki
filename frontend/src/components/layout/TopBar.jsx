@@ -4,7 +4,6 @@ import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/hooks/useAuth'
 import Avatar from '@/components/ui/Avatar'
 import TopSearch from '@/features/search/components/TopSearch'
-import Breadcrumb from './Breadcrumb'
 import { getPageTitle } from './navConfig'
 
 // 상단 헤더. (모바일) 메뉴 버튼 + 화면 제목 + 찾기 칸 + 프로필.
@@ -41,7 +40,6 @@ export default function TopBar({ onOpenNav, assistant }) {
       {!home && (
         <>
           <div className="min-w-0">
-            {pathname.startsWith('/inquiries/') && <Breadcrumb />}
             <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">
               {getPageTitle(pathname)}
             </h1>
