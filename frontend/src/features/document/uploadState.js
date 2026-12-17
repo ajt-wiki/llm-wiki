@@ -5,7 +5,7 @@ const PROCESSING_STATES = {
   parsing: { label: 'AI가 읽는 중', tone: 'info' },
   processing: { label: 'AI가 읽는 중', tone: 'info' },
   completed: { label: '위키에 반영됨', tone: 'success' },
-  failed: { label: 'AI 작업 실패', tone: 'danger' },
+  failed: { label: 'AI 작업 실패', tone: 'danger', detail: '공간 관리자가 다시 읽게 할 수 있습니다.' },
   cancelled: { label: '작업 중단됨', tone: 'neutral' },
   deleting: { label: '삭제 중', tone: 'warning' },
 }
@@ -27,5 +27,5 @@ export function uploadStateOf(document) {
     return { label: '반려됨', tone: 'danger', detail: document.rejectionReason }
   }
   const state = PROCESSING_STATES[document.status] ?? { label: document.status, tone: 'neutral' }
-  return { ...state, detail: null }
+  return { detail: null, ...state }
 }

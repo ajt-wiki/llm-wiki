@@ -25,6 +25,10 @@ describe('uploadStateOf', () => {
     expect(uploadStateOf(document({ status: 'completed' })).label).toBe('위키에 반영됨')
   })
 
+  it('AI 작업이 실패하면 누가 무엇을 할 수 있는지 알린다', () => {
+    expect(uploadStateOf(document({ status: 'failed' })).detail).toContain('공간 관리자가')
+  })
+
   it('공간을 정하지 않은 자료는 승인을 기다리는 것이 아니다', () => {
     expect(uploadStateOf(document({ documentCategoryId: null, approvalStatus: 'pending' })).label).toBe(
       '공간 미지정',

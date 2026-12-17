@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import StateText from '@/components/ui/StateText'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { failureText } from '../failureText'
 import { affectedWikisFor, resultFile } from '../aiJobResultPresentation'
 import { DOC_STATUS_LABEL, DOC_STATUS_TONE, FAILURE_STAGE_LABEL } from '../status'
 import { AffectedWikiTitle } from './AffectedWikiDisplay'
@@ -82,7 +83,7 @@ export default function AiJobDocumentSummaryModal({ open, onClose, job, result, 
         </>
       ) : (
         <div className="mt-5 text-sm leading-7">
-          <p className="text-slate-900">{result.failureReason ?? '왜 멈췄는지 기록이 없습니다.'}</p>
+          <p className="text-slate-900">{failureText(result.failureReason)}</p>
           {/* currentStage 를 쓰지 않는다 — 문서 상태에서 역산한 값이라 어디서 죽었든
               parsing 으로 온다. 실패 지점을 아는 것은 failureStage 뿐이고, 그마저
               없으면 아는 척하지 않고 줄을 지운다. */}

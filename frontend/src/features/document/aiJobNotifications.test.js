@@ -35,4 +35,8 @@ describe('AI 작업 종료 알림 레지스트리', () => {
   it('모든 문서가 완료된 경우에만 완료 알림을 만든다', () => {
     expect(aiJobNotificationFor({ status: 'completed', documentResults: [{ status: 'completed' }, { status: 'completed' }] })).toEqual({ tone: 'success', title: 'AI 작업이 완료되었습니다. (2건)' })
   })
+  it('모두 실패하면 이유를 볼 수 있는 화면 이름을 알려 준다', () => {
+    const { description } = aiJobNotificationFor({ status: 'failed', documentResults: [{ status: 'failed' }] })
+    expect(description).toContain('「요약 목록」')
+  })
 })

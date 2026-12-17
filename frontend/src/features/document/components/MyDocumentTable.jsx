@@ -72,8 +72,9 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
         return (
           <div>
             <StateText tone={state.tone}>{state.label}</StateText>
-            {/* 반려 이유는 잘리면 무엇을 고쳐야 할지 알 수 없어 줄을 바꿔 모두 보여 준다. */}
-            {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED && state.detail && (
+            {/* 반려 이유는 잘리면 무엇을 고쳐야 할지 알 수 없어 줄을 바꿔 모두 보여 준다.
+                승인 대기는 묶음마다 줄줄이 같은 말이 되므로 적지 않는다. */}
+            {state.tone === 'danger' && state.detail && (
               <p className="mt-0.5 w-44 text-xs leading-5 break-keep whitespace-normal text-slate-600">{state.detail}</p>
             )}
           </div>
