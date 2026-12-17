@@ -8,10 +8,10 @@ function ScopeCheckbox({ checked, label, onChange }) {
   return (
     <label
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium',
+        'flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-medium',
         checked
-          ? 'border-primary-400 bg-primary-50 text-primary-700'
-          : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+          ? 'border-primary-600 bg-primary-50 text-primary-800'
+          : 'border-slate-300 text-slate-700 hover:bg-slate-50',
       )}
     >
       <input
@@ -41,16 +41,16 @@ export default function ScheduleScopeField({ visibilityType, scopeKeys, currentK
   return (
     <div className="space-y-1.5">
       <p className="text-sm font-medium text-slate-700">
-        공개 범위<span className="ml-0.5 text-rose-500">*</span>
-        <span className="ml-1.5 text-xs font-normal text-slate-400">
-          {isAll ? '모든 직원의 달력에 보입니다' : '고른 공간에 들어가 있는 사람의 달력에 보입니다'}
+        누구의 달력에 보일까요<span className="ml-0.5 text-rose-500">*</span>
+        <span className="mt-0.5 block text-xs font-normal text-slate-600">
+          {isAll ? '모든 직원이 봅니다' : '고른 공간에 들어가 있는 사람이 봅니다'}
         </span>
       </p>
       <div className="flex flex-wrap gap-2">
         {isSuperAdmin && (
           <ScopeCheckbox
             checked={isAll}
-            label="전체 공개"
+            label="모든 직원"
             onChange={() =>
               onChange({
                 visibilityType: isAll ? SCHEDULE_VISIBILITY.SPACE : SCHEDULE_VISIBILITY.ALL,
