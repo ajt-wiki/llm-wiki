@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Check, ChevronRight, Circle, FileText, Info, Sparkles } from 'lucide-react'
 import { Modal, Button, useToast } from '@/components/ui'
+import StepList from '@/components/ui/StepList'
 import { useDeleteDocument } from '../queries'
 import { useAiJobPolling } from '../hooks/useAiJobPolling'
 
-// Figma 4-7-2R ~ 4-7-4R — 삭제 확인 → 위키 반영 진행 → 완료.
+// 삭제 확인 → 위키 반영 진행 → 완료.
 // DELETE /documents/:id 는 202로 { deleted, reprocessRequired, jobId, ... }를 준다.
 // reprocessRequired=true이고 jobId가 있을 때만 그 작업을 폴링하고, 재처리할 내용이 없으면
 // (reprocessRequired=false, jobId=null, status=skipped) 그대로 삭제 완료로 처리한다.
@@ -48,15 +48,15 @@ export default function DocumentDeleteDialog({
         }
         // 걷어낼 내용이 없어 즉시 지운 경우(deleted=true, jobId=null, status=skipped).
         if (!data?.deleted) {
-          toast.error('문서 삭제 응답이 올바르지 않습니다.')
+          toast.error('지웠는지 확인하지 못했습니다. 목록을 새로 열어 확인해 주세요.')
           return
         }
-        toast.success('문서가 삭제되었습니다.')
+        toast.success('자료를 지웠습니다.')
         onGoToList?.()
       },
       onError: (error) => {
-        if (error?.status === 403) toast.error('이 문서를 삭제할 권한이 없습니다.')
-        else toast.error('삭제 요청에 실패했습니다.')
+        if (error?.status === 403) toast.error('이 자료를 지울 권한이 없습니다.')
+        else toast.error('자료를 지우지 못했습니다.')
       },
     })
   }
@@ -85,295 +85,112 @@ export default function DocumentDeleteDialog({
   if (jobId) {
     return (
       <DeleteProgressDialog
-        open
         document={document}
         onBackground={onBackground ?? onClose}
       />
     )
   }
 
-  const fileSizeMb = document?.fileSize
-    ? `${(document.fileSize / (1024 * 1024)).toFixed(1)} MB`
-    : '용량 미확인'
-  const relatedWikiTitle = document?.relatedWikis?.[0]?.title ?? '연결된 위키 문서'
-
-  // confirm — Figma 4-7-2R
+  const wikis = document?.relatedWikis ?? []
   return (
     <Modal
       open
       onClose={onClose}
-      size="lg"
-      showClose={false}
-      footerClassName="grid grid-cols-2 gap-3 bg-slate-50 px-6 py-4"
+      size="md"
+      title="이 자료를 지울까요?"
       footer={
         <>
-          <Button variant="outline" onClick={onClose} fullWidth>
+          <Button variant="outline" onClick={onClose}>
             취소
           </Button>
-          <Button variant="danger" onClick={handleDelete} loading={deleteMutation.isPending} fullWidth>
-            삭제하고 위키 반영
+          <Button variant="danger" onClick={handleDelete} loading={deleteMutation.isPending}>
+            지우기
           </Button>
         </>
       }
     >
-      <div className="pt-1">
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
-          <AlertTriangle className="size-6" strokeWidth={2.2} />
-        </span>
-
-        <h2 className="mt-4 text-xl font-bold text-slate-900">원본 문서를 삭제할까요?</h2>
-        <p className="mt-1.5 text-sm text-slate-500">
-          삭제하면 이 문서로 생성된 위키 내용도 함께 정리됩니다.
-        </p>
-
-        <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary-500">
-            <FileText className="size-4.5" />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-slate-800">
-              {document?.originalFileName ?? '선택한 원본 문서'}
-            </p>
-            <p className="mt-0.5 truncate text-xs text-slate-400">
-              {document?.documentCategoryName ?? '미분류'} · {document?.spaceName ?? '공간 미지정'} · {fileSizeMb}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-3 space-y-2">
-          <DeleteNotice tone="info">
-            AI가 위키 문서 「{relatedWikiTitle}」에서 이 원본 기반 내용을 먼저 정리합니다.
-          </DeleteNotice>
-          <DeleteNotice tone="warning">
-            위키 반영이 끝난 뒤 원본 파일이 삭제됩니다. 최대 1~2분 걸릴 수 있습니다.
-          </DeleteNotice>
-          <DeleteNotice tone="danger">삭제한 원본은 복구할 수 없습니다.</DeleteNotice>
-        </div>
-      </div>
+      <p className="text-sm font-semibold break-words text-slate-900">{document?.originalFileName}</p>
+      <p className="mt-2 text-sm leading-6 break-keep text-slate-600">
+        {wikis.length > 0 &&
+          `AI가 「${wikis[0].title}」${wikis.length > 1 ? ` 외 ${wikis.length - 1}개` : ''} 위키에서 이 자료로 쓴 내용을 먼저 걷어내고 파일을 지웁니다. 1~2분 걸릴 수 있습니다. `}
+        지난 버전까지 모두 지워지고 되돌릴 수 없습니다.
+      </p>
     </Modal>
   )
 }
 
-function DeleteProgressDialog({ open, document, onBackground }) {
-  const relatedWikiTitle = document?.relatedWikis?.[0]?.title ?? '연결된 위키 문서'
-
-  return (
-    <Modal
-      open={open}
-      size="lg"
-      showClose={false}
-      closeOnOverlay={false}
-      footerClassName="justify-between bg-slate-50 px-6 py-4"
-      footer={
-        <>
-          <p className="text-xs leading-5 text-slate-400">
-            처리 중에는 취소할 수 없습니다.
-            <br />
-            창을 닫아도 계속 진행됩니다.
-          </p>
-          <Button variant="outline" onClick={onBackground}>
-            백그라운드에서 계속
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col items-center pt-2 text-center">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-primary-600 text-white">
-          <Sparkles className="size-7" fill="currentColor" />
-        </span>
-        <h2 className="mt-4 text-xl font-bold text-slate-900">
-          위키에 삭제 내용을 반영하고 있습니다
-        </h2>
-        <p className="mt-1.5 text-sm text-slate-500">
-          반영이 끝나면 원본 문서가 자동으로 삭제됩니다
-        </p>
-      </div>
-
-      <ol className="mt-5 space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3">
-        <ProgressStep
-          icon={<Check className="size-3.5" />}
-          iconClassName="bg-emerald-100 text-emerald-600"
-          label="연결된 위키 문서 확인"
-          badge={`${document?.relatedWikis?.length ?? 0}건 발견`}
-          badgeClassName="bg-emerald-50 text-emerald-600"
-        />
-        <ProgressStep
-          icon={<span className="size-2 rounded-full bg-primary-500" />}
-          iconClassName="border border-primary-400 bg-primary-50"
-          label="위키 내용 정리"
-          badge="진행 중"
-          badgeClassName="bg-primary-50 text-primary-600"
-        />
-        <ProgressStep
-          icon={<Circle className="size-4" />}
-          iconClassName="text-slate-300"
-          label="원본 파일 삭제"
-          labelClassName="text-slate-400"
-          badge="대기"
-          badgeClassName="bg-white text-slate-400"
-        />
-      </ol>
-
-      <div className="mt-3 flex items-center gap-3 rounded-xl bg-primary-50 px-4 py-3 text-xs text-slate-500">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-primary-600">
-          <span className="size-2.5 rounded-sm bg-primary-400" />
-        </span>
-        <p className="truncate">{relatedWikiTitle} · 원본 기반 내용 정리 중</p>
-      </div>
-    </Modal>
-  )
-}
-
-// Figma 4-7-4R — 위키 반영까지 끝난 뒤의 완료 화면.
-function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onRetry, retrying }) {
-  const relatedWikis = document?.relatedWikis ?? []
-  const firstWiki = relatedWikis[0] ?? null
-  const fileSizeMb = document?.fileSize
-    ? `${(document.fileSize / (1024 * 1024)).toFixed(1)} MB`
-    : '용량 미확인'
-
+function DeleteProgressDialog({ document, onBackground }) {
   return (
     <Modal
       open
-      size="lg"
-      showClose={false}
+      size="md"
+      onClose={onBackground}
       closeOnOverlay={false}
-      footerClassName="grid grid-cols-2 gap-3 bg-slate-50 px-6 py-4"
+      title="위키에서 이 자료의 내용을 걷어내고 있습니다"
+      description="창을 닫아도 계속됩니다. 중간에 멈출 수는 없습니다."
       footer={
-        failureReason ? (
-          <>
-            <Button variant="outline" onClick={onGoToList} fullWidth>
-              목록으로
-            </Button>
-            <Button variant="danger" onClick={onRetry} loading={retrying} fullWidth>
-              다시 삭제
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              variant="outline"
-              onClick={() => firstWiki && onViewWiki?.(firstWiki.wikiId)}
-              disabled={!firstWiki}
-              fullWidth
-            >
-              갱신된 위키 보기
-            </Button>
-            <Button variant="primary" onClick={onGoToList} fullWidth>
-              목록으로
-            </Button>
-          </>
-        )
+        <Button variant="outline" onClick={onBackground}>
+          닫기
+        </Button>
       }
     >
-      <div className="flex flex-col items-center pt-2 text-center">
-        {/* 실패는 실패처럼 보여야 한다 — 예전에는 실패해도 초록 원이라 성공으로 읽혔다. */}
-        <span
-          className={`flex size-14 items-center justify-center rounded-full ring-4 ${
-            failureReason
-              ? 'bg-rose-50 text-rose-500 ring-rose-100'
-              : 'bg-emerald-50 text-emerald-500 ring-emerald-100'
-          }`}
-        >
-          {failureReason ? <AlertTriangle className="size-7" /> : <Check className="size-7" strokeWidth={2.6} />}
-        </span>
-        <h2 className="mt-4 text-xl font-bold text-slate-900">
-          {failureReason ? '삭제 처리가 완료되지 않았습니다' : '원본 문서가 삭제되었습니다'}
-        </h2>
-        <p className="mt-1.5 text-sm text-slate-500">
-          {failureReason ?? '위키 반영까지 정상적으로 완료되었습니다.'}
-        </p>
-      </div>
-
-      <div className="mt-5 space-y-2">
-        {firstWiki && (
-          <button
-            type="button"
-            onClick={() => onViewWiki?.(firstWiki.wikiId)}
-            className="focus-ring flex w-full items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-left hover:bg-primary-50"
-          >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-primary-600">
-              <span className="size-2.5 rounded-sm bg-primary-400" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold text-slate-800">
-                위키 문서 {relatedWikis.length}건 갱신
-              </span>
-              <span className="mt-0.5 block truncate text-xs text-slate-400">
-                {firstWiki.title} · 원본 기반 내용 정리됨
-              </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-slate-400" />
-          </button>
-        )}
-
-        {/* 순서가 뒤집혔다(S15P11B106-195) — 원본은 위키 정리가 끝난 뒤에만 지워진다.
-            그래서 실패했으면 원본이 아직 남아 있고, 그렇게 적어야 사실과 맞는다. */}
-        <div
-          className={`flex items-center gap-3 rounded-xl px-4 py-3 ${
-            failureReason ? 'bg-slate-50' : 'bg-emerald-50/60'
-          }`}
-        >
-          <span
-            className={`flex size-9 shrink-0 items-center justify-center rounded-lg bg-white ${
-              failureReason ? 'text-slate-400' : 'text-emerald-500'
-            }`}
-          >
-            {failureReason ? <Circle className="size-4" /> : <Check className="size-4" strokeWidth={2.6} />}
-          </span>
-          <div className="min-w-0">
-            <p className="text-sm font-bold text-slate-800">
-              {failureReason ? '원본 파일 유지됨' : '원본 파일 삭제'}
-            </p>
-            <p className="mt-0.5 truncate text-xs text-slate-400">
-              {document?.originalFileName ?? '원본 문서'} · {fileSizeMb}
-              {failureReason && ' · 다시 삭제할 수 있습니다'}
-            </p>
-          </div>
-        </div>
-      </div>
+      <StepList
+        steps={[
+          { label: `이 자료를 쓴 위키 ${document?.relatedWikis?.length ?? 0}개 찾기`, status: 'completed' },
+          { label: '위키 내용 정리', status: 'processing' },
+          { label: '파일 지우기', status: 'waiting' },
+        ]}
+      />
     </Modal>
   )
 }
 
-function ProgressStep({
-  icon,
-  iconClassName,
-  label,
-  labelClassName = 'text-slate-700',
-  badge,
-  badgeClassName,
-}) {
+// 원본은 위키 정리가 끝난 뒤에만 지워진다(S15P11B106-195). 실패했으면 파일은 아직 그대로 있다.
+function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onRetry, retrying }) {
+  const wikis = document?.relatedWikis ?? []
   return (
-    <li className="flex items-center gap-3 rounded-lg px-1 py-2">
-      <span className={`flex size-6 shrink-0 items-center justify-center rounded-full ${iconClassName}`}>
-        {icon}
-      </span>
-      <span className={`flex-1 text-left text-sm font-semibold ${labelClassName}`}>{label}</span>
-      <span className={`rounded-md px-2 py-1 text-xs font-semibold ${badgeClassName}`}>
-        {badge}
-      </span>
-    </li>
-  )
-}
-
-function DeleteNotice({ tone, children }) {
-  const styles = {
-    info: 'bg-primary-50 text-primary-700',
-    warning: 'bg-amber-50 text-amber-700',
-    danger: 'bg-rose-50 text-rose-700',
-  }
-
-  return (
-    <div className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-xs leading-5 ${styles[tone]}`}>
-      <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-white/80">
-        {tone === 'danger' ? (
-          <AlertTriangle className="size-3" />
-        ) : (
-          <Info className="size-3" />
-        )}
-      </span>
-      <p>{children}</p>
-    </div>
+    <Modal
+      open
+      size="md"
+      onClose={onGoToList}
+      closeOnOverlay={false}
+      title={failureReason ? '자료를 지우지 못했습니다' : '자료를 지웠습니다'}
+      description={failureReason ?? document?.originalFileName}
+      footer={
+        <>
+          <Button variant={failureReason ? 'outline' : 'primary'} onClick={onGoToList}>
+            목록으로
+          </Button>
+          {failureReason && (
+            <Button variant="danger" onClick={onRetry} loading={retrying}>
+              다시 지우기
+            </Button>
+          )}
+        </>
+      }
+    >
+      {failureReason ? (
+        <p className="text-sm text-slate-600">파일은 그대로 있습니다. 다시 지울 수 있습니다.</p>
+      ) : (
+        wikis.length > 0 && (
+          <>
+            <h3 className="text-sm font-bold text-slate-900">내용을 걷어낸 위키</h3>
+            <ul className="mt-2 divide-y divide-slate-200 border-y border-slate-200 text-sm">
+              {wikis.map((wiki) => (
+                <li key={wiki.wikiId}>
+                  <button
+                    type="button"
+                    onClick={() => onViewWiki?.(wiki.wikiId)}
+                    className="focus-ring block w-full truncate rounded-sm py-2 text-left font-semibold text-primary-700 hover:underline"
+                  >
+                    {wiki.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      )}
+    </Modal>
   )
 }

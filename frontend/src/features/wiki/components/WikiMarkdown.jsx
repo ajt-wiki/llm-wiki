@@ -54,7 +54,7 @@ function FootnoteRef({ label, note: plainNote, children, ...rest }) {
   }
 
   return (
-    <span className="group relative inline-block" onMouseEnter={place} onFocus={place}>
+    <span className="group relative ml-1" onMouseEnter={place} onFocus={place}>
       <a
         {...rest}
         onClick={
@@ -77,6 +77,9 @@ function FootnoteRef({ label, note: plainNote, children, ...rest }) {
         <span className={cn('block text-slate-300', note.quote && 'mt-1')}>
           {[note.source, note.location].filter(Boolean).join(', ')}
         </span>
+        {linked && !linked.documentId && (
+          <span className="mt-1 block text-slate-300">지금은 근거 문서에 없는 파일입니다. 새 파일로 바뀌었거나 지워졌습니다.</span>
+        )}
       </span>
     </span>
   )
@@ -139,7 +142,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
             note={footnotes[footnote]}
             href={href}
             id={rest.id}
-            className={`focus-ring inline-grid h-[18px] min-w-[18px] place-items-center rounded bg-primary-100 px-1 text-slate-900 no-underline hover:bg-primary-200 ${ANCHOR_OFFSET}`}
+            className={`focus-ring rounded bg-primary-100 px-[5.5px] py-[3px] text-slate-900 no-underline hover:bg-primary-200 ${ANCHOR_OFFSET}`}
           >
             {children}
           </FootnoteRef>
@@ -224,7 +227,11 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
       mark: EvidenceMark,
       // 각주 참조 번호. 본문 흐름을 끊지 않게 작게 둔다.
       sup: ({ children }) => (
-        <sup className="top-0 ml-1 align-[1px] text-xs leading-none font-bold">{children}</sup>
+        // 맨 앞의 글자(낱말 잇기)가 번호만 다음 줄로 떨어지는 것을 막는다. 번호도 글자처럼 흘러야 통한다.
+        <sup className="top-0 align-[1px] text-xs leading-none font-bold">
+          {'\u2060'}
+          {children}
+        </sup>
       ),
       section: ({ children, ...rest }) =>
         'data-footnotes' in rest ? <FootnoteSection>{children}</FootnoteSection> : <section>{children}</section>,

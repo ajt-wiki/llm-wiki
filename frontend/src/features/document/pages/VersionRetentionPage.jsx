@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Button, ConfirmDialog, Input, Spinner, useToast } from '@/components/ui'
+import SettingsSection from '@/components/layout/SettingsSection'
+import { dayLabel } from '@/shared/lib/dateLabel'
 import { formatBytes } from '@/shared/lib/formatBytes'
 import RetentionPreview from '../components/RetentionPreview'
 import { useChangeVersionRetention, useVersionRetention, useVersionRetentionPreview } from '../queries'
@@ -20,17 +22,18 @@ export default function VersionRetentionPage() {
     )
   }
   return (
-    <section className="max-w-2xl space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="text-sm font-semibold text-slate-500">옛 버전이 쓰는 용량</h2>
-        <p className="mt-1 text-3xl font-bold text-slate-800">{formatBytes(retention.stored.bytes)}</p>
-        <p className="mt-1 text-sm text-slate-400">
-          파일 {retention.stored.count.toLocaleString('ko-KR')}개. 지금 쓰는 파일과 위키는 세지 않습니다.
+    <div>
+      <SettingsSection title="옛 버전이 쓰는 용량" description="지금 쓰는 파일과 위키는 세지 않습니다.">
+        <p className="flex items-baseline gap-2.5">
+          <span className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+            {formatBytes(retention.stored.bytes)}
+          </span>
+          <span className="text-sm text-slate-600">파일 {retention.stored.count.toLocaleString('ko-KR')}개</span>
         </p>
-      </div>
+      </SettingsSection>
       {/* 저장한 값이 바뀌면 처음부터 다시 그린다. */}
       <RetentionForm key={String(retention.keepCount)} retention={retention} />
-    </section>
+    </div>
   )
 }
 
@@ -67,9 +70,9 @@ function RetentionForm({ retention }) {
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6">
+    <SettingsSection title="옛 버전 보관" description="자료의 파일을 새것으로 바꾸면 앞의 파일이 옛 버전으로 남습니다.">
       <fieldset className="space-y-4">
-        <legend className="mb-4 font-bold text-slate-800">옛 버전 보관</legend>
+        <legend className="sr-only">옛 버전 보관</legend>
         <Choice
           checked={!limited}
           onChange={() => setLimited(false)}
@@ -85,7 +88,7 @@ function RetentionForm({ retention }) {
       </fieldset>
 
       {limited && (
-        <div className="mt-4 space-y-3 rounded-xl bg-slate-50 p-4">
+        <div className="mt-4 ml-7 space-y-3">
           <div className="w-40">
             <Input
               type="number"
@@ -99,7 +102,7 @@ function RetentionForm({ retention }) {
             />
           </div>
           {valid && <RetentionPreview preview={isFetching ? undefined : preview} isError={isError} />}
-          <ul className="list-disc space-y-1 pl-4 text-xs leading-5 break-keep text-slate-500">
+          <ul className="list-disc space-y-1 pl-4 text-sm leading-6 break-keep text-slate-600">
             <li>바뀐 지 {retention.minimumAgeDays}일이 안 된 파일은 개수를 넘어도 남깁니다.</li>
             <li>공간 관리자가 「모든 버전 보관」을 켠 자료는 지우지 않습니다.</li>
             <li>파일만 지웁니다. 누가 언제 바꿨는지는 버전 기록에 남습니다.</li>
@@ -107,11 +110,7 @@ function RetentionForm({ retention }) {
         </div>
       )}
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-400">
-          {retention.updatedByName &&
-            `${retention.updatedByName} 님이 ${new Date(retention.updatedAt).toLocaleDateString('ko-KR', { dateStyle: 'medium' })}에 정했습니다.`}
-        </p>
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button
           variant="primary"
           disabled={unchanged || !ready}
@@ -120,6 +119,11 @@ function RetentionForm({ retention }) {
         >
           저장
         </Button>
+        {retention.updatedByName && (
+          <p className="text-sm text-slate-600">
+            {retention.updatedByName} 님이 {dayLabel(retention.updatedAt)}에 정했습니다
+          </p>
+        )}
       </div>
 
       <ConfirmDialog
@@ -132,17 +136,17 @@ function RetentionForm({ retention }) {
         description={`저장하면 하루 안에 ${formatBytes(preview?.bytes ?? 0)}를 지웁니다. 지운 파일은 되살릴 수 없습니다.`}
         confirmLabel="저장하고 지우기"
       />
-    </div>
+    </SettingsSection>
   )
 }
 
 function Choice({ checked, onChange, title, description }) {
   return (
     <label className="flex cursor-pointer items-start gap-3">
-      <input type="radio" name="retention" className="mt-1 size-4 accent-primary-600" checked={checked} onChange={onChange} />
+      <input type="radio" name="retention" className="mt-1 size-4 shrink-0 accent-primary-600" checked={checked} onChange={onChange} />
       <span>
-        <span className="block text-sm font-semibold text-slate-800">{title}</span>
-        <span className="block text-sm leading-6 break-keep text-slate-500">{description}</span>
+        <span className="block text-sm font-semibold text-slate-900">{title}</span>
+        <span className="block text-sm leading-6 break-keep text-slate-600">{description}</span>
       </span>
     </label>
   )

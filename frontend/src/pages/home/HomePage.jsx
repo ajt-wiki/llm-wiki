@@ -64,8 +64,17 @@ function RecentWikis() {
             <span className="min-w-0 truncate font-semibold text-slate-900 group-hover:text-primary-700 group-hover:underline">
               {wiki.title}
             </span>
-            <span className="ml-auto shrink-0 text-xs text-slate-500">
-              {[nameOf(wiki.scopeKey), dayLabel(wiki.updatedAt)].filter(Boolean).join(', ')}
+            {/* 공간 이름이 길면 위키 제목이 아니라 공간 이름을 줄인다. */}
+            <span className="ml-auto flex max-w-[45%] shrink-0 text-xs text-slate-500">
+              {nameOf(wiki.scopeKey) && (
+                <>
+                  <span className="truncate" title={nameOf(wiki.scopeKey)}>
+                    {nameOf(wiki.scopeKey)}
+                  </span>
+                  <span className="shrink-0 whitespace-pre">, </span>
+                </>
+              )}
+              <span className="shrink-0">{dayLabel(wiki.updatedAt)}</span>
             </span>
           </Link>
         ))

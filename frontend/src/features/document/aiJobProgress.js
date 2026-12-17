@@ -2,13 +2,13 @@ const TERMINAL_DOCUMENT_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 
 const STAGE_LABELS = {
   waiting: '대기 중',
-  parsing: '파싱 중',
-  wiki_pending: '위키 반영 준비 중',
-  wiki_transform: '위키 반영 중',
+  parsing: '글을 읽는 중',
+  wiki_pending: '위키 작업 대기',
+  wiki_transform: '위키로 정리하는 중',
   wiki_applied: '위키 반영 완료',
 }
 
-const DOCUMENT_STAGE_LABELS = ['원본 문서 분석', '위키 변경안 생성', '위키 반영']
+const DOCUMENT_STAGE_LABELS = ['파일에서 글 읽기', '위키로 정리', '위키에 반영']
 
 export function documentStagesFor(result) {
   if (result?.status === 'waiting' || result?.status === 'uploaded') {

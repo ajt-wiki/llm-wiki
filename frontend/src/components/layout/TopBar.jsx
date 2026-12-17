@@ -4,19 +4,21 @@ import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/hooks/useAuth'
 import Avatar from '@/components/ui/Avatar'
 import TopSearch from '@/features/search/components/TopSearch'
-import Breadcrumb from './Breadcrumb'
 import { getPageTitle } from './navConfig'
 
 // 상단 헤더. (모바일) 메뉴 버튼 + 화면 제목 + 찾기 칸 + 프로필.
 // 되돌아갈 목록이 있는 문의 화면에서만 제목 위에 경로를 보여준다. 다른 화면의 위치는
 // 사이드바가 이미 알려 주므로 같은 말을 되풀이하지 않는다.
 // 홈에는 한가운데에 큰 찾기 칸이 있어 제목도 작은 찾기 칸도 두지 않는다.
-export default function TopBar({ onOpenNav }) {
+// assistant: 찾기 칸 옆에 두는 AI 대화 단추(AppShell 이 화면을 보고 정한다).
+export default function TopBar({ onOpenNav, assistant }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   const home = pathname === '/'
+  // 위키는 본문의 위키 이름이 그 화면의 제목(h1)이다.
+  const Title = /^\/wiki(\/|$)/.test(pathname) ? 'p' : 'h1'
   const query = pathname === '/search' ? (params.get('q') ?? '') : ''
 
   return (
@@ -40,12 +42,10 @@ export default function TopBar({ onOpenNav }) {
       {!home && (
         <>
           <div className="min-w-0">
-            {pathname.startsWith('/inquiries/') && <Breadcrumb />}
-            <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">
-              {getPageTitle(pathname)}
-            </h1>
+            <Title className="truncate text-lg font-bold tracking-tight text-slate-900">{getPageTitle(pathname)}</Title>
           </div>
           <TopSearch query={query} />
+          {assistant}
         </>
       )}
       <button

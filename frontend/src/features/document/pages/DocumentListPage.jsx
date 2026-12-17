@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Upload, FileText, CalendarDays, X, AlertTriangle, Check } from 'lucide-react'
-import { Button, EmptyState, useToast } from '@/components/ui'
+import { Trash2 } from 'lucide-react'
+import { Button, ConfirmDialog, EmptyState, useToast } from '@/components/ui'
 import { useAuth } from '@/hooks/useAuth'
 import {
   DOCUMENT_APPROVAL,
@@ -17,11 +17,12 @@ import {
 } from '../queries'
 import DocumentTable from '../components/DocumentTable'
 import DocumentSectionTabs from '../components/DocumentSectionTabs'
+import UploadArea from '../components/UploadArea'
 import { useAiJobQueue } from '../useAiJobQueue'
+import { inUploadOrder } from '../waitingOrder'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
-import { checkUploadFiles } from '../uploadFileChecks'
 import { validateScheduleSourceFile, validateWikiSourceFile } from '../validateWikiSourceFile'
 
 // Figma 4R — 문서 관리 목록. 업로드·처리 현황을 관리자가 확인하는 화면.
@@ -45,6 +46,15 @@ export default function DocumentListPage() {
   const [progressJobRefs, setProgressJobRefs] = useState([])
   const [progressDocumentCount, setProgressDocumentCount] = useState(0)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
+  const [scheduleResult, setScheduleResult] = useState(undefined)
+  const [removing, setRemoving] = useState(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   // 문서 파일 대기 목록은 서버에서 읽는다 (S15P11B106-276). 파일을 고르는 즉시 업로드하므로
   // 새로고침해도 남아 있다.
   //
@@ -91,7 +101,7 @@ export default function DocumentListPage() {
   // 서버에 저장할 수 없어(카테고리와 함께 보내야 한다) 화면에만 담아 둔다.
   const withOverlay = (document) => ({ ...document, ...queueMetadata[document.documentId] })
   const scheduleDocuments = previewQueueDocuments.map(withOverlay)
-  const waitingDocuments = [...pendingDocuments.map(withOverlay), ...scheduleDocuments]
+  const waitingDocuments = inUploadOrder([...pendingDocuments.map(withOverlay), ...scheduleDocuments])
   // 전송 중인 일정 파일은 시작 대상에서 뺀다 — 버튼을 잠그긴 했지만 중복 전송의 유일한 방어선을
   // 화면 상태 하나에 걸지 않는다.
   const readyDocuments = waitingDocuments
@@ -105,17 +115,62 @@ export default function DocumentListPage() {
     0,
   )
 
+  // 일정 파일은 병렬로 보낸다. 서로 독립적인 요청이라 순차로 돌리면 파일 수만큼 시간이
+  // 곱해진다(3개면 최장 9분). 실패한 파일만 대기 목록에 남긴다.
+  async function extractSchedules(documents) {
+    startScheduleExtraction(documents)
+    setScheduleDialogOpen(true)
+    const results = await Promise.allSettled(
+      documents.map((document) =>
+        uploadScheduleMutation.mutateAsync({
+          file: document.sourceFile,
+          visibilityType: document.visibilityType,
+          scopeKeys: document.scopeKeys,
+        }),
+      ),
+    )
+    finishScheduleExtraction()
+
+    const found = documents.filter((_, index) => results[index].status === 'fulfilled')
+    const failed = documents
+      .map((document, index) => ({ document, reason: uploadErrorMessage(results[index].reason) }))
+      .filter((_, index) => results[index].status === 'rejected')
+    setScheduleResult({ found: found.length, failed })
+    removeDocuments(found.map((document) => document.documentId))
+    // 다른 화면으로 옮겨 창을 볼 수 없으면 알림으로 알린다.
+    if (!mountedRef.current) {
+      if (found.length > 0) toast.success(`${found.length}개 파일에서 일정을 찾았습니다. 일정 관리에서 승인해 주세요.`)
+      if (failed.length > 0) toast.error(`${failed.length}개 파일에서 일정을 찾지 못했습니다. 파일은 문서 관리에 남아 있습니다.`)
+    } else if (failed.length === 0) {
+      toast.success(`${found.length}개 파일에서 일정을 찾았습니다.`)
+    }
+    return mountedRef.current && failed.length === 0
+  }
+
+  async function removeWaiting() {
+    const document = removing
+    if (document.previewOnly) {
+      removeDocuments([document.documentId])
+      setRemoving(null)
+      return
+    }
+    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을 즉시 지운다.
+    try {
+      await deleteDocumentMutation.mutateAsync(document.documentId)
+    } catch (error) {
+      toast.error(error?.message ?? '파일을 지우지 못했습니다.')
+    }
+    setRemoving(null)
+  }
+
   return (
-    <section className="space-y-5">
+    <section>
       <DocumentSectionTabs />
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <UploadCard
-          tone="document"
-          icon={FileText}
-          title="문서 파일"
-          description="일반 문서, 규정, 안내문 등 다양한 문서를 업로드하세요."
-          extensions={['TXT', 'MD', 'PDF', 'DOCX']}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <UploadArea
+          title="위키로 만들 자료"
+          description="PDF, DOCX, TXT, MD"
           accept={FILE_ACCEPT.WIKI_SOURCE}
           validateFileContent={validateWikiSourceFile}
           selectedFiles={previewUploadFiles}
@@ -138,20 +193,17 @@ export default function DocumentListPage() {
             const extraCount = uploadedFiles.length - 1
             toast.success(
               extraCount > 0
-                ? `${uploadedFiles[0].name} 외 ${extraCount}개 문서를 올렸습니다. 공간과 카테고리를 지정해주세요.`
-                : `${uploadedFiles[0].name}을 올렸습니다. 공간과 카테고리를 지정해주세요.`,
+                ? `「${uploadedFiles[0].name}」 외 ${extraCount}개 파일을 올렸습니다. 공간과 카테고리를 골라 주세요.`
+                : `「${uploadedFiles[0].name}」 파일을 올렸습니다. 공간과 카테고리를 골라 주세요.`,
             )
           }}
           onUploadFailed={(file, error) => {
-            toast.error(`${shortFileName(file.name)} — ${uploadErrorMessage(error)}`)
+            toast.error(`${shortFileName(file.name)}: ${uploadErrorMessage(error)}`)
           }}
         />
-        <UploadCard
-          tone="schedule"
-          icon={CalendarDays}
-          title="일정 파일"
-          description="회의, 교육, 행사 등 일정 파일을 업로드하세요."
-          extensions={['TXT', 'MD', 'DOCX', 'PDF', 'CSV', 'XLSX']}
+        <UploadArea
+          title="달력에 넣을 일정 파일"
+          description="XLSX, CSV, PDF, DOCX, TXT, MD"
           accept={FILE_ACCEPT.SCHEDULE}
           validateFileContent={validateScheduleSourceFile}
           selectedFiles={previewScheduleFiles}
@@ -165,30 +217,27 @@ export default function DocumentListPage() {
               const extraCount = batch.files.length - 1
               toast.success(
                 extraCount > 0
-                  ? `${batch.files[0].name} 외 ${extraCount}개 일정 파일이 AI 작업 대기 목록에 추가되었습니다.`
-                  : `${batch.files[0].name} 일정 파일이 AI 작업 대기 목록에 추가되었습니다.`,
+                  ? `「${batch.files[0].name}」 외 ${extraCount}개 일정 파일을 담았습니다. 누구에게 보일지 골라 주세요.`
+                  : `「${batch.files[0].name}」 파일을 담았습니다. 누구에게 보일지 골라 주세요.`,
               )
             }
           }}
         />
       </div>
 
-      <div className="min-h-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <section className="mt-7">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-slate-800">AI 작업 대기</h2>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
-                {waitingDocuments.length}개
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              {waitingDocuments.length && !unassignedCount
-                ? '지정이 끝난 파일부터 AI 작업을 시작할 수 있습니다.'
-                : '공간과 카테고리를 지정한 뒤 AI 작업을 시작하세요.'}
+            <h2 className="text-[0.9375rem] font-bold text-slate-900">
+              AI가 읽을 차례 <span className="tabular-nums">{waitingDocuments.length}</span>
+            </h2>
+            <p className={`mt-0.5 text-sm ${unassignedCount ? 'text-amber-700' : 'text-slate-600'}`}>
+              {unassignedCount
+                ? `${unassignedCount}개는 아직 공간이나 카테고리를 고르지 않았습니다. 모두 골라야 시작할 수 있습니다.`
+                : '올린 파일의 공간과 카테고리를 고르고 시작하면 AI가 읽고 위키에 반영합니다.'}
             </p>
           </div>
-          <Button variant="primary" disabled={!allAssigned} onClick={() => setStartOpen(true)}>
+          <Button className="h-9 font-semibold" disabled={!allAssigned} onClick={() => setStartOpen(true)}>
             AI 작업 시작
           </Button>
         </div>
@@ -204,60 +253,20 @@ export default function DocumentListPage() {
           renderAction={(doc) => (
             <button
               type="button"
-              aria-label={`${doc.originalFileName} 대기 목록에서 삭제`}
-              onClick={async (event) => {
-                event.stopPropagation()
-                if (doc.previewOnly) {
-                  if (processingScheduleIds.has(doc.documentId)) {
-                    toast.error('일정을 추출하는 중인 파일은 지울 수 없습니다.')
-                    return
-                  }
-                  removeDocuments([doc.documentId])
-                  return
-                }
-                // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을
-                // 즉시 지운다(deleted=true·status=skipped).
-                try {
-                  await deleteDocumentMutation.mutateAsync(doc.documentId)
-                } catch (error) {
-                  toast.error(
-                    error?.message ?? '문서를 지우지 못했습니다.',
-                  )
-                }
-              }}
-              className="focus-ring flex size-8 items-center justify-center rounded-lg bg-slate-100 text-slate-400 hover:bg-rose-50 hover:text-rose-500"
+              aria-label={`${doc.originalFileName} 지우기`}
+              title={processingScheduleIds.has(doc.documentId) ? '일정을 찾는 중에는 지울 수 없습니다' : '지우기'}
+              disabled={processingScheduleIds.has(doc.documentId)}
+              onClick={() => setRemoving(doc)}
+              className="focus-ring grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <X className="size-4" />
+              <Trash2 className="size-4" />
             </button>
           )}
           emptyState={
-            <EmptyState
-              title="업로드가 끝난 파일이 여기에 쌓입니다."
-              description="공간과 카테고리를 지정한 뒤 AI 작업을 시작하세요."
-            />
+            <EmptyState title="읽을 차례를 기다리는 파일이 없습니다" />
           }
         />
-
-        {/* Figma 4-2R·4-3R — 지정 현황 안내. 미지정이 남아 있으면 경고, 모두 끝나면 완료로 바뀐다. */}
-        {waitingDocuments.length > 0 && (
-          <div
-            className={`flex items-start gap-2 border-t px-5 py-3 text-xs leading-5 ${
-              unassignedCount
-                ? 'border-amber-100 bg-amber-50 text-amber-700'
-                : 'border-emerald-100 bg-emerald-50 text-emerald-700'
-            }`}
-          >
-            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-white/80">
-              {unassignedCount ? <AlertTriangle className="size-3" /> : <Check className="size-3" strokeWidth={3} />}
-            </span>
-            <p>
-              {unassignedCount
-                ? `${unassignedCount}개 파일에 공간·카테고리가 지정되지 않았습니다. 모두 지정해야 AI 작업을 시작할 수 있습니다.`
-                : `${waitingDocuments.length}개 파일 모두 공간과 카테고리가 지정되었습니다. AI 작업을 시작하세요.`}
-            </p>
-          </div>
-        )}
-      </div>
+      </section>
 
       <AiJobStartDialog
         open={startOpen}
@@ -311,52 +320,22 @@ export default function DocumentListPage() {
             return
           }
 
-          // 2) 일정 파일은 병렬로 보낸다. 서로 독립적인 요청이라 순차로 돌리면 파일 수만큼
-          //    시간이 곱해진다(3개면 최장 9분). 실패한 파일만 대기 목록에 남긴다.
-          startScheduleExtraction(scheduleDocuments)
-          setScheduleDialogOpen(true)
-          const results = await Promise.allSettled(
-            scheduleDocuments.map((document) =>
-              uploadScheduleMutation
-                .mutateAsync({
-                  file: document.sourceFile,
-                  visibilityType: document.visibilityType,
-                  scopeKeys: document.scopeKeys,
-                })
-                .then(() => document.documentId),
-            ),
-          )
-          finishScheduleExtraction()
-
-          const uploadedIds = results
-            .filter((result) => result.status === 'fulfilled')
-            .map((result) => result.value)
-          const failed = scheduleDocuments.filter(
-            (document) => !uploadedIds.includes(document.documentId),
-          )
-          if (uploadedIds.length > 0) {
-            removeDocuments(uploadedIds)
-            toast.success(`${uploadedIds.length}개 일정 파일에서 일정을 추출했습니다.`)
-          }
-          if (failed.length > 0) {
-            const extra = failed.length > 1 ? ` 외 ${failed.length - 1}개` : ''
-            toast.error(
-              `${failed[0].originalFileName}${extra}의 일정 추출에 실패했습니다. 대기 목록에 남겨두었습니다.`,
-            )
-          }
-          if (startedJobIds.length === 0 && uploadedIds.length > 0) {
-            navigate('/admin/schedules')
-          }
+          // 2) 찾은 일정만 있으면 바로 승인하러 간다. 실패한 파일이 있으면 창에서 이유를 본다.
+          const allFound = await extractSchedules(scheduleDocuments)
+          if (startedJobIds.length === 0 && allFound) navigate('/admin/schedules?tab=drafts')
         }}
       />
 
       <ScheduleExtractionDialog
-        open={scheduleDialogOpen}
+        // 위키 작업 창과 겹쳐 뜨지 않게 그 창을 닫은 뒤에 보여 준다.
+        open={scheduleDialogOpen && !progressOpen}
         files={extractingSchedules}
+        result={scheduleResult}
+        onRetry={extractSchedules}
         onClose={() => setScheduleDialogOpen(false)}
         onOpenSchedules={() => {
           setScheduleDialogOpen(false)
-          navigate('/admin/schedules')
+          navigate('/admin/schedules?tab=drafts')
         }}
       />
 
@@ -371,6 +350,17 @@ export default function DocumentListPage() {
           navigate('/admin/documents/summaries')
         }}
       />
+
+      <ConfirmDialog
+        open={Boolean(removing)}
+        onClose={() => setRemoving(null)}
+        onConfirm={removeWaiting}
+        title="올린 파일을 지울까요?"
+        description={`「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`}
+        confirmLabel="지우기"
+        tone="danger"
+        loading={deleteDocumentMutation.isPending}
+      />
     </section>
   )
 }
@@ -379,326 +369,6 @@ function scopeLabelForJob(job, documents) {
   const jobDocumentIds = new Set((job.documentIds ?? []).map(String))
   const document = documents.find((item) => jobDocumentIds.has(String(item.documentId)))
   return document?.spaceName ?? job.scopeKey
-}
-
-function UploadCard({
-  tone,
-  icon: Icon,
-  title,
-  description,
-  extensions,
-  accept,
-  selectedFiles = [],
-  onFilesSelected,
-  onUploadComplete,
-  onUploadFile,
-  onUploaded,
-  onUploadFailed,
-  validateFileContent,
-  onClick,
-  queuedCount = 0,
-  queuedBytes = 0,
-}) {
-  const schedule = tone === 'schedule'
-  const toast = useToast()
-  const inputRef = useRef(null)
-  const handlersRef = useRef({})
-  const [dragging, setDragging] = useState(false)
-  const [currentIndex, setCurrentIndex] = useState(0)
-  // 진행 중인 파일의 실제 전송률(%). 서버로 보내지 않는 카드에서는 null이다.
-  const [progress, setProgress] = useState(null)
-  const [failedNames, setFailedNames] = useState([])
-  const acceptsFilesDirectly = Boolean(onFilesSelected)
-  // 이 카드가 파일을 서버로 직접 보내는지. 보내는 카드만 실제 전송률을 표시한다.
-  const uploadsToServer = Boolean(onUploadFile)
-
-  useEffect(() => {
-    handlersRef.current = { onUploadComplete, onUploadFile, onUploaded, onUploadFailed }
-  }, [onUploadComplete, onUploadFile, onUploaded, onUploadFailed])
-
-  // 고른 파일을 하나씩 처리한다.
-  //
-  // onUploadFile이 있으면 그 파일을 실제로 서버에 보내고 전송률을 그대로 보여준다
-  // (S15P11B106-276). 없으면(일정 파일) 예전처럼 로컬 대기 목록에 담기만 한다 —
-  // POST /schedule-sources가 공개 범위를 필수로 받아 분류 전에 올릴 수 없다.
-  useEffect(() => {
-    if (!selectedFiles.length) {
-      setCurrentIndex(0)
-      setProgress(null)
-      setFailedNames([])
-      return undefined
-    }
-
-    let cancelled = false
-    setCurrentIndex(0)
-    setFailedNames([])
-    ;(async () => {
-      const uploaded = []
-      const failed = []
-      for (let index = 0; index < selectedFiles.length; index += 1) {
-        if (cancelled) return
-        const file = selectedFiles[index]
-        setCurrentIndex(index)
-        const handlers = handlersRef.current
-        if (handlers.onUploadFile) {
-          setProgress(0)
-          try {
-            await handlers.onUploadFile(file, {
-              onProgress: (percent) => {
-                if (!cancelled) setProgress(percent)
-              },
-            })
-            uploaded.push(file)
-          } catch (error) {
-            // 한 건이 실패해도 나머지는 계속 올린다. 실패한 파일만 알려준다.
-            failed.push(file.name)
-            setFailedNames((current) => [...current, file.name])
-            handlers.onUploadFailed?.(file, error)
-          }
-        } else {
-          await handlers.onUploadComplete?.([file], {
-            index,
-            isLast: index === selectedFiles.length - 1,
-            files: selectedFiles,
-          })
-          uploaded.push(file)
-        }
-      }
-      if (cancelled) return
-      setProgress(null)
-      if (uploaded.length) handlersRef.current.onUploaded?.(uploaded)
-      // 실패한 파일이 있으면 목록을 남겨 무엇이 안 올라갔는지 보이게 한다.
-      if (failed.length === 0) onFilesSelected?.([])
-    })()
-
-    return () => {
-      cancelled = true
-    }
-  }, [selectedFiles, onFilesSelected])
-
-  function openFilePicker() {
-    if (acceptsFilesDirectly) inputRef.current?.click()
-    else onClick?.()
-  }
-
-  async function selectFiles(fileList) {
-    const { accepted, errorMessage } = await checkUploadFiles(fileList, {
-      accept,
-      validateFileContent,
-      queuedCount,
-      queuedBytes,
-    })
-    if (errorMessage) toast.error(errorMessage)
-    if (accepted.length) onFilesSelected?.(accepted)
-  }
-
-  function handleDrop(event) {
-    if (!acceptsFilesDirectly) return
-    event.preventDefault()
-    setDragging(false)
-    selectFiles(event.dataTransfer.files)
-  }
-
-  function cancelSelection(event) {
-    event.stopPropagation()
-    setCurrentIndex(0)
-    setProgress(null)
-    setFailedNames([])
-    onFilesSelected?.([])
-  }
-
-  return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5">
-      <div className="flex items-start gap-3">
-        <span
-          className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-white ${
-            schedule ? 'bg-emerald-600' : 'bg-primary-600'
-          }`}
-        >
-          <Icon className="size-5" />
-        </span>
-        <div>
-          <h2 className="font-bold text-slate-800">{title}</h2>
-          <p className="mt-0.5 text-xs text-slate-400">{description}</p>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {extensions.map((extension) => (
-          <span
-            key={extension}
-            className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
-              schedule
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-600'
-                : 'border-primary-200 bg-primary-50 text-primary-600'
-            }`}
-          >
-            {extension}
-          </span>
-        ))}
-      </div>
-
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={openFilePicker}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            openFilePicker()
-          }
-        }}
-        onDragEnter={(event) => {
-          if (!acceptsFilesDirectly) return
-          event.preventDefault()
-          setDragging(true)
-        }}
-        onDragOver={(event) => {
-          if (acceptsFilesDirectly) event.preventDefault()
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
-        }}
-        onDrop={handleDrop}
-        className={`focus-ring mt-4 flex min-h-40 w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed py-3 transition ${
-          schedule
-            ? dragging
-              ? 'border-emerald-500 bg-emerald-100/70 text-emerald-700'
-              : 'border-emerald-300 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-50'
-            : dragging
-              ? 'border-primary-500 bg-primary-100/70 text-primary-700'
-              : 'border-primary-300 bg-primary-50/50 text-primary-700 hover:bg-primary-50'
-        }`}
-      >
-        {selectedFiles.length > 0 ? (
-          <div className="w-full px-4 text-left">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`flex size-9 items-center justify-center rounded-lg text-white ${
-                    schedule ? 'bg-emerald-600' : 'bg-primary-600'
-                  }`}
-                >
-                  <Upload className="size-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-slate-800">
-                    {uploadsToServer ? '업로드 중' : '대기 목록에 추가 중'}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    {uploadsToServer
-                      ? '올린 뒤 공간과 카테고리를 지정하세요'
-                      : '실제 업로드는 ‘AI 작업 시작’에서 진행됩니다'}
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-500">
-                {currentIndex + 1} / {selectedFiles.length}
-              </span>
-            </div>
-            <div className="mt-3 max-h-[328px] space-y-1.5 overflow-y-auto pr-1">
-              {selectedFiles.map((file, index) => {
-                const failed = failedNames.includes(file.name)
-                const done = index < currentIndex
-                const status = failed
-                  ? '실패'
-                  : done
-                    ? uploadsToServer ? '업로드 완료' : '추가 완료'
-                    : index === currentIndex
-                      ? uploadsToServer && progress !== null
-                        ? `${progress}%`
-                        : uploadsToServer ? '업로드 중' : '추가 중'
-                      : '대기'
-                // 서버로 보내는 카드만 전송률 바를 그린다. 값은 axios가 보고한 실제 전송량이다.
-                const barPercent = failed ? 0 : done ? 100 : index === currentIndex ? (progress ?? 0) : 0
-                return (
-                  <div
-                    key={`${file.name}-${file.lastModified}-${index}`}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <FileText
-                        className={`size-4 shrink-0 ${
-                          index > currentIndex
-                            ? 'text-slate-300'
-                            : schedule
-                              ? 'text-emerald-600'
-                              : 'text-primary-500'
-                        }`}
-                      />
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-700">
-                        {file.name}
-                      </span>
-                      <span
-                        className={`text-xs font-bold ${
-                          failed
-                            ? 'text-rose-500'
-                            : index > currentIndex
-                              ? 'text-slate-400'
-                              : schedule
-                                ? 'text-emerald-600'
-                                : 'text-primary-600'
-                        }`}
-                      >
-                        {status}
-                      </span>
-                    </div>
-                    {uploadsToServer && !failed && (
-                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="h-full rounded-full bg-primary-600 transition-[width]"
-                          style={{ width: `${barPercent}%` }}
-                        />
-                      </div>
-                    )}
-                    <p className="mt-1 text-right text-xs text-slate-400">
-                      {formatUploadBytes(file.size)}
-                    </p>
-                  </div>
-                )
-              })}
-            </div>
-            <div className="mt-1.5 flex justify-end text-xs">
-              <button
-                type="button"
-                onClick={cancelSelection}
-                className="focus-ring rounded px-1 font-medium text-slate-500 hover:text-rose-500"
-              >
-                취소
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <span className="flex size-11 items-center justify-center rounded-full bg-white shadow-sm">
-              <Upload className="size-5" />
-            </span>
-            <span className="text-xs text-slate-500">파일을 끌어다 놓거나 클릭하여 업로드</span>
-            <span
-              className={`rounded-lg px-5 py-2 text-sm font-semibold text-white ${
-                schedule ? 'bg-emerald-600' : 'bg-primary-600'
-              }`}
-            >
-              파일 선택
-            </span>
-          </>
-        )}
-      </div>
-      {acceptsFilesDirectly && (
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={accept.map((extension) => `.${extension}`).join(',')}
-          className="hidden"
-          onChange={(event) => {
-            selectFiles(event.target.files)
-            event.target.value = ''
-          }}
-        />
-      )}
-    </article>
-  )
 }
 
 // 실패 원인을 그대로 보여준다.
@@ -716,12 +386,6 @@ function uploadErrorMessage(error) {
 // 토스트가 파일명으로 가득 차지 않게 줄인다. 긴 회의록 파일명이 흔하다.
 function shortFileName(fileName) {
   return fileName.length > 40 ? `${fileName.slice(0, 37)}…` : fileName
-}
-
-function formatUploadBytes(bytes) {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${bytes} B`
 }
 
 async function createPreviewDocuments(files, uploader, uploadKind) {

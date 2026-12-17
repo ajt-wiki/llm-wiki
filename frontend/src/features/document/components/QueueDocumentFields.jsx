@@ -6,15 +6,15 @@ import ScheduleScopeField from '@/components/calendar/ScheduleScopeField'
 import { useManagedSpaces, useSpaces } from '@/features/space/queries'
 import { useDocumentCategories, useUpdateDocument } from '../queries'
 
-const FILLED = 'border-slate-200 bg-slate-50 text-slate-700'
-const MISSING = 'border-amber-300 bg-amber-50 text-amber-600'
-const DISABLED = 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+const FILLED = 'border-slate-300 bg-white text-slate-900'
+const MISSING = 'border-amber-500 bg-white font-semibold text-amber-700'
+const DISABLED = 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500'
 
 function QueueSelect({ tone, children, ...props }) {
   return (
-    <div className="relative min-w-40">
+    <div className="relative w-full min-w-40">
       <select
-        className={`focus-ring w-full appearance-none rounded-lg border px-3 py-2 pr-8 text-left text-xs ${tone}`}
+        className={`focus-ring w-full appearance-none rounded-lg border px-3 pr-8 h-9 text-left text-sm ${tone}`}
         {...props}
       >
         {children}
@@ -46,7 +46,7 @@ export function QueueSpaceSelect({ item, onApplied }) {
       }}
     >
       <option value="" disabled>
-        공간 선택
+        공간 고르기
       </option>
       {spaces.map((space) => (
         <option key={space.scopeKey} value={space.scopeKey}>
@@ -77,7 +77,7 @@ export function QueueCategorySelect({ item, onApplied }) {
             documentCategoryName: category.name,
           }),
         // 같은 파일이 이미 있는 공간이면 여기서 거절된다. 알리지 않으면 고른 값이 조용히 되돌아가 보인다.
-        onError: (error) => toast.error(error?.message ?? '카테고리를 지정하지 못했습니다.'),
+        onError: (error) => toast.error(error?.message ?? '카테고리를 정하지 못했습니다.'),
       },
     )
   }
@@ -94,8 +94,8 @@ export function QueueCategorySelect({ item, onApplied }) {
         {!spaceSelected
           ? '공간을 먼저 고르세요'
           : categories.length === 0
-            ? '등록된 카테고리가 없습니다'
-            : '카테고리 선택'}
+            ? '카테고리가 없습니다'
+            : '카테고리 고르기'}
       </option>
       {categories.map((category) => (
         <option key={category.documentCategoryId} value={category.documentCategoryId}>
@@ -120,7 +120,7 @@ export function QueueScheduleScopeButton({ item, onApplied }) {
       ? '전체 공개'
       : names.length > 1
         ? `${names[0]} 외 ${names.length - 1}`
-        : (names[0] ?? '공간 선택')
+        : (names[0] ?? '공간 고르기')
   const incomplete = draft?.visibilityType !== SCHEDULE_VISIBILITY.ALL && !draft?.scopeKeys.length
 
   return (
@@ -130,7 +130,7 @@ export function QueueScheduleScopeButton({ item, onApplied }) {
         onClick={() =>
           setDraft({ visibilityType: isAll ? SCHEDULE_VISIBILITY.ALL : SCHEDULE_VISIBILITY.SPACE, scopeKeys })
         }
-        className={`focus-ring flex w-full min-w-40 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs ${
+        className={`focus-ring flex w-full min-w-40 items-center justify-between gap-3 rounded-lg border px-3 h-9 text-left text-sm ${
           isAll || names.length ? FILLED : MISSING
         }`}
       >
