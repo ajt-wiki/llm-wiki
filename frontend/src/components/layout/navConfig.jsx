@@ -67,7 +67,7 @@ export const ROUTE_LABELS = {
   '/admin/users': '직원',
   '/admin/reviews': '자료 승인',
   '/admin/activity': '활동 기록',
-  '/admin/signup-requests': '가입 승인 관리',
+  '/admin/signup-requests': '직원',
   '/admin/departments': '부서 관리',
   '/admin/storage': '저장 공간',
   '/admin/inquiries': '담당 문의',
