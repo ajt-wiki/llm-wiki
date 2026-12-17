@@ -545,7 +545,11 @@ export const documentHandlers = [
 
   // ── 원본문서 카테고리 ──────────────────────────────────────────
   http.get('/api/v1/document-categories', ({ request }) => {
-    const scopeKey = new URL(request.url).searchParams.get('scopeKey') ?? ALL_SCOPE_KEY
+    const scopeKey = new URL(request.url).searchParams.get('scopeKey')
+    // 공간을 정하지 않으면 볼 수 있는 모든 공간의 카테고리를 준다.
+    if (!scopeKey) {
+      return HttpResponse.json({ items: documentCategories.filter((item) => canReadSpace(item.scopeKey)) })
+    }
     if (!canReadSpace(scopeKey)) return forbidden()
     return HttpResponse.json({ items: documentCategories.filter((item) => item.scopeKey === scopeKey) })
   }),
