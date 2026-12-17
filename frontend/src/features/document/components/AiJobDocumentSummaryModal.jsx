@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import StateText from '@/components/ui/StateText'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
-import { failureText } from '../failureText'
+import { failureDetail, failureText } from '../failureText'
 import { affectedWikisFor, resultFile } from '../aiJobResultPresentation'
 import { DOC_STATUS_LABEL, DOC_STATUS_TONE, FAILURE_STAGE_LABEL } from '../status'
 import { AffectedWikiTitle } from './AffectedWikiDisplay'
@@ -91,6 +91,12 @@ export default function AiJobDocumentSummaryModal({ open, onClose, job, result, 
             <p className="text-slate-600">
               멈춘 곳: {FAILURE_STAGE_LABEL[result.failureStage] ?? result.failureStage}
             </p>
+          )}
+          {failureDetail(result.failureReason) && (
+            <details className="mt-3 text-slate-600">
+              <summary className="focus-ring w-max cursor-pointer rounded-sm">서버를 관리하는 사람에게 보여 줄 내용</summary>
+              <p className="mt-1 text-xs leading-5 break-all">{failureDetail(result.failureReason)}</p>
+            </details>
           )}
         </div>
       )}
