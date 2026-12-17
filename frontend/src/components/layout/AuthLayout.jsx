@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import Logo from '@/components/ui/Logo'
 import { useDocumentTitle } from '@/shared/lib/documentTitle'
@@ -11,10 +11,17 @@ const SCATTERED = [
   { name: '2025 휴가 정리.txt', tilt: 'rotate-2' },
 ]
 
+const TITLES = {
+  '/signup': '회원가입',
+  '/password/find': '비밀번호 찾기',
+  '/password/reset': '새 비밀번호 정하기',
+}
+
 // 인증 화면(로그인/회원가입/비밀번호) 공통 레이아웃.
 // 왼쪽은 이 서비스가 하는 일을 보여 주는 그림, 오른쪽은 폼이다. 좁은 화면에서는 폼만 남긴다.
 export default function AuthLayout() {
-  useDocumentTitle('로그인')
+  const { pathname } = useLocation()
+  useDocumentTitle(TITLES[pathname] ?? '로그인')
   return (
     <div className="flex min-h-screen bg-white">
       <div className="hidden w-1/2 flex-col bg-rail px-14 py-11 lg:flex">
