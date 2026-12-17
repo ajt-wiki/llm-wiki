@@ -15,12 +15,6 @@ import {
 } from '../queries'
 import DocumentRejectDialog from './DocumentRejectDialog'
 
-const MATCH_LABELS = {
-  same_file: '내용이 같음',
-  same_name: '이름이 같음',
-  similar_name: '이름이 비슷함',
-}
-
 // 승인을 기다리는 자료 하나. 내용과 이미 있는 비슷한 자료를 함께 보고 정한다.
 export default function DocumentReviewPanel({ documentId }) {
   const toast = useToast()
@@ -112,25 +106,7 @@ export default function DocumentReviewPanel({ documentId }) {
         </div>
       </header>
 
-      {similar.length > 0 && (
-        <section className="border-b border-slate-200 bg-primary-50 px-6 py-4">
-          <h3 className="text-[0.9375rem] font-bold text-slate-900">이 공간에 비슷한 자료가 이미 있습니다</h3>
-          <p className="mt-1 max-w-[70ch] text-sm text-slate-600">
-            같은 자료의 개정본이면 새 버전으로 올려 주세요. 위키가 새 내용으로 바뀌고 지난 버전은 기록에 남습니다.
-            새 자료로 승인하면 두 자료가 모두 위키의 근거가 됩니다.
-          </p>
-          <ul className="mt-3 divide-y divide-primary-200 border-t border-primary-200">
-            {similar.map((existing) => (
-              <SimilarItem
-                key={existing.documentId}
-                existing={existing}
-                pending={pending}
-                onMerge={() => mergeInto(existing)}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
+      {similar.length > 0 && <SimilarDocuments similar={similar} pending={pending} onMerge={mergeInto} />}
 
       <div className="px-6 py-5">
         <DocumentPreview
@@ -153,45 +129,43 @@ export default function DocumentReviewPanel({ documentId }) {
   )
 }
 
-function SimilarItem({ existing, pending, onMerge }) {
-  const approved = existing.approvalStatus === DOCUMENT_APPROVAL.APPROVED
+function similarTitle(similar) {
+  if (similar.some(({ match }) => match === 'same_file')) return '내용이 같은 자료가 이미 있습니다'
+  return similar.length === 1 ? '이 자료의 새 버전인가요?' : '이 가운데 하나의 새 버전인가요?'
+}
+
+// 이미 있는 비슷한 자료. 물음 하나와 고를 것만 둔다. 내용이 궁금하면 이름을 눌러 새 탭에서 견준다.
+export function SimilarDocuments({ similar, pending, onMerge }) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-2.5 text-sm">
-          <span className="truncate font-semibold text-slate-900">{existing.originalFileName}</span>
-          <span className="text-xs font-semibold text-amber-700">
-            {MATCH_LABELS[existing.match]}
-            {!approved && ', 승인 대기 중'}
-          </span>
-        </p>
-        <p className="mt-0.5 text-xs text-slate-600">
-          {existing.versionNo}번째 버전, {dayLabel(existing.updatedAt)}에 바뀜
-          {existing.relatedWikis.length > 0 && (
-            <>
-              {'. 관련 위키 '}
-              {existing.relatedWikis.map((wiki, index) => (
-                <span key={wiki.wikiId}>
-                  {index > 0 && ', '}
-                  <Link
-                    to={`/wiki/${wiki.wikiId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="focus-ring rounded font-semibold text-primary-700 hover:underline"
-                  >
-                    {wiki.title}
-                  </Link>
+    <section className="border-b border-slate-200 bg-primary-50 px-6 py-4">
+      <h3 className="text-[0.9375rem] font-bold text-slate-900">{similarTitle(similar)}</h3>
+      <ul className="mt-1">
+        {similar.map((existing) => {
+          const approved = existing.approvalStatus === DOCUMENT_APPROVAL.APPROVED
+          return (
+            <li key={existing.documentId} className="flex min-h-9 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <p className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-sm">
+                <Link
+                  to={`/admin/documents/source/${existing.documentId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="focus-ring truncate rounded-sm font-semibold text-primary-700 hover:underline"
+                >
+                  {existing.originalFileName}
+                </Link>
+                <span className="text-xs text-slate-600">
+                  {approved ? `${dayLabel(existing.updatedAt)}에 바뀜` : '승인 대기 중'}
                 </span>
-              ))}
-            </>
-          )}
-        </p>
-      </div>
-      {approved && (
-        <Button size="sm" variant="outline" disabled={pending} onClick={onMerge}>
-          이 자료의 새 버전으로 올리기
-        </Button>
-      )}
-    </li>
+              </p>
+              {approved && existing.match !== 'same_file' && (
+                <Button size="sm" variant="outline" disabled={pending} onClick={() => onMerge(existing)}>
+                  새 버전으로 올리기
+                </Button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
