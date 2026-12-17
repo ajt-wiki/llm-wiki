@@ -433,9 +433,8 @@ export const handlers = [
       inquiryAttachmentFiles.set(attachmentId, file)
       return {
         attachmentId,
-        name: file.name,
-        sizeLabel: `${Math.max(1, Math.ceil(file.size / 1024))}KB`,
-        contentType: file.type,
+        fileName: file.name,
+        mimeType: file.type,
         downloadUrl: `/api/v1/inquiries/${nextId}/attachments/${attachmentId}`,
       }
     })
