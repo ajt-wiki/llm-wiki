@@ -39,6 +39,7 @@ export const STAGE_LABEL = {
 // 값은 계약(docs/api/README.md)이 정한 어휘다.
 export const FAILURE_STAGE_LABEL = {
   context_load: '관련 위키 불러오기',
+  agent_start: 'AI 시작',
   agent_timeout: 'AI 응답 시간 초과',
   agent_error: 'AI 오류',
   lint_failed: '위키 검사',

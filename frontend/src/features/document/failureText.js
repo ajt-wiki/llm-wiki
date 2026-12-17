@@ -11,4 +11,13 @@ const FAILURE_TEXT = {
   INVALID_RESPONSE: AI_STOPPED,
 }
 
-export const failureText = (reason) => (reason ? (FAILURE_TEXT[reason] ?? reason) : '왜 멈췄는지 기록이 없습니다.')
+// AI 서버는 사용자에게 할 말 뒤에 개발용 원문을 괄호로 붙여 보낸다(ai/src/agent_runtime/deep_agents.py).
+const DETAIL = /\s*\(([^()]*마지막 도달 단계: [\s\S]*)$/
+const PREFIX = '에이전트 실행에 실패했습니다 — '
+
+export function failureText(reason) {
+  if (!reason) return '왜 멈췄는지 기록이 없습니다.'
+  return FAILURE_TEXT[reason] ?? reason.replace(PREFIX, '').replace(DETAIL, '')
+}
+
+export const failureDetail = (reason) => reason?.match(DETAIL)?.[1].replace(/\)$/, '') ?? null
