@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import { cn } from '@/shared/lib/cn'
+import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
 import { headingId } from '../headings'
 import { collectFootnotes, footnoteLabelFromHref } from '../footnotes'
 import rehypeEvidence from '../rehypeEvidence'
@@ -293,7 +294,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
         footnoteLabelProperties: { className: ['wiki-footnote-label'] },
         footnoteBackLabel: '본문으로 돌아가기',
       }}
-      rehypePlugins={[rehypeEvidence]}
+      rehypePlugins={[rehypeEvidence, rehypeKeepUnits]}
       components={components}
     >
       {markdown ?? ''}
