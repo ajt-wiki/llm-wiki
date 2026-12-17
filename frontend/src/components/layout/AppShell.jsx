@@ -41,7 +41,6 @@ export default function AppShell() {
       <div className="flex h-screen overflow-hidden bg-ground">
         <Sidebar
           collapsible
-          compact={workspace}
           mobileOpen={mobileNavOpen}
           onMobileClose={() => setMobileNavOpen(false)}
         />

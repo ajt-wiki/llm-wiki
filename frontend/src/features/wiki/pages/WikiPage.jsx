@@ -17,10 +17,11 @@ import { useWiki } from '../queries'
 // 먼저 눈에 들어오면 안 된다. 세로선을 끌면 폭이 바뀐다(ColumnResizer 가 선 위에 겹쳐 있다).
 //
 // **좁아질 때 접히는 순서는 자주 쓰는 것이 가장 늦다.**
-//   1280px~     목록 · 본문 · AI로 고치기 세 열
-//   1024~1279   목록 · 본문, AI로 고치기는 서랍
-//   ~1023       본문만, 목록과 AI로 고치기 둘 다 서랍
-// 어느 폭에서 어떤 단추가 뜨는지는 CSS(`lg:hidden`·`xl:hidden`)가 정한다.
+//   1120px~     목록 · 본문 · AI로 고치기 세 열
+//   780~1119    목록 · 본문, AI로 고치기는 서랍
+//   ~779        본문만, 목록과 AI로 고치기 둘 다 서랍
+// 창 폭이 아니라 **이 화면에 남은 폭**으로 정한다(`@container`). 왼쪽 메뉴를 펴고 접을 때마다
+// 본문에 남는 폭이 달라지기 때문이다.
 
 // 좁은 화면용 서랍. 화면을 덮되 바깥이나 Esc 로 닫힌다.
 function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', children }) {
@@ -136,10 +137,11 @@ export default function WikiPage() {
   const chat = wikiId && canManageChat ? <WikiAgentChat wikiId={wikiId} /> : null
 
   return (
-    <div ref={rowRef} className="flex h-full min-h-0 items-stretch">
+    <div className="@container h-full">
+      <div ref={rowRef} className="flex h-full min-h-0 items-stretch">
       <div
         ref={treeRef}
-        className="hidden shrink-0 border-r border-slate-200 lg:flex"
+        className="hidden shrink-0 border-r border-slate-200 @min-[780px]:flex"
         style={{ width: treeWidth }}
       >
         {tree}
@@ -155,13 +157,13 @@ export default function WikiPage() {
           resizeTree(TREE.default)
           saveWidth(TREE, TREE.default)
         }}
-        className="z-10 -mx-1.5 hidden lg:flex"
+        className="z-10 -mx-1.5 hidden @min-[780px]:flex"
       />
 
       <section className="thin-scroll relative min-w-0 flex-1 overflow-y-auto bg-white">
         <div className="mx-auto max-w-[880px] px-5 pt-6 pb-12 sm:px-11 sm:pt-[30px]">
-          <div className={cn('mb-4 flex gap-2', chat ? 'xl:hidden' : 'lg:hidden')}>
-            <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="lg:hidden">
+          <div className={cn('mb-4 flex gap-2', chat ? '@min-[1120px]:hidden' : '@min-[780px]:hidden')}>
+            <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="@min-[780px]:hidden">
               <PanelLeft className="size-4" />
               위키 목록
             </Button>
@@ -197,11 +199,11 @@ export default function WikiPage() {
               resizeChat(CHAT.default)
               saveWidth(CHAT, CHAT.default)
             }}
-            className="z-10 -mx-1.5 hidden xl:flex"
+            className="z-10 -mx-1.5 hidden @min-[1120px]:flex"
           />
           <div
             ref={chatRef}
-            className="hidden shrink-0 border-l border-slate-200 xl:flex"
+            className="hidden shrink-0 border-l border-slate-200 @min-[1120px]:flex"
             style={{ width: chatWidth }}
           >
             {chat}
@@ -209,6 +211,9 @@ export default function WikiPage() {
         </>
       )}
 
+      </div>
+
+      {/* 서랍은 화면 전체를 덮어야 하므로 열들을 담은 상자 바깥에 둔다. */}
       <Drawer open={treeOpen} onClose={() => setTreeOpen(false)} side="left" title="위키 목록">
         {tree}
       </Drawer>
