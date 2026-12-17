@@ -22,7 +22,7 @@ export function AffectedWikiTitle({ wiki }) {
 
 export function AffectedWikiContent({ wikis = [], expanded, onToggle }) {
   if (wikis.length === 0) {
-    return <span className="text-slate-400">-</span>
+    return <span className="text-slate-500">없음</span>
   }
 
   const first = wikis[0]
@@ -38,7 +38,7 @@ export function AffectedWikiContent({ wikis = [], expanded, onToggle }) {
             onClick={onToggle}
             className="focus-ring shrink-0 rounded-sm text-xs text-slate-600 hover:text-slate-900 hover:underline"
           >
-            외 {remainingCount}건
+            외 {remainingCount}개
           </button>
         )}
       </div>

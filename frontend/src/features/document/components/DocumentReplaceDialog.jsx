@@ -3,16 +3,11 @@ import { X } from 'lucide-react'
 import { Button, Modal, useToast } from '@/components/ui'
 import DropArea from '@/components/ui/DropArea'
 import ProgressBar from '@/components/ui/ProgressBar'
-import { DOCUMENT_APPROVAL, FILE_MIME_TYPES } from '@/shared/constants/enums'
+import { DOCUMENT_APPROVAL, FILE_ACCEPT } from '@/shared/constants/enums'
 import { useReplaceDocumentFile } from '../queries'
+import { checkUploadFiles, formatNames } from '../uploadFileChecks'
+import { validateWikiSourceFile } from '../validateWikiSourceFile'
 import FileCell from './FileCell'
-
-const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md', 'csv', 'xlsx']
-const MAX_FILE_SIZE = 20 * 1024 * 1024
-
-function fileExtension(name) {
-  return name?.includes('.') ? name.split('.').pop().toLowerCase() : ''
-}
 
 export default function DocumentReplaceDialog({ open, document, onClose, onStarted }) {
   const toast = useToast()
@@ -29,24 +24,14 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
     }
   }, [open])
 
-  function selectFile(nextFile) {
-    if (!nextFile) return
-    const extension = fileExtension(nextFile.name)
-    if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      toast.error('PDF, DOCX, TXT, MD, CSV, XLSX 파일만 선택할 수 있습니다.')
-      return
-    }
-    // 확장자만 바꿔치기한 파일 차단. 브라우저가 type을 비워 보낼 수 있어 값이 있을 때만 본다.
-    const allowedMimeTypes = FILE_MIME_TYPES[extension] ?? []
-    if (nextFile.type && !allowedMimeTypes.includes(nextFile.type)) {
-      toast.error('확장자와 실제 파일 형식이 다릅니다.')
-      return
-    }
-    if (nextFile.size > MAX_FILE_SIZE) {
-      toast.error('파일은 최대 20MB까지 선택할 수 있습니다.')
-      return
-    }
-    setFile(nextFile)
+  async function selectFile(fileList) {
+    const { accepted, errorMessage } = await checkUploadFiles(fileList, {
+      accept: FILE_ACCEPT.WIKI_SOURCE,
+      validateFileContent: validateWikiSourceFile,
+    })
+    if (errorMessage) toast.error(errorMessage)
+    if (!accepted.length) return
+    setFile(accepted[0])
     setProgress(null)
   }
 
@@ -70,7 +55,11 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
     }
     replaceMutation.mutate(payload, {
       onSuccess: (result) => {
-        toast.success(result?.jobId ? '원본 문서 교체 작업을 시작했습니다.' : '파일을 바꿨습니다.')
+        toast.success(
+          result?.jobId
+            ? '파일을 바꿨습니다. AI가 새 파일을 읽고 위키를 고칩니다.'
+            : '파일을 바꾸고 다시 승인을 요청했습니다.',
+        )
         setFile(null)
         setProgress(null)
         onStarted?.(result)
@@ -81,11 +70,11 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
         setProgress(null)
         if (error?.status === 409) {
           // 처리 중이거나 같은 파일이 이미 있는 경우다. 어느 쪽인지는 서버 안내에 있다.
-          toast.error(error?.message ?? '현재 처리 중인 문서는 교체할 수 없습니다.')
+          toast.error(error?.message ?? 'AI가 읽고 있는 자료는 바꿀 수 없습니다.')
         } else if (error?.status === 400) {
-          toast.error(error?.message ?? '교체할 파일의 형식이나 용량을 확인해주세요.')
+          toast.error(error?.message ?? '새 파일의 형식이나 크기를 확인해 주세요.')
         } else {
-          toast.error(error?.message ?? '원본 문서를 교체하지 못했습니다.')
+          toast.error(error?.message ?? '파일을 바꾸지 못했습니다.')
         }
       },
     })
@@ -119,6 +108,12 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
         </>
       }
     >
+      {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED && document.rejectionReason && (
+        <div className="mb-5 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6">
+          <h3 className="font-bold text-slate-900">반려된 이유</h3>
+          <p className="break-keep text-slate-800">{document.rejectionReason}</p>
+        </div>
+      )}
       <h3 className="mb-2 text-sm font-bold text-slate-900">지금 파일</h3>
       <FileCell document={document} />
 
@@ -146,10 +141,10 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
         </>
       ) : (
         <DropArea
-          accept={ALLOWED_EXTENSIONS}
+          accept={FILE_ACCEPT.WIKI_SOURCE}
           multiple={false}
-          hint="PDF, DOCX, TXT, MD, CSV, XLSX. 20MB까지"
-          onFiles={(files) => selectFile(files?.[0])}
+          hint={`${formatNames(FILE_ACCEPT.WIKI_SOURCE)}. 20MB까지`}
+          onFiles={selectFile}
         />
       )}
       <p className="mt-3 text-xs text-slate-600">

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { Button, Modal, Select, Spinner, useToast } from '@/components/ui'
+import { Button, ConfirmDialog, Modal, Select, Spinner, useToast } from '@/components/ui'
 import DropArea from '@/components/ui/DropArea'
 import StateText from '@/components/ui/StateText'
 import { ALL_SCOPE_KEY, FILE_ACCEPT } from '@/shared/constants/enums'
 import { useReadableSpaces } from '@/features/space/queries'
 import { fileSizeLabel, splitFileName } from '@/shared/lib/fileLabel'
 import { useDocumentCategories, useUploadDocuments } from '../queries'
-import { checkUploadFiles } from '../uploadFileChecks'
+import { checkUploadFiles, formatNames } from '../uploadFileChecks'
 import { validateWikiSourceFile } from '../validateWikiSourceFile'
 import { FileTypeMark } from './FileCell'
 
@@ -26,6 +26,9 @@ export default function SpaceUploadDialog({ onClose }) {
   const noCategory = scopeKey && categoriesLoaded && categories.length === 0
   const uploading = items.some((item) => item.state === 'uploading')
   const waiting = items.filter((item) => item.state !== 'done')
+  const [leaving, setLeaving] = useState(false)
+  // 파일을 골라 둔 채 Esc 나 × 를 잘못 누르면 처음부터 다시 골라야 한다.
+  const close = () => (waiting.length > 0 ? setLeaving(true) : onClose())
 
   async function addFiles(fileList) {
     const { accepted, errorMessage } = await checkUploadFiles(fileList, {
@@ -33,6 +36,7 @@ export default function SpaceUploadDialog({ onClose }) {
       validateFileContent: validateWikiSourceFile,
       queuedCount: waiting.length,
       queuedBytes: waiting.reduce((sum, item) => sum + item.file.size, 0),
+      queued: items.map((item) => item.file),
     })
     if (errorMessage) toast.error(errorMessage)
     setItems((current) => [...current, ...accepted.map((file) => ({ file, state: 'ready' }))])
@@ -78,11 +82,11 @@ export default function SpaceUploadDialog({ onClose }) {
       size="lg"
       title="자료 올리기"
       description="공간 관리자가 승인하면 AI가 읽고 위키에 반영합니다. 그 전에는 나와 공간 관리자만 볼 수 있습니다."
-      onClose={uploading ? undefined : onClose}
+      onClose={uploading ? undefined : close}
       closeOnOverlay={false}
       footer={
         <>
-          <Button variant="outline" disabled={uploading} onClick={onClose}>
+          <Button variant="outline" disabled={uploading} onClick={close}>
             닫기
           </Button>
           <Button loading={uploading} onClick={upload}>
@@ -95,7 +99,7 @@ export default function SpaceUploadDialog({ onClose }) {
         <div>
           <DropArea
             accept={FILE_ACCEPT.WIKI_SOURCE}
-            hint="PDF, DOCX, TXT, MD. 파일 하나에 20MB까지"
+            hint={`${formatNames(FILE_ACCEPT.WIKI_SOURCE)}. 파일 하나에 20MB까지`}
             disabled={uploading}
             onFiles={addFiles}
           />
@@ -148,6 +152,15 @@ export default function SpaceUploadDialog({ onClose }) {
           </p>
         )}
       </div>
+      <ConfirmDialog
+        open={leaving}
+        onClose={() => setLeaving(false)}
+        onConfirm={onClose}
+        title="올리지 않고 닫을까요?"
+        description={`고른 파일 ${waiting.length}개는 아직 올라가지 않았습니다.`}
+        confirmLabel="닫기"
+        cancelLabel="계속 올리기"
+      />
     </Modal>
   )
 }

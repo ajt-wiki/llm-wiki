@@ -4,9 +4,9 @@ import { buildAiJobProgress, documentStagesFor } from './aiJobProgress'
 describe('묶음 AI 작업 진행 표시', () => {
   it('위키 변경안 생성 중인 문서의 실제 처리 단계를 표시한다', () => {
     expect(documentStagesFor({ status: 'processing', currentStage: 'wiki_transform' })).toEqual([
-      { label: '원본 문서 분석', status: 'completed' },
-      { label: '위키 변경안 생성', status: 'processing' },
-      { label: '위키 반영', status: 'waiting' },
+      { label: '파일에서 글 읽기', status: 'completed' },
+      { label: '위키로 정리', status: 'processing' },
+      { label: '위키에 반영', status: 'waiting' },
     ])
   })
 
@@ -35,7 +35,7 @@ describe('묶음 AI 작업 진행 표시', () => {
 
     expect(progress.current).toMatchObject({
       originalFileName: '개발 규칙.pdf',
-      stageLabel: '위키 반영 중',
+      stageLabel: '위키로 정리하는 중',
       scopeLabel: '개발부',
     })
     expect(progress.groups).toEqual([

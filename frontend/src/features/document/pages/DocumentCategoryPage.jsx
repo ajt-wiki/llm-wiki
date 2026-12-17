@@ -18,7 +18,7 @@ const CATEGORY_NAME_MAX_LENGTH = 20
 // 카테고리는 공간마다 따로 둔다. 관리하는 공간의 것만 보인다.
 export default function DocumentCategoryPage() {
   const toast = useToast()
-  const [newScopeKey, setNewScopeKey] = useState('')
+  const [pickedScopeKey, setNewScopeKey] = useState('')
   const [spaceFilter, setSpaceFilter] = useState('')
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
@@ -27,6 +27,8 @@ export default function DocumentCategoryPage() {
   const { data: allCategories = [], isLoading } = useAllDocumentCategories()
   const { data: documentData } = useDocuments({ page: 1, size: 100 })
   const { data: spaces } = useManagedSpaces()
+  // 관리하는 공간이 하나뿐이면 고를 것이 없다.
+  const newScopeKey = pickedScopeKey || (spaces.length === 1 ? spaces[0].scopeKey : '')
   const createMutation = useCreateDocumentCategory()
   const deleteMutation = useDeleteDocumentCategory()
   const documents = useMemo(() => documentData?.items ?? [], [documentData])
@@ -94,7 +96,7 @@ export default function DocumentCategoryPage() {
     {
       key: 'name',
       header: '카테고리',
-      className: 'w-full max-w-0 truncate',
+      className: 'cell-fill truncate',
       render: (category) => (
         <span className="font-semibold text-slate-900" title={category.name}>
           {category.name}
@@ -104,7 +106,7 @@ export default function DocumentCategoryPage() {
     {
       key: 'space',
       header: '공간',
-      render: (category) => <SpaceName scopeKey={category.scopeKey} name={spaceNames.get(category.scopeKey)} />,
+      render: (category) => <SpaceName scopeKey={category.scopeKey} name={spaceNames.get(category.scopeKey)} className="max-w-40" />,
     },
     {
       key: 'documents',
@@ -152,7 +154,7 @@ export default function DocumentCategoryPage() {
           label="새 카테고리 이름"
           maxLength={CATEGORY_NAME_MAX_LENGTH}
           pending={createMutation.isPending}
-          disabled={!newScopeKey}
+          blockedReason={newScopeKey ? '' : '어느 공간에 추가할지 왼쪽에서 골라 주세요.'}
           onAdd={handleAdd}
         >
           <div className="w-44 shrink-0">
@@ -207,7 +209,7 @@ export default function DocumentCategoryPage() {
         onClose={() => setDeleting(null)}
         onConfirm={handleDelete}
         title="카테고리를 지울까요?"
-        description={`「${deleting?.name ?? ''}」을 지우면 자료를 올릴 때 고를 수 없습니다.`}
+        description={`「${deleting?.name ?? ''}」 카테고리를 지우면 자료를 올릴 때 고를 수 없습니다.`}
         confirmLabel="지우기"
         tone="danger"
         loading={deleteMutation.isPending}

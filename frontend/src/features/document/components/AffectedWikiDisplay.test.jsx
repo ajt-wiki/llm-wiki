@@ -23,7 +23,7 @@ describe('작업 결과의 영향 Wiki 표시', () => {
 
     expect(html).toContain('폐지된 규정')
     expect(html).toContain('삭제됨')
-    expect(html).toContain('외 2건')
+    expect(html).toContain('외 2개')
     expect(html).not.toContain('href="/wiki/21"')
   })
 
@@ -36,6 +36,6 @@ describe('작업 결과의 영향 Wiki 표시', () => {
   })
 
   it('영향 Wiki가 없으면 열 머리글과 같은 왼쪽에 빈값을 표시한다', () => {
-    expect(render([])).toContain('<span class="text-slate-400">-</span>')
+    expect(render([])).toContain('없음</span>')
   })
 })

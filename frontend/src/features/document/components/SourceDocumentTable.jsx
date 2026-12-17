@@ -3,6 +3,7 @@ import SpaceName from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { uploadStateOf } from '../uploadState'
+import CategoryName from './CategoryName'
 import FileCell from './FileCell'
 import RelatedWikiCell from './RelatedWikiCell'
 
@@ -24,7 +25,7 @@ const COLUMNS = [
   {
     key: 'originalFileName',
     header: '파일',
-    className: 'w-full max-w-0 py-2',
+    className: 'cell-fill py-2',
     // 삭제하는 중인 자료를 다시 열어 또 지우지 못하게 한다.
     render: (document) => (
       <FileCell
@@ -33,7 +34,7 @@ const COLUMNS = [
       />
     ),
   },
-  { key: 'documentCategoryName', header: '카테고리', render: (document) => document.documentCategoryName ?? '없음' },
+  { key: 'documentCategoryName', header: '카테고리', render: (document) => <CategoryName name={document.documentCategoryName} /> },
   {
     key: 'space',
     header: '공간',

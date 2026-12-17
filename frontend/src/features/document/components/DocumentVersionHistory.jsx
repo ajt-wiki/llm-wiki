@@ -24,7 +24,7 @@ export default function DocumentVersionHistory({ documentId, canManage, onRestor
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      toast.error(error?.message ?? '다운로드에 실패했습니다.')
+      toast.error(error?.message ?? '파일을 내려받지 못했습니다.')
     }
   }
 
@@ -67,7 +67,7 @@ export default function DocumentVersionHistory({ documentId, canManage, onRestor
         onConfirm={restore}
         loading={restoreMutation.isPending}
         title={`${restoring?.versionNo}번째 버전으로 되돌릴까요?`}
-        description={`「${restoring?.originalFileName}」을 새 버전으로 다시 올리고, AI가 위키를 그 내용에 맞춥니다. 지금 파일도 버전 기록에 남습니다.`}
+        description={`「${restoring?.originalFileName}」 파일을 새 버전으로 다시 올리고, AI가 위키를 그 내용에 맞춥니다. 지금 파일도 버전 기록에 남습니다.`}
         confirmLabel="되돌리기"
       />
     </section>
@@ -85,7 +85,7 @@ export function KeepAllSetting({ keepCount, keepAll, disabled, onChange }) {
     <label className="mb-3 flex cursor-pointer items-start gap-2">
       <input
         type="checkbox"
-        className="mt-0.5 size-4 accent-primary-600"
+        className="mt-0.5 size-4 shrink-0 accent-primary-600"
         checked={keepAll}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
@@ -128,7 +128,7 @@ export function VersionList({ versions, onDownload, onRestore }) {
                 />
               )}
               <IconButton
-                label={`${version.versionNo}번째 버전 다운로드`}
+                label={`${version.versionNo}번째 버전 내려받기`}
                 icon={Download}
                 onClick={() => onDownload(version)}
               />

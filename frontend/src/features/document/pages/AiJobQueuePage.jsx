@@ -40,7 +40,7 @@ export default function AiJobQueuePage() {
     {
       key: 'fileName',
       header: '파일',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (r) => <FileCell document={resultFile(r, docById[r.documentId])} />,
     },
     { key: 'category', header: '카테고리', render: (r) => docById[r.documentId]?.documentCategoryName },

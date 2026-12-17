@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { X } from 'lucide-react'
-import { Button, EmptyState, useToast } from '@/components/ui'
+import { Trash2 } from 'lucide-react'
+import { Button, ConfirmDialog, EmptyState, useToast } from '@/components/ui'
 import { useAuth } from '@/hooks/useAuth'
 import {
   DOCUMENT_APPROVAL,
@@ -46,6 +46,15 @@ export default function DocumentListPage() {
   const [progressJobRefs, setProgressJobRefs] = useState([])
   const [progressDocumentCount, setProgressDocumentCount] = useState(0)
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
+  const [scheduleResult, setScheduleResult] = useState(undefined)
+  const [removing, setRemoving] = useState(null)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   // 문서 파일 대기 목록은 서버에서 읽는다 (S15P11B106-276). 파일을 고르는 즉시 업로드하므로
   // 새로고침해도 남아 있다.
   //
@@ -106,6 +115,54 @@ export default function DocumentListPage() {
     0,
   )
 
+  // 일정 파일은 병렬로 보낸다. 서로 독립적인 요청이라 순차로 돌리면 파일 수만큼 시간이
+  // 곱해진다(3개면 최장 9분). 실패한 파일만 대기 목록에 남긴다.
+  async function extractSchedules(documents) {
+    startScheduleExtraction(documents)
+    setScheduleDialogOpen(true)
+    const results = await Promise.allSettled(
+      documents.map((document) =>
+        uploadScheduleMutation.mutateAsync({
+          file: document.sourceFile,
+          visibilityType: document.visibilityType,
+          scopeKeys: document.scopeKeys,
+        }),
+      ),
+    )
+    finishScheduleExtraction()
+
+    const found = documents.filter((_, index) => results[index].status === 'fulfilled')
+    const failed = documents
+      .map((document, index) => ({ document, reason: uploadErrorMessage(results[index].reason) }))
+      .filter((_, index) => results[index].status === 'rejected')
+    setScheduleResult({ found: found.length, failed })
+    removeDocuments(found.map((document) => document.documentId))
+    // 다른 화면으로 옮겨 창을 볼 수 없으면 알림으로 알린다.
+    if (!mountedRef.current) {
+      if (found.length > 0) toast.success(`${found.length}개 파일에서 일정을 찾았습니다. 일정 관리에서 승인해 주세요.`)
+      if (failed.length > 0) toast.error(`${failed.length}개 파일에서 일정을 찾지 못했습니다. 파일은 문서 관리에 남아 있습니다.`)
+    } else if (failed.length === 0) {
+      toast.success(`${found.length}개 파일에서 일정을 찾았습니다.`)
+    }
+    return mountedRef.current && failed.length === 0
+  }
+
+  async function removeWaiting() {
+    const document = removing
+    if (document.previewOnly) {
+      removeDocuments([document.documentId])
+      setRemoving(null)
+      return
+    }
+    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을 즉시 지운다.
+    try {
+      await deleteDocumentMutation.mutateAsync(document.documentId)
+    } catch (error) {
+      toast.error(error?.message ?? '파일을 지우지 못했습니다.')
+    }
+    setRemoving(null)
+  }
+
   return (
     <section>
       <DocumentSectionTabs />
@@ -136,8 +193,8 @@ export default function DocumentListPage() {
             const extraCount = uploadedFiles.length - 1
             toast.success(
               extraCount > 0
-                ? `${uploadedFiles[0].name} 외 ${extraCount}개 문서를 올렸습니다. 공간과 카테고리를 골라 주세요.`
-                : `${uploadedFiles[0].name}을 올렸습니다. 공간과 카테고리를 골라 주세요.`,
+                ? `「${uploadedFiles[0].name}」 외 ${extraCount}개 파일을 올렸습니다. 공간과 카테고리를 골라 주세요.`
+                : `「${uploadedFiles[0].name}」 파일을 올렸습니다. 공간과 카테고리를 골라 주세요.`,
             )
           }}
           onUploadFailed={(file, error) => {
@@ -160,8 +217,8 @@ export default function DocumentListPage() {
               const extraCount = batch.files.length - 1
               toast.success(
                 extraCount > 0
-                  ? `${batch.files[0].name} 외 ${extraCount}개 일정 파일이 AI 작업 대기 목록에 추가되었습니다.`
-                  : `${batch.files[0].name} 일정 파일이 AI 작업 대기 목록에 추가되었습니다.`,
+                  ? `「${batch.files[0].name}」 외 ${extraCount}개 일정 파일을 담았습니다. 누구에게 보일지 골라 주세요.`
+                  : `「${batch.files[0].name}」 파일을 담았습니다. 누구에게 보일지 골라 주세요.`,
               )
             }
           }}
@@ -196,30 +253,13 @@ export default function DocumentListPage() {
           renderAction={(doc) => (
             <button
               type="button"
-              aria-label={`${doc.originalFileName} 대기 목록에서 빼기`}
-              onClick={async (event) => {
-                event.stopPropagation()
-                if (doc.previewOnly) {
-                  if (processingScheduleIds.has(doc.documentId)) {
-                    toast.error('일정을 추출하는 중인 파일은 지울 수 없습니다.')
-                    return
-                  }
-                  removeDocuments([doc.documentId])
-                  return
-                }
-                // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을
-                // 즉시 지운다(deleted=true·status=skipped).
-                try {
-                  await deleteDocumentMutation.mutateAsync(doc.documentId)
-                } catch (error) {
-                  toast.error(
-                    error?.message ?? '문서를 지우지 못했습니다.',
-                  )
-                }
-              }}
-              className="focus-ring grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              aria-label={`${doc.originalFileName} 지우기`}
+              title={processingScheduleIds.has(doc.documentId) ? '일정을 찾는 중에는 지울 수 없습니다' : '지우기'}
+              disabled={processingScheduleIds.has(doc.documentId)}
+              onClick={() => setRemoving(doc)}
+              className="focus-ring grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <X className="size-4" />
+              <Trash2 className="size-4" />
             </button>
           )}
           emptyState={
@@ -280,48 +320,18 @@ export default function DocumentListPage() {
             return
           }
 
-          // 2) 일정 파일은 병렬로 보낸다. 서로 독립적인 요청이라 순차로 돌리면 파일 수만큼
-          //    시간이 곱해진다(3개면 최장 9분). 실패한 파일만 대기 목록에 남긴다.
-          startScheduleExtraction(scheduleDocuments)
-          setScheduleDialogOpen(true)
-          const results = await Promise.allSettled(
-            scheduleDocuments.map((document) =>
-              uploadScheduleMutation
-                .mutateAsync({
-                  file: document.sourceFile,
-                  visibilityType: document.visibilityType,
-                  scopeKeys: document.scopeKeys,
-                })
-                .then(() => document.documentId),
-            ),
-          )
-          finishScheduleExtraction()
-
-          const uploadedIds = results
-            .filter((result) => result.status === 'fulfilled')
-            .map((result) => result.value)
-          const failed = scheduleDocuments.filter(
-            (document) => !uploadedIds.includes(document.documentId),
-          )
-          if (uploadedIds.length > 0) {
-            removeDocuments(uploadedIds)
-            toast.success(`${uploadedIds.length}개 일정 파일에서 일정을 추출했습니다.`)
-          }
-          if (failed.length > 0) {
-            const extra = failed.length > 1 ? ` 외 ${failed.length - 1}개` : ''
-            toast.error(
-              `${failed[0].originalFileName}${extra}의 일정 추출에 실패했습니다. 대기 목록에 남겨두었습니다.`,
-            )
-          }
-          if (startedJobIds.length === 0 && uploadedIds.length > 0) {
-            navigate('/admin/schedules?tab=drafts')
-          }
+          // 2) 찾은 일정만 있으면 바로 승인하러 간다. 실패한 파일이 있으면 창에서 이유를 본다.
+          const allFound = await extractSchedules(scheduleDocuments)
+          if (startedJobIds.length === 0 && allFound) navigate('/admin/schedules?tab=drafts')
         }}
       />
 
       <ScheduleExtractionDialog
-        open={scheduleDialogOpen}
+        // 위키 작업 창과 겹쳐 뜨지 않게 그 창을 닫은 뒤에 보여 준다.
+        open={scheduleDialogOpen && !progressOpen}
         files={extractingSchedules}
+        result={scheduleResult}
+        onRetry={extractSchedules}
         onClose={() => setScheduleDialogOpen(false)}
         onOpenSchedules={() => {
           setScheduleDialogOpen(false)
@@ -339,6 +349,17 @@ export default function DocumentListPage() {
           setProgressOpen(false)
           navigate('/admin/documents/summaries')
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(removing)}
+        onClose={() => setRemoving(null)}
+        onConfirm={removeWaiting}
+        title="올린 파일을 지울까요?"
+        description={`「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`}
+        confirmLabel="지우기"
+        tone="danger"
+        loading={deleteDocumentMutation.isPending}
       />
     </section>
   )
