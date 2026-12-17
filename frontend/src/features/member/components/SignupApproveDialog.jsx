@@ -31,7 +31,7 @@ export default function SignupApproveDialog({ request, pending, onClose, onAppro
         </p>
         <p className="text-sm font-medium text-slate-700">
           들어갈 공간
-          <span className="ml-1.5 text-xs font-normal text-slate-400">
+          <span className="ml-1.5 text-xs font-normal text-slate-600">
             고르지 않으면 전체 공개 자료만 볼 수 있습니다
           </span>
         </p>

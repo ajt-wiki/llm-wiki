@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({ wiki: null }))
 vi.mock('../queries', () => ({
   useWiki: () => ({ data: state.wiki, isLoading: false, isError: !state.wiki }),
   useWikis: () => ({ data: { items: [] } }),
+  useWikiSpaces: () => ({ data: [{ scopeKey: 'team-a', name: '인사팀' }] }),
 }))
 vi.mock('./MermaidBlock', () => ({ default: () => null }))
 vi.mock('./WikiRelationGraphDialog', () => ({ default: () => null }))
@@ -17,10 +18,10 @@ vi.mock('@/components/ui', async () => ({
 
 import WikiDetail from './WikiDetail'
 
-const render = () =>
+const render = (props) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <WikiDetail wikiId="1" />
+      <WikiDetail wikiId="1" {...props} />
     </MemoryRouter>,
   )
 
@@ -57,6 +58,15 @@ describe('WikiDetail', () => {
     expect(html.match(/aria-pressed/g)).toHaveLength(1)
     expect(html).toContain('취업규칙.pdf 원본 보기')
     expect(html).toContain('읽기만_한_문서.docx 원본 보기')
+  })
+
+  it('어느 공간의 위키인지 적는다', () => {
+    expect(render()).toContain('>인사팀</span>')
+  })
+
+  it('고칠 수 있는 사람에게만 AI로 고치기를 보여 준다', () => {
+    expect(render()).not.toContain('AI로 고치기')
+    expect(render({ onEdit: () => {} })).toContain('AI로 고치기')
   })
 
   it('관련 위키로 바로 갈 수 있다', () => {

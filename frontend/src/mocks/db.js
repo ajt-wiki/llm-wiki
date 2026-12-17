@@ -180,7 +180,7 @@ export const inquiries = [
     status: INQUIRY_STATUS.PENDING,
     createdAt: '2026-07-23T09:12:00+09:00',
     content: '안녕하세요. 오늘 오전부터 사내 메일 발송 시 오류 메시지가 나타나며 메일이 전송되지 않습니다.\n확인 후 조치 부탁드립니다.',
-    attachments: [{ attachmentId: '31', name: '메일_오류_화면.png', sizeLabel: '218KB' }],
+    attachments: [{ attachmentId: '31', fileName: '메일_오류_화면.png', mimeType: 'image/png', downloadUrl: null }],
     answer: null,
   },
   {

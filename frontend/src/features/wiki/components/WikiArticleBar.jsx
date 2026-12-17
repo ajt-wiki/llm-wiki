@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, ListOrdered, Network } from 'lucide-react'
+import { Download, ListOrdered, Network, Sparkles } from 'lucide-react'
 import { useToast } from '@/components/ui'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { fetchWikiFile } from '../api'
@@ -7,7 +7,7 @@ import WikiTocList from './WikiTocList'
 
 // 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·내려받기다.
 // 본문을 내려도 위에 남는다(`sticky`) — 긴 규정에서 목차로 다른 절에 건너뛸 수 있어야 한다.
-export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRelations }) {
+export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRelations, onEdit }) {
   const toast = useToast()
   const tocRef = useRef(null)
   const barRef = useRef(null)
@@ -57,8 +57,8 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.status === 403) toast.error('다운로드 권한이 없습니다.')
-      else toast.error('다운로드에 실패했습니다.')
+      if (error?.status === 403) toast.error('내려받을 권한이 없습니다.')
+      else toast.error('파일을 내려받지 못했습니다.')
     } finally {
       setDownloading(false)
     }
@@ -67,28 +67,31 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
   return (
     <div
       ref={barRef}
-      className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-slate-200 bg-white px-2 py-2.5 text-[0.84375rem] text-slate-500"
+      className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-b border-slate-200 bg-white px-2 py-2.5 text-[0.84375rem] text-slate-500"
     >
-      <span>{dayLabel(wiki.updatedAt)}에 바뀜</span>
-      {sources.length > 0 && (
-        <button type="button" onClick={onShowSources} className="focus-ring rounded-sm hover:text-primary-700 hover:underline">
-          근거 문서 <b className="font-semibold text-slate-900">{sources.length}개</b>
-        </button>
-      )}
-      {related.length > 0 && (
-        <button type="button" onClick={onShowSources} className="focus-ring rounded-sm hover:text-primary-700 hover:underline">
-          관련 위키 <b className="font-semibold text-slate-900">{related.length}개</b>
-        </button>
-      )}
+      {/* 폭이 모자라면 도구가 아랫줄로 내려가 왼쪽부터 선다. */}
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+        <span>{dayLabel(wiki.updatedAt)}에 바뀜</span>
+        {sources.length > 0 && (
+          <button type="button" onClick={onShowSources} className="focus-ring rounded-sm hover:text-primary-700 hover:underline">
+            근거 문서 <b className="font-semibold text-slate-900">{sources.length}개</b>
+          </button>
+        )}
+        {related.length > 0 && (
+          <button type="button" onClick={onShowSources} className="focus-ring rounded-sm hover:text-primary-700 hover:underline">
+            관련 위키 <b className="font-semibold text-slate-900">{related.length}개</b>
+          </button>
+        )}
+      </div>
 
-      <div className="-mr-2 ml-auto flex items-center">
+      <div className="-mx-2 flex flex-wrap items-center">
         {headings.length > 1 && (
-          <details ref={tocRef} className="relative">
+          <details ref={tocRef} className="sm:relative">
             <summary className={`${TOOL} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
               <ListOrdered className="size-4" />
               목차
             </summary>
-            <div className="thin-scroll absolute top-full right-0 z-30 mt-1.5 max-h-[60vh] w-72 max-w-[80vw] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+            <div className="thin-scroll absolute inset-x-2 top-full z-30 mt-1.5 max-h-[60vh] overflow-y-auto sm:left-auto sm:right-0 sm:w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
               <WikiTocList
                 headings={headings}
                 onNavigate={() => {
@@ -102,6 +105,13 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
           <button type="button" onClick={onShowRelations} className={TOOL}>
             <Network className="size-4" />
             관계
+          </button>
+        )}
+        {/* 넓은 화면에서는 오른쪽에 늘 펼쳐져 있다. */}
+        {onEdit && (
+          <button type="button" onClick={onEdit} className={`${TOOL} @min-[1120px]:hidden`}>
+            <Sparkles className="size-4" />
+            AI로 고치기
           </button>
         )}
         <button type="button" onClick={handleDownload} disabled={downloading} className={TOOL}>

@@ -1,24 +1,40 @@
 import { useState } from 'react'
-import { Badge, Button, ConfirmDialog, DataTable, EmptyState, Pagination, useToast } from '@/components/ui'
+import { Upload } from 'lucide-react'
+import { Button, ConfirmDialog, EmptyState, Pagination, useToast } from '@/components/ui'
+import SearchField from '@/components/ui/SearchField'
+import { SectionTabs } from '@/components/layout/SectionBar'
 import { DOCUMENT_APPROVAL } from '@/shared/constants/enums'
+import { useListConditions } from '@/shared/lib/listAddress'
 import { useAuth } from '@/hooks/useAuth'
 import { useDeleteDocument, useDocuments } from '../queries'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
-import SpaceUploadForm from '../components/SpaceUploadForm'
-import { uploadStateOf } from '../uploadState'
+import MyDocumentTable from '../components/MyDocumentTable'
+import SpaceUploadDialog from '../components/SpaceUploadDialog'
 
-const formatDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString('ko-KR', { year: '2-digit', month: 'numeric', day: 'numeric' }) : '-'
+const NO_ITEMS = []
+const CONDITIONS = { status: '', keyword: '', page: 1 }
 
 // 내가 올린 자료. 승인 전까지는 올린 사람이 파일을 바꾸거나 거둘 수 있고, 승인된 뒤에는 공간의 자료가 된다.
 export default function MyDocumentsPage() {
   const toast = useToast()
-  const { user } = useAuth()
-  const [page, setPage] = useState(1)
+  const { user, canManageSpace } = useAuth()
+  const [{ status: approvalStatus, keyword, page }, change] = useListConditions(CONDITIONS)
+  const [uploading, setUploading] = useState(false)
   const [replacing, setReplacing] = useState(null)
   const [withdrawing, setWithdrawing] = useState(null)
   const deleteMutation = useDeleteDocument()
-  const { data, isLoading } = useDocuments({ uploaderId: user.userId, page, size: 20 })
+
+  const mine = { uploaderId: user.userId }
+  const { data, isLoading } = useDocuments({
+    ...mine,
+    approvalStatus: approvalStatus || undefined,
+    keyword: keyword || undefined,
+    page,
+    size: 20,
+  })
+  const all = useDocuments({ ...mine, page: 1, size: 1 })
+  const pending = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.PENDING, page: 1, size: 1 })
+  const rejected = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.REJECTED, page: 1, size: 1 })
 
   function withdraw() {
     deleteMutation.mutate(withdrawing.documentId, {
@@ -28,70 +44,44 @@ export default function MyDocumentsPage() {
     })
   }
 
-  const columns = [
-    {
-      key: 'name',
-      header: '파일명',
-      width: '25%',
-      render: (document) => (
-        <p className="truncate font-semibold text-slate-800" title={document.originalFileName}>
-          {document.originalFileName}
-        </p>
-      ),
-    },
-    {
-      key: 'space',
-      header: '공간 · 카테고리',
-      width: '19%',
-      render: (document) =>
-        document.spaceName ? `${document.spaceName} · ${document.documentCategoryName}` : '-',
-    },
-    {
-      key: 'state',
-      header: '상태',
-      width: '24%',
-      render: (document) => {
-        const state = uploadStateOf(document)
-        return (
-          <div className="min-w-0 whitespace-normal">
-            <Badge tone={state.tone}>{state.label}</Badge>
-            {state.detail && <p className="mt-1 text-xs leading-5 break-keep text-slate-500">{state.detail}</p>}
-          </div>
-        )
-      },
-    },
-    { key: 'uploadedAt', header: '올린 날', width: '11%', render: (document) => formatDate(document.uploadedAt) },
-    {
-      key: 'actions',
-      header: '',
-      width: '21%',
-      render: (document) =>
-        document.approvalStatus !== DOCUMENT_APPROVAL.APPROVED && (
-          <div className="flex gap-1">
-            <Button size="sm" variant="outline" onClick={() => setReplacing(document)}>
-              {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED ? '고쳐서 다시 올리기' : '파일 바꾸기'}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setWithdrawing(document)}>
-              거두기
-            </Button>
-          </div>
-        ),
-    },
-  ]
-
   return (
-    <section className="space-y-5">
-      <SpaceUploadForm />
-      <DataTable
-        columns={columns}
-        rows={data?.items ?? []}
-        rowKey="documentId"
-        loading={isLoading}
-        tableClassName="min-w-[920px]"
-        emptyState={<EmptyState title="아직 올린 자료가 없습니다" />}
+    <section>
+      <SectionTabs
+        label="내 자료 거르기"
+        value={approvalStatus}
+        onChange={(status) => change({ status })}
+        tabs={[
+          { value: '', label: '모두', count: all.data?.totalCount },
+          { value: DOCUMENT_APPROVAL.PENDING, label: '승인 대기', count: pending.data?.totalCount },
+          { value: DOCUMENT_APPROVAL.REJECTED, label: '반려됨', count: rejected.data?.totalCount },
+        ]}
       />
-      <Pagination page={page} totalPages={data?.totalPages ?? 1} onChange={setPage} />
+      <div className="mb-3 flex items-center gap-2.5">
+        <SearchField label="파일 이름으로 찾기" value={keyword} onSearch={(next) => change({ keyword: next })} />
+        <Button className="h-9 shrink-0 font-semibold" onClick={() => setUploading(true)}>
+          <Upload className="size-4" /> 자료 올리기
+        </Button>
+      </div>
+      <MyDocumentTable
+        documents={data?.items ?? NO_ITEMS}
+        loading={isLoading}
+        canManageSpace={canManageSpace}
+        onReplace={setReplacing}
+        onWithdraw={setWithdrawing}
+        emptyState={
+          keyword || approvalStatus ? (
+            <EmptyState title="조건에 맞는 자료가 없습니다" />
+          ) : (
+            <EmptyState
+              title="아직 올린 자료가 없습니다"
+              description="업무에 쓰는 문서를 올리면 AI가 읽고 위키로 정리합니다."
+            />
+          )
+        }
+      />
+      <Pagination page={page} totalPages={data?.totalPages ?? 1} onChange={(next) => change({ page: next })} className="py-4" />
 
+      {uploading && <SpaceUploadDialog onClose={() => setUploading(false)} />}
       <DocumentReplaceDialog
         open={Boolean(replacing)}
         document={replacing}
@@ -103,7 +93,7 @@ export default function MyDocumentsPage() {
         onClose={() => setWithdrawing(null)}
         onConfirm={withdraw}
         title="올린 자료를 거둘까요?"
-        description={`「${withdrawing?.originalFileName}」이 지워집니다. 다시 쓰려면 새로 올려야 합니다.`}
+        description={`「${withdrawing?.originalFileName}」 파일이 지워집니다. 다시 쓰려면 새로 올려야 합니다.`}
         confirmLabel="거두기"
         tone="danger"
         loading={deleteMutation.isPending}

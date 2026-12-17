@@ -17,7 +17,7 @@ export default function WikiEvidenceSections({ ref, documents, related, cited, a
           {cited.size > 0 && (
             <p className="mt-0.5 text-xs text-slate-500">누르면 이 문서에서 나온 문장을 본문에 칠합니다.</p>
           )}
-          <ul className="mt-2.5 grid gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]">
+          <ul className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-2.5">
             {documents.map((document, index) => (
               <EvidenceDocument
                 key={document.documentId}
@@ -82,7 +82,7 @@ function EvidenceDocument({ number, document, cited, active, onSelect, onPreview
           type="button"
           aria-pressed={active}
           onClick={() => onSelect(String(document.documentId))}
-          className={cn(main, 'focus-ring rounded-l-lg', !active && 'hover:bg-primary-50')}
+          className={cn(main, 'focus-ring-inset rounded-l-lg', !active && 'hover:bg-primary-50')}
         >
           {label}
         </button>
@@ -94,7 +94,7 @@ function EvidenceDocument({ number, document, cited, active, onSelect, onPreview
         onClick={() => onPreview(document)}
         aria-label={`${name} 원본 보기`}
         title="원본 보기"
-        className="focus-ring flex w-10 shrink-0 items-center justify-center rounded-r-lg text-slate-500 hover:text-primary-700"
+        className="focus-ring-inset flex w-10 shrink-0 items-center justify-center rounded-r-lg text-slate-500 hover:text-primary-700"
       >
         <ExternalLink className="size-4" />
       </button>

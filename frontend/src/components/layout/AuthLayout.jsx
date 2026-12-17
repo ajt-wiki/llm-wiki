@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import Logo from '@/components/ui/Logo'
+import { useDocumentTitle } from '@/shared/lib/documentTitle'
 
 // 왼쪽 그림에 쓰는 파일 이름. 자료가 정리되지 않은 회사에서 흔히 보는 이름들이다.
 const SCATTERED = [
@@ -13,6 +14,7 @@ const SCATTERED = [
 // 인증 화면(로그인/회원가입/비밀번호) 공통 레이아웃.
 // 왼쪽은 이 서비스가 하는 일을 보여 주는 그림, 오른쪽은 폼이다. 좁은 화면에서는 폼만 남긴다.
 export default function AuthLayout() {
+  useDocumentTitle('로그인')
   return (
     <div className="flex min-h-screen bg-white">
       <div className="hidden w-1/2 flex-col bg-rail px-14 py-11 lg:flex">

@@ -28,13 +28,17 @@ export function toCalendarEvent(schedule) {
   }
 }
 
+/** AI가 파일에서 찾아 승인을 기다리는 일정. 어느 달에 있는지 알 수 없어 기간을 걸지 않는다. */
+export const DRAFT_SCHEDULES = { status: 'draft' }
+
 // 기간·필터로 일정을 조회하고 캘린더 이벤트로 매핑한다.
 // params: { startDate, endDate, status, visibilityType, scopeKey }
-export function useSchedules(params = {}) {
+export function useSchedules(params = {}, { enabled = true } = {}) {
   return useQuery({
     queryKey: qk.schedules.list(params),
     queryFn: () => fetchSchedules(params),
     select: (items) => items.map(toCalendarEvent),
+    enabled,
   })
 }
 

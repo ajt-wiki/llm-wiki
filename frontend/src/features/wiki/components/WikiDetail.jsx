@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/ui'
+import SpaceName from '@/components/ui/SpaceName'
 import { numberSources } from '../evidence'
 import { collectFootnotes } from '../footnotes'
 import { extractHeadings, withoutTitleHeading } from '../headings'
-import { useWiki, useWikis } from '../queries'
+import { useWiki, useWikis, useWikiSpaces } from '../queries'
 import { EvidenceContext } from './EvidenceContext'
 import WikiArticleBar from './WikiArticleBar'
 import WikiEvidenceSections from './WikiEvidenceSections'
 import WikiMarkdown from './WikiMarkdown'
-import WikiRelationGraphDialog from './WikiRelationGraphDialog'
 import WikiSourcePreviewModal from './WikiSourcePreviewModal'
+
+// 관계 그림을 그리는 코드가 커서(위키를 읽는 데는 필요 없다) 처음 열 때 받는다.
+const WikiRelationGraphDialog = lazy(() => import('./WikiRelationGraphDialog'))
 
 const NO_ITEMS = []
 
 // 위키 한 건. 제목 → 한 줄 정보 → 본문 → 근거 문서. 본문을 읽으러 온 화면이라 앞에 아무것도 두지 않는다.
 // 다른 위키로 넘어가면 고른 근거가 남지 않도록 부르는 쪽에서 key={wikiId} 를 준다.
-export default function WikiDetail({ wikiId }) {
+export default function WikiDetail({ wikiId, onEdit }) {
   const articleRef = useRef(null)
   const sourcesRef = useRef(null)
   const [previewDoc, setPreviewDoc] = useState(null)
@@ -23,6 +26,9 @@ export default function WikiDetail({ wikiId }) {
   const [activeId, setActiveId] = useState(null)
   const { data: wiki, isLoading, isError } = useWiki(wikiId)
   const { data: scopeWikiPage } = useWikis(wiki ? { scopeKey: wiki.scopeKey, size: 100 } : undefined)
+
+  const { data: spaces = [] } = useWikiSpaces()
+  const spaceName = spaces.find((space) => space.scopeKey === wiki?.scopeKey)?.name
 
   const currentListItem = (scopeWikiPage?.items ?? []).find(
     (item) => String(item.wikiId) === String(wikiId),
@@ -92,6 +98,8 @@ export default function WikiDetail({ wikiId }) {
 
   return (
     <div className="min-w-0">
+      {/* 왼쪽 목록에서 다른 공간을 골라도 본문은 그대로라, 이 글이 어느 공간의 것인지 여기에 적는다. */}
+      {spaceName && <SpaceName scopeKey={wiki.scopeKey} name={spaceName} className="mb-2 text-sm text-slate-600" />}
       <h1 className="text-[1.625rem] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[1.8125rem]">
         {wiki.title}
       </h1>
@@ -100,6 +108,7 @@ export default function WikiDetail({ wikiId }) {
         headings={headings}
         onShowSources={() => sourcesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
         onShowRelations={() => setRelationsOpen(true)}
+        onEdit={onEdit}
       />
 
       {/* 글은 한 줄이 너무 길지 않게 폭을 제한하고, 표와 그림은 남는 폭을 다 쓴다. */}
@@ -122,15 +131,19 @@ export default function WikiDetail({ wikiId }) {
         onPreview={setPreviewDoc}
       />
 
-      <WikiRelationGraphDialog
-        open={relationsOpen}
-        onClose={() => setRelationsOpen(false)}
-        wikiId={wikiId}
-        onDocumentClick={({ documentId, fileName }) => {
-          setRelationsOpen(false)
-          setPreviewDoc({ documentId, originalFileName: fileName })
-        }}
-      />
+      {relationsOpen && (
+        <Suspense fallback={null}>
+          <WikiRelationGraphDialog
+            open
+            onClose={() => setRelationsOpen(false)}
+            wikiId={wikiId}
+            onDocumentClick={({ documentId, fileName }) => {
+              setRelationsOpen(false)
+              setPreviewDoc({ documentId, originalFileName: fileName })
+            }}
+          />
+        </Suspense>
+      )}
       <WikiSourcePreviewModal
         open={Boolean(previewDoc)}
         evidenceDocument={previewDoc}

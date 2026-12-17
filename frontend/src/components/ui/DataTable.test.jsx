@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import DataTable from './DataTable'
+import { pressRow } from './pressRow'
 
 // 열 너비 고정(table-fixed)은 상단 카드 필터로 행이 바뀌어도 열 위치가 그대로여야 한다는
 // 요구에서 나왔다 — 행 내용이 달라도 같은 colgroup 이 나오는지가 핵심이다.
@@ -82,5 +83,40 @@ describe('DataTable 열 너비', () => {
       />,
     )
     expect(html).toMatch(/<table class="[^"]*min-w-/)
+  })
+})
+
+describe('줄 전체를 눌러 열기', () => {
+  // 줄 안의 무엇을 눌렀는지만 흉내 낸다. interactive 는 링크나 단추, link 는 그 줄이 여는 것이다.
+  const press = ({ interactive = null, link = { dispatchEvent: vi.fn() }, selected = '', inside = true, ...keys } = {}) => {
+    pressRow(
+      {
+        target: { closest: () => interactive },
+        currentTarget: { contains: () => inside, querySelector: () => link },
+        ...keys,
+      },
+      { getSelection: () => selected, createClick: (options) => options },
+    )
+    return link.dispatchEvent
+  }
+
+  it('빈 곳을 눌러도 이름을 누른 것과 같이 연다', () => {
+    expect(press()).toHaveBeenCalledOnce()
+  })
+
+  it('새 탭으로 열려고 함께 누른 키를 그대로 넘긴다', () => {
+    expect(press({ metaKey: true })).toHaveBeenCalledWith(expect.objectContaining({ metaKey: true }))
+  })
+
+  it('줄 안의 다른 링크나 단추를 누르면 그것만 한다', () => {
+    expect(press({ interactive: {} })).not.toHaveBeenCalled()
+  })
+
+  it('줄에서 띄운 창 안을 누른 것은 줄을 누른 것으로 치지 않는다', () => {
+    expect(press({ inside: false })).not.toHaveBeenCalled()
+  })
+
+  it('글자를 끌어 고르는 중이면 열지 않는다', () => {
+    expect(press({ selected: 'a@ajt.com' })).not.toHaveBeenCalled()
   })
 })

@@ -1,25 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeftRight, FileText, History, Info, Upload, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { Button, Modal, useToast } from '@/components/ui'
-import { DOCUMENT_APPROVAL, FILE_MIME_TYPES } from '@/shared/constants/enums'
+import DropArea from '@/components/ui/DropArea'
+import ProgressBar from '@/components/ui/ProgressBar'
+import { DOCUMENT_APPROVAL, FILE_ACCEPT } from '@/shared/constants/enums'
 import { useReplaceDocumentFile } from '../queries'
-
-const ALLOWED_EXTENSIONS = ['pdf', 'docx', 'txt', 'md', 'csv', 'xlsx']
-const MAX_FILE_SIZE = 20 * 1024 * 1024
-
-function formatBytes(bytes) {
-  if (!bytes && bytes !== 0) return '-'
-  const mb = bytes / (1024 * 1024)
-  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
-function fileExtension(name) {
-  return name?.includes('.') ? name.split('.').pop().toLowerCase() : ''
-}
+import { checkUploadFiles, formatNames } from '../uploadFileChecks'
+import { validateWikiSourceFile } from '../validateWikiSourceFile'
+import FileCell from './FileCell'
 
 export default function DocumentReplaceDialog({ open, document, onClose, onStarted }) {
   const toast = useToast()
-  const fileInputRef = useRef(null)
   const [file, setFile] = useState(null)
   // progress=null이면 아직 업로드 전. 값이 있으면 axios가 보고한 실제 전송률(%)이다.
   const [progress, setProgress] = useState(null)
@@ -33,24 +24,14 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
     }
   }, [open])
 
-  function selectFile(nextFile) {
-    if (!nextFile) return
-    const extension = fileExtension(nextFile.name)
-    if (!ALLOWED_EXTENSIONS.includes(extension)) {
-      toast.error('PDF, DOCX, TXT, MD, CSV, XLSX 파일만 선택할 수 있습니다.')
-      return
-    }
-    // 확장자만 바꿔치기한 파일 차단. 브라우저가 type을 비워 보낼 수 있어 값이 있을 때만 본다.
-    const allowedMimeTypes = FILE_MIME_TYPES[extension] ?? []
-    if (nextFile.type && !allowedMimeTypes.includes(nextFile.type)) {
-      toast.error('확장자와 실제 파일 형식이 다릅니다.')
-      return
-    }
-    if (nextFile.size > MAX_FILE_SIZE) {
-      toast.error('파일은 최대 20MB까지 선택할 수 있습니다.')
-      return
-    }
-    setFile(nextFile)
+  async function selectFile(fileList) {
+    const { accepted, errorMessage } = await checkUploadFiles(fileList, {
+      accept: FILE_ACCEPT.WIKI_SOURCE,
+      validateFileContent: validateWikiSourceFile,
+    })
+    if (errorMessage) toast.error(errorMessage)
+    if (!accepted.length) return
+    setFile(accepted[0])
     setProgress(null)
   }
 
@@ -74,7 +55,11 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
     }
     replaceMutation.mutate(payload, {
       onSuccess: (result) => {
-        toast.success(result?.jobId ? '원본 문서 교체 작업을 시작했습니다.' : '파일을 바꿨습니다.')
+        toast.success(
+          result?.jobId
+            ? '파일을 바꿨습니다. AI가 새 파일을 읽고 위키를 고칩니다.'
+            : '파일을 바꾸고 다시 승인을 요청했습니다.',
+        )
         setFile(null)
         setProgress(null)
         onStarted?.(result)
@@ -85,11 +70,11 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
         setProgress(null)
         if (error?.status === 409) {
           // 처리 중이거나 같은 파일이 이미 있는 경우다. 어느 쪽인지는 서버 안내에 있다.
-          toast.error(error?.message ?? '현재 처리 중인 문서는 교체할 수 없습니다.')
+          toast.error(error?.message ?? 'AI가 읽고 있는 자료는 바꿀 수 없습니다.')
         } else if (error?.status === 400) {
-          toast.error(error?.message ?? '교체할 파일의 형식이나 용량을 확인해주세요.')
+          toast.error(error?.message ?? '새 파일의 형식이나 크기를 확인해 주세요.')
         } else {
-          toast.error(error?.message ?? '원본 문서를 교체하지 못했습니다.')
+          toast.error(error?.message ?? '파일을 바꾸지 못했습니다.')
         }
       },
     })
@@ -97,7 +82,6 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
 
   if (!document) return null
 
-  const spaceName = document.spaceName ?? '미지정'
   // 승인 전 자료는 AI가 읽은 적이 없다. 파일만 바꾸고 버전도 남기지 않는다.
   const approved = document.approvalStatus === DOCUMENT_APPROVAL.APPROVED
 
@@ -106,175 +90,66 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
       open={open}
       onClose={handleClose}
       closeOnOverlay={!uploading}
-      showClose={false}
       size="lg"
-      footerClassName="grid grid-cols-2 gap-3 bg-slate-50 px-6 py-4"
+      title="새 파일로 바꾸기"
+      description={
+        approved
+          ? 'AI가 새 파일을 읽고 위키를 고칩니다. 그때까지는 지금 파일이 그대로 쓰이고, 그 뒤에도 버전 기록에서 되돌릴 수 있습니다.'
+          : '아직 승인 전이라 파일만 바뀝니다. 공간 관리자가 새 파일을 보고 승인합니다.'
+      }
       footer={
         <>
-          <Button variant="outline" onClick={handleClose} disabled={uploading} fullWidth>
+          <Button variant="outline" onClick={handleClose} disabled={uploading}>
             취소
           </Button>
-          <Button
-            variant="primary"
-            onClick={handleReplace}
-            disabled={!file}
-            loading={uploading}
-            fullWidth
-          >
-            교체
+          <Button onClick={handleReplace} disabled={!file} loading={uploading}>
+            바꾸기
           </Button>
         </>
       }
     >
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-50 text-primary-600">
-        <ArrowLeftRight className="size-6" />
-      </span>
-      <h2 className="mt-4 text-xl font-bold text-slate-900">원본 문서를 교체할까요?</h2>
-      <p className="mt-1.5 text-sm text-slate-500">
-        {approved
-          ? '새로 올린 문서가 AI 작업을 거쳐 위키에 반영되고, 지금 원본은 지난 버전으로 남습니다.'
-          : '아직 승인 전이라 파일만 바뀝니다. 공간 관리자가 새 파일을 보고 승인합니다.'}
-      </p>
-
-      <p className="mt-5 text-xs font-semibold text-slate-400">{approved ? '지난 버전이 되는 문서' : '지금 파일'}</p>
-      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500">
-            <FileText className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold text-slate-800">{document.originalFileName}</p>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {fileExtension(document.originalFileName).toUpperCase()} · {formatBytes(document.fileSize)}
-            </p>
-          </div>
-          <span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-semibold text-slate-600">
-            {approved ? '지금 버전' : '승인 전'}
-          </span>
+      {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED && document.rejectionReason && (
+        <div className="mb-5 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6">
+          <h3 className="font-bold text-slate-900">반려된 이유</h3>
+          <p className="break-keep text-slate-800">{document.rejectionReason}</p>
         </div>
-        <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-          <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600">
-            공간&nbsp; <strong>{spaceName}</strong>
-          </span>
-          <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-600">
-            카테고리&nbsp; <strong>{document.documentCategoryName ?? '미분류'}</strong>
-          </span>
-        </div>
-      </div>
+      )}
+      <h3 className="mb-2 text-sm font-bold text-slate-900">지금 파일</h3>
+      <FileCell document={document} />
 
-      <div className="flex justify-center py-2 text-slate-400">
-        <ArrowDown className="size-4" />
-      </div>
-
-      <p className="text-xs font-semibold text-slate-400">
-        새로 등록되는 문서{uploading ? ' · 업로드 중' : ''}
-      </p>
-      {!file ? (
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            selectFile(event.dataTransfer.files?.[0])
-          }}
-          className="focus-ring mt-2 flex w-full flex-col items-center rounded-xl border border-dashed border-primary-300 bg-primary-50/50 px-4 py-5 text-center hover:bg-primary-50"
-        >
-          <span className="flex size-9 items-center justify-center rounded-xl border border-primary-200 bg-white text-primary-500">
-            <Upload className="size-4" />
-          </span>
-          <span className="mt-2 text-sm font-semibold text-slate-700">
-            파일을 끌어다 놓거나 클릭해서 선택
-          </span>
-          <span className="mt-1 text-xs text-slate-400">
-            PDF · DOCX · TXT · MD · CSV · XLSX · 최대 20MB
-          </span>
-        </button>
-      ) : (
-        <div className="mt-2 rounded-xl border border-primary-200 bg-white px-3 py-3">
+      <h3 className="mt-5 mb-2 text-sm font-bold text-slate-900">새 파일</h3>
+      {file ? (
+        <>
           <div className="flex items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
-              <FileText className="size-4" />
-            </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-slate-800">{file.name}</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {fileExtension(file.name).toUpperCase()} · {formatBytes(file.size)}
-              </p>
+              <FileCell document={{ originalFileName: file.name, fileSize: file.size }} />
             </div>
-            {progress !== null ? (
-              <span className="text-xs font-bold text-primary-600">{progress}%</span>
+            {uploading ? (
+              <span className="text-sm text-slate-600 tabular-nums">{progress ?? 0}%</span>
             ) : (
-              <>
-                <span className="rounded-lg bg-primary-50 px-2 py-1 text-xs font-semibold text-primary-600">
-                  선택 완료
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFile(null)
-                    setProgress(null)
-                  }}
-                  className="focus-ring rounded-md p-1 text-slate-400 hover:bg-slate-100"
-                  aria-label="선택 파일 변경"
-                >
-                  <X className="size-4" />
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => setFile(null)}
+                className="focus-ring grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                aria-label="다른 파일 고르기"
+              >
+                <X className="size-4" />
+              </button>
             )}
           </div>
-          {progress !== null && (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-primary-600 transition-[width]"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          )}
-        </div>
-      )}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pdf,.docx,.txt,.md,.csv,.xlsx"
-        className="hidden"
-        onChange={(event) => {
-          selectFile(event.target.files?.[0])
-          event.target.value = ''
-        }}
-      />
-
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <MetadataField label="공간" value={spaceName} />
-        <MetadataField label="카테고리" value={document.documentCategoryName ?? '미분류'} />
-      </div>
-      <p className="mt-2 text-xs text-slate-400">
-        기존 문서의 분류가 그대로 적용됩니다.
-      </p>
-
-      {approved && (
-        <>
-          <div className="mt-3 flex items-center gap-2 rounded-xl bg-primary-50 px-3 py-2.5 text-xs text-slate-500">
-            <Info className="size-4 shrink-0 text-primary-500" />
-            새 문서는 AI 작업을 거쳐 기존 위키 문서에 반영됩니다.
-          </div>
-          <div className="mt-2 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-            <History className="size-4 shrink-0 text-slate-400" />
-            위키 반영이 끝날 때까지는 지금 원본이 그대로 쓰이고, 그 뒤에도 버전 기록에서 되돌릴 수 있습니다.
-          </div>
+          {progress !== null && <ProgressBar percent={progress} label="올리는 중" className="mt-2" />}
         </>
+      ) : (
+        <DropArea
+          accept={FILE_ACCEPT.WIKI_SOURCE}
+          multiple={false}
+          hint={`${formatNames(FILE_ACCEPT.WIKI_SOURCE)}. 20MB까지`}
+          onFiles={selectFile}
+        />
       )}
+      <p className="mt-3 text-xs text-slate-600">
+        공간({document.spaceName ?? '없음'})과 카테고리({document.documentCategoryName ?? '없음'})는 그대로입니다.
+      </p>
     </Modal>
-  )
-}
-
-function MetadataField({ label, value }) {
-  return (
-    <div>
-      <p className="mb-1.5 text-xs font-medium text-slate-500">{label}</p>
-      <div className="flex min-h-10 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700">
-        <span className="truncate">{value}</span>
-      </div>
-    </div>
   )
 }

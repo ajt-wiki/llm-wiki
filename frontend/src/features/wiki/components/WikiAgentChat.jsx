@@ -3,13 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { FileText, Send } from 'lucide-react'
 import { Button, useToast } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
+import { dayTimeLabel } from '@/shared/lib/dateLabel'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
 import ChatMarkdown from './ChatMarkdown'
-
-function formatTime(iso) {
-  if (!iso) return ''
-  return new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
-}
 
 // 지금 열려 있는 위키가 실제로 속한 공간을 그대로 보여준다.
 //
@@ -39,7 +35,7 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
       className={cn(
         'mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
         isCurrent
-          ? 'cursor-default border-slate-200 text-slate-400'
+          ? 'cursor-default border-slate-200 text-slate-600'
           : 'border-primary-200 bg-white text-primary-700 hover:bg-primary-50',
       )}
     >
@@ -49,7 +45,8 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
   )
 }
 
-export default function WikiAgentChat({ wikiId }) {
+// titled: 서랍에 담을 때는 서랍이 제목을 적으므로 끈다.
+export default function WikiAgentChat({ wikiId, titled = true }) {
   const toast = useToast()
   const [content, setContent] = useState('')
   const listRef = useRef(null)
@@ -67,16 +64,16 @@ export default function WikiAgentChat({ wikiId }) {
     if (!trimmed || sending) return
     setContent('')
     sendMutation.mutate(trimmed, {
-      onError: () => toast.error('메시지 전송에 실패했습니다. 다시 시도해주세요.'),
+      onError: () => toast.error('보내지 못했습니다. 잠시 뒤에 다시 보내 주세요.'),
     })
   }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 px-[18px] pt-[18px]">
-        <h2 className="text-[0.9375rem] font-bold text-slate-900">AI로 고치기</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          이 위키의 내용을 말로 고칩니다.
+      <header className={cn('shrink-0', titled ? 'px-[18px] pt-[18px]' : 'px-4 pt-1')}>
+        {titled && <h2 className="text-[0.9375rem] font-bold text-slate-900">AI로 고치기</h2>}
+        <p className="mt-0.5 text-xs leading-5 text-slate-600">
+          말한 대로 위키를 고치고 바로 반영합니다.
           {scopeLabel && <span className="block">대화는 {scopeLabel} 관리자가 함께 봅니다.</span>}
         </p>
       </header>
@@ -114,7 +111,7 @@ export default function WikiAgentChat({ wikiId }) {
                   />
                 )}
                 <span className={cn('mt-1 block text-xs text-slate-500', !agent && 'text-right')}>
-                  {formatTime(message.createdAt)}
+                  {dayTimeLabel(message.createdAt)}
                 </span>
               </div>
             )

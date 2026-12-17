@@ -49,19 +49,19 @@ export default function WikiRelationGraphDialog({ open, onClose, wikiId, onDocum
       open={open}
       onClose={onClose}
       size="xl"
-      title="관계 — 관련의 관련까지"
+      title="이어진 위키와 문서"
       description={
         center
-          ? `${center.title} 을 중심으로 관련 위키와 그 관련까지 펼쳤습니다.`
-          : '관계를 불러오는 중입니다…'
+          ? `「${center.title}」의 왼쪽은 관련 위키, 오른쪽은 근거 문서입니다. 누르면 열립니다.`
+          : undefined
       }
     >
       {/* **중심 데이터가 있으면 그린다.** `isError` 만 보고 물러나면 캐시에 멀쩡한 데이터가
           있는데도 백그라운드 재조회 한 번 실패(예: 토큰 만료)로 화면이 비어 버린다 —
           카드에서 이미 겪은 것과 같은 실수라 두 곳의 판단을 같게 맞춘다. */}
       {!center ? (
-        <p className="py-12 text-center text-sm text-slate-400">
-          {isError ? '관계를 불러올 수 없습니다.' : '관계를 불러오는 중입니다…'}
+        <p className="py-12 text-center text-sm text-slate-600">
+          {isError ? '이어진 자료를 불러오지 못했습니다. 잠시 뒤에 다시 열어 주세요.' : '불러오는 중입니다'}
         </p>
       ) : (
         <>
@@ -75,19 +75,19 @@ export default function WikiRelationGraphDialog({ open, onClose, wikiId, onDocum
           />
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p className="text-slate-400">
-              작은 노드가 한 걸음 더 먼 것입니다. 여러 위키가 같은 문서로 이어지면 그 문서를 함께
+            <p className="text-slate-600">
+              작은 동그라미는 한 다리 건너 이어진 것입니다. 여러 위키가 한 문서로 이어지면 그 문서를 함께
               근거로 삼는다는 뜻입니다.
             </p>
             {/* 펼치는 중임을 숨기지 않는다 — n개 요청이라 시간이 걸릴 수 있고, 그때 그래프가
                 덜 자란 상태로 보이는 이유를 말해 줘야 한다. */}
             {expanding && totalToExpand > 0 && (
-              <p className="shrink-0 text-slate-400" aria-live="polite">
-                관련 위키를 펼치는 중 {expandedCount}/{totalToExpand}
+              <p className="shrink-0 text-slate-600 tabular-nums" aria-live="polite">
+                관련 위키를 더 불러오는 중, {totalToExpand}개 중 {expandedCount}개
               </p>
             )}
             {!expanding && graph.counts?.secondHop === 0 && totalToExpand > 0 && (
-              <p className="shrink-0 text-slate-400">한 걸음 더 나갈 관계가 없습니다</p>
+              <p className="shrink-0 text-slate-600">한 다리 건너 이어진 것은 없습니다</p>
             )}
           </div>
         </>

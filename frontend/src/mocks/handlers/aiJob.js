@@ -81,8 +81,12 @@ export const aiJobHandlers = [
 
   // 공간마다 작업을 하나씩 만든다.
   http.post('/api/v1/ai-jobs', async ({ request }) => {
+    // 화면은 실제 서버처럼 숫자로 보내고, 목 자료는 글자로 갖고 있다.
     const { documentIds } = await request.json()
-    const bySpace = Map.groupBy(documentIds.map(findDocumentById), (doc) => doc.scopeKey)
+    const bySpace = Map.groupBy(
+      documentIds.map((documentId) => findDocumentById(String(documentId))),
+      (doc) => doc.scopeKey,
+    )
     const jobs = [...bySpace].map(([scopeKey, docs]) => {
       const now = new Date().toISOString()
       const job = {

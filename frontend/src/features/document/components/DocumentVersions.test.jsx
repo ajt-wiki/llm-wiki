@@ -20,15 +20,15 @@ describe('버전 기록', () => {
 
     expect(html).toContain('1번째 버전으로 되돌리기')
     expect(html).not.toContain('2번째 버전으로 되돌리기')
-    expect(html).toContain('1번째 버전 다운로드')
-    expect(html).toContain('2번째 버전 다운로드')
+    expect(html).toContain('1번째 버전 내려받기')
+    expect(html).toContain('2번째 버전 내려받기')
   })
 
   it('고칠 수 없는 사람에게는 되돌리기를 보여 주지 않는다', () => {
     const html = renderToStaticMarkup(<VersionList versions={[version(2, true), version(1, false)]} />)
 
     expect(html).not.toContain('되돌리기')
-    expect(html).toContain('1번째 버전 다운로드')
+    expect(html).toContain('1번째 버전 내려받기')
   })
 })
 
@@ -43,9 +43,9 @@ describe('옛 버전 보관', () => {
 
     expect(html).toContain('취업규칙_v1.hwp')
     expect(html).toContain('파일 정리됨')
-    expect(html).not.toContain('1번째 버전 다운로드')
+    expect(html).not.toContain('1번째 버전 내려받기')
     expect(html).not.toContain('1번째 버전으로 되돌리기')
-    expect(html).toContain('2번째 버전 다운로드')
+    expect(html).toContain('2번째 버전 내려받기')
   })
 
   it('공간 관리자는 이 자료만 모두 보관하게 할 수 있다', () => {

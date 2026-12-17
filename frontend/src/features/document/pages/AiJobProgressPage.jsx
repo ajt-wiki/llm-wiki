@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
-import { Button, Badge, DataTable, ConfirmDialog, Spinner } from '@/components/ui'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Button, DataTable, ConfirmDialog, Spinner } from '@/components/ui'
+import ProgressBar from '@/components/ui/ProgressBar'
+import StateText from '@/components/ui/StateText'
+import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useAiJobPolling } from '../hooks/useAiJobPolling'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import { useRetryDocument } from '../queries'
 import AiJobDocumentSummaryModal from '../components/AiJobDocumentSummaryModal'
+import { resultFile } from '../aiJobResultPresentation'
+import FileCell from '../components/FileCell'
 import { DOC_STATUS_TONE, DOC_STATUS_LABEL, STAGE_LABEL } from '../status'
 
 // 결과가 확정된 문서 상태. 이때만 요약을 열 수 있다.
@@ -31,34 +35,30 @@ export default function AiJobProgressPage() {
   const docById = useDocumentDetails(documentResults.map((r) => r.documentId))
   const retryMutation = useRetryDocument()
 
-  // width 를 주면 표가 table-fixed 로 그려진다 — 처리 상태가 바뀌며 행이 갱신돼도 열이 흔들리지 않고,
-  // 긴 파일명은 줄바꿈 대신 '…'로 줄어든다(전체 이름은 마우스를 올리면 보인다).
   const columns = [
-    { key: 'order', header: '순서', width: '8%', render: (r) => r.order },
-    { key: 'fileName', header: '파일명', width: '38%', render: (r) => docById[r.documentId]?.originalFileName ?? '…' },
+    {
+      key: 'fileName',
+      header: '파일',
+      className: 'cell-fill py-2',
+      render: (r) => (
+        <FileCell
+          document={resultFile(r, docById[r.documentId])}
+          // 아직 읽는 중인 자료는 보여줄 결과가 없다. 끝난 것만 열 수 있다.
+          onOpen={SETTLED.has(r.status) ? () => setSelectedResult(r) : undefined}
+        />
+      ),
+    },
     {
       key: 'stage',
-      header: '현재 단계',
-      width: '18%',
-      render: (r) => (r.currentStage ? (STAGE_LABEL[r.currentStage] ?? r.currentStage) : '-'),
+      header: '지금 하는 일',
+      render: (r) =>
+        SETTLED.has(r.status) || !r.currentStage ? null : (STAGE_LABEL[r.currentStage] ?? r.currentStage),
     },
     {
       key: 'status',
       header: '상태',
-      width: '14%',
-      render: (r) => <Badge tone={DOC_STATUS_TONE[r.status] ?? 'neutral'}>{DOC_STATUS_LABEL[r.status] ?? r.status}</Badge>,
-    },
-    {
-      key: 'summary',
-      header: '',
-      width: '22%',
-      // 아직 처리 중인 문서는 보여줄 결과가 없다. 끝난 것(완료·실패·취소)만 열 수 있다.
-      render: (r) =>
-        SETTLED.has(r.status) ? (
-          <Button size="sm" variant="outline" onClick={() => setSelectedResult(r)}>
-            요약 보기
-          </Button>
-        ) : null,
+      className: 'min-w-28',
+      render: (r) => <StateText tone={DOC_STATUS_TONE[r.status]}>{DOC_STATUS_LABEL[r.status] ?? r.status}</StateText>,
     },
   ]
 
@@ -73,45 +73,29 @@ export default function AiJobProgressPage() {
   const percent = progress.total ? Math.round((progress.completed / progress.total) * 100) : 0
 
   return (
-    <section className="space-y-4">
-      {/*
-        나갈 길이 없던 화면이다(S15P11B106-300). 작업이 끝나면 요약으로 자동 이동하지만,
-        진행 중에는 사이드바 말고는 벗어날 방법이 없었다. 상위인 요약 목록으로 보낸다 —
-        작업은 화면을 떠나도 서버에서 계속 돌고, 목록에서 진행 중 작업을 다시 열 수 있다.
-      */}
-      <Link
-        to="/admin/documents/summaries"
-        className="focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-semibold text-slate-500 hover:text-primary-600"
-      >
-        <ArrowLeft className="size-3.5" />
-        AI 작업 요약
-      </Link>
-
-      <div>
-        <h1 className="text-2xl font-semibold">AI 작업 처리 중</h1>
-        <p className="mt-1 text-sm text-slate-500">문서를 업로드 순서대로 1건씩 처리하고 있습니다. 이 화면은 자동으로 갱신됩니다.</p>
-      </div>
-
-      <div className="space-y-2 rounded-xl border border-slate-200 p-4">
-        <div className="flex items-center justify-between text-sm">
-          <span className="font-medium text-slate-700">
-            완료 {progress.completed} / 전체 {progress.total}
-            {progress.failed > 0 && <span className="ml-2 text-rose-600">실패 {progress.failed}</span>}
-          </span>
-          <span className="text-slate-400">{percent}%</span>
-        </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full rounded-full bg-primary-500 transition-all" style={{ width: `${percent}%` }} />
-        </div>
-      </div>
-
-      <DataTable columns={columns} rows={documentResults} rowKey="documentId" />
-
-      <div className="flex justify-end">
-        <Button variant="outline" onClick={() => setCancelOpen(true)}>
+    <section>
+      {/* 화면을 떠나도 작업은 서버에서 계속 돌고, 요약 목록에서 다시 열 수 있다(S15P11B106-300). */}
+      <SectionBar>
+        <BackLink to="/admin/documents/summaries">요약 목록</BackLink>
+        <Button size="sm" variant="ghost" className="-mr-3 ml-auto" onClick={() => setCancelOpen(true)}>
           작업 중단
         </Button>
+      </SectionBar>
+
+      <div className="mb-5">
+        <h2 className="text-xl font-bold tracking-tight text-slate-900">
+          {progress.total}개 중 {progress.completed}개를 읽었습니다
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          올린 순서대로 하나씩 읽습니다. 다른 화면으로 가도 계속 읽습니다.
+          {progress.failed > 0 && (
+            <span className="ml-2 font-semibold text-rose-700">{progress.failed}개는 읽지 못했습니다.</span>
+          )}
+        </p>
+        <ProgressBar percent={percent} label="읽은 자료" className="mt-3" />
       </div>
+
+      <DataTable columns={columns} rows={documentResults} rowKey="documentId" tableClassName="min-w-[520px]" />
 
       <ConfirmDialog
         open={cancelOpen}
