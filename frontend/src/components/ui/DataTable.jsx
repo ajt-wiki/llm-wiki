@@ -12,6 +12,8 @@ import EmptyState from './EmptyState'
 // 대신 좁은 화면에서는 열이 함께 눌려 이름이 한 글자만 남으므로, 최소 너비를 두고 옆으로 밀게 한다.
 // rows: 데이터 배열, rowKey: 행 고유키(문자열 키 또는 (row)=>key)
 // toolbar: 상단 도구영역(검색/필터/버튼)
+// groupBy: (row)=>묶음 키. 같은 키가 이어지는 줄을 한 묶음으로 보고, group: true 인 열을 묶음마다
+// 한 번만 그린다. 그 열의 render 는 (묶음의 첫 줄, 묶음의 줄 수)를 받는다.
 // 줄 전체를 눌러 열게 하려면 render 안의 링크나 단추에 data-row-link 를 단다(FileCell 은 이미 달려 있다).
 export default function DataTable({
   columns,
@@ -28,10 +30,12 @@ export default function DataTable({
   scrollClassName,
   // 헤더를 스크롤 위에 고정한다. 높이를 제한할 때 함께 쓴다.
   stickyHeader = false,
+  groupBy,
 }) {
   const keyOf = (row, i) => (typeof rowKey === 'function' ? rowKey(row) : (row[rowKey] ?? i))
   // 빈 표에는 최소 너비를 주지 않는다. 좁은 화면에서 안내 글이 화면 밖으로 밀린다.
   const fixedLayout = columns.some((col) => col.width)
+  const groupSizes = groupBy ? groupSizesOf(rows, groupBy) : null
 
   return (
     <div className={cn('overflow-hidden rounded-xl border border-slate-200 bg-white', className)}>
@@ -89,9 +93,27 @@ export default function DataTable({
                 <tr
                   key={keyOf(row, i)}
                   onClick={pressRow}
-                  className="text-slate-700 has-[[data-row-link]]:cursor-pointer has-[[data-row-link]]:hover:bg-slate-50"
+                  className={cn(
+                    'text-slate-700 has-[[data-row-link]]:cursor-pointer has-[[data-row-link]]:hover:bg-slate-50',
+                    // 묶음이 끝나는 줄의 선을 묶음 안의 선보다 진하게 긋는다.
+                    groupSizes?.[i + 1] > 0 && 'border-b-slate-200',
+                  )}
                 >
                   {columns.map((col, columnIndex) => {
+                    if (col.group && groupSizes) {
+                      if (!groupSizes[i]) return null
+                      return (
+                        // 첫 줄에 딸린 칸이라, 눌러도 첫 줄이 열리거나 함께 칠해지지 않게 한다.
+                        <td
+                          key={col.key}
+                          rowSpan={groupSizes[i]}
+                          onClick={(event) => event.stopPropagation()}
+                          className={cn('cursor-default bg-white px-4 py-3 align-top', col.className)}
+                        >
+                          {col.render(row, groupSizes[i])}
+                        </td>
+                      )
+                    }
                     const content = col.render ? col.render(row) : row[col.key]
                     // 문자열 값(이메일·부서·사번…)은 너비를 고정한 표에서 줄바꿈 대신 '…'로 줄인다.
                     // 세 줄로 늘어난 이름 한 칸 때문에 행 전체가 높아지던 문제(S15P11B106) 때문이다.
@@ -132,4 +154,15 @@ export default function DataTable({
       </div>
     </div>
   )
+}
+
+// 줄마다, 그 줄에서 묶음이 시작되면 묶음의 줄 수를, 아니면 0 을 준다.
+function groupSizesOf(rows, groupBy) {
+  const sizes = rows.map(() => 0)
+  let start = 0
+  rows.forEach((row, index) => {
+    if (index > 0 && groupBy(row) !== groupBy(rows[index - 1])) start = index
+    sizes[start] += 1
+  })
+  return sizes
 }

@@ -38,6 +38,22 @@ describe('MyDocumentTable', () => {
     expect(html).toContain('2025년 12월 14일')
   })
 
+  it('함께 올린 파일은 날짜와 공간, 카테고리를 한 번만 적는다', () => {
+    const html = render({}, {
+      documents: [base, { ...base, documentId: '16', originalFileName: '식비_기준.pdf' }],
+    })
+    for (const text of ['2025년 12월 14일', '인사 규정</span>', '>회계<']) expect(html.split(text)).toHaveLength(2)
+    expect(html).toContain('2개')
+    expect(html).toContain('식비_기준')
+  })
+
+  it('다 된 자료는 조용히 두고, 손이 필요한 자료만 눈에 띄게 한다', () => {
+    const icon = /lucide-(circle-alert|clock|check)/
+    expect(render()).toContain('위키에 반영됨')
+    expect(render()).not.toMatch(icon)
+    expect(render({ status: 'failed' })).toMatch(icon)
+  })
+
   it('승인된 자료는 공간의 것이라 올린 사람이 바꾸거나 거둘 수 없다', () => {
     const html = render()
     expect(html).not.toContain('파일 바꾸기')
@@ -67,6 +83,6 @@ describe('MyDocumentTable', () => {
   })
 
   it('이름이 사라지지 않게 파일 열의 최소 폭을 지킨다', () => {
-    expect(render()).toMatch(/<td class="[^"]*cell-fill/)
+    expect(render()).toMatch(/<td class="[^"]*cell-file/)
   })
 })
