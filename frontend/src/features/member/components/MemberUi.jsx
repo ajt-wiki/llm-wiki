@@ -38,9 +38,11 @@ export function MemberSpaces({ spaces = [] }) {
   return (
     <span className="flex flex-wrap gap-x-3.5 gap-y-1">
       {spaces.map((space) => (
-        <span key={space.scopeKey} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <span key={space.scopeKey} className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
           <SpaceTab scopeKey={space.scopeKey} />
-          {space.name}
+          <span className="truncate" title={space.name}>
+            {space.name}
+          </span>
           {space.role === SPACE_ROLES.MANAGER && <span className="text-xs font-normal text-slate-500">관리자</span>}
         </span>
       ))}

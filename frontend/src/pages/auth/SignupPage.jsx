@@ -55,7 +55,7 @@ export default function SignupPage() {
     <div>
       <header className="mb-8">
         <h1 className="text-2xl font-bold text-slate-900">회원가입</h1>
-        <p className="mt-1 text-sm text-slate-600">몇 분이면 팀에 합류합니다.</p>
+        <p className="mt-1 text-sm text-slate-600">관리자가 승인하면 로그인할 수 있습니다.</p>
       </header>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>

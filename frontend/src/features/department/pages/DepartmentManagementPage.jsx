@@ -98,7 +98,7 @@ export default function DepartmentManagementPage() {
     {
       key: 'name',
       header: '부서',
-      className: 'w-full max-w-0 truncate',
+      className: 'cell-fill truncate',
       render: (department) => <span className="font-semibold text-slate-900">{department.name}</span>,
     },
     {
@@ -165,13 +165,14 @@ export default function DepartmentManagementPage() {
         title="부서 이름 바꾸기"
         onClose={editMutation.isPending ? undefined : () => setEditing(null)}
         closeOnOverlay={!editMutation.isPending}
+        onSubmit={() => editName.trim() && !editMutation.isPending && editMutation.mutate()}
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(null)} disabled={editMutation.isPending}>
               취소
             </Button>
             <Button
-              onClick={() => editMutation.mutate()}
+              type="submit"
               loading={editMutation.isPending}
               disabled={!editName.trim()}
             >
@@ -199,7 +200,7 @@ export default function DepartmentManagementPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteMutation.mutate()}
         title="부서를 지울까요?"
-        description={`「${deleteTarget?.name ?? ''}」을 지우면 되돌릴 수 없습니다.`}
+        description={`「${deleteTarget?.name ?? ''}」 부서를 지우면 되돌릴 수 없습니다.`}
         confirmLabel="지우기"
         tone="danger"
         loading={deleteMutation.isPending}

@@ -32,7 +32,7 @@ const COLUMNS = [
   {
     key: 'spaceName',
     header: '공간',
-    render: (log) => log.spaceName && <SpaceName scopeKey={log.scopeKey} name={log.spaceName} />,
+    render: (log) => log.spaceName && <SpaceName scopeKey={log.scopeKey} name={log.spaceName} className="max-w-36" />,
   },
   { key: 'target', header: '대상', className: 'w-1/2', render: (log) => wrapped(log.target) },
   { key: 'detail', header: '설명', className: 'w-1/2', render: (log) => wrapped(log.detail) },

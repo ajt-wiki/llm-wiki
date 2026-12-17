@@ -15,13 +15,14 @@ const COLUMNS = [
   {
     key: 'name',
     header: '공간',
-    className: 'w-full max-w-0',
+    className: 'cell-fill',
     render: (space) =>
       isAll(space) ? (
         <SpaceName scopeKey={space.scopeKey} name={space.name} className="font-semibold text-slate-900" />
       ) : (
         <Link
           to={`/spaces/${space.scopeKey}`}
+          data-row-link
           className="focus-ring inline-flex max-w-full rounded-sm font-semibold text-slate-900 hover:text-primary-700 hover:underline"
         >
           <SpaceName scopeKey={space.scopeKey} name={space.name} />
