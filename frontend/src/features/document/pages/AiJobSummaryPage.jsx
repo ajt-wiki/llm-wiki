@@ -5,6 +5,7 @@ import { RotateCcw } from 'lucide-react'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { failureText } from '../failureText'
 import { useAiJob, useRetryDocument } from '../queries'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import { DOC_STATUS_TONE, DOC_STATUS_LABEL } from '../status'
@@ -100,7 +101,7 @@ export default function AiJobSummaryPage() {
                   </div>
                 )}
                 {r.status === 'failed' && r.failureReason && (
-                  <p className="mt-2 text-sm leading-6 text-rose-700">{r.failureReason}</p>
+                  <p className="mt-2 text-sm leading-6 text-rose-700">{failureText(r.failureReason)}</p>
                 )}
                 {wikis.length > 0 && (
                   <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">

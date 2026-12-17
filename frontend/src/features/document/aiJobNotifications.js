@@ -79,7 +79,7 @@ export function aiJobNotificationFor(job) {
   return {
     tone: 'error',
     title: 'AI 작업이 실패했습니다.',
-    description: '작업 이력에서 사유를 확인해주세요.',
+    description: '문서 관리의 「요약 목록」에서 이유를 볼 수 있습니다.',
   }
 }
 

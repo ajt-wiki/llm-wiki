@@ -9,12 +9,9 @@ import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import {
   FILE_ACCEPT,
   INQUIRY_ATTACHMENT_MAX_COUNT,
-  INQUIRY_PRIORITY,
-  INQUIRY_PRIORITY_LABELS,
   MAX_FILE_SIZE_BYTES,
 } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
-import { cn } from '@/shared/lib/cn'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { createInquiry, fetchInquiryAssignees } from '../api'
 import { INQUIRY_CONTENT_MAX_LENGTH, INQUIRY_TITLE_MAX_LENGTH, inquiryErrors } from '../inquiryForm'
@@ -44,7 +41,6 @@ export default function CreateInquiryPage() {
   const toast = useToast()
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
-  const [priority, setPriority] = useState(INQUIRY_PRIORITY.NORMAL)
   const [assigneeId, setAssigneeId] = useState('')
   const [attachments, setAttachments] = useState([])
   const [tried, setTried] = useState(false)
@@ -52,7 +48,7 @@ export default function CreateInquiryPage() {
   const assignees = data?.items ?? NO_ITEMS
 
   const mutation = useMutation({
-    mutationFn: () => createInquiry({ assigneeId, title: title.trim(), content: content.trim(), priority, attachments }),
+    mutationFn: () => createInquiry({ assigneeId, title: title.trim(), content: content.trim(), attachments }),
     onSuccess: async (inquiry) => {
       await queryClient.invalidateQueries({ queryKey: qk.inquiries.all })
       toast.success('문의를 보냈습니다. 답변은 이 화면에서 확인합니다.')
@@ -96,40 +92,19 @@ export default function CreateInquiryPage() {
           if (Object.keys(errors).length === 0 && !mutation.isPending) mutation.mutate()
         }}
       >
-        <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
-          <Select
-            label="담당자"
-            required
-            error={shown.assigneeId}
-            placeholder="누구에게 물어볼까요?"
-            value={assigneeId}
-            onChange={(event) => setAssigneeId(event.target.value)}
-            options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: personLabel(assignee) }))}
-          />
-          <Field label="중요도">
-            <div role="radiogroup" aria-label="중요도" className="flex h-10 overflow-hidden rounded-lg border border-slate-300 bg-white">
-              {Object.values(INQUIRY_PRIORITY).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={priority === value}
-                  onClick={() => setPriority(value)}
-                  className={cn(
-                    'focus-ring-inset flex-1 border-l border-slate-200 text-sm transition-colors first:border-l-0',
-                    priority === value ? 'bg-primary-100 font-bold text-slate-900' : 'text-slate-600 hover:bg-slate-50',
-                  )}
-                >
-                  {INQUIRY_PRIORITY_LABELS[value]}
-                </button>
-              ))}
-            </div>
-          </Field>
-        </div>
+        <Select
+          label="담당자"
+          required
+          error={shown.assigneeId}
+          placeholder="누구에게 물어볼까요?"
+          value={assigneeId}
+          onChange={(event) => setAssigneeId(event.target.value)}
+          options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: personLabel(assignee) }))}
+        />
         <Input
           label="제목"
           required
-          hint={`한눈에 알 수 있게 짧게 적어 주세요. ${title.length}\u00a0/\u00a0${INQUIRY_TITLE_MAX_LENGTH}자`}
+          hint={`${title.length}\u00a0/\u00a0${INQUIRY_TITLE_MAX_LENGTH}자`}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           maxLength={INQUIRY_TITLE_MAX_LENGTH}

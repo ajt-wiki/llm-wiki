@@ -86,6 +86,29 @@ describe('DataTable 열 너비', () => {
   })
 })
 
+describe('DataTable 묶음', () => {
+  const columns = [
+    { key: 'day', header: '올린 날', group: true, render: (row, count) => `${row.day} ${count}개` },
+    { key: 'name', header: '파일' },
+  ]
+  const rows = [
+    { id: 1, day: '4일', name: '가' },
+    { id: 2, day: '4일', name: '나' },
+    { id: 3, day: '5일', name: '다' },
+  ]
+  const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} groupBy={(row) => row.day} />)
+
+  it('묶음 칸은 묶음마다 한 번만 나오고 그 줄들에 걸친다', () => {
+    expect(html.match(/4일 2개/g)).toHaveLength(1)
+    expect(html).toMatch(/<td[^>]*rowSpan="2"[^>]*>4일 2개/)
+    expect(html).toMatch(/<td[^>]*rowSpan="1"[^>]*>5일 1개/)
+  })
+
+  it('파일은 모두 나온다', () => {
+    for (const name of ['가', '나', '다']) expect(html).toContain(`>${name}</`)
+  })
+})
+
 describe('줄 전체를 눌러 열기', () => {
   // 줄 안의 무엇을 눌렀는지만 흉내 낸다. interactive 는 링크나 단추, link 는 그 줄이 여는 것이다.
   const press = ({ interactive = null, link = { dispatchEvent: vi.fn() }, selected = '', inside = true, ...keys } = {}) => {

@@ -30,3 +30,21 @@ export function numberSources(footnotes, documents = []) {
   }
   return { byLabel, cited }
 }
+
+/**
+ * 인용한 원문을 문서마다 모은다. 화면에서는 근거 문서 바로 아래에 둔다.
+ * @param {Record<string, object>} byLabel numberSources 가 준 것
+ * @returns {{quotes: Record<string, Array<{location: string|null, quote: string|null}>>, missing: Array<object>}}
+ *   missing 은 인용했지만 지금 근거 문서 목록에 없는 파일
+ */
+export function quotesBySource(byLabel) {
+  const quotes = {}
+  const missing = new Map()
+  for (const { documentId, number, source, location = null, quote = null } of Object.values(byLabel)) {
+    if (!documentId && !missing.has(number)) missing.set(number, { number, name: source, quotes: [] })
+    if (!location && !quote) continue
+    const list = documentId ? (quotes[documentId] ??= []) : missing.get(number).quotes
+    if (!list.some((item) => item.location === location && item.quote === quote)) list.push({ location, quote })
+  }
+  return { quotes, missing: [...missing.values()] }
+}

@@ -94,7 +94,7 @@ export default function DocumentReplaceDialog({ open, document, onClose, onStart
       title="새 파일로 바꾸기"
       description={
         approved
-          ? 'AI가 새 파일을 읽고 위키를 고칩니다. 그때까지는 지금 파일이 그대로 쓰이고, 그 뒤에도 버전 기록에서 되돌릴 수 있습니다.'
+          ? 'AI가 새 파일에 맞춰 위키를 고칩니다. 지금 파일은 버전 기록에 남습니다.'
           : '아직 승인 전이라 파일만 바뀝니다. 공간 관리자가 새 파일을 보고 승인합니다.'
       }
       footer={

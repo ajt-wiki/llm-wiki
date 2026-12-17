@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, EmptyState, Pagination, Spinner } from '@/components/ui'
 import { SectionTabs } from '@/components/layout/SectionBar'
 import SplitView, { SplitList } from '@/components/layout/SplitView'
-import { INQUIRY_PRIORITY, INQUIRY_STATUS_LABELS } from '@/shared/constants/enums'
+import { INQUIRY_STATUS_LABELS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { useAuth } from '@/hooks/useAuth'
@@ -14,7 +14,7 @@ import { resolveSelectedInquiryId } from '../inquirySelection'
 import { INQUIRY_STATUS_FILTER, toInquiryStatusParam } from '../statusFilter'
 import { useInquiryTabs } from '../useInquiryTabs'
 import InquiryAttachments from '../components/InquiryAttachments'
-import { InquiryPriority, InquiryStatus } from '../components/InquiryLabels'
+import { InquiryStatus } from '../components/InquiryLabels'
 import { personLabel } from '../personLabel'
 
 const NO_ITEMS = []
@@ -119,11 +119,6 @@ function InquiryArticle({ inquiry }) {
       <h2 className="text-xl font-bold tracking-tight text-slate-900">{inquiry.title}</h2>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
         <InquiryStatus status={inquiry.status} />
-        {inquiry.priority === INQUIRY_PRIORITY.HIGH && (
-          <span>
-            중요도 <InquiryPriority priority={inquiry.priority} />
-          </span>
-        )}
         <span>{dayLabel(inquiry.createdAt)}에 보냄</span>
         {assignee && <span>담당 {assignee}</span>}
       </div>

@@ -74,13 +74,12 @@ describe('WikiMarkdown 근거', () => {
     expect(html.match(/지금은 근거 문서에 없는 파일/g)).toHaveLength(1)
   })
 
-  it('위키 화면에서는 인용문 목록을 접어 둔다', () => {
-    expect(renderWith({ byLabel, activeId: null, onSelect: () => {} })).toContain('인용한 원문 모두 보기')
+  it('위키 화면에서는 인용문 목록을 본문에 두지 않는다 — 아래 근거 문서에 있다', () => {
+    expect(renderWith({ byLabel, activeId: null, onSelect: () => {} })).not.toContain('data-footnotes')
   })
 
   it('근거 문서 목록이 없는 미리보기에서는 각주 번호와 목록을 그대로 보여 준다', () => {
     const html = renderWith(null)
-    expect(html).not.toContain('인용한 원문 모두 보기')
     expect(html).toContain('<section data-footnotes')
   })
 })

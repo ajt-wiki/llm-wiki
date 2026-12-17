@@ -98,7 +98,7 @@ export default function DepartmentManagementPage() {
     {
       key: 'name',
       header: '부서',
-      className: 'cell-fill truncate',
+      className: 'cell-name truncate',
       render: (department) => <span className="font-semibold text-slate-900">{department.name}</span>,
     },
     {
@@ -140,8 +140,7 @@ export default function DepartmentManagementPage() {
   return (
     <section>
       <p className="mb-3 text-sm leading-6 break-keep text-slate-600">
-        직원의 소속을 나타냅니다. 무엇을 볼 수 있는지는 부서가 아니라 공간으로 정합니다. 사람이 남아 있는 부서는
-        지울 수 없습니다.
+        무엇을 볼 수 있는지는 부서가 아니라 공간으로 정합니다.
       </p>
       <div className="mb-3 flex">
         <AddNameForm
