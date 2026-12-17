@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { differenceInCalendarDays, format } from 'date-fns'
-import { FileText, Info } from 'lucide-react'
-import { Modal, Button, Badge, Input, Textarea, ConfirmDialog } from '@/components/ui'
+import { Modal, Button, Input, Textarea, ConfirmDialog } from '@/components/ui'
 import { useToast } from '@/components/ui'
 import { adminScheduleFormSchema } from '@/shared/validation/scheduleAdmin'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
@@ -94,7 +93,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
         await updateMutation.mutateAsync({ scheduleId: draft.id, expectedUpdatedAt: draft.updatedAt, ...payload })
       }
       await approveMutation.mutateAsync(draft.id)
-      toast.success('일정을 승인했어요', '이제 대상 직원의 달력에 표시됩니다.')
+      toast.success('일정을 승인했습니다', '이제 고른 사람들의 달력에 보입니다.')
       onClose?.()
     } catch (err) {
       if (err?.status === 409) {
@@ -109,11 +108,11 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
   const handleReject = async () => {
     try {
       await deleteMutation.mutateAsync(draft.id)
-      toast.success('초안을 거부했어요')
+      toast.success('거부했습니다')
       setConfirmReject(false)
       onClose?.()
     } catch (err) {
-      toast.error('거부하지 못했어요', err.message)
+      toast.error('거부하지 못했습니다', err.message)
       setConfirmReject(false)
     }
   }
@@ -122,17 +121,18 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
     <Modal
       open={open}
       onClose={onClose}
-      title="일정 상세"
-      size="xl"
+      title="AI가 찾은 일정"
+      description="틀린 곳이 있으면 고친 뒤 승인하세요. 승인하면 고른 사람들의 달력에 바로 보입니다."
+      size="lg"
+      footerClassName="justify-between"
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">승인하면 고른 공간의 달력에 바로 보입니다</p>
+        <>
+          <Button variant="ghost" className="-ml-3" onClick={() => setConfirmReject(true)}>
+            거부
+          </Button>
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setConfirmReject(true)}>
-              거부
-            </Button>
             <Button variant="outline" onClick={onClose}>
-              취소
+              닫기
             </Button>
             <Button
               type="submit"
@@ -142,20 +142,15 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
               승인
             </Button>
           </div>
-        </div>
+        </>
       }
     >
       <form
         id="schedule-draft-detail-form"
         onSubmit={handleSubmit(onApprove)}
-        className="max-h-[65vh] space-y-4 overflow-y-auto pr-1"
+        className="space-y-4"
         noValidate
       >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <h3 className="text-base font-semibold text-slate-800">일정 정보</h3>
-          <Badge tone="warning">승인 대기</Badge>
-        </div>
-
         <Input label="제목" required error={errors.title?.message} {...register('title')} />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -176,10 +171,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
         </div>
 
         {spanDays > 1 && (
-          <p className="flex items-start gap-2 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-700">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            종료일이 시작일과 다른 다일 일정입니다. 캘린더에 {spanDays}일에 걸쳐 표시합니다
-          </p>
+          <p className="text-sm text-slate-600">{spanDays}일 동안 이어지는 일정입니다.</p>
         )}
 
         {/* TODO(API): 일정 응답에 작성자 필드가 없어 와이어프레임의 "작성자" 항목은 생략한다.
@@ -188,35 +180,23 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
 
         <Textarea label="상세 내용" placeholder="상세 내용(선택)" rows={4} {...register('content')} />
 
-        {/* 출처 문서.
-            TODO(API): GET /api/v1/schedules 목록 응답에는 sourceDocument(originalFileName·sourceFileUrl)가 없다.
-            상세 조회(GET /api/v1/schedules/:scheduleId) 연동 전까지 파일명·미리보기 버튼은 노출할 수 없다. */}
-        {draft.sourceGroupKey && (
-          <div className="space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">출처 문서</span>
-            <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
-              <FileText className="size-4 shrink-0 text-primary-500" />
-              {sourceDocument?.originalFileName ? (
-                <span className="truncate text-slate-700">{sourceDocument.originalFileName}</span>
-              ) : (
-                <span className="text-slate-500">AI가 일정 문서에서 추출한 초안입니다</span>
-              )}
-            </div>
-          </div>
+        {/* 파일 이름은 상세 응답(GET /api/v1/schedules/:scheduleId)에만 있다. 목록에서 모르면 적지 않는다. */}
+        {sourceDocument?.originalFileName && (
+          <p className="text-sm text-slate-600">
+            찾은 파일: <span className="font-medium text-slate-900">{sourceDocument.originalFileName}</span>
+          </p>
         )}
 
-        <div className="border-t border-slate-100 pt-4">
-          <ScheduleScopeField
+        <ScheduleScopeField
             visibilityType={watch('visibilityType')}
             scopeKeys={watch('scopeKeys') ?? []}
             currentKeys={draft.scopeKeys}
             error={errors.scopeKeys?.message}
             onChange={setScope}
           />
-        </div>
 
         {errors.root && (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{errors.root.message}</p>
+          <p className="text-sm font-semibold text-rose-700">{errors.root.message}</p>
         )}
       </form>
 
@@ -224,8 +204,8 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
         open={confirmReject}
         onClose={() => setConfirmReject(false)}
         onConfirm={handleReject}
-        title="이 초안을 거부할까요?"
-        description="거부한 초안은 즉시 삭제되며 되돌릴 수 없습니다."
+        title="이 일정을 거부할까요?"
+        description="바로 지워지고 되돌릴 수 없습니다."
         confirmLabel="거부"
         tone="danger"
         loading={deleteMutation.isPending}
