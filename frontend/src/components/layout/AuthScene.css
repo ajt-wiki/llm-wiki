@@ -1,0 +1,110 @@
+/* 로그인 화면 그림의 움직임. 모양은 AuthScene.jsx 에 있고 여기에는 시간만 있다.
+   파일이 놓인다(0초) → 잠깐 읽을 틈 → 종이가 올라온다(0.9초) → 파일이 하나씩 꽂힌다(1.4~3초).
+   여기 적은 것은 모두 시작할 때의 모습이라, 움직임이 없으면 정리된 위키가 바로 보인다. */
+@media (prefers-reduced-motion: no-preference) {
+  .scene-paper,
+  .scene-file,
+  .scene-line,
+  .scene-ink,
+  .scene-file-icon,
+  .scene-file-number {
+    --settle: cubic-bezier(0.16, 1, 0.3, 1);
+    /* 파일 하나가 떠나는 때와 자리에 꽂히는 때 */
+    --leave: calc(1400ms + var(--i, 0) * 190ms);
+    --land: calc(var(--leave) + 700ms);
+  }
+
+  .scene-paper {
+    animation: scene-rise 1150ms cubic-bezier(0.4, 0.2, 0.1, 1) 850ms backwards;
+  }
+
+  /* 옆으로 가는 빠르기와 아래로 가는 빠르기를 다르게 두어 곧은 줄이 아니라 완만한 곡선으로 옮겨 간다. */
+  .scene-file {
+    animation:
+      scene-place 450ms var(--settle) calc(var(--i) * 80ms) backwards,
+      scene-across 980ms cubic-bezier(0.3, 0, 0.2, 1) var(--leave) backwards,
+      scene-down 980ms cubic-bezier(0.45, 0, 0.15, 1) var(--leave) backwards,
+      scene-lift 980ms ease-in var(--leave) backwards;
+  }
+
+  .scene-file-icon {
+    animation: scene-icon 260ms ease-out var(--land) backwards;
+  }
+
+  .scene-file-number {
+    animation: scene-appear 260ms ease-out var(--land) backwards;
+  }
+
+  .scene-line {
+    mask-image: linear-gradient(90deg, #000 50%, transparent 54%);
+    mask-size: 220% 100%;
+    mask-position: 0 0;
+    animation: scene-write 700ms cubic-bezier(0.4, 0, 0.3, 1) var(--land) backwards;
+  }
+
+  .scene-ink {
+    border-radius: 3px;
+    animation: scene-ink 1400ms ease-in var(--land) backwards;
+  }
+}
+
+@keyframes scene-place {
+  from {
+    opacity: 0;
+    scale: 1.08;
+  }
+}
+
+@keyframes scene-rise {
+  from {
+    translate: 0 80vh;
+  }
+}
+
+@keyframes scene-across {
+  from {
+    transform: translateX(var(--x));
+  }
+}
+
+@keyframes scene-down {
+  from {
+    translate: 0 var(--y);
+    rotate: var(--tilt);
+  }
+}
+
+@keyframes scene-lift {
+  from,
+  60% {
+    border-color: transparent;
+    box-shadow:
+      0 1px 2px rgb(28 47 85 / 0.1),
+      0 10px 24px -8px rgb(28 47 85 / 0.22);
+  }
+}
+
+@keyframes scene-icon {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes scene-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scene-write {
+  from {
+    mask-position: 100% 0;
+  }
+}
+
+@keyframes scene-ink {
+  from,
+  40% {
+    background-color: var(--color-evidence);
+  }
+}

@@ -96,6 +96,9 @@ body {
 /* 세로가 짧은 노트북(1366x768 에 브라우저 창). 관리자 메뉴 14개가 스크롤 없이 들어가게 줄인다. */
 @custom-variant short (@media (max-height: 720px));
 
+/* 세로가 긴 창(데스크톱 모니터). 빈 곳이 크게 남는 그림에 내용을 더 보여 준다. */
+@custom-variant tall (@media (min-height: 860px));
+
 /* 메뉴 열은 스크롤바가 자리를 차지하면 지금 보는 메뉴(nav-tab)가 본문에서 떨어져 보인다. */
 @utility no-scrollbar {
   scrollbar-width: none;
