@@ -11,7 +11,7 @@ import { dayTimeLabel } from '@/shared/lib/dateLabel'
 import { listAddress } from '@/shared/lib/listAddress'
 import { fetchInquiry, saveInquiryAnswer } from '../api'
 import InquiryAttachments from '../components/InquiryAttachments'
-import { InquiryPriority, InquiryStatus } from '../components/InquiryLabels'
+import { InquiryStatus } from '../components/InquiryLabels'
 import { personLabel } from '../personLabel'
 
 const ANSWER_MAX_LENGTH = 2000
@@ -102,7 +102,6 @@ export default function InquiryDetailPage() {
             labelClassName="w-20"
             items={[
               ['상태', <InquiryStatus key="status" status={inquiry.status} />],
-              ['중요도', <InquiryPriority key="priority" priority={inquiry.priority} />],
               ['보낸 사람', personLabel(inquiry.author)],
               ['보낸 때', dayTimeLabel(inquiry.createdAt)],
               ['담당자', personLabel(inquiry.assignee)],
