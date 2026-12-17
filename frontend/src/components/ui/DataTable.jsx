@@ -29,6 +29,7 @@ export default function DataTable({
   stickyHeader = false,
 }) {
   const keyOf = (row, i) => (typeof rowKey === 'function' ? rowKey(row) : (row[rowKey] ?? i))
+  // 빈 표에는 최소 너비를 주지 않는다. 좁은 화면에서 안내 글이 화면 밖으로 밀린다.
   const fixedLayout = columns.some((col) => col.width)
 
   return (
@@ -39,7 +40,7 @@ export default function DataTable({
         </div>
       )}
       <div className={cn('overflow-x-auto', scrollClassName)}>
-        <table className={cn('w-full text-sm', fixedLayout && 'min-w-[860px] table-fixed', tableClassName)}>
+        <table className={cn('w-full text-sm', fixedLayout && 'min-w-[860px] table-fixed', rows.length > 0 && tableClassName)}>
           {fixedLayout && (
             <colgroup>
               {columns.map((col) => (

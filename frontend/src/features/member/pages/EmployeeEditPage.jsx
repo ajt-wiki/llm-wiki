@@ -6,6 +6,7 @@ import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
 import Spinner from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui'
+import Segmented from '@/components/ui/Segmented'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { ACCOUNT_STATUS, ROLE_LABELS, ROLES } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
@@ -95,20 +96,17 @@ export default function EmployeeEditPage() {
         <Input label="이메일 (로그인 ID)" value={employee?.email ?? ''} disabled className="sm:col-span-2" />
         <div className="sm:col-span-2">
           <p className="mb-2 text-sm font-medium text-slate-700">계정 상태</p>
-          <div className="inline-flex rounded-lg bg-slate-100 p-1">
-            {[ACCOUNT_STATUS.ACTIVE, ACCOUNT_STATUS.INACTIVE].map((status) => (
-              <button
-                key={status}
-                type="button"
-                disabled={isSelf}
-                onClick={() => setForm({ ...form, accountStatus: status })}
-                className={`rounded-md px-5 py-2 text-sm font-medium ${form.accountStatus === status ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'} ${isSelf ? 'cursor-not-allowed opacity-60' : ''}`}
-              >
-                {status === ACCOUNT_STATUS.ACTIVE ? '활성' : '비활성'}
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
+          <Segmented
+            label="계정 상태"
+            options={[
+              { value: ACCOUNT_STATUS.ACTIVE, label: '활성' },
+              { value: ACCOUNT_STATUS.INACTIVE, label: '비활성' },
+            ]}
+            value={form.accountStatus}
+            onChange={(accountStatus) => setForm({ ...form, accountStatus })}
+            disabled={isSelf}
+          />
+          <p className="mt-2 text-xs text-slate-600">
             {isSelf ? '내 계정은 막을 수 없습니다.' : '비활성으로 바꾸면 바로 로그인할 수 없습니다.'}
           </p>
         </div>

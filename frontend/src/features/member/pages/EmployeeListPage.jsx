@@ -117,7 +117,7 @@ export default function EmployeeListPage() {
         rows={query.data?.items ?? []}
         rowKey="userId"
         loading={query.isLoading}
-        tableClassName={isSuperAdmin ? 'min-w-[860px]' : 'min-w-[560px]'}
+        tableClassName={isSuperAdmin ? 'min-w-[740px]' : 'min-w-[560px]'}
         emptyState={<EmptyState title="조건에 맞는 직원이 없습니다" />}
       />
       <Pagination page={page} totalPages={query.data?.totalPages ?? 1} onChange={setPage} className="py-4" />
