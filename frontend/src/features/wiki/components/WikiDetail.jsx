@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/ui'
 import SpaceName from '@/components/ui/SpaceName'
-import { numberSources } from '../evidence'
+import { numberSources, quotesBySource } from '../evidence'
 import { collectFootnotes } from '../footnotes'
 import { extractHeadings, withoutTitleHeading } from '../headings'
 import { useWiki, useWikis, useWikiSpaces } from '../queries'
@@ -56,6 +56,7 @@ export default function WikiDetail({ wikiId, onEdit }) {
     () => numberSources(collectFootnotes(markdown), documents),
     [markdown, documents],
   )
+  const { quotes, missing } = useMemo(() => quotesBySource(byLabel), [byLabel])
   const select = useCallback((documentId) => setActiveId((current) => (current === documentId ? null : documentId)), [])
   const evidence = useMemo(() => ({ byLabel, activeId, onSelect: select }), [byLabel, activeId, select])
 
@@ -78,7 +79,7 @@ export default function WikiDetail({ wikiId, onEdit }) {
       <div className="animate-pulse" aria-label="불러오는 중">
         <div className="h-8 w-2/5 rounded-lg bg-slate-100" />
         <div className="mt-3 h-4 w-3/5 rounded bg-slate-100" />
-        <div className="mt-8 max-w-[64ch] space-y-3">
+        <div className="mt-8 space-y-3">
           {['100%', '92%', '80%', '100%', '75%'].map((width, index) => (
             <div key={index} className="h-4 rounded bg-slate-100" style={{ width }} />
           ))}
@@ -111,11 +112,8 @@ export default function WikiDetail({ wikiId, onEdit }) {
         onEdit={onEdit}
       />
 
-      {/* 글은 한 줄이 너무 길지 않게 폭을 제한하고, 표와 그림은 남는 폭을 다 쓴다. */}
-      <article
-        ref={articleRef}
-        className="min-w-0 pt-5 [&>:first-child]:mt-0 [&>blockquote]:max-w-[64ch] [&>ol]:max-w-[64ch] [&>p]:max-w-[64ch] [&>ul]:max-w-[64ch]"
-      >
+      {/* 한 줄이 너무 길어지지 않게 하는 폭은 부르는 화면이 정한다. 여기서 또 줄이면 제목 줄보다 글이 좁아진다. */}
+      <article ref={articleRef} className="min-w-0 pt-5 [&>:first-child]:mt-0">
         <EvidenceContext value={evidence}>
           <WikiMarkdown markdown={markdown} wikiIdByPageKey={wikiIdByPageKey} />
         </EvidenceContext>
@@ -124,6 +122,8 @@ export default function WikiDetail({ wikiId, onEdit }) {
       <WikiEvidenceSections
         ref={sourcesRef}
         documents={documents}
+        quotes={quotes}
+        missing={missing}
         related={wiki.relatedWikis ?? NO_ITEMS}
         cited={cited}
         activeId={activeId}

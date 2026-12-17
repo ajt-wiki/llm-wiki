@@ -20,14 +20,15 @@ export function FileTypeMark({ extension, className }) {
 /**
  * 자료 목록의 첫 칸: 형식, 이름, 크기와 버전. `to` 가 있으면 이름을 눌러 그 화면을, `onOpen` 이 있으면 창을 연다.
  * 크기 대신 적을 것이 있으면 `detail` 로 준다.
+ * `inline` 이면 형식과 버전을 이름 옆에 작게 적어 한 줄로 만든다. 여러 줄을 훑는 목록에 쓴다.
  */
-export default function FileCell({ document, to, onOpen, detail }) {
+export default function FileCell({ document, to, onOpen, detail, inline = false }) {
   const { name, extension } = splitFileName(document.originalFileName)
   const nameClass = 'block max-w-full truncate font-semibold text-slate-900'
   const openClass = cn(nameClass, 'focus-ring rounded-sm text-left hover:text-primary-700 hover:underline')
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <FileTypeMark extension={extension} />
+    <div className={cn('flex min-w-0', inline ? 'items-baseline gap-2' : 'items-center gap-2.5')}>
+      {!inline && <FileTypeMark extension={extension} />}
       <div className="min-w-0">
         {to ? (
           <Link
@@ -53,15 +54,23 @@ export default function FileCell({ document, to, onOpen, detail }) {
             {name}
           </span>
         )}
-        <span className="block truncate text-xs text-slate-600">
-          {detail ?? (
-            <>
-              {fileSizeLabel(document.fileSize)}
-              {document.versionNo > 1 && `, ${document.versionNo}번째 버전`}
-            </>
-          )}
-        </span>
+        {!inline && (
+          <span className="block truncate text-xs text-slate-600">
+            {detail ?? (
+              <>
+                {fileSizeLabel(document.fileSize)}
+                {document.versionNo > 1 && `, ${document.versionNo}번째 버전`}
+              </>
+            )}
+          </span>
+        )}
       </div>
+      {inline && (
+        <span className="shrink-0 text-xs text-slate-500">
+          {extension}
+          {document.versionNo > 1 && `, ${document.versionNo}번째 버전`}
+        </span>
+      )}
     </div>
   )
 }

@@ -96,6 +96,9 @@ body {
 /* 세로가 짧은 노트북(1366x768 에 브라우저 창). 관리자 메뉴 14개가 스크롤 없이 들어가게 줄인다. */
 @custom-variant short (@media (max-height: 720px));
 
+/* 세로가 긴 창(데스크톱 모니터). 빈 곳이 크게 남는 그림에 내용을 더 보여 준다. */
+@custom-variant tall (@media (min-height: 860px));
+
 /* 메뉴 열은 스크롤바가 자리를 차지하면 지금 보는 메뉴(nav-tab)가 본문에서 떨어져 보인다. */
 @utility no-scrollbar {
   scrollbar-width: none;
@@ -133,6 +136,20 @@ body {
   width: 100%;
   min-width: 13rem;
   max-width: 0;
+}
+
+/* 파일 이름 열. 길면 줄이되, 오른쪽 열이 몇 개 없는 표에서 빈자리를 혼자 다 갖지 않는다. */
+@utility cell-file {
+  width: 42%;
+  min-width: 13rem;
+  max-width: 0;
+}
+
+/* 사람이나 부서처럼 짧은 이름 열. 남는 폭을 혼자 가져가면 오른쪽 값과 멀어져 한 줄로 읽기 어렵다. */
+@utility cell-name {
+  width: 18rem;
+  min-width: 11rem;
+  max-width: 18rem;
 }
 
 /* 옆으로 미는 표. 아직 안 보이는 열이 있는 쪽 끝에만 그림자가 나타나고, 끝까지 밀면 사라진다. */

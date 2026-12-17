@@ -1,6 +1,7 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/shared/lib/cn'
+import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
 
 // 채팅 말풍선 전용 경량 마크다운 렌더러.
 // 본문용 `WikiMarkdown`은 각주 툴팁·헤딩 번호·내부 위키 링크·머메이드까지 처리하는데,
@@ -16,6 +17,7 @@ export default function ChatMarkdown({ markdown, tone = 'agent' }) {
   return (
     <ReactMarkdown
       remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
+      rehypePlugins={[rehypeKeepUnits]}
       components={{
         p: ({ children }) => <p className="my-1.5 leading-6 first:mt-0 last:mb-0">{children}</p>,
         ul: ({ children }) => <ul className="my-1.5 list-disc space-y-0.5 pl-4">{children}</ul>,

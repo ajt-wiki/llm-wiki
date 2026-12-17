@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { confirmPasswordReset } from '@/api/auth'
 import { passwordResetConfirmSchema } from '@/shared/validation/auth'
+import { PASSWORD_HINT } from '@/shared/validation/common'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
 import { Button, Input } from '@/components/ui'
 
@@ -73,7 +74,7 @@ export default function PasswordResetPage() {
           label="새 비밀번호"
           type="password"
           autoComplete="new-password"
-          hint="8자 이상, 영문·숫자·특수문자 포함"
+          hint={PASSWORD_HINT}
           error={errors.newPassword?.message}
           {...register('newPassword')}
         />

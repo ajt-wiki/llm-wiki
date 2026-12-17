@@ -15,7 +15,7 @@ const COLUMNS = [
   {
     key: 'name',
     header: '공간',
-    className: 'cell-fill',
+    className: 'cell-name',
     render: (space) =>
       isAll(space) ? (
         <SpaceName scopeKey={space.scopeKey} name={space.name} className="font-semibold text-slate-900" />

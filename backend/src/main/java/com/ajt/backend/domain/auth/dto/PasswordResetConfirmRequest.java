@@ -19,7 +19,7 @@ public record PasswordResetConfirmRequest(
         String code,
 
         @NotBlank(message = "새 비밀번호는 필수입니다.")
-        @Size(min = 8, max = 100, message = "새 비밀번호는 8자 이상 100자 이하로 입력해주세요.")
+        @Size(min = 8, max = 64, message = "새 비밀번호는 8자 이상 64자 이하로 입력해주세요.")
         String newPassword
 ) {
 }

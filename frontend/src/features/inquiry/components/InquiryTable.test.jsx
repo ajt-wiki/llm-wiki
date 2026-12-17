@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import InquiryTable from './InquiryTable'
 
-const render = (inquiry) =>
+const render = (inquiry, props) =>
   renderToStaticMarkup(
     <MemoryRouter>
       <InquiryTable
@@ -19,6 +19,7 @@ const render = (inquiry) =>
             ...inquiry,
           },
         ]}
+        {...props}
       />
     </MemoryRouter>,
   )
@@ -27,14 +28,16 @@ describe('InquiryTable', () => {
   it('제목을 누르면 문의를 연다', () => {
     const html = render()
     expect(html).toContain('href="/admin/inquiries/3"')
-    expect(html).toContain('답변 대기')
     expect(html).toContain('12월 14일')
   })
 
-  it('급한 문의만 중요도를 강조한다', () => {
-    expect(render({ priority: 'high' })).toContain('text-rose-700')
-    expect(render({ priority: 'normal' })).not.toContain('text-rose-700')
-    expect(render({ priority: 'low' })).not.toContain('text-rose-700')
+  it('상태가 섞여 있는 「모두」에서만 상태를 적는다', () => {
+    expect(render()).not.toContain('답변 대기')
+    expect(render({}, { showStatus: true })).toContain('답변 대기')
+  })
+
+  it('보낸 사람이 스스로 정하던 중요도는 보여 주지 않는다', () => {
+    expect(render({ priority: 'high' })).not.toContain('중요도')
   })
 
   it('부서가 없거나 담당자가 없어도 빈 괄호나 undefined를 적지 않는다', () => {

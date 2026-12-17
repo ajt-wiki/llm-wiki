@@ -1,5 +1,6 @@
 import { SpaceTab } from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
+import { cn } from '@/shared/lib/cn'
 import {
   ACCOUNT_STATUS,
   ACCOUNT_STATUS_LABELS,
@@ -32,20 +33,31 @@ export function RoleText({ role }) {
   )
 }
 
-// 들어가 있는 공간. 관리하는 공간에는 「관리자」를 붙인다.
-export function MemberSpaces({ spaces = [] }) {
+// 들어가 있는 공간. 관리하는 공간을 앞에 두고 「관리자」를 붙인다.
+// 목록에서는 limit 을 주어 줄 높이를 지킨다. 나머지는 수로 적고, 그 사람의 화면에서 모두 본다.
+export function MemberSpaces({ spaces, limit = Infinity }) {
   if (!spaces?.length) return <span className="font-normal text-slate-500">없음</span>
+  const manages = (space) => space.role === SPACE_ROLES.MANAGER
+  const ordered = [...spaces.filter(manages), ...spaces.filter((space) => !manages(space))]
+  // 하나만 남을 때는 「외 1개」라고 적는 자리에 이름을 적는 편이 낫다.
+  const shown = ordered.length > limit + 1 ? ordered.slice(0, limit) : ordered
+  const rest = ordered.slice(shown.length)
   return (
     <span className="flex flex-wrap gap-x-3.5 gap-y-1">
-      {spaces.map((space) => (
+      {shown.map((space) => (
         <span key={space.scopeKey} className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
           <SpaceTab scopeKey={space.scopeKey} />
-          <span className="truncate" title={space.name}>
+          <span className={cn('truncate', limit < Infinity && 'max-w-32')} title={space.name}>
             {space.name}
           </span>
-          {space.role === SPACE_ROLES.MANAGER && <span className="text-xs font-normal text-slate-500">관리자</span>}
+          {manages(space) && <span className="text-xs font-normal text-slate-500">관리자</span>}
         </span>
       ))}
+      {rest.length > 0 && (
+        <span className="text-slate-500" title={rest.map((space) => space.name).join(', ')}>
+          외 {rest.length}개
+        </span>
+      )}
     </span>
   )
 }
