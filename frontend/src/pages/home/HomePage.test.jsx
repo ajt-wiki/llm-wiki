@@ -33,7 +33,7 @@ describe('HomePage', () => {
     const html = render()
     expect(html.indexOf('무엇이 궁금하세요?')).toBeLessThan(html.indexOf('휴가 규정'))
     expect(html).toContain('href="/wiki/101"')
-    expect(html).toContain('인사 규정, ')
+    expect(html.replace(/<[^>]+>/g, '')).toContain('인사 규정, ')
   })
 
   it('위키가 하나도 없는 회사에는 자료를 올리는 곳을 알려 준다', () => {

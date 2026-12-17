@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
-import { Card, EmptyState, Spinner } from '@/components/ui'
+import { EmptyState, Spinner } from '@/components/ui'
+import { SpaceTab } from '@/components/ui/SpaceName'
+import SplitView, { SplitList } from '@/components/layout/SplitView'
 import { useAuth } from '@/hooks/useAuth'
-import { cn } from '@/shared/lib/cn'
+import { dayLabel } from '@/shared/lib/dateLabel'
 import { useDocuments } from '../queries'
 import { PENDING_REVIEWS } from '../usePendingReviewCount'
 import DocumentReviewPanel from '../components/DocumentReviewPanel'
-
-const formatDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }) : '-'
 
 // 자료 승인. 왼쪽에서 오래 기다린 순서로 고르고, 오른쪽에서 내용을 보고 정한다.
 export default function DocumentReviewPage() {
@@ -27,47 +26,47 @@ export default function DocumentReviewPage() {
       </div>
     )
   }
+
   if (!selected) {
     return (
       <EmptyState
         icon={ClipboardCheck}
         title="승인을 기다리는 자료가 없습니다"
         description="구성원이 관리하는 공간에 자료를 올리면 여기에 나타납니다."
+        className="py-24"
       />
     )
   }
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
-      <Card className="overflow-hidden">
-        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">
-          승인 대기 <span className="ml-1 text-primary-600">{documents.length}</span>
-        </h2>
-        <ul className="max-h-[70vh] divide-y divide-slate-100 overflow-y-auto">
-          {documents.map((document) => {
-            const active = document.documentId === selected.documentId
-            return (
-              <li key={document.documentId}>
-                <button
-                  type="button"
-                  aria-current={active}
-                  onClick={() => setSelectedId(document.documentId)}
-                  className={cn(
-                    'focus-ring w-full px-4 py-3 text-left',
-                    active ? 'bg-primary-50' : 'hover:bg-slate-50',
-                  )}
-                >
-                  <p className="truncate text-sm font-semibold text-slate-800">{document.originalFileName}</p>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">
-                    {document.spaceName} · {document.uploadedBy?.name ?? '알 수 없음'} · {formatDate(document.uploadedAt)}
-                  </p>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </Card>
+    <SplitView
+      list={
+        <>
+          <h2 className="px-3 pb-2 text-xs font-semibold text-slate-500">
+            오래 기다린 순서 <span className="tabular-nums">{documents.length}</span>
+          </h2>
+          <SplitList
+            items={documents}
+            itemKey="documentId"
+            selectedKey={selected.documentId}
+            onSelect={setSelectedId}
+            render={(document) => ({
+              title: document.originalFileName,
+              detail: (
+                <>
+                  <SpaceTab scopeKey={document.scopeKey} className="h-3 w-2" />
+                  <span className="min-w-0 truncate">
+                    {document.spaceName}, {document.uploadedBy?.name ?? '알 수 없음'}
+                  </span>
+                  <span className="ml-auto shrink-0 tabular-nums">{dayLabel(document.uploadedAt)}</span>
+                </>
+              ),
+            })}
+          />
+        </>
+      }
+    >
       <DocumentReviewPanel key={selected.documentId} documentId={selected.documentId} />
-    </div>
+    </SplitView>
   )
 }

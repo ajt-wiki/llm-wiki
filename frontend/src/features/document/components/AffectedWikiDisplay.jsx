@@ -1,21 +1,19 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-function WikiTitle({ wiki }) {
+export function AffectedWikiTitle({ wiki }) {
   if (wiki.deleted) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-600">
         <span className="truncate">{wiki.title}</span>
-        <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-xs font-semibold text-rose-700">
-          삭제됨
-        </span>
+        <span className="shrink-0 text-xs font-semibold text-rose-700">삭제됨</span>
       </span>
     )
   }
   return (
     <Link
       to={`/wiki/${wiki.wikiId}`}
-      className="focus-ring min-w-0 truncate rounded font-semibold text-primary-600 underline-offset-2 hover:underline"
+      className="focus-ring min-w-0 truncate rounded-sm font-semibold text-primary-700 hover:underline"
     >
       {wiki.title}
     </Link>
@@ -24,7 +22,7 @@ function WikiTitle({ wiki }) {
 
 export function AffectedWikiContent({ wikis = [], expanded, onToggle }) {
   if (wikis.length === 0) {
-    return <span className="text-slate-400">-</span>
+    return <span className="text-slate-500">없음</span>
   }
 
   const first = wikis[0]
@@ -32,24 +30,24 @@ export function AffectedWikiContent({ wikis = [], expanded, onToggle }) {
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-2">
-        <WikiTitle wiki={first} />
+        <AffectedWikiTitle wiki={first} />
         {remainingCount > 0 && (
           <button
             type="button"
             aria-expanded={expanded}
             onClick={onToggle}
-            className="focus-ring shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+            className="focus-ring shrink-0 rounded-sm text-xs text-slate-600 hover:text-slate-900 hover:underline"
           >
-            외 {remainingCount}건
+            외 {remainingCount}개
           </button>
         )}
       </div>
 
       {expanded && remainingCount > 0 && (
-        <ul className="mt-2 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2 text-left">
+        <ul className="mt-1.5 space-y-1 text-left">
           {wikis.map((wiki) => (
             <li key={`${wiki.wikiId}-${wiki.deleted ? 'deleted' : 'live'}`} className="flex min-w-0 text-xs">
-              <WikiTitle wiki={wiki} />
+              <AffectedWikiTitle wiki={wiki} />
             </li>
           ))}
         </ul>

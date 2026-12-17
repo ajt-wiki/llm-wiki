@@ -1,20 +1,18 @@
-import { useEffect, useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { LogOut, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import { useAuth } from '@/hooks/useAuth'
 import Logo from '@/components/ui/Logo'
-import { usePendingReviewCount } from '@/features/document/usePendingReviewCount'
+import { useDialog } from '@/components/ui/useDialog'
 import { navGroupsFor } from './navConfig'
+import { useWaitingCounts } from './useWaitingCounts'
 
 // 사용자가 직접 접거나 편 상태만 저장한다. 예전 키(sidebar-expanded)는 아무것도 누르지 않은
 // 사람에게도 '접힘'을 저장했기 때문에 읽지 않는다.
 const STORAGE_KEY = 'sidebar-collapsed'
 
-function loadChoice() {
-  const value = globalThis.localStorage?.getItem(STORAGE_KEY)
-  return value === 'true' ? true : value === 'false' ? false : null
-}
+const loadCollapsed = () => globalThis.localStorage?.getItem(STORAGE_KEY) === 'true'
 
 // 좌측 사이드바. 관리하는 공간이 있으면 관리 메뉴가 아래에 더해진다.
 //
@@ -22,11 +20,12 @@ function loadChoice() {
 //
 // **반응형(S15P11B106-234).**
 //   - `md` 이상: 좌측 고정 열. 접기 가능(`collapsible`)이면 사용자가 토글해 아이콘 레일(56px)↔펼침(220px).
-//     `compact` 화면(위키)은 본문이 넓어야 해서 접힌 채로 시작한다. 사용자가 직접 고르면 그 선택이 먼저다.
+//     화면에 따라 저절로 접거나 펴지 않는다. 누를 때마다 메뉴 위치가 바뀌면 다음 메뉴를 찾기 어렵다.
 //   - `md` 미만: 고정 열을 숨기고, 상단바 햄버거로 여는 오프캔버스 드로어로 표시한다(본문을 밀지 않음).
 //     드로어는 항상 펼친 모습이며 바깥/Esc/메뉴 선택 시 닫힌다.
-const ITEM = 'focus-ring flex h-9 items-center rounded-lg text-sm transition-colors'
-const IDLE = 'font-medium text-slate-700 hover:bg-white/60 hover:text-slate-900'
+// 모서리 둥글기는 IDLE 에만 준다. ITEM 에 두면 nav-tab 의 모서리를 덮어써 오른쪽이 잘려 보인다.
+const ITEM = 'focus-ring flex h-9 items-center text-sm transition-colors short:h-[30px]'
+const IDLE = 'rounded-lg font-medium text-slate-700 hover:bg-white/60 hover:text-slate-900'
 
 function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
   const Icon = item.icon
@@ -34,28 +33,40 @@ function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
   const isRelatedPath = item.activePaths?.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   )
+  const current = Boolean(useMatch({ path: item.to, end: Boolean(item.end) })) || Boolean(isRelatedPath)
+  const ref = useRef(null)
+  // 아주 낮은 화면에서는 메뉴가 안에서 밀린다. 지금 보는 메뉴는 늘 보이게 한다.
+  useEffect(() => {
+    if (current) ref.current?.scrollIntoView({ block: 'nearest' })
+  }, [current])
   return (
     <NavLink
+      ref={ref}
       to={item.to}
       end={item.end}
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? item.label : undefined}
+      aria-label={collapsed ? `${item.label}${waiting > 0 ? `, 기다리는 일 ${waiting}` : ''}` : undefined}
       className={({ isActive }) =>
         cn(
           ITEM,
           collapsed ? 'justify-center' : 'gap-2.5 px-2.5',
           isActive || isRelatedPath
-            ? 'nav-tab font-bold text-primary-800'
+            ? cn('nav-tab font-bold text-primary-800', collapsed ? 'pr-2' : 'pr-[22px]')
             : cn(IDLE, collapsed ? 'mr-2' : 'mr-3'),
         )
       }
     >
-      <Icon className="size-[18px] shrink-0" />
+      <span className="relative shrink-0">
+        <Icon className="size-[18px]" />
+        {collapsed && waiting > 0 && (
+          <span className="absolute -top-1 -right-1 size-2 rounded-full bg-primary-600" />
+        )}
+      </span>
       {!collapsed && <span className="truncate">{item.label}</span>}
       {!collapsed && waiting > 0 && (
         <>
-          <span className="sr-only">, 기다리는 자료</span>
+          <span className="sr-only">, 기다리는 일</span>
           <span className="ml-auto rounded-full bg-primary-600 px-1.5 text-xs leading-[18px] font-bold text-white tabular-nums">
             {waiting}
           </span>
@@ -65,30 +76,22 @@ function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
   )
 }
 
-export default function Sidebar({ collapsible = false, compact = false, mobileOpen = false, onMobileClose }) {
+export default function Sidebar({ collapsible = false, mobileOpen = false, onMobileClose }) {
   const navigate = useNavigate()
   const { logout, isSuperAdmin, managesAnySpace } = useAuth()
   const groups = navGroupsFor({ isSuperAdmin, managesAnySpace })
-  const pendingReviews = usePendingReviewCount()
+  const waitingCounts = useWaitingCounts()
 
-  const [choice, setChoice] = useState(loadChoice)
+  const [userCollapsed, setUserCollapsed] = useState(loadCollapsed)
   const choose = (value) => {
-    setChoice(value)
+    setUserCollapsed(value)
     globalThis.localStorage?.setItem(STORAGE_KEY, String(value))
   }
 
-  // 모바일 드로어는 Esc로도 닫는다.
-  useEffect(() => {
-    if (!mobileOpen) return
-    const onKey = (event) => {
-      if (event.key === 'Escape') onMobileClose?.()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [mobileOpen, onMobileClose])
+  const drawerRef = useDialog({ open: mobileOpen, onClose: onMobileClose })
 
   // 접을 수 없는(=드로어) 상황은 항상 펼친 모습으로 둔다.
-  const collapsed = collapsible && (choice ?? compact)
+  const collapsed = collapsible && userCollapsed
 
   const handleLogout = async () => {
     await logout()
@@ -157,21 +160,21 @@ export default function Sidebar({ collapsible = false, compact = false, mobileOp
     <>
       <nav
         aria-label="주 메뉴"
-        className={cn('thin-scroll flex-1 overflow-x-hidden overflow-y-auto py-2', isCollapsed ? 'pl-2' : 'pl-3')}
+        className={cn('no-scrollbar flex-1 overflow-x-hidden overflow-y-auto py-2', isCollapsed ? 'pl-2' : 'pl-3')}
       >
         {groups.map(({ label, items }) => (
           <div key={items[0].to} role="group" aria-label={label ?? undefined}>
             {label &&
               (isCollapsed ? (
-                <hr className="my-2 mr-2 border-slate-300" />
+                <hr className="my-2 mr-2 border-slate-300 short:my-1" />
               ) : (
-                <p className="px-2.5 pt-4 pb-1 text-xs text-slate-500">{label}</p>
+                <p className="px-2.5 pt-4 pb-1 text-xs text-slate-600 short:pt-2 short:pb-0.5">{label}</p>
               ))}
             {items.map((item) => (
               <NavItem
                 key={item.to}
                 item={item}
-                waiting={item.to === '/admin/reviews' ? pendingReviews : 0}
+                waiting={waitingCounts[item.to] ?? 0}
                 collapsed={isCollapsed}
                 onNavigate={onNavigate}
               />
@@ -179,7 +182,7 @@ export default function Sidebar({ collapsible = false, compact = false, mobileOp
           </div>
         ))}
       </nav>
-      <div className={cn('pb-3', isCollapsed ? 'px-2' : 'px-3')}>
+      <div className={cn('border-t border-slate-300/70 pt-2 pb-3 short:py-1', isCollapsed ? 'px-2' : 'px-3')}>
         <button
           type="button"
           onClick={handleLogout}
@@ -216,7 +219,14 @@ export default function Sidebar({ collapsible = false, compact = false, mobileOp
             onClick={onMobileClose}
             className="absolute inset-0 bg-slate-900/40"
           />
-          <aside className="absolute inset-y-0 left-0 flex w-60 max-w-[85vw] flex-col bg-rail shadow-xl">
+          <aside
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="메뉴"
+            tabIndex={-1}
+            className="absolute inset-y-0 left-0 flex w-60 max-w-[85vw] flex-col bg-rail shadow-xl outline-none"
+          >
             {mobileHeader}
             {body(false, onMobileClose)}
           </aside>

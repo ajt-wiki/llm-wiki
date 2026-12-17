@@ -161,6 +161,6 @@ export const INQUIRY_PRIORITY_LABELS = Object.freeze({
 })
 
 export const INQUIRY_STATUS_LABELS = Object.freeze({
-  [INQUIRY_STATUS.PENDING]: '대기중',
-  [INQUIRY_STATUS.DONE]: '답변완료',
+  [INQUIRY_STATUS.PENDING]: '답변 대기',
+  [INQUIRY_STATUS.DONE]: '답변 완료',
 })

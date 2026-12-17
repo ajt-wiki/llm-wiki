@@ -73,8 +73,8 @@ export default function PasswordFindPage() {
     return (
       <div>
         <header className="mb-8">
-          <h1 className="text-2xl font-bold text-slate-800">인증번호 입력</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="text-2xl font-bold text-slate-900">인증번호 입력</h1>
+          <p className="mt-1 text-sm text-slate-600">
             <span className="font-medium text-slate-700">{email}</span>로 보내드린 6자리 인증번호를
             입력해 주세요. 입력한 이메일이 등록되어 있다면 인증번호가 발송됩니다.
           </p>
@@ -150,8 +150,8 @@ export default function PasswordFindPage() {
   return (
     <div>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-800">비밀번호 찾기</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <h1 className="text-2xl font-bold text-slate-900">비밀번호 찾기</h1>
+        <p className="mt-1 text-sm text-slate-600">
           가입한 이메일로 6자리 인증번호를 보내드립니다.
         </p>
       </header>

@@ -1,4 +1,5 @@
 import { cn } from '@/shared/lib/cn'
+import { pressRow } from './pressRow'
 import Spinner from './Spinner'
 import EmptyState from './EmptyState'
 
@@ -10,14 +11,14 @@ import EmptyState from './EmptyState'
 // 바꿀 때마다(전체 직원 → 관리자) 같은 표인데 열 위치가 통째로 밀린다 — 화면이 바뀐 것처럼 보인다.
 // 대신 좁은 화면에서는 열이 함께 눌려 이름이 한 글자만 남으므로, 최소 너비를 두고 옆으로 밀게 한다.
 // rows: 데이터 배열, rowKey: 행 고유키(문자열 키 또는 (row)=>key)
-// toolbar: 상단 도구영역(검색/필터/버튼), onRowClick: 행 클릭 핸들러(있으면 hover 커서)
+// toolbar: 상단 도구영역(검색/필터/버튼)
+// 줄 전체를 눌러 열게 하려면 render 안의 링크나 단추에 data-row-link 를 단다(FileCell 은 이미 달려 있다).
 export default function DataTable({
   columns,
   rows,
   rowKey = 'id',
   loading = false,
   emptyState,
-  onRowClick,
   toolbar,
   className,
   tableClassName,
@@ -29,6 +30,7 @@ export default function DataTable({
   stickyHeader = false,
 }) {
   const keyOf = (row, i) => (typeof rowKey === 'function' ? rowKey(row) : (row[rowKey] ?? i))
+  // 빈 표에는 최소 너비를 주지 않는다. 좁은 화면에서 안내 글이 화면 밖으로 밀린다.
   const fixedLayout = columns.some((col) => col.width)
 
   return (
@@ -38,8 +40,8 @@ export default function DataTable({
           {toolbar}
         </div>
       )}
-      <div className={cn('overflow-x-auto', scrollClassName)}>
-        <table className={cn('w-full text-sm', fixedLayout && 'min-w-[860px] table-fixed', tableClassName)}>
+      <div className={cn('scroll-edges overflow-x-auto', scrollClassName)}>
+        <table className={cn('w-full text-sm', fixedLayout && 'min-w-[860px] table-fixed', rows.length > 0 && tableClassName)}>
           {fixedLayout && (
             <colgroup>
               {columns.map((col) => (
@@ -56,6 +58,8 @@ export default function DataTable({
                     'whitespace-nowrap px-4 py-2.5 text-left',
                     // tr 의 배경은 sticky 로 떠오른 th 를 덮어주지 못한다 — th 에 직접 준다.
                     stickyHeader && 'sticky top-0 z-10 bg-white',
+                    // 자료가 오기 전에도 같은 열이 남는 폭을 가져가야 머리글이 튀지 않는다.
+                    col.className?.includes('cell-fill') && 'w-full',
                     col.headerClassName,
                   )}
                 >
@@ -83,11 +87,8 @@ export default function DataTable({
               rows.map((row, i) => (
                 <tr
                   key={keyOf(row, i)}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn(
-                    'text-slate-700',
-                    onRowClick && 'cursor-pointer hover:bg-slate-50',
-                  )}
+                  onClick={pressRow}
+                  className="text-slate-700 has-[[data-row-link]]:cursor-pointer has-[[data-row-link]]:hover:bg-slate-50"
                 >
                   {columns.map((col, columnIndex) => {
                     const content = col.render ? col.render(row) : row[col.key]

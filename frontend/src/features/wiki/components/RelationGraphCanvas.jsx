@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import { forceCollide, forceX, forceY } from 'd3-force'
 import { radiusOf, truncateLabel } from '../relationGraph'
+import { LABEL_GAP, fitView } from '../relationGraphView'
 import {
   EDGE,
   EDGE_ACTIVE,
@@ -59,20 +60,6 @@ function assignRows(nodes) {
   return rows
 }
 
-// 화면 맞추기. `zoomToFit` 을 쓰지 않는다 — 그쪽은 **노드 좌표만** 보고 맞춰서 노드 밖으로
-// 뻗는 라벨이 잘린다(실측). 여백을 라벨 몫까지 잡고, 확대 상한을 둔다 — 노드가 두세 개일 때
-// 화면을 채우면 우스꽝스럽게 커진다.
-// 여백을 폭에 비례해 잡는다. 고정값(110)은 좁은 모달(672px)에서 폭의 33% 를 먹어
-// 그래프가 가운데로 뭉쳤다(실측). 라벨 몫은 남기되 좁은 컨테이너에서는 줄인다.
-const MAX_ZOOM = 2.2
-const MIN_ZOOM = 0.3
-// 여백을 가로·세로 따로 잡는다. **라벨은 좌우로만 뻗으므로** 세로에 같은 여백을 주면
-// 그래프가 세로로 쪼그라든다(실측 — 카드에서 가운데 작게 뭉쳤다).
-function fitPaddingX(width) {
-  return Math.max(92, Math.min(130, width * 0.14))
-}
-const FIT_PADDING_Y = 28
-
 // d3-force 가 이 객체들을 변형하므로 리렌더를 넘어 살아 있어야 한다.
 const nodeCache = new Map()
 
@@ -119,21 +106,18 @@ function drawWikiIcon(ctx, x, y, radius) {
   ctx.stroke()
 }
 
-function fitToView(fg, nodes, width, height) {
-  if (!nodes.length) return
-  const xs = nodes.map((n) => n.x ?? 0)
-  const ys = nodes.map((n) => n.y ?? 0)
-  const minX = Math.min(...xs)
-  const maxX = Math.max(...xs)
-  const minY = Math.min(...ys)
-  const maxY = Math.max(...ys)
-  const scale = Math.min(
-    (width - fitPaddingX(width) * 2) / Math.max(maxX - minX, 1),
-    (height - FIT_PADDING_Y * 2) / Math.max(maxY - minY, 1),
-    MAX_ZOOM,
-  )
-  fg.centerAt((minX + maxX) / 2, (minY + maxY) / 2, 300)
-  fg.zoom(Math.max(scale, MIN_ZOOM), 300)
+const FONT = 'ui-sans-serif, system-ui, sans-serif'
+const fontSizeOf = (node) => (node.depth > 1 ? 10 : 11)
+// 깊이 2 이름은 더 짧게 줄인다. 덜 중요한 정보가 자리를 많이 차지하면 손해다. 전체 이름은 설명이 보여 준다.
+const labelOf = (node, limit) => truncateLabel(node.label, node.depth > 1 ? Math.min(limit, 12) : limit)
+
+// 화면에서의 이름 폭(px).
+function measureLabels(limit) {
+  const ctx = document.createElement('canvas').getContext('2d')
+  return (node) => {
+    ctx.font = `${node.kind === 'center' ? '600 ' : ''}${fontSizeOf(node)}px ${FONT}`
+    return ctx.measureText(labelOf(node, limit)).width
+  }
 }
 
 /**
@@ -150,7 +134,7 @@ export default function RelationGraphCanvas({
   isInteractive = () => false,
   onActivate,
   showAxisLabels = true,
-  labelMax,
+  labelMax = 22,
 }) {
   const containerRef = useRef(null)
   const graphRef = useRef(null)
@@ -161,6 +145,8 @@ export default function RelationGraphCanvas({
 
   const [width, setWidth] = useState(0)
   const [hoverNode, setHoverNode] = useState(null)
+  // 휴대폰에서는 양쪽 이름이 화면을 다 차지해 그림이 사라진다.
+  const labelLimit = width < 480 ? Math.min(labelMax, 9) : labelMax
   const [cursor, setCursor] = useState({ x: 0, y: 0 })
 
   useEffect(() => {
@@ -286,8 +272,7 @@ export default function RelationGraphCanvas({
     }
 
     if (nodeCountRef.current <= LABEL_LIMIT || isHover || node.kind === 'center') {
-      const fontSize = Math.max((node.depth > 1 ? 10 : 11) / scale, 3)
-      ctx.font = `${node.kind === 'center' ? '600 ' : ''}${fontSize}px ui-sans-serif, system-ui, sans-serif`
+      ctx.font = `${node.kind === 'center' ? '600 ' : ''}${fontSizeOf(node) / scale}px ${FONT}`
 
       // **라벨을 바깥쪽으로 뻗는다.** 전부 노드 아래에 그리면 가운데가 빽빽한 이 배치에서
       // 라벨끼리 겹쳐 읽을 수 없다(실측). 종류가 좌우로 갈려 있으니 라벨도 그 방향으로 낸다.
@@ -300,27 +285,24 @@ export default function RelationGraphCanvas({
       } else if (node.kind === 'document') {
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
-        tx = x + radius + 5
+        tx = x + radius + LABEL_GAP
       } else {
         ctx.textAlign = 'right'
         ctx.textBaseline = 'middle'
-        tx = x - radius - 5
+        tx = x - radius - LABEL_GAP
       }
 
       // 글자 뒤에 배경색 테두리를 깔아 간선이 글자를 가로지르는 것을 끊는다.
       ctx.lineWidth = 3 / scale
       ctx.strokeStyle = SURFACE
-      // 깊이 2 라벨은 더 짧게 줄인다. 덜 중요한 정보가 충돌 면적을 키우면 손해다 —
-      // 전체 제목은 tooltip 이 보여준다.
-      const limit = labelMax ?? 22
-      const text = truncateLabel(node.label, node.depth > 1 ? Math.min(limit, 12) : limit)
+      const text = labelOf(node, labelLimit)
       ctx.strokeText(text, tx, ty)
       ctx.fillStyle = isHover || node.kind === 'center' ? INK : INK_SECONDARY
       ctx.fillText(text, tx, ty)
     }
 
     ctx.globalAlpha = 1
-  }, [labelMax])
+  }, [labelLimit])
 
   const linkColor = useCallback((link) => {
     const hovering = hoverNodeRef.current
@@ -349,6 +331,8 @@ export default function RelationGraphCanvas({
           className="pointer-events-none absolute inset-x-3 top-2 flex justify-between text-xs"
           style={{ color: AXIS_LABEL }}
         >
+          <span>관련 위키</span>
+          <span>근거 문서</span>
         </div>
       )}
 
@@ -374,16 +358,21 @@ export default function RelationGraphCanvas({
           linkWidth={(link) => (link.kind === 'document' ? 1 : 1.4)}
           linkLineDash={(link) => (link.kind === 'document' ? [4, 4] : null)}
           backgroundColor="transparent"
-          cooldownTicks={140}
+          // 자리를 다 잡은 뒤에 그린다. 잡아 가는 모습을 보여 주면 처음 몇 초 동안 이름이 화면 밖에 있다.
+          warmupTicks={140}
+          cooldownTicks={0}
           d3AlphaDecay={0.02}
           d3VelocityDecay={0.45}
           enableNodeDrag
           onEngineStop={() => {
             // 힘 시뮬레이션은 아무 곳에나 안정된다 — 한 번 화면에 맞춰 준다.
             // **한 번만** 한다. 매번 맞추면 사용자가 확대·이동한 것을 되돌려 버린다.
-            if (fittedRef.current === graph) return
+            const fg = graphRef.current
+            if (!fg || fittedRef.current === graph) return
             fittedRef.current = graph
-            if (graphRef.current) fitToView(graphRef.current, graph.nodes, width, height)
+            const view = fitView(graph.nodes, { width, height, labelWidth: measureLabels(labelLimit) })
+            fg.zoom(view.zoom)
+            fg.centerAt(view.x, view.y)
           }}
         />
       )}
@@ -398,14 +387,14 @@ export default function RelationGraphCanvas({
             {hoverNode.kind === 'center'
               ? '지금 보는 위키'
               : hoverNode.kind === 'document'
-                ? '근거 원본문서'
+                ? '근거 문서'
                 : hoverNode.depth > 1
-                  ? '관련 위키의 관련 위키'
+                  ? '한 다리 건너 이어진 위키'
                   : '관련 위키'}
           </p>
           {isInteractive(hoverNode) && (
-            <p className="mt-1 text-slate-400">
-              {hoverNode.kind === 'wiki' ? '누르면 이 위키로 이동합니다' : '누르면 원본문서를 엽니다'}
+            <p className="mt-1 text-slate-300">
+              {hoverNode.kind === 'wiki' ? '누르면 이 위키로 이동합니다' : '누르면 원본을 엽니다'}
             </p>
           )}
         </div>

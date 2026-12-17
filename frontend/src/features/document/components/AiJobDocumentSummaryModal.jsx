@@ -1,39 +1,13 @@
-import { Link } from 'react-router-dom'
-import { AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
-import { cn } from '@/shared/lib/cn'
-import { FAILURE_STAGE_LABEL } from '../status'
+import StateText from '@/components/ui/StateText'
+import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { affectedWikisFor, resultFile } from '../aiJobResultPresentation'
+import { DOC_STATUS_LABEL, DOC_STATUS_TONE, FAILURE_STAGE_LABEL } from '../status'
+import { AffectedWikiTitle } from './AffectedWikiDisplay'
 import SummaryMarkdown from './SummaryMarkdown'
 
 const RETRYABLE = new Set(['failed', 'cancelled'])
-
-// 성공/실패에 따라 헤더 색과 문구를 다르게 준다. 성공은 위키 반영 완료(초록),
-// 실패는 요약 실패(빨강)로 한눈에 결과를 구분한다.
-const RESULT_THEME = {
-  success: {
-    icon: CheckCircle2,
-    iconWrap: 'bg-emerald-50 text-emerald-500',
-    headline: '위키 반영 완료',
-    headlineText: 'text-emerald-600',
-  },
-  failure: {
-    icon: AlertCircle,
-    iconWrap: 'bg-rose-50 text-rose-500',
-    headline: '요약 실패',
-    headlineText: 'text-rose-600',
-  },
-}
-
-function formatDateTime(iso) {
-  if (!iso) return null
-  return new Date(iso).toLocaleString('ko-KR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 // 작업의 시작~종료 간격. 백엔드는 두 시각만 주고 소요 시간은 주지 않는다.
 function formatDuration(startedAt, finishedAt) {
@@ -47,82 +21,59 @@ function formatDuration(startedAt, finishedAt) {
 }
 
 /**
- * 요약 목록에서 문서 한 건의 결과를 보여준다(S15P11B106-192·193).
- *
- * 성공하면 "무엇이 바뀌었나"와 반영된 위키를, 실패하면 실패 사유·실패 단계를
- * 빨간색 계열로 보여준다. 요약은 작업 회차마다 따로 남으므로 job과 result를 함께 받는다.
+ * 자료 하나의 작업 결과(S15P11B106-192·193). 잘 끝났으면 무엇이 바뀌었는지와 바뀐 위키를,
+ * 아니면 왜 안 됐는지를 보여 준다. 요약은 작업마다 따로 남으므로 job과 result를 함께 받는다.
  */
 export default function AiJobDocumentSummaryModal({ open, onClose, job, result, document, onRetry, retrying }) {
   if (!result) return null
 
   const succeeded = result.status === 'completed'
-  const theme = succeeded ? RESULT_THEME.success : RESULT_THEME.failure
-  const Icon = theme.icon
   const duration = formatDuration(job?.startedAt, job?.finishedAt)
-  const workedAt = formatDateTime(job?.createdAt)
-  const relatedWikis = document?.relatedWikis ?? []
+  const workedAt = dayTimeLabel(job?.createdAt)
+  const wikis = affectedWikisFor(result, document)
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      size="lg"
-      showClose={false}
+      size="xl"
+      title={resultFile(result, document).originalFileName}
       footer={
         <>
+          <Button variant="outline" onClick={onClose}>
+            닫기
+          </Button>
           {RETRYABLE.has(result.status) && onRetry && (
-            <Button variant="primary" loading={retrying} onClick={() => onRetry(result.documentId)}>
-              <RotateCcw className="size-4" />
-              재처리
+            <Button loading={retrying} onClick={() => onRetry(result.documentId)}>
+              <RotateCcw className="size-4" /> 다시 읽기
             </Button>
           )}
-          <Button variant="outline" onClick={onClose}>닫기</Button>
         </>
       }
     >
-      <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
-        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', theme.iconWrap)}>
-          <Icon className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <p className={cn('text-sm font-semibold', theme.headlineText)}>{theme.headline}</p>
-          <p className="mt-0.5 truncate text-lg font-bold text-slate-800">
-            {/* 작업 결과의 파일명 스냅샷이 우선이다 — 문서가 삭제돼도 이름이 남는다
-                (S15P11B106-202). */}
-            {result.originalFileName ?? document?.originalFileName ?? `문서 ${result.documentId}`}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-400">
-            {workedAt ? `${workedAt} 작업` : '작업 시각 미상'}
-            {duration && <span className="mx-1.5 text-slate-300">·</span>}
-            {duration && `소요 ${duration}`}
-          </p>
-        </div>
-      </div>
+      <p className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+        <StateText tone={DOC_STATUS_TONE[result.status]}>{DOC_STATUS_LABEL[result.status] ?? result.status}</StateText>
+        {workedAt && <span>{workedAt}</span>}
+        {duration && <span>{duration} 걸림</span>}
+      </p>
 
       {succeeded ? (
         <>
-          <div className="pt-4">
-            <p className="text-sm text-slate-500">반영 내용</p>
+          <div className="mt-5">
             {/* 요약은 표·목록·링크가 섞인 마크다운으로 온다. 원문 그대로 두면 표 기호가 그대로 보인다. */}
-            <div className="mt-1.5">
-              {result.summary
-                ? <SummaryMarkdown markdown={result.summary} />
-                : <p className="text-sm leading-7 text-slate-700">이 작업에 기록된 요약이 없습니다.</p>}
-            </div>
+            {result.summary ? (
+              <SummaryMarkdown markdown={result.summary} />
+            ) : (
+              <p className="text-sm leading-7 text-slate-700">이 작업에 기록된 요약이 없습니다.</p>
+            )}
           </div>
-
-          {relatedWikis.length > 0 && (
-            <div className="pt-4">
-              <p className="text-sm text-slate-500">반영된 위키</p>
-              <ul className="mt-1.5 space-y-1">
-                {relatedWikis.map((wiki) => (
-                  <li key={wiki.wikiId ?? wiki.title}>
-                    <Link
-                      to={`/wiki/${wiki.wikiId}`}
-                      className="text-sm text-primary-600 underline-offset-2 hover:underline"
-                    >
-                      {wiki.title}
-                    </Link>
+          {wikis.length > 0 && (
+            <div className="mt-5 border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-bold text-slate-900">바뀐 위키</h3>
+              <ul className="mt-2 space-y-1.5 text-sm">
+                {wikis.map((wiki) => (
+                  <li key={wiki.wikiId ?? wiki.title} className="flex min-w-0">
+                    <AffectedWikiTitle wiki={wiki} />
                   </li>
                 ))}
               </ul>
@@ -130,19 +81,14 @@ export default function AiJobDocumentSummaryModal({ open, onClose, job, result, 
           )}
         </>
       ) : (
-        <div className="pt-4">
-          <p className="text-sm text-slate-500">상태 내용</p>
-          <div className="mt-1.5 rounded-xl border border-rose-100 bg-rose-50 px-4 py-3">
-            <p className="text-sm leading-7 text-rose-600">
-              {result.failureReason ?? '기록된 실패 사유가 없습니다.'}
-            </p>
-          </div>
+        <div className="mt-5 text-sm leading-7">
+          <p className="text-slate-900">{result.failureReason ?? '왜 멈췄는지 기록이 없습니다.'}</p>
           {/* currentStage 를 쓰지 않는다 — 문서 상태에서 역산한 값이라 어디서 죽었든
               parsing 으로 온다. 실패 지점을 아는 것은 failureStage 뿐이고, 그마저
               없으면 아는 척하지 않고 줄을 지운다. */}
           {result.failureStage && (
-            <p className="mt-2 text-xs text-slate-400">
-              실패 단계 · {FAILURE_STAGE_LABEL[result.failureStage] ?? result.failureStage}
+            <p className="text-slate-600">
+              멈춘 곳: {FAILURE_STAGE_LABEL[result.failureStage] ?? result.failureStage}
             </p>
           )}
         </div>
