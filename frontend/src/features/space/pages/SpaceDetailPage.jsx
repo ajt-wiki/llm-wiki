@@ -104,7 +104,7 @@ export default function SpaceDetailPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (member) => (
         <>
           <p className="truncate font-semibold text-slate-900">{member.name}</p>
@@ -131,7 +131,7 @@ export default function SpaceDetailPage() {
         const actions = memberActionsFor(member, { userId: user.userId, isSuperAdmin, isManager })
         const promoted = member.role === SPACE_ROLES.MANAGER
         return (
-          <div className="ml-auto flex gap-1">
+          <div className="ml-auto grid w-max grid-cols-[6.5rem_4rem] gap-1">
             {actions.canChangeRole && (
               <Button
                 size="sm"
@@ -147,7 +147,7 @@ export default function SpaceDetailPage() {
               </Button>
             )}
             {(actions.canLeave || actions.canRemove) && (
-              <Button size="sm" variant="ghost" onClick={() => setRemoving(member)}>
+              <Button size="sm" variant="ghost" className="col-start-2" onClick={() => setRemoving(member)}>
                 {actions.canLeave ? '나가기' : '빼기'}
               </Button>
             )}

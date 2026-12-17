@@ -10,10 +10,11 @@ const COLUMNS = [
   {
     key: 'title',
     header: '문의',
-    className: 'w-full max-w-0 truncate',
+    className: 'cell-fill truncate',
     render: (inquiry) => (
       <Link
         to={`/admin/inquiries/${inquiry.inquiryId}`}
+        data-row-link
         title={inquiry.title}
         className="focus-ring rounded-sm font-semibold text-slate-900 hover:text-primary-700 hover:underline"
       >

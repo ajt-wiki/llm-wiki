@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, DataTable, EmptyState, Pagination, Select, useToast } from '@/components/ui'
+import { Button, ConfirmDialog, DataTable, EmptyState, Pagination, Select, useToast } from '@/components/ui'
 import { SIGNUP_STATUS, SIGNUP_STATUS_LABELS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { dayLabel } from '@/shared/lib/dateLabel'
@@ -16,6 +16,7 @@ export default function SignupRequestsPage() {
   const [status, setStatus] = useState(SIGNUP_STATUS.PENDING)
   const [page, setPage] = useState(1)
   const [approving, setApproving] = useState(null)
+  const [rejecting, setRejecting] = useState(null)
   const queryClient = useQueryClient()
   const toast = useToast()
 
@@ -27,10 +28,11 @@ export default function SignupRequestsPage() {
       type === 'approve' ? approveSignupRequest(userId, scopeKeys) : rejectSignupRequest(userId),
     onSuccess: async (_, variables) => {
       setApproving(null)
+      setRejecting(null)
       await queryClient.invalidateQueries({ queryKey: qk.signupRequests.all })
       await queryClient.invalidateQueries({ queryKey: qk.users.all })
       await queryClient.invalidateQueries({ queryKey: qk.spaces.all })
-      toast.success(variables.type === 'approve' ? '가입을 승인했습니다.' : '가입을 거부했습니다.')
+      toast.success(`${variables.name} 님의 가입을 ${variables.type === 'approve' ? '승인' : '거부'}했습니다.`)
     },
     onError: (error) => toast.error(error.message ?? '요청을 처리하지 못했습니다.'),
   })
@@ -39,7 +41,7 @@ export default function SignupRequestsPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (request) => <PersonName name={request.name} email={request.email} />,
     },
     { key: 'employeeNo', header: '사번', className: 'tabular-nums', render: (request) => request.employeeNo ?? '없음' },
@@ -64,7 +66,7 @@ export default function SignupRequestsPage() {
               size="sm"
               variant="ghost"
               disabled={action.isPending}
-              onClick={() => action.mutate({ userId: request.userId, type: 'reject' })}
+              onClick={() => setRejecting(request)}
             >
               거부
             </Button>
@@ -107,9 +109,21 @@ export default function SignupRequestsPage() {
           request={approving}
           pending={action.isPending}
           onClose={() => setApproving(null)}
-          onApprove={(scopeKeys) => action.mutate({ userId: approving.userId, type: 'approve', scopeKeys })}
+          onApprove={(scopeKeys) =>
+            action.mutate({ userId: approving.userId, name: approving.name, type: 'approve', scopeKeys })
+          }
         />
       )}
+      <ConfirmDialog
+        open={Boolean(rejecting)}
+        onClose={() => setRejecting(null)}
+        onConfirm={() => action.mutate({ userId: rejecting.userId, name: rejecting.name, type: 'reject' })}
+        title="가입을 거부할까요?"
+        description={`${rejecting?.name ?? ''} 님(${rejecting?.email ?? ''})은 로그인할 수 없습니다.`}
+        confirmLabel="거부"
+        tone="danger"
+        loading={action.isPending}
+      />
     </section>
   )
 }

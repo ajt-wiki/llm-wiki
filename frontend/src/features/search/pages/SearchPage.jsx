@@ -7,6 +7,7 @@ import WikiSourcePreviewModal from '@/features/wiki/components/WikiSourcePreview
 import { useWiki, useWikiSpaces } from '@/features/wiki/queries'
 import { cn } from '@/shared/lib/cn'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { useListConditions } from '@/shared/lib/listAddress'
 import BigSearch from '../components/BigSearch'
 import { useAnswer, useSearchHits } from '../queries'
 import { isQuestion, markTerms, searchTerms } from '../searchTerms'
@@ -127,6 +128,8 @@ function Source({ source }) {
   )
 }
 
+// 찾은 자료를 보고 뒤로 왔을 때 보던 탭이 그대로이게 주소에 둔다.
+const CONDITIONS = { tab: 'all' }
 const TABS = [
   { value: 'all', label: '전체' },
   { value: 'wiki', label: '위키' },
@@ -136,7 +139,7 @@ const TABS = [
 function Hits({ query }) {
   const terms = searchTerms(query)
   const { hits, isLoading, isError, truncated } = useSearchHits(terms)
-  const [tab, setTab] = useState('all')
+  const [{ tab }, change] = useListConditions(CONDITIONS)
   const [preview, setPreview] = useState(null)
   const nameOf = useSpaceName()
   const of = (value) => (value === 'all' ? hits : hits.filter((hit) => hit.kind === value))
@@ -150,10 +153,10 @@ function Hits({ query }) {
             key={value}
             type="button"
             aria-pressed={tab === value}
-            onClick={() => setTab(value)}
+            onClick={() => change({ tab: value })}
             className={cn(
               'focus-ring -mb-px border-b-2 py-2.5 font-semibold transition-colors',
-              tab === value ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900',
+              tab === value ? 'border-primary-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900',
             )}
           >
             {`${label} ${isLoading ? '' : of(value).length}`.trim()}
@@ -180,6 +183,14 @@ function Hits({ query }) {
               ? '잠시 뒤에 다시 찾아 주세요.'
               : '제목과 파일 이름에서 찾습니다. 낱말을 줄이거나 다른 말로 찾아 보세요. 들어가 있지 않은 공간의 자료는 나오지 않습니다.'}
           </p>
+          {!isError && (
+            <Link
+              to="/inquiries/new"
+              className="focus-ring mt-2 inline-block rounded-sm font-semibold text-primary-700 hover:underline"
+            >
+              담당자에게 문의하기
+            </Link>
+          )}
         </div>
       ) : (
         <ul>

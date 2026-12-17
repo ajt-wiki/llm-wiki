@@ -57,8 +57,8 @@ export default function EmployeeInquiriesPage() {
           setPage(1)
         }}
       >
-        <Button size="sm" onClick={() => navigate('/inquiries/new')}>
-          <PenLine className="size-4" /> 문의 쓰기
+        <Button size="sm" onClick={() => navigate('/inquiries/new')} aria-label="문의 쓰기">
+          <PenLine className="size-4" /> <span className="max-sm:hidden">문의 쓰기</span>
         </Button>
       </SectionTabs>
       {listQuery.isLoading ? (

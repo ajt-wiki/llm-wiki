@@ -1,10 +1,10 @@
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { DataTable, EmptyState, Pagination, Select } from '@/components/ui'
 import SearchField from '@/components/ui/SearchField'
 import { ACCOUNT_STATUS, ROLES, SIGNUP_STATUS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
+import { useListConditions } from '@/shared/lib/listAddress'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchDepartments, fetchUsers } from '../api'
 import MemberSectionTabs from '../components/MemberSectionTabs'
@@ -19,22 +19,13 @@ const ACCOUNT_FILTERS = [
   { value: 'inactive', label: '비활성 계정만', params: { status: ACCOUNT_STATUS.INACTIVE } },
 ]
 
+const CONDITIONS = { keyword: '', department: '', account: '', page: 1 }
+
 export default function EmployeeListPage() {
   // 공간 관리자는 공간에 넣을 사람을 찾으려고 목록만 본다.
   // 가입 승인과 상세·수정, 누가 어느 공간에 있는지는 최고관리자만 본다.
   const { isSuperAdmin } = useAuth()
-  const [keyword, setKeyword] = useState('')
-  const [accountFilter, setAccountFilter] = useState('')
-  const [departmentId, setDepartmentId] = useState('')
-  const [page, setPage] = useState(1)
-
-  // 조건을 바꾸면 첫 쪽부터 다시 본다.
-  function change(setter) {
-    return (value) => {
-      setter(value)
-      setPage(1)
-    }
-  }
+  const [{ keyword, account: accountFilter, department: departmentId, page }, change] = useListConditions(CONDITIONS)
 
   // 직원 목록은 가입 승인(approved)된 계정만 대상으로 한다.
   const params = {
@@ -43,7 +34,7 @@ export default function EmployeeListPage() {
     signupStatus: SIGNUP_STATUS.APPROVED,
     keyword: keyword || undefined,
     departmentId: departmentId || undefined,
-    ...ACCOUNT_FILTERS.find((filter) => filter.value === accountFilter).params,
+    ...ACCOUNT_FILTERS.find((filter) => filter.value === accountFilter)?.params,
   }
   const query = useQuery({ queryKey: qk.users.list(params), queryFn: () => fetchUsers(params) })
   const { data: departments = [] } = useQuery({ queryKey: qk.departments.list, queryFn: fetchDepartments })
@@ -52,11 +43,12 @@ export default function EmployeeListPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (employee) =>
         isSuperAdmin ? (
           <Link
             to={`/admin/users/${employee.userId}`}
+            data-row-link
             className="focus-ring block rounded-sm [&:hover>:first-child]:text-primary-700 [&:hover>:first-child]:underline"
           >
             <PersonName name={employee.name} email={employee.email} />
@@ -89,13 +81,13 @@ export default function EmployeeListPage() {
         <p className="mb-4 text-sm text-slate-600">공간에 사람을 넣을 때 이 목록에서 고릅니다.</p>
       )}
       <div className="mb-3 flex flex-wrap items-center gap-2.5">
-        <SearchField label="이름이나 부서로 찾기" value={keyword} onSearch={change(setKeyword)} />
+        <SearchField label="이름이나 부서로 찾기" value={keyword} onSearch={(next) => change({ keyword: next })} />
         <div className="w-40 shrink-0">
           <Select
             aria-label="부서 고르기"
             className="h-9"
             value={departmentId}
-            onChange={(event) => change(setDepartmentId)(event.target.value)}
+            onChange={(event) => change({ department: event.target.value })}
             options={[
               { value: '', label: '모든 부서' },
               ...departments.map((department) => ({ value: department.departmentId, label: department.name })),
@@ -107,7 +99,7 @@ export default function EmployeeListPage() {
             aria-label="계정 고르기"
             className="h-9"
             value={accountFilter}
-            onChange={(event) => change(setAccountFilter)(event.target.value)}
+            onChange={(event) => change({ account: event.target.value })}
             options={ACCOUNT_FILTERS}
           />
         </div>
@@ -117,10 +109,10 @@ export default function EmployeeListPage() {
         rows={query.data?.items ?? []}
         rowKey="userId"
         loading={query.isLoading}
-        tableClassName={isSuperAdmin ? 'min-w-[740px]' : 'min-w-[560px]'}
+        tableClassName={isSuperAdmin ? 'min-w-[720px]' : 'min-w-[560px]'}
         emptyState={<EmptyState title="조건에 맞는 직원이 없습니다" />}
       />
-      <Pagination page={page} totalPages={query.data?.totalPages ?? 1} onChange={setPage} className="py-4" />
+      <Pagination page={page} totalPages={query.data?.totalPages ?? 1} onChange={(next) => change({ page: next })} className="py-4" />
     </section>
   )
 }
