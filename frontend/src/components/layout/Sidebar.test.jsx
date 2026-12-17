@@ -28,7 +28,7 @@ afterEach(() => {
 })
 
 describe('Sidebar', () => {
-  it('처음 들어온 사람에게는 메뉴 이름이 보이게 펼쳐서 시작한다', () => {
+  it('직접 접지 않았으면 위키에서도 메뉴 이름이 보이게 펼쳐 둔다', () => {
     saved({})
     const html = render()
     expect(html).toContain('회사 설정')
@@ -40,16 +40,16 @@ describe('Sidebar', () => {
     expect(render()).toContain('사이드바 접기')
   })
 
-  it('본문이 넓어야 하는 화면에서는 접어서 시작한다', () => {
-    saved({})
-    expect(render({ compact: true })).toContain('사이드바 펼치기')
-  })
-
-  it('사용자가 직접 고른 상태가 화면 기본값보다 먼저다', () => {
+  it('사용자가 접어 둔 상태는 다음에도 접혀 있다', () => {
     saved({ 'sidebar-collapsed': 'true' })
     expect(render()).toContain('사이드바 펼치기')
-    saved({ 'sidebar-collapsed': 'false' })
-    expect(render({ compact: true })).toContain('사이드바 접기')
+  })
+
+  it('지금 보는 메뉴는 오른쪽 모서리를 둥글리지 않아 본문과 이어진다', () => {
+    saved({})
+    const tab = render().match(/<a[^>]*href="\/wiki"[^>]*>/)[0]
+    expect(tab).toContain('nav-tab')
+    expect(tab).not.toContain('rounded-lg')
   })
 
   it('접혀 있어도 메뉴 이름을 화면 낭독기가 읽을 수 있다', () => {
