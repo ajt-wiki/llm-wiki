@@ -14,9 +14,11 @@ export function SpaceTab({ scopeKey, className }) {
 
 export default function SpaceName({ scopeKey, name, className }) {
   return (
-    <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
+    <span className={cn('inline-flex max-w-full min-w-0 items-center gap-2', className)}>
       <SpaceTab scopeKey={scopeKey} />
-      <span className="truncate">{name}</span>
+      <span className="truncate" title={name}>
+        {name}
+      </span>
     </span>
   )
 }

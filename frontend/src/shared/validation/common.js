@@ -45,7 +45,7 @@ export function createFileListSchema(allowedExtensions, { maxCount, required = f
     )
     .refine(
       (files) => files.every((f) => f.size <= MAX_FILE_SIZE_BYTES),
-      '파일당 최대 20MB까지 업로드할 수 있습니다.',
+      '파일당 최대 20MB까지 올릴 수 있습니다.',
     )
 
   if (typeof maxCount === 'number') {
