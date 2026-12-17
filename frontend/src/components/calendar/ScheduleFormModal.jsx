@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { format } from 'date-fns'
 import { Trash2 } from 'lucide-react'
 import { Modal, Button, Input, Textarea, ConfirmDialog } from '@/components/ui'
 import { useToast } from '@/components/ui'
@@ -13,11 +12,8 @@ import {
   useUpdateSchedule,
   useDeleteSchedule,
 } from '@/features/schedule/useSchedules'
-
-// datetime-local 입력 형식.
-function toLocalInput(date) {
-  return format(date, "yyyy-MM-dd'T'HH:mm")
-}
+import { toLocalInput } from '@/features/schedule/scheduleTime'
+import ScheduleTimeFields from './ScheduleTimeFields'
 
 function defaultValuesFor(initial, defaultDate) {
   if (initial) {
@@ -65,8 +61,10 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
 
   const {
     register,
+    getValues,
     handleSubmit,
     reset,
+    setValue,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(scheduleFormSchema) })
@@ -113,7 +111,7 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
       open={open}
       onClose={onClose}
       title={isEdit ? '일정 고치기' : '내 일정 추가'}
-      size="md"
+      size="lg"
       footer={
         <div className="flex w-full items-center justify-between">
           {isEdit ? (
@@ -137,22 +135,7 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
     >
       <form id="schedule-form" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Input label="제목" required maxLength={30} placeholder="일정 제목" error={errors.title?.message} {...register('title')} />
-        <div className="grid grid-cols-2 gap-3">
-          <Input
-            label="시작"
-            required
-            type="datetime-local"
-            error={errors.startAt?.message}
-            {...register('startAt')}
-          />
-          <Input
-            label="종료"
-            required
-            type="datetime-local"
-            error={errors.endAt?.message}
-            {...register('endAt')}
-          />
-        </div>
+        <ScheduleTimeFields register={register} getValues={getValues} setValue={setValue} errors={errors} />
         <Input label="장소" placeholder="장소(선택)" error={errors.location?.message} {...register('location')} />
         <Textarea label="상세" placeholder="상세 내용(선택)" rows={3} {...register('content')} />
         {errors.root && (

@@ -8,7 +8,7 @@ export default function ScheduleDraftTable({ drafts, spaces, loading, emptyState
     {
       key: 'title',
       header: '일정',
-      className: 'w-full max-w-0',
+      className: 'cell-fill',
       render: (draft) => {
         // 파일 이름은 상세 응답에만 있다(ScheduleDetailResponse). 목록에서 모르면 적지 않는다.
         const fileName = draft.raw?.sourceDocument?.originalFileName
@@ -16,6 +16,7 @@ export default function ScheduleDraftTable({ drafts, spaces, loading, emptyState
           <>
             <button
               type="button"
+              data-row-link
               onClick={() => onOpen(draft)}
               title={draft.title}
               className="focus-ring block max-w-full truncate rounded-sm text-left font-semibold text-slate-900 hover:text-primary-700 hover:underline"

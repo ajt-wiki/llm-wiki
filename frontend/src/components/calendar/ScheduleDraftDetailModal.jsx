@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { differenceInCalendarDays, format } from 'date-fns'
+import { differenceInCalendarDays } from 'date-fns'
 import { Modal, Button, Input, Textarea, ConfirmDialog } from '@/components/ui'
 import { useToast } from '@/components/ui'
 import { adminScheduleFormSchema } from '@/shared/validation/scheduleAdmin'
@@ -12,11 +12,9 @@ import {
   useDeleteSchedule,
   useUpdateSchedule,
 } from '@/features/schedule/useSchedules'
+import { toLocalInput } from '@/features/schedule/scheduleTime'
+import ScheduleTimeFields from './ScheduleTimeFields'
 import ScheduleScopeField from './ScheduleScopeField'
-
-function toLocalInput(date) {
-  return format(new Date(date), "yyyy-MM-dd'T'HH:mm")
-}
 
 function draftValues(draft) {
   return {
@@ -42,6 +40,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
 
   const {
     register,
+    getValues,
     handleSubmit,
     reset,
     watch,
@@ -108,11 +107,11 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
   const handleReject = async () => {
     try {
       await deleteMutation.mutateAsync(draft.id)
-      toast.success('거부했습니다')
+      toast.success('일정을 거부했습니다')
       setConfirmReject(false)
       onClose?.()
     } catch (err) {
-      toast.error('거부하지 못했습니다', err.message)
+      toast.error('일정을 거부하지 못했습니다', err.message)
       setConfirmReject(false)
     }
   }
@@ -153,22 +152,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
       >
         <Input label="제목" required error={errors.title?.message} {...register('title')} />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Input
-            label="시작 일시"
-            required
-            type="datetime-local"
-            error={errors.startAt?.message}
-            {...register('startAt')}
-          />
-          <Input
-            label="종료 일시"
-            required
-            type="datetime-local"
-            error={errors.endAt?.message}
-            {...register('endAt')}
-          />
-        </div>
+        <ScheduleTimeFields register={register} getValues={getValues} setValue={setValue} errors={errors} />
 
         {spanDays > 1 && (
           <p className="text-sm text-slate-600">{spanDays}일 동안 이어지는 일정입니다.</p>

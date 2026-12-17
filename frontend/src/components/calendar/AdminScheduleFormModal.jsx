@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { format } from 'date-fns'
 import { Trash2 } from 'lucide-react'
 import { Modal, Button, Input, Textarea, ConfirmDialog } from '@/components/ui'
 import { useToast } from '@/components/ui'
@@ -16,10 +15,8 @@ import {
   useUpdateSchedule,
   useDeleteSchedule,
 } from '@/features/schedule/useSchedules'
-
-function toLocalInput(date) {
-  return format(date, "yyyy-MM-dd'T'HH:mm")
-}
+import { toLocalInput } from '@/features/schedule/scheduleTime'
+import ScheduleTimeFields from './ScheduleTimeFields'
 
 function defaultValues(initial, defaultDate, defaultScope) {
   if (initial) {
@@ -62,6 +59,7 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
 
   const {
     register,
+    getValues,
     handleSubmit,
     reset,
     watch,
@@ -131,7 +129,7 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
       open={open}
       onClose={onClose}
       title={isEdit ? '일정 고치기' : '일정 추가'}
-      size="md"
+      size="lg"
       footer={
         <div className="flex w-full items-center justify-between">
           {isEdit ? (
@@ -165,10 +163,7 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
           onChange={setScope}
         />
 
-        <div className="grid grid-cols-2 gap-3">
-          <Input label="시작" required type="datetime-local" error={errors.startAt?.message} {...register('startAt')} />
-          <Input label="종료" required type="datetime-local" error={errors.endAt?.message} {...register('endAt')} />
-        </div>
+        <ScheduleTimeFields register={register} getValues={getValues} setValue={setValue} errors={errors} />
         <Input label="장소" placeholder="장소(선택)" error={errors.location?.message} {...register('location')} />
         <Textarea label="상세" placeholder="상세 내용(선택)" rows={3} {...register('content')} />
         {errors.root && (

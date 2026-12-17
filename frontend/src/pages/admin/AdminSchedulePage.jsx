@@ -27,7 +27,7 @@ import WeekGrid from '@/components/calendar/WeekGrid'
 import { SectionTabs } from '@/components/layout/SectionBar'
 import { Button, EmptyState, Select, Spinner } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
-import { useSchedules } from '@/features/schedule/useSchedules'
+import { DRAFT_SCHEDULES, useSchedules } from '@/features/schedule/useSchedules'
 import { occursOn } from '@/features/schedule/scheduleView'
 import { useAiJobQueue } from '@/features/document/useAiJobQueue'
 import { useReadableSpaces } from '@/features/space/queries'
@@ -75,7 +75,7 @@ export default function AdminSchedulePage() {
   // 검수할 초안이 어느 달에 있는지 관리자가 미리 알 수 없다. 문서에서 추출된 일정은 과거·미래
   // 어디로든 흩어지므로, 보고 있는 달로 걸면 「추출 완료」가 떴는데 목록이 비어 실패로 보이고
   // (S15P11B106-276 확인) 검수를 놓친 초안이 다른 달에 묻힌다. 캘린더만 달 단위로 둔다.
-  const draftQuery = useSchedules({ status: 'draft' })
+  const draftQuery = useSchedules(DRAFT_SCHEDULES)
 
   const scopeKey = spaceTab === ALL_TAB ? null : spaceTab
   const approvedEvents = useMemo(
@@ -164,7 +164,7 @@ export default function AdminSchedulePage() {
             value={spaceTab}
             onChange={(event) => setSpaceTab(event.target.value)}
             options={[
-              { value: ALL_TAB, label: '모든 공간의 일정' },
+              { value: ALL_TAB, label: '모든 공간' },
               ...spaces
                 .filter((space) => space.scopeKey !== ALL_SCOPE_KEY)
                 .map((space) => ({ value: space.scopeKey, label: space.name })),
