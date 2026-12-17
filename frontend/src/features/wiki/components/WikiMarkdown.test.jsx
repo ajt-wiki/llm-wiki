@@ -63,6 +63,17 @@ describe('WikiMarkdown 근거', () => {
     expect(html.match(/data-active/g)).toHaveLength(1)
   })
 
+  it('번호가 앞 글자와 떨어져 다음 줄로 넘어가지 않는다', () => {
+    const html = renderWith({ byLabel, activeId: null, onSelect: () => {} })
+    expect(html).toMatch(/<sup[^>]*>\u2060/)
+  })
+
+  it('지금 근거 문서 목록에 없는 파일을 인용했으면 그렇다고 알려 준다', () => {
+    const gone = { ...byLabel, 2: { number: 3, documentId: null, source: '나_예전판.docx' } }
+    const html = renderWith({ byLabel: gone, activeId: null, onSelect: () => {} })
+    expect(html.match(/지금은 근거 문서에 없는 파일/g)).toHaveLength(1)
+  })
+
   it('위키 화면에서는 인용문 목록을 접어 둔다', () => {
     expect(renderWith({ byLabel, activeId: null, onSelect: () => {} })).toContain('인용한 원문 모두 보기')
   })

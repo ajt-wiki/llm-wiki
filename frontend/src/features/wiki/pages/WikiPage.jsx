@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { PanelLeft, Sparkles, X } from 'lucide-react'
+import { PanelLeft, X } from 'lucide-react'
 import { Button, EmptyState } from '@/components/ui'
-import { cn } from '@/shared/lib/cn'
+import { useDialog } from '@/components/ui/useDialog'
+import { useDocumentTitle } from '@/shared/lib/documentTitle'
 import { useAuth } from '@/hooks/useAuth'
 import WikiNavSidebar from '../components/WikiNavSidebar'
 import WikiDetail from '../components/WikiDetail'
@@ -25,14 +26,7 @@ import { useWiki } from '../queries'
 
 // 좁은 화면용 서랍. 화면을 덮되 바깥이나 Esc 로 닫힌다.
 function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', children }) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  const panelRef = useDialog({ open, onClose })
 
   if (!open) return null
 
@@ -45,9 +39,12 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
         className="absolute inset-0 bg-slate-900/30"
       />
       <div
+        ref={panelRef}
         role="dialog"
+        aria-modal="true"
         aria-label={title}
-        className={`absolute inset-y-0 flex flex-col bg-ground pt-3 shadow-xl ${width} ${
+        tabIndex={-1}
+        className={`absolute inset-y-0 flex flex-col bg-ground pt-3 shadow-xl outline-none ${width} ${
           side === 'left' ? 'left-0' : 'right-0'
         }`}
       >
@@ -135,6 +132,7 @@ export default function WikiPage() {
 
   const tree = <WikiNavSidebar selectedWikiId={wikiId} onSelectWiki={selectWiki} />
   const chat = wikiId && canManageChat ? <WikiAgentChat wikiId={wikiId} /> : null
+  useDocumentTitle(wiki?.title ?? '위키')
 
   return (
     <div className="@container h-full">
@@ -162,20 +160,12 @@ export default function WikiPage() {
 
       <section className="thin-scroll relative min-w-0 flex-1 overflow-y-auto bg-white">
         <div className="mx-auto max-w-[880px] px-5 pt-6 pb-12 sm:px-11 sm:pt-[30px]">
-          <div className={cn('mb-4 flex gap-2', chat ? '@min-[1120px]:hidden' : '@min-[780px]:hidden')}>
-            <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="@min-[780px]:hidden">
-              <PanelLeft className="size-4" />
-              위키 목록
-            </Button>
-            {chat && (
-              <Button variant="outline" size="sm" onClick={() => setChatOpen(true)}>
-                <Sparkles className="size-4" />
-                AI로 고치기
-              </Button>
-            )}
-          </div>
+          <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="mb-4 @min-[780px]:hidden">
+            <PanelLeft className="size-4" />
+            위키 목록
+          </Button>
           {wikiId ? (
-            <WikiDetail key={wikiId} wikiId={wikiId} />
+            <WikiDetail key={wikiId} wikiId={wikiId} onEdit={canManageChat ? () => setChatOpen(true) : undefined} />
           ) : (
             <EmptyState
               title="아직 볼 위키가 없습니다"
@@ -224,7 +214,7 @@ export default function WikiPage() {
         title="AI로 고치기"
         width="w-[min(26rem,92vw)]"
       >
-        {chat}
+        {chat && <WikiAgentChat wikiId={wikiId} titled={false} />}
       </Drawer>
     </div>
   )
