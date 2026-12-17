@@ -95,20 +95,23 @@ export default function DataTable({
                   onClick={pressRow}
                   className={cn(
                     'text-slate-700 has-[[data-row-link]]:cursor-pointer has-[[data-row-link]]:hover:bg-slate-50',
-                    // 묶음이 끝나는 줄의 선을 묶음 안의 선보다 진하게 긋는다.
-                    groupSizes?.[i + 1] > 0 && 'border-b-slate-200',
+                    // 묶음의 날짜와 첫 줄이 나란히 읽히게 모든 칸을 위로 맞춘다.
+                    groupSizes && 'align-top',
+                    // 줄은 묶음과 묶음 사이에만 긋는다. 묶음 안까지 그으면 어디까지가 한 묶음인지 흐려진다.
+                    groupSizes?.[i + 1] === 0 && 'border-b-transparent',
                   )}
                 >
                   {columns.map((col, columnIndex) => {
                     if (col.group && groupSizes) {
                       if (!groupSizes[i]) return null
+                      const shared = groupSizes[i] > 1
                       return (
-                        // 첫 줄에 딸린 칸이라, 눌러도 첫 줄이 열리거나 함께 칠해지지 않게 한다.
+                        // 여러 줄에 걸친 칸은 눌러도 첫 줄이 열리거나 함께 칠해지지 않게 한다.
                         <td
                           key={col.key}
                           rowSpan={groupSizes[i]}
-                          onClick={(event) => event.stopPropagation()}
-                          className={cn('cursor-default bg-white px-4 py-3 align-top', col.className)}
+                          onClick={shared ? (event) => event.stopPropagation() : undefined}
+                          className={cn('px-4 py-3', shared && 'cursor-default bg-white', col.className)}
                         >
                           {col.render(row, groupSizes[i])}
                         </td>

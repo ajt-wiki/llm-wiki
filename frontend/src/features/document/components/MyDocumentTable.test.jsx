@@ -49,8 +49,9 @@ describe('MyDocumentTable', () => {
 
   it('다 된 자료는 조용히 두고, 손이 필요한 자료만 눈에 띄게 한다', () => {
     const icon = /lucide-(circle-alert|clock|check)/
-    expect(render()).toContain('위키에 반영됨')
+    expect(render()).not.toContain('위키에 반영됨')
     expect(render()).not.toMatch(icon)
+    expect(render({ relatedWikis: [] })).toContain('위키에 반영됨')
     expect(render({ status: 'failed' })).toMatch(icon)
   })
 
