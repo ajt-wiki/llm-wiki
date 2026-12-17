@@ -81,7 +81,7 @@ export default function SpaceUploadDialog({ onClose }) {
       open
       size="lg"
       title="자료 올리기"
-      description="공간 관리자가 승인하면 AI가 읽고 위키에 반영합니다. 그 전에는 나와 공간 관리자만 볼 수 있습니다."
+      description="공간 관리자가 승인하면 AI가 위키로 정리합니다."
       onClose={uploading ? undefined : close}
       closeOnOverlay={false}
       footer={

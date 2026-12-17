@@ -104,7 +104,7 @@ export default function SpaceDetailPage() {
     {
       key: 'name',
       header: '이름',
-      className: 'cell-fill py-2',
+      className: 'cell-name py-2',
       render: (member) => (
         <>
           <p className="truncate font-semibold text-slate-900">{member.name}</p>

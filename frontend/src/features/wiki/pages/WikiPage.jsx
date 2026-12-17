@@ -169,7 +169,7 @@ export default function WikiPage() {
           ) : (
             <EmptyState
               title="아직 볼 위키가 없습니다"
-              description="이 공간에 자료를 올리면 AI가 읽고 위키로 정리합니다. 다른 공간의 위키는 왼쪽에서 공간을 바꿔 볼 수 있습니다."
+              description="이 공간에 자료를 올리면 AI가 위키로 정리합니다."
             />
           )}
         </div>

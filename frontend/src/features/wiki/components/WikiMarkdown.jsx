@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import { cn } from '@/shared/lib/cn'
+import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
 import { headingId } from '../headings'
 import { collectFootnotes, footnoteLabelFromHref } from '../footnotes'
 import rehypeEvidence from '../rehypeEvidence'
@@ -98,26 +99,17 @@ function EvidenceMark({ children, 'data-notes': notes = '' }) {
   )
 }
 
-// 각주 묶음. 위키 화면에서는 번호에 올리면 인용문이 뜨고 아래에 근거 문서가 따로 있으므로
-// 접어 두고, 모아서 대조할 때만 펼친다.
+// 각주 묶음. 위키 화면에서는 인용한 원문이 아래 근거 문서에 함께 있으므로 여기서는 내지 않는다.
 function FootnoteSection({ children }) {
   const evidence = useContext(EvidenceContext)
-  const list =
-    'text-[13px] leading-relaxed text-slate-500 [&_a]:text-slate-400 [&_li]:scroll-mt-[var(--wiki-anchor-offset,1rem)] [&_li]:marker:text-slate-400 [&_ol]:my-0 [&_ol]:space-y-1.5 [&_p]:my-0'
-  if (!evidence) {
-    return (
-      <section data-footnotes className={cn('mt-10 border-t border-slate-200 pt-4', list)}>
-        {children}
-      </section>
-    )
-  }
+  if (evidence) return null
   return (
-    <details data-footnotes className="mt-7 text-sm">
-      <summary className="focus-ring w-max cursor-pointer rounded-sm text-slate-500 hover:text-primary-700">
-        인용한 원문 모두 보기
-      </summary>
-      <div className={cn('mt-3', list)}>{children}</div>
-    </details>
+    <section
+      data-footnotes
+      className="mt-10 border-t border-slate-200 pt-4 text-[13px] leading-relaxed text-slate-500 [&_a]:text-slate-400 [&_li]:scroll-mt-[var(--wiki-anchor-offset,1rem)] [&_li]:marker:text-slate-400 [&_ol]:my-0 [&_ol]:space-y-1.5 [&_p]:my-0"
+    >
+      {children}
+    </section>
   )
 }
 
@@ -293,7 +285,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
         footnoteLabelProperties: { className: ['wiki-footnote-label'] },
         footnoteBackLabel: '본문으로 돌아가기',
       }}
-      rehypePlugins={[rehypeEvidence]}
+      rehypePlugins={[rehypeEvidence, rehypeKeepUnits]}
       components={components}
     >
       {markdown ?? ''}
