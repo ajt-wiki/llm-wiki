@@ -124,6 +124,10 @@ def _admin_error_message(exc: Exception, last_stage: str) -> str:
         # 관리자가 고칠 수 없는 문제 — 재시도 유도가 아니라 문의 안내가 맞다.
         return ("AI 서비스 사용량 한도 문제로 처리가 중단되었습니다. 개발팀에 알려 "
                 f"주세요. (API 과금 한도, 마지막 도달 단계: {last_stage})")
+    if type(exc).__name__ == "AuthenticationError" or "authentication_error" in text:
+        # 키가 지워졌거나 잘못 들어갔다. 다시 읽어도 같은 결과이므로 재시도를 권하지 않는다.
+        return ("AI 키가 맞지 않아 자료를 읽지 못했습니다. 서버를 관리하는 사람에게 "
+                f"알려 주세요. (API 키 거절, 마지막 도달 단계: {last_stage})")
     if type(exc).__name__ == "RepeatLoopError":
         # 반복 가드 에스컬레이션 (S15P11B106-325, `wiki_mcp.repeat_guard`). 퇴행 루프는
         # 같은 문서에서 재현되기도, 재시도 한 번에 풀리기도 한다(잡 61 직전의 잡 43 유형) —
