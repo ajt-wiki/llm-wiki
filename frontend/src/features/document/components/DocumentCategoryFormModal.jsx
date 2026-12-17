@@ -60,6 +60,7 @@ export default function DocumentCategoryFormModal({
       open={open}
       onClose={saving ? undefined : onClose}
       closeOnOverlay={!saving}
+      onSubmit={handleSave}
       title={mode === 'edit' ? '카테고리 고치기' : '카테고리 추가'}
       description={mode === 'edit' ? `이름을 바꿔도 문서 ${documentCount}개의 분류는 그대로입니다.` : undefined}
       footer={
@@ -67,7 +68,7 @@ export default function DocumentCategoryFormModal({
           <Button variant="outline" onClick={onClose} disabled={saving}>
             취소
           </Button>
-          <Button onClick={handleSave} loading={saving} disabled={!name.trim()}>
+          <Button type="submit" loading={saving} disabled={!name.trim()}>
             저장
           </Button>
         </>

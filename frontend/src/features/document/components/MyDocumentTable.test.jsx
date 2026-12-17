@@ -65,4 +65,8 @@ describe('MyDocumentTable', () => {
       render({ approvalStatus: 'pending' }, { canManageSpace: (key) => key === 'S-hr' }),
     ).not.toContain('/admin/documents/source/15')
   })
+
+  it('이름이 사라지지 않게 파일 열의 최소 폭을 지킨다', () => {
+    expect(render()).toMatch(/<td class="[^"]*cell-fill/)
+  })
 })

@@ -5,6 +5,7 @@ import StateText from '@/components/ui/StateText'
 import { DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { uploadStateOf } from '../uploadState'
+import CategoryName from './CategoryName'
 import FileCell from './FileCell'
 import RelatedWikiCell from './RelatedWikiCell'
 
@@ -16,7 +17,7 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
     {
       key: 'originalFileName',
       header: '파일',
-      className: 'w-full max-w-0 py-2',
+      className: 'cell-fill py-2',
       render: (document) => (
         <FileCell
           document={document}
@@ -32,7 +33,7 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
     {
       key: 'documentCategoryName',
       header: '카테고리',
-      render: (document) => document.documentCategoryName ?? '없음',
+      render: (document) => <CategoryName name={document.documentCategoryName} />,
     },
     {
       key: 'space',
@@ -57,7 +58,7 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
             <StateText tone={state.tone}>{state.label}</StateText>
             {/* 반려 이유는 잘리면 무엇을 고쳐야 할지 알 수 없어 줄을 바꿔 모두 보여 준다. */}
             {document.approvalStatus === DOCUMENT_APPROVAL.REJECTED && state.detail && (
-              <p className="mt-0.5 w-56 text-xs leading-5 break-keep whitespace-normal text-slate-600">{state.detail}</p>
+              <p className="mt-0.5 w-44 text-xs leading-5 break-keep whitespace-normal text-slate-600">{state.detail}</p>
             )}
           </div>
         )
@@ -65,7 +66,8 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
     },
     {
       key: 'next',
-      header: '관련 위키',
+      // 승인된 자료는 위키를, 그 전에는 할 수 있는 일을 보여 준다.
+      header: '관련 위키, 할 일',
       render: (document) =>
         isApproved(document) ? (
           <RelatedWikiCell wikis={document.relatedWikis} />
@@ -88,7 +90,7 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
       rowKey="documentId"
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[720px]"
+      tableClassName="min-w-[860px]"
     />
   )
 }

@@ -4,12 +4,14 @@ import { ArrowLeftRight, Download, Trash2 } from 'lucide-react'
 import { Button, Spinner, useToast } from '@/components/ui'
 import FactList from '@/components/ui/FactList'
 import SpaceName from '@/components/ui/SpaceName'
+import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchDocumentFile } from '../api'
 import { useDocument } from '../queries'
+import { uploadStateOf } from '../uploadState'
 import DocumentDeleteDialog from '../components/DocumentDeleteDialog'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
 import DocumentVersionHistory from '../components/DocumentVersionHistory'
@@ -44,7 +46,7 @@ export default function SourceDocumentDetailPage() {
           temporaryUrl = true
         }
         if (!url) {
-          toast.error('이 문서의 원본 파일을 다시 찾을 수 없습니다. 다시 업로드해주세요.')
+          toast.error('이 문서의 원본 파일을 다시 찾을 수 없습니다. 다시 올려 주세요.')
           return
         }
         const anchor = document.createElement('a')
@@ -62,8 +64,8 @@ export default function SourceDocumentDetailPage() {
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.response?.status === 403) toast.error('이 문서를 다운로드할 권한이 없습니다.')
-      else toast.error('다운로드에 실패했습니다.')
+      if (error?.response?.status === 403) toast.error('이 파일을 내려받을 권한이 없습니다.')
+      else toast.error('파일을 내려받지 못했습니다.')
     } finally {
       setDownloading(false)
     }
@@ -76,6 +78,8 @@ export default function SourceDocumentDetailPage() {
       </div>
     )
   }
+
+  const state = uploadStateOf(doc)
 
   return (
     <section>
@@ -101,7 +105,15 @@ export default function SourceDocumentDetailPage() {
         </div>
       </div>
 
-      {/* 처리 상태와 실패 사유는 여기 두지 않는다(S15P11B106-248). 요약 목록에서 보고, 이 화면은 자료 자체를 본다. */}
+      {/* 위키가 왜 없는지 이 화면에서 알 수 있어야 한다. 단계별 기록은 요약 목록에서 본다. */}
+      {doc.status === 'failed' && (
+        <p className="mb-5 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-slate-900">
+          AI가 이 자료를 읽지 못해 위키에 반영되지 않았습니다. {doc.failureReason}{' '}
+          <Link to="/admin/documents/summaries" className="focus-ring rounded-sm font-semibold text-primary-700 underline">
+            작업 기록에서 다시 읽기
+          </Link>
+        </p>
+      )}
       <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <DocumentPreview
           documentId={doc.documentId}
@@ -118,6 +130,7 @@ export default function SourceDocumentDetailPage() {
             items={[
               ['공간', doc.spaceName && <SpaceName key="space" scopeKey={doc.scopeKey} name={doc.spaceName} />],
               ['카테고리', doc.documentCategoryName],
+              ['상태', <StateText key="state" tone={state.tone}>{state.label}</StateText>],
               ['올린 사람', doc.previewOnly ? user?.name : doc.uploadedBy?.name],
               ['올린 날', dayLabel(doc.uploadedAt)],
               ...(doc.reviewedBy ? [['승인', `${doc.reviewedBy.name}, ${dayLabel(doc.reviewedAt)}`]] : []),
@@ -164,7 +177,7 @@ export default function SourceDocumentDetailPage() {
         onDeletePreview={() => {
           removePreviewDocument(doc.documentId)
           setDeleteOpen(false)
-          toast.success('원본 문서를 삭제했습니다.')
+          toast.success('자료를 지웠습니다.')
           navigate('/admin/documents/source')
         }}
         onBackground={() => {

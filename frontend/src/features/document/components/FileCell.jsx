@@ -32,13 +32,20 @@ export default function FileCell({ document, to, onOpen, detail }) {
         {to ? (
           <Link
             to={to}
+            data-row-link
             title={document.originalFileName}
             className={openClass}
           >
             {name}
           </Link>
         ) : onOpen ? (
-          <button type="button" onClick={onOpen} title={document.originalFileName} className={openClass}>
+          <button
+            type="button"
+            data-row-link
+            onClick={onOpen}
+            title={document.originalFileName}
+            className={openClass}
+          >
             {name}
           </button>
         ) : (
