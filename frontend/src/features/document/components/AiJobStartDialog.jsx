@@ -1,96 +1,41 @@
 import { Button, Modal } from '@/components/ui'
-import { FileText } from 'lucide-react'
+import FileCell from './FileCell'
 
-// Figma 4-4R — AI 작업 시작 확인.
-// 확인하면 상위가 POST /ai-jobs 로 작업을 만들어 바로 시작한다(S15P11B106-276).
-// 파일은 이미 서버에 있으므로 이 모달에서 전송하는 것은 없다 — 응답은 곧 돌아온다.
-export default function AiJobStartDialog({
-  open,
-  onClose,
-  onConfirm,
-  documents = [],
-  pending = false,
-  uploadProgress = null,
-}) {
-  // uploadProgress = { loaded, total } — axios가 보고한 실제 전송 바이트.
-  const percent =
-    uploadProgress?.total > 0
-      ? Math.min(100, Math.round((uploadProgress.loaded / uploadProgress.total) * 100))
-      : null
-
+// AI 작업 시작 확인. 파일은 이미 서버에 있으므로 여기서 보내는 것은 없다(S15P11B106-276).
+export default function AiJobStartDialog({ open, onClose, onConfirm, documents = [], pending = false }) {
   return (
     <Modal
       open={open}
       onClose={pending ? undefined : onClose}
-      showClose={false}
       closeOnOverlay={!pending}
       size="lg"
+      title={`파일 ${documents.length}개를 AI가 읽게 할까요?`}
+      description="읽은 내용으로 위키와 일정을 만듭니다. 고른 공간에 들어가 있는 사람에게 보입니다."
       footer={
         <>
-          <Button
-            variant="outline"
-            onClick={onClose}
-            disabled={pending}
-            className="min-w-16"
-          >
+          <Button variant="outline" onClick={onClose} disabled={pending}>
             취소
           </Button>
-          <Button
-            variant="primary"
-            onClick={onConfirm}
-            disabled={pending}
-            className="min-w-28"
-          >
-            {pending ? (percent === null ? '시작 중…' : `업로드 중 ${percent}%`) : 'AI 작업 시작'}
+          <Button onClick={onConfirm} loading={pending}>
+            AI 작업 시작
           </Button>
         </>
       }
     >
-      <div className="pt-1">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-primary-600">
-          <span className="size-4 rounded-[5px] bg-white" />
-        </span>
-
-        <h2 className="mt-4 text-lg font-bold text-slate-900">
-          {documents.length}개 파일의 AI 작업을 시작할까요?
-        </h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          AI가 문서를 읽고 위키와 일정을 만듭니다. 고른 공간에 들어가 있는 사람에게 보입니다.
-        </p>
-
-        <ul className="mt-4 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
-          {documents.map((doc) => (
-            <li key={doc.documentId} className="flex items-center gap-3 rounded-lg px-2 py-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
-                <FileText className="size-3.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-800">{doc.originalFileName}</p>
-                <p className="mt-0.5 truncate text-xs text-slate-400">
-                  {doc.uploadKind === 'schedule'
-                    ? '일정 파일'
-                    : `${doc.documentCategoryName ?? '미분류'} · ${doc.spaceName ?? '공간 미지정'}`}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        {percent !== null && (
-          <div className="mt-3">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>파일 업로드 중</span>
-              <span className="text-primary-600">{percent}%</span>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-primary-600 transition-[width]"
-                style={{ width: `${percent}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
+      <ul className="divide-y divide-slate-200 border-y border-slate-200">
+        {documents.map((doc) => (
+          <li key={doc.documentId} className="py-2">
+            <FileCell
+              document={doc}
+              detail={
+                doc.uploadKind === 'schedule'
+                  ? '일정 파일'
+                  : [doc.spaceName, doc.documentCategoryName].filter(Boolean).join(', ')
+              }
+            />
+          </li>
+        ))}
+      </ul>
     </Modal>
   )
 }
