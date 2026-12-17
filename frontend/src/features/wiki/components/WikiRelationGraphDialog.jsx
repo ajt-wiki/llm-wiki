@@ -76,8 +76,7 @@ export default function WikiRelationGraphDialog({ open, onClose, wikiId, onDocum
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <p className="text-slate-600">
-              작은 동그라미는 한 다리 건너 이어진 것입니다. 여러 위키가 한 문서로 이어지면 그 문서를 함께
-              근거로 삼는다는 뜻입니다.
+              작은 동그라미는 한 다리 건너 이어진 것입니다.
             </p>
             {/* 펼치는 중임을 숨기지 않는다 — n개 요청이라 시간이 걸릴 수 있고, 그때 그래프가
                 덜 자란 상태로 보이는 이유를 말해 줘야 한다. */}

@@ -20,8 +20,7 @@ export default function SpaceListPage() {
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <p className="min-w-0 flex-[1_1_20rem] text-sm leading-6 break-keep text-slate-600">
-          공간에 들어가 있으면 그 공간의 자료와 위키를 보고, 자료를 올릴 수 있습니다. 승인과 수정은 공간 관리자가
-          합니다.
+          들어가 있는 공간의 자료와 위키만 볼 수 있습니다.
         </p>
         {isSuperAdmin && (
           <Button className="h-9 font-semibold" onClick={() => setCreating(true)}>

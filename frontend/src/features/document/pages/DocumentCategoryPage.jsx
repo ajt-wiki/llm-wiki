@@ -146,8 +146,7 @@ export default function DocumentCategoryPage() {
         <BackLink to="/admin/documents/source">원본 문서</BackLink>
       </SectionBar>
       <p className="mb-3 text-sm leading-6 break-keep text-slate-600">
-        자료를 올릴 때 고르는 분류입니다. 공간마다 따로 둡니다. 문서가 있는 카테고리는 지울 수 없으니 먼저 문서를 다른
-        카테고리로 옮겨 주세요.
+        문서가 들어 있는 카테고리는 문서를 다른 곳으로 옮긴 뒤에 지울 수 있습니다.
       </p>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-2.5">
         <AddNameForm
