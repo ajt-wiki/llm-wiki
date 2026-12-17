@@ -5,7 +5,8 @@ import { layoutMonth, WEEKDAY_LABELS } from '@/features/schedule/calendarMatrix'
 import { occursOn, scheduleColor, scheduleTint } from '@/features/schedule/scheduleView'
 
 // 밴드 레이아웃 상수(px).
-const DAY_NUM_H = 28
+// 날짜 줄. 오늘 동그라미(위 4px + 24px)와 첫 일정 띠 사이를 6px 띄운다.
+const DAY_NUM_H = 34
 const LANE_H = 22
 const LANE_GAP = 3
 const MAX_LANES = 3
@@ -23,7 +24,7 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
     [monthDate, events],
   )
 
-  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 24
+  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 18
 
   return (
     <div className={cn(
@@ -99,8 +100,8 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
                   seg.isEnd && 'rounded-r-[3px]',
                 )}
                 style={{
-                  left: `calc(${pct(seg.colStart)} + 3px)`,
-                  width: `calc(${pct(seg.colSpan)} - 6px)`,
+                  left: `calc(${pct(seg.colStart)} + 5px)`,
+                  width: `calc(${pct(seg.colSpan)} - 10px)`,
                   top: seg.lane * (LANE_H + LANE_GAP),
                   backgroundColor: scheduleTint(seg.event),
                   boxShadow: seg.isStart ? `inset 3px 0 0 ${scheduleColor(seg.event)}` : undefined,
