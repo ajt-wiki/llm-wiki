@@ -96,7 +96,7 @@ export default function DocumentCategoryPage() {
     {
       key: 'name',
       header: '카테고리',
-      className: 'cell-fill truncate',
+      className: 'cell-name truncate',
       render: (category) => (
         <span className="font-semibold text-slate-900" title={category.name}>
           {category.name}
