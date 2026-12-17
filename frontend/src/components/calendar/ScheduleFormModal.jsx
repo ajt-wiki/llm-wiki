@@ -54,11 +54,11 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
   const handleDelete = async () => {
     try {
       await deleteMutation.mutateAsync(initial.id)
-      toast.success('일정을 삭제했어요')
+      toast.success('일정을 지웠습니다')
       setConfirmDelete(false)
       onClose?.()
     } catch (err) {
-      toast.error('삭제하지 못했어요', err.message)
+      toast.error('지우지 못했습니다', err.message)
       setConfirmDelete(false)
     }
   }
@@ -92,10 +92,10 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
       if (isEdit) {
         // S15P11B106-87: 마지막으로 본 일정의 updatedAt을 expectedUpdatedAt으로 보내 동시 수정 충돌을 막는다.
         await updateMutation.mutateAsync({ scheduleId: initial.id, expectedUpdatedAt: initial.updatedAt, ...payload })
-        toast.success('일정을 수정했어요')
+        toast.success('일정을 고쳤습니다')
       } else {
         await createMutation.mutateAsync(payload)
-        toast.success('일정이 추가됐어요')
+        toast.success('일정을 추가했습니다')
       }
       onClose?.()
     } catch (err) {
@@ -112,14 +112,14 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
     <Modal
       open={open}
       onClose={onClose}
-      title={isEdit ? '일정 수정' : '새 일정 추가'}
+      title={isEdit ? '일정 고치기' : '내 일정 추가'}
       size="md"
       footer={
         <div className="flex w-full items-center justify-between">
           {isEdit ? (
             <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
               <Trash2 className="size-4" />
-              삭제
+              지우기
             </Button>
           ) : (
             <span />
@@ -129,7 +129,7 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
               취소
             </Button>
             <Button type="submit" form="schedule-form" loading={isSubmitting}>
-              {isEdit ? '수정' : '추가'}
+              {isEdit ? '저장' : '추가'}
             </Button>
           </div>
         </div>
@@ -156,7 +156,7 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
         <Input label="장소" placeholder="장소(선택)" error={errors.location?.message} {...register('location')} />
         <Textarea label="상세" placeholder="상세 내용(선택)" rows={3} {...register('content')} />
         {errors.root && (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{errors.root.message}</p>
+          <p className="text-sm font-semibold text-rose-700">{errors.root.message}</p>
         )}
       </form>
 
@@ -164,9 +164,9 @@ export default function ScheduleFormModal({ open, onClose, initial, defaultDate 
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         onConfirm={handleDelete}
-        title="일정을 삭제할까요?"
-        description="삭제한 일정은 되돌릴 수 없습니다."
-        confirmLabel="삭제"
+        title="일정을 지울까요?"
+        description="지운 일정은 되돌릴 수 없습니다."
+        confirmLabel="지우기"
         tone="danger"
         loading={deleteMutation.isPending}
       />

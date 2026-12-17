@@ -5,11 +5,8 @@ import {
   endOfMonth,
   startOfWeek,
   endOfWeek,
-  startOfDay,
-  endOfDay,
   addMonths,
   format,
-  isWithinInterval,
   getDate,
   getDaysInMonth,
   isValid,
@@ -17,77 +14,19 @@ import {
   setDate,
 } from 'date-fns'
 import { ko } from 'date-fns/locale'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  MapPin,
-  AlertTriangle,
-  RotateCw,
-} from 'lucide-react'
+import { Plus } from 'lucide-react'
 import CalendarGrid from '@/components/calendar/CalendarGrid'
-import ScheduleFormModal from '@/components/calendar/ScheduleFormModal'
+import PeriodNav from '@/components/calendar/PeriodNav'
 import ScheduleDetailModal from '@/components/calendar/ScheduleDetailModal'
-import { Button, Card, EmptyState, Badge } from '@/components/ui'
+import ScheduleFormModal from '@/components/calendar/ScheduleFormModal'
+import ScheduleList from '@/components/calendar/ScheduleList'
+import ScheduleLoadError from '@/components/calendar/ScheduleLoadError'
+import SectionBar from '@/components/layout/SectionBar'
+import { Button } from '@/components/ui'
+import { occursOn } from '@/features/schedule/scheduleView'
 import { useSchedules } from '@/features/schedule/useSchedules'
-import {
-  SCHEDULE_VISIBILITY,
-  SCHEDULE_VISIBILITY_LABELS,
-} from '@/shared/constants/enums'
-
-const VIS_TONE = {
-  [SCHEDULE_VISIBILITY.ALL]: 'primary',
-  [SCHEDULE_VISIBILITY.SPACE]: 'info',
-  [SCHEDULE_VISIBILITY.PERSONAL]: 'success',
-}
-
-// 일정이 특정 날짜에 걸치는지.
-function occursOn(event, date) {
-  return isWithinInterval(date, { start: startOfDay(event.start), end: endOfDay(event.end) })
-}
-
-function timeRange(event) {
-  const sameDay = format(event.start, 'yyyy-MM-dd') === format(event.end, 'yyyy-MM-dd')
-  return sameDay
-    ? `${format(event.start, 'M.d HH:mm')} – ${format(event.end, 'HH:mm')}`
-    : `${format(event.start, 'M.d HH:mm')} – ${format(event.end, 'M.d HH:mm')}`
-}
-
-function ScheduleRow({ event, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onClick(event)}
-      className="focus-ring flex w-full items-start gap-3 rounded-lg border border-slate-100 px-3 py-2.5 text-left hover:bg-slate-50"
-    >
-      <span
-        className={
-          'mt-1 size-2.5 shrink-0 rounded-full ' +
-          (event.visibilityType === SCHEDULE_VISIBILITY.ALL
-            ? 'bg-primary-500'
-            : event.visibilityType === SCHEDULE_VISIBILITY.SPACE
-              ? 'bg-sky-500'
-              : 'bg-emerald-500')
-        }
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="min-w-0 truncate text-sm font-medium text-slate-800">{event.title}</p>
-          <Badge tone={VIS_TONE[event.visibilityType]} className="shrink-0 whitespace-nowrap">
-            {SCHEDULE_VISIBILITY_LABELS[event.visibilityType]}
-          </Badge>
-        </div>
-        <p className="mt-0.5 text-xs text-slate-500">{timeRange(event)}</p>
-        {event.location && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
-            <MapPin className="size-3 shrink-0" />
-            <span className="min-w-0 truncate">{event.location}</span>
-          </p>
-        )}
-      </div>
-    </button>
-  )
-}
+import { useSpaces } from '@/features/space/queries'
+import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 
 // 주소의 ?date=2026-12-17 로 처음 고를 날을 받는다. 홈의 일정 목록이 이 주소로 온다.
 function initialDate(params) {
@@ -115,6 +54,7 @@ export default function CalendarPage() {
   )
 
   const { data: events = [], isLoading, isError, refetch, isFetching } = useSchedules(range)
+  const { data: spaces } = useSpaces()
 
   const daySchedules = useMemo(
     () => events.filter((e) => occursOn(e, selectedDate)).sort((a, b) => a.start - b.start),
@@ -158,67 +98,26 @@ export default function CalendarPage() {
   }
 
   return (
-    // 위키 화면처럼 뷰포트 높이에 맞춘다(lg 이상). 헤더는 고정, 아래 영역이 남는 높이를 채운다.
-    <div className="flex flex-col gap-4 lg:h-[calc(100vh-124px)]">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xl font-bold whitespace-nowrap text-slate-800">{format(month, 'yyyy년 M월')}</h2>
-          <div className="flex items-center">
-            <button
-              type="button"
-              onClick={() => moveMonth(-1)}
-              className="focus-ring rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-              aria-label="이전 달"
-            >
-              <ChevronLeft className="size-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => moveMonth(1)}
-              className="focus-ring rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-              aria-label="다음 달"
-            >
-              <ChevronRight className="size-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMonth(startOfMonth(new Date()))
-                setSelectedDate(new Date())
-              }}
-              className="focus-ring ml-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm text-slate-600 shadow-sm hover:bg-slate-50"
-            >
-              오늘
-            </button>
-          </div>
-        </div>
-        <Button onClick={openCreate}>
-          <Plus className="size-4" />
-          일정 추가
+    <>
+      <SectionBar>
+        <PeriodNav
+          label={format(month, 'yyyy년 M월')}
+          onMove={moveMonth}
+          onToday={() => {
+            setMonth(startOfMonth(new Date()))
+            setSelectedDate(new Date())
+          }}
+        />
+        <Button size="sm" className="ml-auto font-semibold" onClick={openCreate}>
+          <Plus className="size-4" /> 일정 추가
         </Button>
-      </div>
+      </SectionBar>
 
       {isError ? (
-        <Card>
-          <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-rose-50 text-rose-500">
-              <AlertTriangle className="size-6" />
-            </span>
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-700">일정을 불러오지 못했어요</p>
-              <p className="text-xs text-slate-400">네트워크 상태를 확인하고 다시 시도해 주세요.</p>
-            </div>
-            <Button variant="outline" onClick={() => refetch()} loading={isFetching}>
-              <RotateCw className="size-4" />
-              다시 시도
-            </Button>
-          </div>
-        </Card>
+        <ScheduleLoadError onRetry={refetch} retrying={isFetching} />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
-        {/* 달력 그리드에서는 일정 밴드를 클릭해도 해당 날짜만 선택되어 우측 패널이 갱신된다.
-            (onEventClick을 넘기지 않으면 밴드가 클릭을 받지 않고 아래 날짜 셀로 통과한다.) */}
-        <div className="lg:min-h-0">
+        // 넓은 화면에서는 달력이 남은 높이를 채우고, 옆 목록만 따로 굴린다.
+        <div className="-mb-6 grid gap-6 lg:h-[calc(100vh-149px)] lg:grid-cols-[minmax(0,1fr)_17rem]">
           <CalendarGrid
             monthDate={month}
             events={events}
@@ -226,49 +125,33 @@ export default function CalendarPage() {
             onSelectDate={setSelectedDate}
             fillHeight
           />
-        </div>
-
-        {/* 당일 일정·이번 달 일정을 남는 높이의 절반씩 나눠 갖고, 넘치면 각자 스크롤한다. */}
-        <div className="flex flex-col gap-4 lg:min-h-0">
-          <Card className="flex flex-col lg:min-h-0 lg:flex-1">
-            <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-800">
-                {format(selectedDate, 'M월 d일 (EEE)', { locale: ko })} 일정
-              </h2>
-            </div>
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-              {isLoading ? (
-                <p className="px-1 py-6 text-center text-sm text-slate-400">불러오는 중…</p>
-              ) : daySchedules.length === 0 ? (
-                <EmptyState title="일정이 없어요" description="이 날에는 등록된 일정이 없습니다." className="py-8" />
-              ) : (
-                daySchedules.map((e) => <ScheduleRow key={e.id} event={e} onClick={handleEventClick} />)
-              )}
-            </div>
-          </Card>
-
-          <Card className="flex flex-col lg:min-h-0 lg:flex-1">
-            <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-800">이번 달 내 일정</h2>
-            </div>
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-              {myMonthSchedules.length === 0 ? (
-                <p className="px-1 py-6 text-center text-sm text-slate-400">개인 일정이 없어요</p>
-              ) : (
-                myMonthSchedules.map((e) => <ScheduleRow key={e.id} event={e} onClick={handleEventClick} />)
-              )}
-            </div>
-          </Card>
-        </div>
+          <div className="space-y-7 lg:min-h-0 lg:overflow-y-auto">
+            <ScheduleList
+              title={format(selectedDate, 'M월 d일 EEEE', { locale: ko })}
+              schedules={daySchedules}
+              spaces={spaces}
+              loading={isLoading}
+              emptyText="이날은 일정이 없습니다."
+              onOpen={handleEventClick}
+            />
+            <ScheduleList
+              title="이번 달 내 일정"
+              schedules={myMonthSchedules}
+              spaces={spaces}
+              loading={isLoading}
+              withDay
+              emptyText="나만 보는 일정이 없습니다."
+              onOpen={handleEventClick}
+            />
+          </div>
         </div>
       )}
 
-      {/* AI 어시스턴트 FAB은 전역 ChatAssistant(AppShell)가 담당하고,
-          일정 추가는 상단 헤더 버튼이 담당하므로 페이지 자체 Fab은 두지 않는다. */}
       <ScheduleDetailModal
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         event={detailEvent}
+        spaces={spaces}
         onEdit={handleEditFromDetail}
       />
       <ScheduleFormModal
@@ -277,6 +160,6 @@ export default function CalendarPage() {
         initial={editing}
         defaultDate={selectedDate}
       />
-    </div>
+    </>
   )
 }

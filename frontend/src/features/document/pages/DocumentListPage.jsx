@@ -314,7 +314,7 @@ export default function DocumentListPage() {
             )
           }
           if (startedJobIds.length === 0 && uploadedIds.length > 0) {
-            navigate('/admin/schedules')
+            navigate('/admin/schedules?tab=drafts')
           }
         }}
       />
@@ -325,7 +325,7 @@ export default function DocumentListPage() {
         onClose={() => setScheduleDialogOpen(false)}
         onOpenSchedules={() => {
           setScheduleDialogOpen(false)
-          navigate('/admin/schedules')
+          navigate('/admin/schedules?tab=drafts')
         }}
       />
 
