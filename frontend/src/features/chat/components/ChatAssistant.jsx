@@ -20,7 +20,7 @@ const clampWidth = (value) => Math.min(Math.max(value, MIN_WIDTH), maxWidth())
 const WELCOME_MESSAGE = {
   id: 'welcome',
   role: 'assistant',
-  content: '안녕하세요! 사내 위키와 일정에 대해 궁금한 내용을 물어보세요.',
+  content: '회사 위키와 일정에 대해 궁금한 것을 물어보세요.',
   sources: [],
 }
 
@@ -53,10 +53,9 @@ function SourceCard({ source, onNavigate }) {
 function MessageBubble({ message, onNavigate }) {
   const mine = message.role === 'user'
   return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start gap-2'}`}>
-      {!mine && <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white"><Sparkles className="size-4" /></span>}
-      <div className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-6 ${mine ? 'rounded-br-md bg-slate-200 text-slate-800' : 'rounded-bl-md border border-slate-200 bg-white text-slate-700 shadow-sm'}`}>
-        <ChatMarkdown markdown={message.content} tone="agent" />
+    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+      <div className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-6 ${mine ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-slate-200 bg-white text-slate-900'}`}>
+        <ChatMarkdown markdown={message.content} tone={mine ? 'admin' : 'agent'} />
         {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
       </div>
     </div>
@@ -164,10 +163,12 @@ export default function ChatAssistant() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="AI 검색 어시스턴트 열기"
-        className={`focus-ring fixed bottom-7 right-7 z-30 flex size-14 items-center justify-center rounded-full bg-primary-600 text-white shadow-lg transition duration-300 hover:scale-105 ${open ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'}`}
+        aria-label="AI와 대화하기"
+        aria-expanded={open}
+        className="focus-ring flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-50"
       >
-        <Sparkles className="size-6" />
+        <Sparkles className="size-[18px]" />
+        <span className="hidden xl:inline">AI와 대화</span>
       </button>
 
       <div
@@ -177,10 +178,11 @@ export default function ChatAssistant() {
       />
 
       <aside
-        aria-label="AI 검색 어시스턴트"
-        aria-hidden={!open}
+        aria-label="AI와 대화"
+        // 닫혀 있을 때 화면 밖의 입력칸으로 초점이 넘어가지 않게 한다.
+        inert={!open}
         style={{ width }}
-        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[50vw] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 transition-transform duration-300 ease-out ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-[calc(100%+2rem)]'}`}
+        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-ground transition-transform sm:max-w-[50vw] duration-300 ease-out ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-[calc(100%+2rem)]'}`}
       >
         <ColumnResizer
           label="어시스턴트 폭 조절"
@@ -193,16 +195,15 @@ export default function ChatAssistant() {
           onReset={() => { setWidth(MIN_WIDTH); persistWidth(MIN_WIDTH) }}
           className="absolute inset-y-0 left-0 z-10"
         />
-        <header className="flex h-[76px] shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-600 text-white"><Sparkles className="size-5" /></span>
+        <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-slate-200 px-5">
           <div className="min-w-0 flex-1">
-            <h2 className="font-bold text-slate-900">AI 검색 어시스턴트</h2>
-            <p className="text-xs text-slate-400">사내 위키와 일정 기반으로 답변해요</p>
+            <h2 className="font-bold text-slate-900">AI와 대화</h2>
+            <p className="text-xs text-slate-500">회사 위키와 일정을 보고 답합니다</p>
           </div>
-          <button type="button" onClick={() => setOpen(false)} className="focus-ring rounded-full bg-slate-100 p-2 text-slate-400 hover:bg-slate-200 hover:text-slate-600" aria-label="AI 어시스턴트 닫기"><X className="size-4" /></button>
+          <button type="button" onClick={() => setOpen(false)} className="focus-ring -mr-2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="AI 대화 닫기"><X className="size-4" /></button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* 출처를 누르면 위키로 넘어간다. 패널이 z-50 으로 화면을 덮고 있어 닫아 주지
               않으면 넘어간 위키가 가려진다. */}
           {messages.map((message) => (
@@ -210,7 +211,6 @@ export default function ChatAssistant() {
           ))}
           {mutation.isPending && (
             <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-primary-500 text-white"><Sparkles className="size-4" /></span>
               <span className="flex gap-1"><i className="size-1.5 animate-bounce rounded-full bg-slate-400" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:120ms]" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:240ms]" /></span>
             </div>
           )}
@@ -222,10 +222,11 @@ export default function ChatAssistant() {
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() } }}
-              placeholder="질문을 입력하세요..."
-              className="focus-ring min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
+              aria-label="물어볼 내용"
+              placeholder="물어볼 내용 쓰기"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-primary-600 focus:shadow-[0_0_0_3px_var(--color-primary-100)]"
             />
-            <button type="button" onClick={submit} disabled={!question.trim() || mutation.isPending} className="focus-ring flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white disabled:opacity-40" aria-label="질문 보내기"><Send className="size-5" /></button>
+            <button type="button" onClick={submit} disabled={!question.trim() || mutation.isPending} className="focus-ring flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-600 text-white disabled:bg-primary-300" aria-label="질문 보내기"><Send className="size-[18px]" /></button>
           </div>
         </div>
       </aside>
