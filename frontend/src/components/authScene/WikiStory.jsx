@@ -1,6 +1,6 @@
 import { FileText } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
-import './AuthScene.css'
+import ScenePaper from './ScenePaper'
 
 // 흩어진 파일들. 자료가 정리되지 않은 회사에서 흔히 보는 이름이다.
 // x, y, tilt 는 근거 문서 자리에서 얼마나 떨어져 흩어져 있다가 들어오는지다.
@@ -50,18 +50,11 @@ function Number({ children, className }) {
   )
 }
 
-// 로그인 화면의 그림. 흩어진 파일이 위키 한 장의 근거 문서로 들어가고, 파일마다 그 파일에서 나온 문장이 적힌다.
-// 한 번만 움직이고 멈춘다. 옆에서 이메일과 비밀번호를 적는 동안 계속 움직이면 눈에 걸린다.
-// 움직임이 없거나 줄인 설정에서는 정리된 위키가 처음부터 보인다.
-export default function AuthScene({ className }) {
+// 흩어진 파일이 위키 한 장의 근거 문서로 들어가고, 파일마다 그 파일에서 나온 문장이 적힌다.
+export default function WikiStory() {
   return (
-    <div className={cn('@container relative', className)} aria-hidden="true">
-      <div className="scene-paper absolute inset-0">
-        <span className="absolute bottom-full left-0 rounded-t-lg bg-primary-600 px-4 pt-1.5 pb-1 text-sm font-bold text-white">
-          인사 규정
-        </span>
-        <div className="h-full rounded-tr-lg bg-white" />
-      </div>
+    <>
+      <ScenePaper tab="인사 규정" tabClassName="left-0" />
 
       <div className={cn('relative pt-7 pb-8 short:pt-5 short:pb-6', PAPER_PADDING)}>
         <div className="scene-paper">
@@ -73,7 +66,7 @@ export default function AuthScene({ className }) {
                 <p
                   key={text}
                   data-cites={source}
-                  className="scene-line mt-1 text-[0.9375rem] leading-relaxed text-slate-700 tall:text-base"
+                  className="scene-write mt-1 text-[0.9375rem] leading-relaxed text-slate-700 tall:text-base"
                   style={{ '--i': source - 1 }}
                 >
                   <span className="scene-ink">{text}</span>
@@ -82,7 +75,9 @@ export default function AuthScene({ className }) {
               ))}
             </div>
           ))}
-          <p className="mt-5 border-t border-slate-200 pt-4 short:mt-4 short:pt-3 text-sm font-bold text-slate-900">근거 문서</p>
+          <p className="mt-5 border-t border-slate-200 pt-4 text-sm font-bold text-slate-900 short:mt-4 short:pt-3">
+            근거 문서
+          </p>
           <div className={cn('mt-2.5', SLOTS)}>
             {FILES.map(({ name }) => (
               <span key={name} className="h-10 rounded-lg border border-dashed border-slate-300" />
@@ -100,14 +95,14 @@ export default function AuthScene({ className }) {
               style={{ '--i': index, '--x': x, '--y': y, '--tilt': tilt }}
             >
               <span className="grid shrink-0 place-items-center *:col-start-1 *:row-start-1">
-                <FileText className="scene-file-icon size-[18px] text-slate-500 opacity-0" />
-                <Number className="scene-file-number">{index + 1}</Number>
+                <FileText className="scene-until-land size-[18px] text-slate-500 opacity-0" />
+                <Number className="scene-after-land">{index + 1}</Number>
               </span>
               <span className="truncate">{name}</span>
             </li>
           ))}
         </ul>
       </div>
-    </div>
+    </>
   )
 }
