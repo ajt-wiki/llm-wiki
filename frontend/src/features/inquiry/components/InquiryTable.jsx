@@ -21,6 +21,7 @@ const COLUMNS = [
       </Link>
     ),
   },
+  { key: 'status', header: '상태', render: (inquiry) => <InquiryStatus status={inquiry.status} /> },
   { key: 'priority', header: '중요도', render: (inquiry) => <InquiryPriority priority={inquiry.priority} /> },
   { key: 'author', header: '보낸 사람', render: (inquiry) => personLabel(inquiry.author) ?? noOne },
   { key: 'assignee', header: '담당자', render: (inquiry) => personLabel(inquiry.assignee) ?? noOne },
@@ -30,7 +31,6 @@ const COLUMNS = [
     className: 'tabular-nums',
     render: (inquiry) => dayLabel(inquiry.createdAt),
   },
-  { key: 'status', header: '상태', render: (inquiry) => <InquiryStatus status={inquiry.status} /> },
 ]
 
 export default function InquiryTable({ inquiries, loading, emptyState }) {
@@ -41,7 +41,7 @@ export default function InquiryTable({ inquiries, loading, emptyState }) {
       rowKey="inquiryId"
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[820px]"
+      tableClassName="min-w-[720px]"
     />
   )
 }

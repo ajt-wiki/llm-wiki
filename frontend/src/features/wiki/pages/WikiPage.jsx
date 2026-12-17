@@ -159,7 +159,7 @@ export default function WikiPage() {
       />
 
       <section className="thin-scroll relative min-w-0 flex-1 overflow-y-auto bg-white">
-        <div className="mx-auto max-w-[880px] px-5 pt-6 pb-24 sm:px-11 sm:pt-[30px]">
+        <div className="mx-auto max-w-[880px] px-5 pt-6 pb-12 sm:px-11 sm:pt-[30px]">
           <div className={cn('mb-4 flex gap-2', chat ? 'xl:hidden' : 'lg:hidden')}>
             <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="lg:hidden">
               <PanelLeft className="size-4" />

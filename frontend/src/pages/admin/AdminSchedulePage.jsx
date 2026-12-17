@@ -26,7 +26,7 @@ import ScheduleLoadError from '@/components/calendar/ScheduleLoadError'
 import WeekGrid from '@/components/calendar/WeekGrid'
 import { SectionTabs } from '@/components/layout/SectionBar'
 import { Button, EmptyState, Select, Spinner } from '@/components/ui'
-import { cn } from '@/shared/lib/cn'
+import Segmented from '@/components/ui/Segmented'
 import { useSchedules } from '@/features/schedule/useSchedules'
 import { occursOn } from '@/features/schedule/scheduleView'
 import { useAiJobQueue } from '@/features/document/useAiJobQueue'
@@ -158,7 +158,7 @@ export default function AdminSchedulePage() {
         onChange={(next) => setParams(next === 'drafts' ? { tab: 'drafts' } : {}, { replace: true })}
       >
         {/* 무엇을 볼지 고르는 것이지 일정의 공개 범위가 아니다. 「전체 공개」와 헷갈리지 않게 적는다(S15P11B106-204). */}
-        <div className="w-44">
+        <div className="w-32 sm:w-44">
           <Select
             aria-label="어느 공간의 일정을 볼지 고르기"
             value={spaceTab}
@@ -173,7 +173,7 @@ export default function AdminSchedulePage() {
           />
         </div>
         <Button size="sm" className="font-semibold" onClick={openCreate}>
-          <Plus className="size-4" /> 일정 추가
+          <Plus className="size-4" /> <span className="max-sm:sr-only">일정 추가</span>
         </Button>
       </SectionTabs>
 
@@ -216,24 +216,7 @@ export default function AdminSchedulePage() {
                 setSelectedDate(new Date())
               }}
             />
-            <div className="flex rounded-lg border border-slate-300 bg-white p-0.5">
-              {VIEW_MODES.map((mode) => (
-                <button
-                  key={mode.value}
-                  type="button"
-                  onClick={() => setViewMode(mode.value)}
-                  aria-pressed={viewMode === mode.value}
-                  className={cn(
-                    'focus-ring h-7 rounded-md px-3 text-sm',
-                    viewMode === mode.value
-                      ? 'bg-primary-100 font-bold text-primary-800'
-                      : 'text-slate-600 hover:text-slate-900',
-                  )}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
+            <Segmented label="달력 보기" options={VIEW_MODES} value={viewMode} onChange={setViewMode} />
           </div>
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
             {viewMode === 'month' ? (

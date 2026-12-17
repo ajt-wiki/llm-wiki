@@ -34,8 +34,8 @@ export default function LoginPage() {
   return (
     <div>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-800">로그인</h1>
-        <p className="mt-1 text-sm text-slate-500">AJT에 오신 것을 환영합니다.</p>
+        <h1 className="text-2xl font-bold text-slate-900">로그인</h1>
+        <p className="mt-1 text-sm text-slate-600">AJT에 오신 것을 환영합니다.</p>
       </header>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -57,7 +57,7 @@ export default function LoginPage() {
         />
 
         {errors.root && (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+          <p className="text-sm font-semibold text-rose-700">
             {errors.root.message}
           </p>
         )}

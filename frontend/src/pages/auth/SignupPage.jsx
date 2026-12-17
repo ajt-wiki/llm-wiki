@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2 } from 'lucide-react'
 import { signup } from '@/api/auth'
 import { signupSchema } from '@/shared/validation/auth'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
@@ -40,13 +39,10 @@ export default function SignupPage() {
   // 신청 완료 상태(관리자 승인 대기 안내).
   if (submitted) {
     return (
-      <div className="text-center">
-        <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-emerald-50">
-          <CheckCircle2 className="size-8 text-emerald-500" />
-        </div>
-        <h1 className="text-xl font-bold text-slate-800">가입 신청이 접수됐어요</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          관리자 승인 후 로그인할 수 있습니다. 승인까지 잠시 기다려 주세요.
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">가입을 신청했습니다</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          최고관리자가 승인하면 로그인할 수 있습니다.
         </p>
         <Button className="mt-6" fullWidth onClick={() => navigate('/login')}>
           로그인 화면으로
@@ -58,8 +54,8 @@ export default function SignupPage() {
   return (
     <div>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-800">회원가입</h1>
-        <p className="mt-1 text-sm text-slate-500">몇 분이면 팀에 합류합니다.</p>
+        <h1 className="text-2xl font-bold text-slate-900">회원가입</h1>
+        <p className="mt-1 text-sm text-slate-600">몇 분이면 팀에 합류합니다.</p>
       </header>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -109,7 +105,7 @@ export default function SignupPage() {
         />
 
         {errors.root && (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+          <p className="text-sm font-semibold text-rose-700">
             {errors.root.message}
           </p>
         )}

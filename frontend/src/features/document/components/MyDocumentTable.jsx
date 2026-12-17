@@ -88,7 +88,7 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
       rowKey="documentId"
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[760px]"
+      tableClassName="min-w-[720px]"
     />
   )
 }

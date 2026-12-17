@@ -46,7 +46,7 @@ export default function FileCell({ document, to, onOpen, detail }) {
             {name}
           </span>
         )}
-        <span className="block text-xs text-slate-500">
+        <span className="block truncate text-xs text-slate-600">
           {detail ?? (
             <>
               {fileSizeLabel(document.fileSize)}
