@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Send, Sparkles, X } from 'lucide-react'
+import { useDialog } from '@/components/ui/useDialog'
 import ColumnResizer from '@/features/wiki/components/ColumnResizer'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
 import { askQuestion, fetchQuestionHistory } from '../api'
@@ -35,9 +36,9 @@ function SourceCard({ source, onNavigate }) {
     <span className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left">
       <span>
         <span className="block text-xs font-semibold text-primary-700">{source.title}</span>
-        <span className="text-xs text-slate-400">{source.type === 'wiki' ? '위키 출처' : '일정 출처'}</span>
+        <span className="text-xs text-slate-600">{source.type === 'wiki' ? '위키 출처' : '일정 출처'}</span>
       </span>
-      {isWiki && <ArrowUpRight className="size-3.5 shrink-0 text-slate-400" />}
+      {isWiki && <ArrowUpRight className="size-3.5 shrink-0 text-slate-500" />}
     </span>
   )
   const shell = 'mt-2 block overflow-hidden rounded-lg border border-primary-100 bg-primary-50/60'
@@ -65,6 +66,7 @@ function MessageBubble({ message, onNavigate }) {
 export default function ChatAssistant() {
   const messagesEndRef = useRef(null)
   const [open, setOpen] = useState(false)
+  const panelRef = useDialog({ open, onClose: () => setOpen(false) })
   const [question, setQuestion] = useState('')
   const [conversationId, setConversationId] = useState(
     () => globalThis.localStorage?.getItem(CONVERSATION_STORAGE_KEY) || null,
@@ -96,7 +98,7 @@ export default function ChatAssistant() {
       setMessages((current) => [...current, {
         id: `error-${Date.now()}`,
         role: 'assistant',
-        content: error.message ?? '답변을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.',
+        content: error.message ?? '답을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.',
         sources: [],
       }])
     },
@@ -150,6 +152,13 @@ export default function ChatAssistant() {
     return () => { cancelled = true }
   }, [open, conversationId])
 
+  // 앞의 대화가 이어지면 다른 주제를 물어도 앞의 내용을 섞어 답한다.
+  const startOver = () => {
+    globalThis.localStorage?.removeItem(CONVERSATION_STORAGE_KEY)
+    setConversationId(null)
+    setMessages([WELCOME_MESSAGE])
+  }
+
   const submit = () => {
     const text = question.trim()
     if (!text || mutation.isPending) return
@@ -178,14 +187,18 @@ export default function ChatAssistant() {
       />
 
       <aside
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
         aria-label="AI와 대화"
+        tabIndex={-1}
         // 닫혀 있을 때 화면 밖의 입력칸으로 초점이 넘어가지 않게 한다.
         inert={!open}
         style={{ width }}
-        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-ground transition-transform sm:max-w-[50vw] duration-300 ease-out ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-[calc(100%+2rem)]'}`}
+        className={`fixed bottom-4 right-4 top-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-ground outline-none transition-transform duration-300 ease-out motion-reduce:transition-none md:max-w-[50vw] ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-[calc(100%+2rem)]'}`}
       >
         <ColumnResizer
-          label="어시스턴트 폭 조절"
+          label="대화창 폭"
           value={width}
           min={MIN_WIDTH}
           max={maxWidth()}
@@ -200,6 +213,11 @@ export default function ChatAssistant() {
             <h2 className="font-bold text-slate-900">AI와 대화</h2>
             <p className="text-xs text-slate-500">회사 위키와 일정을 보고 답합니다</p>
           </div>
+          {messages.length > 1 && (
+            <button type="button" onClick={startOver} disabled={mutation.isPending} className="focus-ring rounded-lg px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50">
+              새 대화
+            </button>
+          )}
           <button type="button" onClick={() => setOpen(false)} className="focus-ring -mr-2 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="AI 대화 닫기"><X className="size-4" /></button>
         </header>
 
@@ -210,8 +228,9 @@ export default function ChatAssistant() {
             <MessageBubble key={message.id} message={message} onNavigate={() => setOpen(false)} />
           ))}
           {mutation.isPending && (
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="flex gap-1"><i className="size-1.5 animate-bounce rounded-full bg-slate-400" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:120ms]" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:240ms]" /></span>
+            <div role="status" className="flex items-center gap-2 text-sm text-slate-600">
+              <span aria-hidden="true" className="flex gap-1"><i className="size-1.5 animate-bounce rounded-full bg-slate-400" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:120ms]" /><i className="size-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:240ms]" /></span>
+              답을 찾고 있습니다
             </div>
           )}
           <div ref={messagesEndRef} />
@@ -221,7 +240,7 @@ export default function ChatAssistant() {
             <input
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() } }}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit() } }}
               aria-label="물어볼 내용"
               placeholder="물어볼 내용 쓰기"
               className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-primary-600 focus:shadow-[0_0_0_3px_var(--color-primary-100)]"

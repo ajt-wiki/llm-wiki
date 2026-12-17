@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { Select } from '@/components/ui'
 import { SpaceTab } from '@/components/ui/SpaceName'
@@ -95,9 +96,17 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
             ))}
           </div>
         ) : groups.length === 0 ? (
-          <p className="px-2 pt-4 text-sm leading-6 text-slate-500">
-            {term ? '이 이름의 위키가 없습니다.' : '이 공간에는 아직 위키가 없습니다.'}
-          </p>
+          <div className="px-2 pt-4 text-sm leading-6 text-slate-600">
+            <p>{term ? '이 공간에는 이런 이름의 위키가 없습니다.' : '이 공간에는 아직 위키가 없습니다.'}</p>
+            {term && (
+              <Link
+                to={`/search?q=${encodeURIComponent(term)}`}
+                className="focus-ring mt-1.5 inline-block rounded-sm font-semibold text-primary-700 hover:underline"
+              >
+                모든 공간에서 찾기
+              </Link>
+            )}
+          </div>
         ) : (
           groups.map((group) => (
             <section key={group.id}>
