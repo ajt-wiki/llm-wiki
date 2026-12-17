@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
+import { SectionBarSlot } from './SectionBarSlot'
+import { getPageTitle } from './navConfig'
+import { useDocumentTitle } from '@/shared/lib/documentTitle'
+import { rememberAddress } from '@/shared/lib/listAddress'
 import ChatAssistant from '@/features/chat/components/ChatAssistant'
 import AiJobQueueProvider from '@/features/document/AiJobQueueProvider'
 import AiJobCompletionNotifier from '@/features/document/AiJobCompletionNotifier'
@@ -22,10 +26,17 @@ const WORKSPACE_PATHS = ['/wiki']
 const WITHOUT_ASSISTANT = ['/', '/search']
 
 export default function AppShell() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const workspace = WORKSPACE_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   )
+
+  // 위키는 화면 이름 대신 위키 이름을 적는다(WikiPage).
+  useDocumentTitle(workspace ? undefined : getPageTitle(pathname))
+  useEffect(() => rememberAddress(location), [location])
+
+  const [sectionBarSlot, setSectionBarSlot] = useState(null)
 
   // 모바일(md 미만) 사이드바 드로어 열림 상태. 페이지를 옮기면 닫는다(S15P11B106-234).
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -54,11 +65,17 @@ export default function AppShell() {
               <Outlet />
             </main>
           ) : (
-            <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-              <div className="px-6 pt-6 pb-12">
-                <Outlet />
-              </div>
-            </main>
+            <>
+              <div ref={setSectionBarSlot} className="shrink-0" />
+              {/* 오른쪽은 스크롤바 자리(8px)를 더해 위쪽 줄과 같은 24px 이 된다. */}
+              <main className="page-scroll min-h-0 flex-1">
+                <div className="pt-6 pr-4 pb-12 pl-6">
+                  <SectionBarSlot value={sectionBarSlot}>
+                    <Outlet />
+                  </SectionBarSlot>
+                </div>
+              </main>
+            </>
           )}
         </div>
       </div>

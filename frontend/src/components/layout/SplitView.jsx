@@ -9,9 +9,9 @@ export default function SplitView({ list, belowBar = false, children }) {
   const listHeight = belowBar ? 'lg:h-[calc(100vh-105px)]' : 'lg:h-[calc(100vh-60px)]'
   return (
     <div
+      data-fill
       className={cn(
-        '-mx-6 -mb-12 grid items-start lg:grid-cols-[18rem_minmax(0,1fr)]',
-        belowBar ? '-mt-5' : '-mt-6',
+        '-mt-6 -mr-4 -mb-12 -ml-6 grid grid-cols-[minmax(0,1fr)] items-start lg:grid-cols-[18rem_minmax(0,1fr)]',
         height,
       )}
     >

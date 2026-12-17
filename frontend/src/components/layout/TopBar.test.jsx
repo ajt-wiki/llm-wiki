@@ -21,6 +21,10 @@ describe('TopBar', () => {
     expect(html).toContain('문서 관리</h1>')
   })
 
+  it('위키 화면에서는 위키 이름이 제목이라 윗줄은 제목으로 두지 않는다', () => {
+    expect(render('/wiki/101')).not.toContain('<h1')
+  })
+
   it('찾은 결과 화면에서는 방금 찾은 말을 칸에 그대로 둔다', () => {
     expect(render('/search?q=%EC%97%B0%EC%B0%A8')).toContain('value="연차"')
   })
