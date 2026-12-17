@@ -1,29 +1,8 @@
-import { cn } from '@/shared/lib/cn'
+import CheckChip from '@/components/ui/CheckChip'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
 import { useSpaces } from '@/features/space/queries'
 import { publishableSpaces } from '@/features/schedule/scheduleSpaces'
-
-function ScopeCheckbox({ checked, label, onChange }) {
-  return (
-    <label
-      className={cn(
-        'flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-medium',
-        checked
-          ? 'border-primary-600 bg-primary-50 text-primary-800'
-          : 'border-slate-300 text-slate-700 hover:bg-slate-50',
-      )}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={onChange}
-        className="focus-ring size-4 rounded border-slate-300 accent-primary-600"
-      />
-      {label}
-    </label>
-  )
-}
 
 // 일정 공개 범위. 전체 공개(최고관리자만) 아니면 공간 여러 개를 고른다.
 export default function ScheduleScopeField({ visibilityType, scopeKeys, currentKeys, error, onChange }) {
@@ -41,14 +20,14 @@ export default function ScheduleScopeField({ visibilityType, scopeKeys, currentK
   return (
     <div className="space-y-1.5">
       <p className="text-sm font-medium text-slate-700">
-        누구의 달력에 보일까요<span className="ml-0.5 text-rose-500">*</span>
+        누구의 달력에 보일까요<span className="ml-0.5 text-rose-600">*</span>
         <span className="mt-0.5 block text-xs font-normal text-slate-600">
           {isAll ? '모든 직원이 봅니다' : '고른 공간에 들어가 있는 사람이 봅니다'}
         </span>
       </p>
       <div className="flex flex-wrap gap-2">
         {isSuperAdmin && (
-          <ScopeCheckbox
+          <CheckChip
             checked={isAll}
             label="모든 직원"
             onChange={() =>
@@ -60,7 +39,7 @@ export default function ScheduleScopeField({ visibilityType, scopeKeys, currentK
           />
         )}
         {publishableSpaces(spaces, currentKeys).map((space) => (
-          <ScopeCheckbox
+          <CheckChip
             key={space.scopeKey}
             checked={!isAll && scopeKeys.includes(space.scopeKey)}
             label={space.name}

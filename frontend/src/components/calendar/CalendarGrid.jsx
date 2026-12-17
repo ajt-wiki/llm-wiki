@@ -15,25 +15,23 @@ function pct(n) {
 }
 
 // 한 달 달력. 달력 화면과 일정 관리가 함께 쓴다. 날을 누르면 옆 목록이 그날 일정으로 바뀐다.
-// fillHeight=true면 부모 높이를 꽉 채우고 주마다 남는 높이를 똑같이 나눈다.
+// fillHeight=true면 남는 높이를 주마다 똑같이 나눈다. 높이가 모자라면 줄이지 않고 화면이 굴러간다 —
+// 달력 안에 스크롤을 또 두면 마지막 주가 잘린 것처럼 보인다.
 export default function CalendarGrid({ monthDate, events = [], selectedDate, onSelectDate, fillHeight = false }) {
   const { weeks } = useMemo(
     () => layoutMonth(monthDate, events, { maxLanes: MAX_LANES }),
     [monthDate, events],
   )
 
-  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 16
+  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 24
 
   return (
     <div className={cn(
-      'overflow-hidden rounded-lg border border-slate-200 bg-white',
-      fillHeight && 'flex h-full flex-col',
+      // clip 은 hidden 과 달리 안쪽 요일 줄이 화면 위에 붙어 있게 둔다.
+      'overflow-clip rounded-lg border border-slate-200 bg-white',
+      fillHeight && 'flex flex-col',
     )}>
-      {/* 요일 헤더 */}
-      <div className={cn(
-        'grid grid-cols-7 border-b border-slate-200',
-        fillHeight && 'shrink-0',
-      )}>
+      <div className="sticky top-0 z-30 grid shrink-0 grid-cols-7 border-b border-slate-200 bg-white">
         {WEEKDAY_LABELS.map((label, i) => (
           <div
             key={label}
@@ -47,8 +45,6 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
         ))}
       </div>
 
-      {/* 주 단위 행. fillHeight면 박스 안에서 남는 높이를 채우고, 넘치면 이 안에서만 스크롤한다. */}
-      <div className={cn(fillHeight && 'flex min-h-0 flex-1 flex-col overflow-y-auto')}>
       {weeks.map((week, wi) => (
         <div
           key={wi}
@@ -128,7 +124,6 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
           </div>
         </div>
       ))}
-      </div>
     </div>
   )
 }
