@@ -17,6 +17,8 @@ export default function TopBar({ onOpenNav, assistant }) {
   const { pathname } = useLocation()
   const [params] = useSearchParams()
   const home = pathname === '/'
+  // 위키는 본문의 위키 이름이 그 화면의 제목(h1)이다.
+  const Title = /^\/wiki(\/|$)/.test(pathname) ? 'p' : 'h1'
   const query = pathname === '/search' ? (params.get('q') ?? '') : ''
 
   return (
@@ -40,9 +42,7 @@ export default function TopBar({ onOpenNav, assistant }) {
       {!home && (
         <>
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">
-              {getPageTitle(pathname)}
-            </h1>
+            <Title className="truncate text-lg font-bold tracking-tight text-slate-900">{getPageTitle(pathname)}</Title>
           </div>
           <TopSearch query={query} />
           {assistant}

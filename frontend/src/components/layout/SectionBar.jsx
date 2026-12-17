@@ -1,8 +1,12 @@
+import { useContext } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
+import { listAddress } from '@/shared/lib/listAddress'
+import { SectionBarSlot } from './SectionBarSlot'
 
-const TAB = 'focus-ring flex h-11 shrink-0 items-center gap-1.5 transition-colors'
+const TAB = 'focus-ring-inset flex h-11 shrink-0 items-center gap-1.5 transition-colors'
 const tabClass = (active) =>
   cn(
     TAB,
@@ -11,12 +15,13 @@ const tabClass = (active) =>
       : 'font-medium text-slate-600 hover:text-slate-900',
   )
 
-/** 상단바 바로 아래에 붙는 줄. 화면 폭 전체에 긋는다(음수 여백은 AppShell 의 여백만큼). */
+/** 상단바 바로 아래에 붙는 줄. 본문을 내려도 그 자리에 남는다. */
 export default function SectionBar({ as: Tag = 'div', className, children, ...props }) {
-  return (
+  const slot = useContext(SectionBarSlot)
+  const bar = (
     <Tag
       className={cn(
-        '-mx-6 -mt-6 mb-5 flex min-h-11 items-center gap-6 overflow-x-auto border-b border-slate-200 px-6 text-sm whitespace-nowrap',
+        'no-scrollbar flex min-h-11 items-center gap-6 overflow-x-auto border-b border-slate-200 px-6 text-sm whitespace-nowrap',
         className,
       )}
       {...props}
@@ -24,6 +29,7 @@ export default function SectionBar({ as: Tag = 'div', className, children, ...pr
       {children}
     </Tag>
   )
+  return slot ? createPortal(bar, slot) : bar
 }
 
 /**
@@ -61,11 +67,11 @@ export function SectionTabs({ label, tabs, value, onChange, children }) {
   )
 }
 
-/** 목록으로 돌아가는 링크. 상세 화면의 윗줄 맨 앞에 둔다. */
+/** 목록으로 돌아가는 링크. 상세 화면의 윗줄 맨 앞에 둔다. 찾던 조건이 있으면 그대로 돌아간다. */
 export function BackLink({ to, children }) {
   return (
     <Link
-      to={to}
+      to={listAddress(to)}
       className="focus-ring -ml-1 inline-flex h-8 shrink-0 items-center gap-1 rounded-sm font-medium text-slate-600 hover:text-slate-900"
     >
       <ChevronLeft className="size-4" />

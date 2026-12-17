@@ -4,10 +4,11 @@ import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
 import Button from './Button'
 
 /**
- * 목록 위에서 이름 하나를 적어 바로 추가하는 줄. 이름에는 글자와 숫자, 공백만 남긴다.
+ * 목록 위에서 이름 하나를 적어 바로 추가하는 줄. 이름에 쓸 수 없는 기호는 지운다(sanitizePlainName).
  * onAdd(name, reset) — 추가에 성공하면 reset 을 불러 칸을 비운다. children 은 이름 앞에 놓을 고르는 칸.
+ * blockedReason — 아직 추가할 수 없는 까닭. 이름을 적기 시작하면 보여 준다.
  */
-export default function AddNameForm({ label, maxLength, pending, disabled = false, onAdd, children }) {
+export default function AddNameForm({ label, maxLength, pending, blockedReason = '', onAdd, children }) {
   const [name, setName] = useState('')
   const composingRef = useRef(false)
   const inputRef = useRef(null)
@@ -17,7 +18,7 @@ export default function AddNameForm({ label, maxLength, pending, disabled = fals
       className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-start gap-2.5"
       onSubmit={(event) => {
         event.preventDefault()
-        if (name.trim() && !disabled && !pending) onAdd(name.trim(), () => setName(''))
+        if (name.trim() && !blockedReason && !pending) onAdd(name.trim(), () => setName(''))
       }}
     >
       {children}
@@ -48,8 +49,9 @@ export default function AddNameForm({ label, maxLength, pending, disabled = fals
         {name.length >= maxLength && (
           <p className="mt-1 text-xs text-rose-600">이름은 최대 {maxLength}자까지 적을 수 있습니다.</p>
         )}
+        {blockedReason && name.trim() && <p className="mt-1 text-xs text-slate-600">{blockedReason}</p>}
       </div>
-      <Button type="submit" className="h-9 font-semibold" loading={pending} disabled={disabled || !name.trim()}>
+      <Button type="submit" className="h-9 font-semibold" loading={pending} disabled={Boolean(blockedReason) || !name.trim()}>
         {!pending && <Plus className="size-4" />} 추가
       </Button>
     </form>
