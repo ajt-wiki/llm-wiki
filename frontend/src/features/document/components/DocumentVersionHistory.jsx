@@ -67,7 +67,7 @@ export default function DocumentVersionHistory({ documentId, canManage, onRestor
         onConfirm={restore}
         loading={restoreMutation.isPending}
         title={`${restoring?.versionNo}번째 버전으로 되돌릴까요?`}
-        description={`「${restoring?.originalFileName}」 파일을 새 버전으로 다시 올리고, AI가 위키를 그 내용에 맞춥니다. 지금 파일도 버전 기록에 남습니다.`}
+        description={`「${restoring?.originalFileName}」 파일에 맞춰 AI가 위키를 고칩니다. 지금 파일도 버전 기록에 남습니다.`}
         confirmLabel="되돌리기"
       />
     </section>
