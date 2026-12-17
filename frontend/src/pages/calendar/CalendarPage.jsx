@@ -108,16 +108,16 @@ export default function CalendarPage() {
             setSelectedDate(new Date())
           }}
         />
-        <Button size="sm" className="ml-auto font-semibold" onClick={openCreate}>
-          <Plus className="size-4" /> 일정 추가
+        <Button size="sm" className="ml-auto shrink-0 font-semibold" onClick={openCreate} aria-label="일정 추가">
+          <Plus className="size-4" /> <span className="max-sm:hidden">일정 추가</span>
         </Button>
       </SectionBar>
 
       {isError ? (
         <ScheduleLoadError onRetry={refetch} retrying={isFetching} />
       ) : (
-        // 넓은 화면에서는 달력이 남은 높이를 채우고, 옆 목록만 따로 굴린다.
-        <div className="-mb-6 grid gap-6 lg:h-[calc(100vh-149px)] lg:grid-cols-[minmax(0,1fr)_17rem]">
+        // 넓은 화면에서는 달력이 남은 높이를 채운다. 달력이 더 길면 화면이 굴러가고 옆 목록은 따라온다.
+        <div className="-mb-6 grid gap-6 lg:min-h-[calc(100vh-153px)] lg:grid-cols-[minmax(0,1fr)_17rem]">
           <CalendarGrid
             monthDate={month}
             events={events}
@@ -125,7 +125,7 @@ export default function CalendarPage() {
             onSelectDate={setSelectedDate}
             fillHeight
           />
-          <div className="space-y-7 lg:min-h-0 lg:overflow-y-auto">
+          <div className="space-y-7 lg:sticky lg:top-6 lg:max-h-[calc(100vh-153px)] lg:self-start lg:overflow-y-auto">
             <ScheduleList
               title={format(selectedDate, 'M월 d일 EEEE', { locale: ko })}
               schedules={daySchedules}
