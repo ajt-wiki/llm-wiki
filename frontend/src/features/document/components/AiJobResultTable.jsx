@@ -62,7 +62,7 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, o
       rowKey={({ job, result }) => `${job.jobId}-${result.documentId}`}
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[860px]"
+      tableClassName="min-w-[740px]"
     />
   )
 }

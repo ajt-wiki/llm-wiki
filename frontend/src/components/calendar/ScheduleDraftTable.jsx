@@ -52,7 +52,7 @@ export default function ScheduleDraftTable({ drafts, spaces, loading, emptyState
       rowKey="id"
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[760px]"
+      tableClassName="min-w-[680px]"
     />
   )
 }
