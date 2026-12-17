@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal, Button, useToast } from '@/components/ui'
 import StepList from '@/components/ui/StepList'
+import { failureText } from '../failureText'
 import { useDeleteDocument } from '../queries'
 import { useAiJobPolling } from '../hooks/useAiJobPolling'
 
@@ -155,7 +156,7 @@ function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onR
       onClose={onGoToList}
       closeOnOverlay={false}
       title={failureReason ? '자료를 지우지 못했습니다' : '자료를 지웠습니다'}
-      description={failureReason ?? document?.originalFileName}
+      description={failureReason ? failureText(failureReason) : document?.originalFileName}
       footer={
         <>
           <Button variant={failureReason ? 'outline' : 'primary'} onClick={onGoToList}>

@@ -58,10 +58,12 @@ export function normalizeError(error) {
   // S15P11B106-319). 화면에는 일반 안내 + 코드만 내고, 원문은 raw 로 개발 콘솔에서 본다.
   // 4xx 는 백엔드가 쓰는 업무 검증 문구이므로 그대로 신뢰한다.
   const message =
-    status >= 500
-      ? `서버 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요. (오류 코드: ${code})`
-      : (body.message ??
-        (res ? '요청 처리 중 오류가 발생했습니다.' : '서버에 연결할 수 없습니다.'))
+    code === 'AI_SERVER_UNAVAILABLE'
+      ? '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.'
+      : status >= 500
+        ? `서버 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요. (오류 코드: ${code})`
+        : (body.message ??
+          (res ? '요청 처리 중 오류가 발생했습니다.' : '서버에 연결할 수 없습니다.'))
   return {
     status,
     code,

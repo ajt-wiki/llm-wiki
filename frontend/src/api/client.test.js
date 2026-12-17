@@ -18,6 +18,11 @@ describe('normalizeError', () => {
     expect(normalized.message).not.toContain('Duplicate entry')
   })
 
+  it('AI 서버에 닿지 못한 것은 코드 대신 AI 때문이라고 알린다', () => {
+    const { message } = normalizeError(axiosError(503, { code: 'AI_SERVER_UNAVAILABLE', message: '원문' }))
+    expect(message).toBe('지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.')
+  })
+
   it('4xx 는 백엔드 업무 문구를 그대로 신뢰한다', () => {
     const normalized = normalizeError(
       axiosError(409, { code: 'DUPLICATE_DOCUMENT', message: '같은 파일이 이미 있습니다.' }),

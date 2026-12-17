@@ -9,6 +9,7 @@ import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { useAuth } from '@/hooks/useAuth'
+import { failureText } from '../failureText'
 import { fetchDocumentFile } from '../api'
 import { useDocument } from '../queries'
 import { uploadStateOf } from '../uploadState'
@@ -108,7 +109,7 @@ export default function SourceDocumentDetailPage() {
       {/* 위키가 왜 없는지 이 화면에서 알 수 있어야 한다. 단계별 기록은 요약 목록에서 본다. */}
       {doc.status === 'failed' && (
         <p className="mb-5 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-slate-900">
-          AI가 이 자료를 읽지 못해 위키에 반영되지 않았습니다. {doc.failureReason}{' '}
+          AI가 이 자료를 읽지 못해 위키에 반영되지 않았습니다. {doc.failureReason && failureText(doc.failureReason)}{' '}
           <Link to="/admin/documents/summaries" className="focus-ring rounded-sm font-semibold text-primary-700 underline">
             작업 기록에서 다시 읽기
           </Link>

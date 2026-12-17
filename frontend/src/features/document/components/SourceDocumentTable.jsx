@@ -2,6 +2,7 @@ import DataTable from '@/components/ui/DataTable'
 import SpaceName from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { failureText } from '../failureText'
 import { uploadStateOf } from '../uploadState'
 import CategoryName from './CategoryName'
 import FileCell from './FileCell'
@@ -52,7 +53,7 @@ const COLUMNS = [
     render: (document) => {
       const state = uploadStateOf(document)
       return (
-        <StateText tone={state.tone} title={document.failureReason ?? state.detail ?? undefined}>
+        <StateText tone={state.tone} title={document.failureReason ? failureText(document.failureReason) : (state.detail ?? undefined)}>
           {state.label}
         </StateText>
       )
