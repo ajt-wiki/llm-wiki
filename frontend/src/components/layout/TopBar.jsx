@@ -11,7 +11,8 @@ import { getPageTitle } from './navConfig'
 // 되돌아갈 목록이 있는 문의 화면에서만 제목 위에 경로를 보여준다. 다른 화면의 위치는
 // 사이드바가 이미 알려 주므로 같은 말을 되풀이하지 않는다.
 // 홈에는 한가운데에 큰 찾기 칸이 있어 제목도 작은 찾기 칸도 두지 않는다.
-export default function TopBar({ onOpenNav }) {
+// assistant: 찾기 칸 옆에 두는 AI 대화 단추(AppShell 이 화면을 보고 정한다).
+export default function TopBar({ onOpenNav, assistant }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -46,6 +47,7 @@ export default function TopBar({ onOpenNav }) {
             </h1>
           </div>
           <TopSearch query={query} />
+          {assistant}
         </>
       )}
       <button
