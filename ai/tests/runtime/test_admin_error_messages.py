@@ -85,6 +85,18 @@ async def test_과금_한도_는_개발팀_문의를_안내한다():
     assert "나눠" not in error, "문서를 나눠도 소용없는 문제다"
 
 
+async def test_키가_막히면_다시_시도가_아니라_키를_확인하라고_안내한다():
+    """2026-12-17 실서버 확인에서 나온 응답이다. 몇 번을 다시 읽어도 같은 결과다."""
+    error = await _run_with(Exception(
+        "Error code: 401 - {'type': 'error', 'error': {'type': "
+        "'authentication_error', 'message': 'invalid x-api-key'}}"))
+
+    assert "AI 키" in error
+    assert "서버를 관리하는 사람" in error
+    assert "다시 시도" not in error, "다시 해도 소용없는 문제다"
+    assert "x-api-key" not in error
+
+
 async def test_recursion_백스톱도_작업_한도_안내를_받는다():
     """미들웨어보다 백스톱이 먼저 걸리는 회귀가 다시 생겨도 관리자 메시지는 같아야 한다."""
     from langgraph.errors import GraphRecursionError
