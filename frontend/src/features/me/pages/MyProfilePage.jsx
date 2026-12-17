@@ -6,9 +6,9 @@ import SettingsSection from '@/components/layout/SettingsSection'
 import { useAuth } from '@/hooks/useAuth'
 import { AccountText, MemberSpaces, RoleText } from '@/features/member/components/MemberUi'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { PASSWORD_HINT, passwordSchema } from '@/shared/validation/common'
 import { changeMyPassword } from '../api'
 
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,}$/
 
 export default function MyProfilePage() {
   const { user } = useAuth()
@@ -28,7 +28,7 @@ export default function MyProfilePage() {
     onError: (error) => toast.error(error.message ?? '비밀번호를 바꾸지 못했습니다.'),
   })
 
-  const passwordFormatValid = PASSWORD_PATTERN.test(newPassword)
+  const passwordFormatValid = passwordSchema.safeParse(newPassword).success
   const passwordMatches = newPassword === confirmPassword
   const canChangePassword = currentPassword && passwordFormatValid && passwordMatches
 
@@ -49,7 +49,7 @@ export default function MyProfilePage() {
         />
       </SettingsSection>
 
-      <SettingsSection title="비밀번호 바꾸기" description="영문, 숫자, 특수문자를 모두 넣어 8자 이상으로 정합니다.">
+      <SettingsSection title="비밀번호 바꾸기" description={`${PASSWORD_HINT}으로 정합니다.`}>
         <form
           className="max-w-sm space-y-4"
           onSubmit={(event) => {
@@ -70,7 +70,7 @@ export default function MyProfilePage() {
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             autoComplete="new-password"
-            error={newPassword && !passwordFormatValid ? '영문, 숫자, 특수문자를 모두 넣어 8자 이상 적어 주세요.' : undefined}
+            error={newPassword && !passwordFormatValid ? `${PASSWORD_HINT} 적어 주세요.` : undefined}
           />
           <Input
             type="password"
