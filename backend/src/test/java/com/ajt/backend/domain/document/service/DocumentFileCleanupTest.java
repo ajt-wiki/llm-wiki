@@ -1,9 +1,11 @@
 package com.ajt.backend.domain.document.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
@@ -19,11 +21,18 @@ import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
+import com.ajt.backend.domain.wiki.model.Wiki;
+import com.ajt.backend.domain.wiki.model.WikiCategory;
+import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
+import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.SourceParseRequest;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
 import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.support.PostgresTestDatabase;
 import java.io.IOException;
@@ -41,12 +50,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.Ordered;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.FileSystemUtils;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -80,6 +92,9 @@ class DocumentFileCleanupTest {
     @Autowired private DocumentRepository documents;
     @Autowired private DocumentCategoryRepository categories;
     @Autowired private WikiScopeRepository scopes;
+    @Autowired private WikiRepository wikis;
+    @Autowired private WikiCategoryRepository wikiCategories;
+    @Autowired private WikiFileStorage wikiFiles;
     @Autowired private TransactionTemplate transaction;
     @Autowired private JdbcTemplate jdbc;
 
@@ -87,6 +102,7 @@ class DocumentFileCleanupTest {
     @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
     @MockitoSpyBean private DocumentFileStorage fileStorage;
+    @MockitoSpyBean private DocumentDuplicates duplicates;
 
     private long categoryOfAll;
 
@@ -203,6 +219,58 @@ class DocumentFileCleanupTest {
         management.retry(id);
         runNext();
         assertThat(text(management.downloadFile(id))).isEqualTo("취업규칙 2");
+    }
+
+    @Test
+    @DisplayName("교체를 반영한 직후 서버가 꺼져도, 바뀌기 전 위키 파일과 교체 안내를 나중에 지운다")
+    void removesReplacedFilesLaterWhenServerStopsRightAfterPublishing() throws Exception {
+        long id = processed("연차 3일 전 신청");
+        Wiki wiki = wikiCiting(id);
+        String oldWikiPath = wiki.wikiPath();
+        when(aiClient.transformWiki(any())).thenReturn(new WikiTransformationResponse("연차 개정", List.of(),
+                List.of(new WikiChange("update", wiki.id().toString(), null, null, null, "# 연차 규정\n5일 전 신청",
+                        List.of(new Evidence(String.valueOf(id), "1", "연차", "5일 전 신청")))),
+                List.of(), List.of()));
+        management.replaceFile(id, file("취업규칙.md", "연차 5일 전 신청"));
+
+        stopServerRightAfterCommittingReplacement();
+        AiJob claimed = queue.claimNext().orElseThrow();
+        catchThrowable(() -> worker.parse(claimed));
+        assertThat(text(management.downloadFile(id))).as("반영은 커밋됐다").isEqualTo("연차 5일 전 신청");
+        assertThat(wikis.findById(wiki.id()).orElseThrow().wikiPath()).isNotEqualTo(oldWikiPath);
+
+        cleanUpAsIfAnHourPassed();
+
+        assertThat(root.resolve(oldWikiPath)).doesNotExist();
+        assertThat(storedFiles()).noneMatch(path -> path.endsWith(".properties"));
+    }
+
+    /**
+     * 교체를 반영하는 트랜잭션이 커밋된 직후 서버가 꺼진 것처럼 만듭니다. 커밋 뒤에 하기로 한 일은 하나도 하지 않는다.
+     */
+    private void stopServerRightAfterCommittingReplacement() {
+        doAnswer(invocation -> {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public int getOrder() {
+                    return Ordered.HIGHEST_PRECEDENCE;
+                }
+
+                @Override public void afterCommit() {
+                    throw new IllegalStateException("서버가 꺼졌습니다");
+                }
+            });
+            return invocation.callRealMethod();
+        }).when(duplicates).saveAndFlush(any());
+    }
+
+    private Wiki wikiCiting(long documentId) throws IOException {
+        WikiCategory category = wikiCategories.save(WikiCategory.create("ALL", "인사 규정", null));
+        Wiki wiki = Wiki.create("ALL", category.id(), "연차 신청 안내");
+        wiki.assignStoragePath("wiki/ALL/pages/leave.md");
+        wiki.changeContentHash("0".repeat(64));
+        wiki.addDocumentRefs(List.of(documentId));
+        wikiFiles.storeWikiMarkdown(wiki.wikiPath(), "# 연차 규정\n3일 전 신청");
+        return wikis.save(wiki);
     }
 
     private long processed(String text) throws Exception {
