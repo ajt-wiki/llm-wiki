@@ -117,10 +117,8 @@ public class DocumentWikiTransformationTransactionService {
     }
 
     public PreparedPublication prepareReplacement(String scopeKey, VersionedTransformation transformation) {
-        PreparedPublication prepared = applier.prepareReplacement(scopeKey, transformation.scopeVersion(), transformation.response());
-        // DB 커밋 여부를 알 수 없는 종료에서도 현재 참조 상태를 확인한 뒤에만 후보를 삭제한다.
-        fileCleanup.retire(prepared.paths().values());
-        return prepared;
+        // 준비한 파일은 쓰기 전에 정리 대기열에 적힌다. 대기열은 DB 가 가리키지 않을 때만 지운다.
+        return applier.prepareReplacement(scopeKey, transformation.scopeVersion(), transformation.response());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -163,11 +161,9 @@ public class DocumentWikiTransformationTransactionService {
         }
         // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
         duplicates.saveAndFlush(document);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                fileCleanup.retire(retiredFiles);
-            }
-        });
+        // 커밋 전에 적어 커밋 직후 서버가 꺼져도 남지 않게 한다. 롤백되면 옛 위키 파일은 위키가, 교체 안내는
+        // 다시 시도를 기다리는 작업이 가리키므로 정리 작업이 지우지 않는다.
+        fileCleanup.retireOrFail(retiredFiles);
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 documentId, replacement.fileName(), transformation.response().summary(), affectedWikisOf(affectedWikiIds))));
     }

@@ -11,6 +11,25 @@ from wiki_api.settings import (RUNTIMES, ServerSettings, credential_table,
                               vision_ocr_engine)
 
 
+@pytest.fixture(autouse=True)
+def _ignore_the_machine_environment(monkeypatch):
+    """시험을 돌리는 컴퓨터의 환경 변수가 `.env` 값을 이기지 않게 지운다.
+
+    이 모듈은 `.env` 와 환경 변수의 우선순위를 본다. 게이트웨이를 쓰느라 셸에
+    `ANTHROPIC_BASE_URL` 같은 값이 있으면 시험이 그 값을 읽어 실패했다.
+    환경 변수가 이기는지 보는 시험은 저마다 `monkeypatch.setenv` 로 다시 넣는다.
+    """
+    for name, field in ServerSettings.model_fields.items():
+        names = {name.upper()}
+        alias = field.validation_alias
+        if isinstance(alias, str):
+            names.add(alias)
+        elif alias is not None:
+            names.update(choice for choice in getattr(alias, "choices", ()) if isinstance(choice, str))
+        for env_name in names:
+            monkeypatch.delenv(env_name, raising=False)
+
+
 def _write_env(tmp_path, body: str):
     path = tmp_path / ".env"
     path.write_text(body, encoding="utf-8")

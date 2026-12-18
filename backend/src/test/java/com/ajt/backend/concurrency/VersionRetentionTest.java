@@ -367,6 +367,25 @@ class VersionRetentionTest {
     }
 
     @Test
+    @DisplayName("처음 정하는 남길 개수를 두 사람이 함께 저장해도 둘 다 저장되고 나중에 저장한 값이 남는다")
+    void concurrentFirstSavesBothSucceed() throws Exception {
+        for (int round = 0; round < 10; round++) {
+            jdbc.execute("truncate table version_retention, activity_log");
+
+            List<Object> results = together(() -> retention.change(SUPER_ADMIN, 3), () -> retention.change(SUPER_ADMIN, 5));
+
+            assertThat(results).as("%d번째", round).allMatch(VersionRetentionResponse.class::isInstance);
+            int last = retention.find(SUPER_ADMIN).keepCount();
+            int first = last == 3 ? 5 : 3;
+            assertThat(jdbc.queryForList("select detail from activity_log order by activity_log_id", String.class))
+                    .as("%d번째: 하나씩 차례로 바꾼다", round)
+                    .containsExactly(
+                            "모두 보관 → 최근 %d개만 남기기".formatted(first),
+                            "최근 %d개만 남기기 → 최근 %d개만 남기기".formatted(first, last));
+        }
+    }
+
+    @Test
     @DisplayName("모두 보관으로 바꾼 뒤에는 돌고 있던 정리도 더 지우지 않는다")
     void changingBackStopsRunningCleanup() throws Exception {
         documentWithOldVersions("가", 2);
@@ -481,7 +500,7 @@ class VersionRetentionTest {
             // 정리는 한 자료가 실패해도 넘어가므로, 교착으로 실패한 것은 로그에만 남는다.
             assertThat(output.getAll()).as("%d번째", round).doesNotContain("정리하지 못했습니다");
             assertThat(documents.count()).isZero();
-            assertThat(storedFiles()).allMatch(path -> path.endsWith(".properties"));
+            assertThat(storedFiles()).as("%d번째", round).isEmpty();
         }
     }
 

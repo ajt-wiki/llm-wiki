@@ -71,9 +71,6 @@ public class DocumentManagementService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentManagementService.class);
 
-    // 문서 ID가 JSON 배열이라 범위의 작업을 페이지로 읽어 마지막 작업을 찾는다.
-    private static final int RECENT_JOB_LOOKUP_SIZE = 50;
-
     private final CurrentMemberProvider currentMemberProvider;
     private final DocumentRepository documentRepository;
     private final DocumentCategoryRepository documentCategoryRepository;
@@ -173,6 +170,7 @@ public class DocumentManagementService {
             if (candidatePath.equals(document.originalPath())) {
                 throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS);
             }
+            requireCandidateStillNew(document, candidatePath);
             try {
                 document.retryParsing();
             } catch (IllegalStateException exception) {
@@ -196,6 +194,23 @@ public class DocumentManagementService {
                 job.status().name().toLowerCase(),
                 Instant.now()
         );
+    }
+
+    /**
+     * 교체가 실패한 사이 같은 파일이 따로 등록됐으면, AI 를 다시 부르기 전에 업로드와 같은 안내로 거절합니다.
+     * 그대로 다시 하면 AI 를 거친 뒤 공개할 때 또 같은 이유로 실패한다.
+     *
+     * <p>교체 안내를 읽지 못하면 여기서는 넘어간다. 작업자가 읽지 못했다고 실패로 남긴다.
+     */
+    private void requireCandidateStillNew(Document document, String candidatePath) {
+        DocumentReplacement replacement;
+        try {
+            replacement = DocumentReplacement.read(documentFileStorage, candidatePath);
+        } catch (IOException exception) {
+            log.warn("교체 안내를 읽지 못했습니다: documentId={}, path={}", document.id(), candidatePath, exception);
+            return;
+        }
+        requireNewContent(document, replacement.fileName(), replacement.contentHash(), null);
     }
 
     /**
@@ -245,20 +260,10 @@ public class DocumentManagementService {
 
     /**
      * 이 문서를 마지막으로 다룬 작업이 하려던 일입니다. 기록이 없으면 {@code document_added} 입니다.
-     *
-     * <p>{@code document_ids} 가 JSON 이라 SQL 로 찾지 않고 같은 공간의 최근 작업만 읽어
-     * 애플리케이션에서 펼친다({@code documentIdsInActiveJobs} 와 같은 방식). 재처리는 방금 실패한
-     * 작업을 이어받는 것이라 최근 몇 건 안에 반드시 있다.
+     * 재처리는 방금 실패한 작업을 이어받는 것이라 최근 몇 건 안에 반드시 있다.
      */
     private Optional<AiJob> lastJobOf(Document document) {
-        for (int page = 0; ; page++) {
-            List<AiJob> jobs = aiJobRepository.findByScopeKeyOrderByIdDesc(
-                    document.scopeKey(), PageRequest.of(page, RECENT_JOB_LOOKUP_SIZE));
-            Optional<AiJob> match = jobs.stream().filter(job -> job.documentIds().contains(document.id())).findFirst();
-            if (match.isPresent() || jobs.size() < RECENT_JOB_LOOKUP_SIZE) {
-                return match;
-            }
-        }
+        return LastJob.of(aiJobRepository, document.scopeKey(), document.id());
     }
 
     /** 파일을 후보로 저장하고, 위키 반영이 성공할 때까지 기존 원본 경로를 유지합니다. */
@@ -294,20 +299,29 @@ public class DocumentManagementService {
         eraser.deleteFilesAfterCommit(List.of(document.originalPath()));
         document.replaceFile(file.getOriginalFilename(), newPath, file.getContentType(), file.getSize());
         document.recordContentHash(contentHash);
-        renewApproval(member, document);
+        renewApproval(member, document, document.isClassified());
         duplicates.saveAndFlush(document);
         return new DocumentFileReplaceResponse(
                 null, String.valueOf(document.id()), document.status().name().toLowerCase());
     }
 
-    /** 승인 전 자료를 고친 뒤의 승인 상태입니다. 스스로 관리하는 공간에 올렸으면 확인받을 사람이 자신이다. */
-    private void renewApproval(CurrentMember member, Document document) {
+    /**
+     * 승인 전 자료를 고친 뒤의 승인 상태입니다. 스스로 관리하는 공간에 올렸으면 확인받을 사람이 자신이다.
+     *
+     * @param wasInSpace 고치기 전에도 공간에 있었는지. 그 공간의 확인을 기다리거나 반려된 자료를 스스로 승인한 것이라
+     *                   승인으로 남긴다. 처음 공간을 정하는 것은 관리자가 공간을 골라 바로 올린 것과 같아 남기지 않는다
+     */
+    private void renewApproval(CurrentMember member, Document document, boolean wasInSpace) {
         if (document.isApproved() || document.uploaderId() != member.memberId()) {
             return;
         }
         if (document.isClassified()
                 && spaceAccessPolicy.resolve(member.memberId()).canManage(document.scopeKey())) {
             document.approve(member.memberId());
+            if (wasInSpace) {
+                activityLog.record(member.memberId(), ActivityAction.DOCUMENT_APPROVED,
+                        document.scopeKey(), document.originalFileName(), "스스로 승인");
+            }
         } else {
             document.requestApproval();
         }
@@ -331,6 +345,8 @@ public class DocumentManagementService {
      */
     DocumentFileReplaceResponse replaceWithStoredFile(Document document, StoredFile file, Long absorbedDocumentId) {
         requireNewContent(document, file.fileName(), file.contentHash(), absorbedDocumentId);
+        // 복사한 뒤에 거절하면 복사본이 남는다.
+        requireApproved(document);
         String candidatePath;
         try {
             candidatePath = documentFileStorage.copyAsReplacement(
@@ -471,9 +487,9 @@ public class DocumentManagementService {
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
         duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
-        if (scopeChanged && document.isApproved()) {
-            activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_MOVED, newScopeKey,
-                    document.originalFileName(), "옮기기 전: " + spaceNames(List.of(oldScopeKey)).get(oldScopeKey));
+        // 공간을 처음 정하는 것은 옮기는 것이 아니다. 그 전의 자료는 올린 사람만 봐서 남기지 않는다.
+        if (scopeChanged && document.isClassified()) {
+            recordMove(admin.memberId(), document, oldScopeKey, newScopeKey);
         }
 
         // 아직 한 번도 처리되지 않은 문서는 걷어낼 Wiki도, 재처리할 것도 없다(S15P11B106-276).
@@ -526,6 +542,28 @@ public class DocumentManagementService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** 옮긴 일을 양쪽 공간에 남깁니다. 기록은 그 공간의 관리자만 보므로, 옮기기 전 공간에도 어디로 갔는지 적는다. */
+    private void recordMove(long actorId, Document document, String from, String to) {
+        Map<String, String> names = spaceNames(List.of(from, to));
+        activityLog.record(actorId, ActivityAction.DOCUMENT_MOVED, from, document.originalFileName(),
+                withApproval(document, "옮긴 곳: " + names.get(to)));
+        activityLog.record(actorId, ActivityAction.DOCUMENT_MOVED, to, document.originalFileName(),
+                withApproval(document, "옮기기 전: " + names.get(from)));
+    }
+
+    /** 승인되지 않은 자료면 기록의 설명에 밝힙니다. */
+    private static String withApproval(Document document, String detail) {
+        String approval = switch (document.approval()) {
+            case APPROVED -> null;
+            case PENDING -> "승인 전 자료";
+            case REJECTED -> "반려된 자료";
+        };
+        if (approval == null) {
+            return detail;
+        }
+        return detail == null ? approval : "%s (%s)".formatted(detail, approval);
     }
 
     /**
@@ -609,9 +647,10 @@ public class DocumentManagementService {
             boolean scopeChanged,
             DocumentCategory category
     ) {
+        boolean wasInSpace = document.isClassified();
         if (!scopeChanged) {
             document.changeCategoryAndScope(documentCategoryId, newScopeKey);
-            renewApproval(member, document);
+            renewApproval(member, document, wasInSpace);
             duplicates.saveAndFlush(document);
             return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
         }
@@ -621,7 +660,7 @@ public class DocumentManagementService {
             try {
                 document.changeCategoryScopeAndPaths(
                         documentCategoryId, newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
-                renewApproval(member, document);
+                renewApproval(member, document, wasInSpace);
                 duplicates.saveAndFlush(document);
                 registerFileRollback(fileMutation);
             } catch (RuntimeException exception) {
@@ -670,9 +709,10 @@ public class DocumentManagementService {
         requireEditable(admin, document);
         ensureNotInProgress(document);
         discardPendingReplacementAfterCommit(document);
-        if (document.isApproved()) {
+        // 승인 전 자료도 그 공간 관리자의 확인을 기다리던 것이라 남긴다. 공간을 정하기 전 자료는 올린 사람만 본다.
+        if (document.isClassified()) {
             activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_DELETED,
-                    document.scopeKey(), document.originalFileName(), null);
+                    document.scopeKey(), document.originalFileName(), withApproval(document, null));
         }
         String scopeKey = document.scopeKey();
         String removedParsedMarkdown = readParsedMarkdownQuietly(document);
