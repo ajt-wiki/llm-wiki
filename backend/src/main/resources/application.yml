@@ -4,6 +4,10 @@ spring:
   profiles:
     active: local
   jpa:
+    # 요청이 끝날 때까지 영속성 컨텍스트를 열어 두지 않는다. 켜 두면 채팅처럼 AI 답을 몇 분씩 기다리는 요청이
+    # 그동안 DB 연결을 쥐고 있어, 연결 수만큼 몰리면 다른 요청이 모두 멈춘다(ProductionAiWaitConnectionTest).
+    # 로컬 프로필에만 두면 운영(prod)에서는 기본값(켜짐)이 된다.
+    open-in-view: false
     properties:
       hibernate:
         # DATETIME 컬럼에 Instant를 쓸 때 어느 시간대의 벽시계로 적을지 고정한다(S15P11B106-276).
