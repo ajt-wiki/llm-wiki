@@ -4,15 +4,19 @@
 사실마다 원본 근거 문장 번호를 단다. 답 판정은 판정기(`judge.py`)가 하고, 숫자 대조(`answer_numbers`)는
 경보로만 쓴다.
 
-검사(`uv run python experiments/eval/evalset.py`):
+검사(`uv run python experiments/eval/evalset.py`). 판정용 문항은 맥락 없는 작성자가 쓰므로 이 검사가 마지막 안전망이다:
   1. 근거 문장이 원본에 글자 그대로 있는가 (굵게 표시와 줄바꿈·연속 공백은 무시)
   2. 사실마다 근거 번호가 있고, 그 번호가 원본 근거 문장을 가리키는가 (일정은 `schedule_facts` 에 적는다)
-  3. 답할 수 없는 문항은 사실이 비었고, 답할 수 있는 문항은 사실이나 일정 사실이 있는가
-  4. `split` 이 dev/test 중 하나인가 · id 중복 · `followup_of` 대상 · 일정 키와 칸 · 금지 범위 기호 · 옛 필드
+  3. `answerable` 이 참/거짓으로 적혔는가. 답할 수 없는 문항은 사실·일정 사실이 비었고, 답할 수 있는 문항은
+     사실이나 일정 사실이 있는가
+  4. `split` 이 dev/test 중 하나인가 · `kind` 가 아는 유형인가 · 묻는 사원이 `fixtures.users` 에 있는가 · id 중복 ·
+     `followup_of` 대상 · 일정 사실의 일정 키·칸과 그 일정이 문항 근거에 있는가 · 금지 출처의 키와 기호 · 옛 필드
+  5. 일정 준비물의 `dayOffset` 은 정수, `sameWeek` 는 참/거짓
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import sys
@@ -32,20 +36,32 @@ EVAL_SOURCES = HERE / "sources"
 SCOPES = HERE / "wiki" / "v1" / "scopes.json"
 
 SPLITS = ("dev", "test")
+# 문항 유형. 새 유형을 쓰려면 여기와 `make_review.KIND_NAMES` 에 함께 더한다.
+KINDS = frozenset({"fact", "current_value", "decision", "multi_doc", "unanswerable", "permission",
+                   "dept_positive", "schedule", "mixed", "followup"})
+FORBIDDEN_KEYS = frozenset({"scopes", "schedules"})
 # 일정 사실의 칸 — `day` 는 실행 때 정해지는 날짜, 나머지는 `fixtures.schedules` 의 값(`start` 는 `startKst`).
 SCHEDULE_FIELDS = ("day", "start", "title", "location")
 OLD_FIELDS = frozenset({"must", "must_not", "anchor", "refuse", "forbidden_scope",
                         "forbidden_schedule", "source_types", "derived"})
 
-# 「모른다」 답의 표지. 없으면 사람이 읽을 목록에 올린다(판정을 바꾸지는 않는다).
-REFUSAL_MARKERS = ("없", "찾지 못", "찾을 수", "확인되지", "확인할 수", "나와 있지", "안내되어 있지",
-                   "명시되어 있지", "규정되어 있지", "정해져 있지", "알 수 없", "모르", "담겨 있지",
-                   "확인하기 어렵", "확인하기 어려", "있지 않")
 _NUMERIC = re.compile(r"^[\d.,]+$")
 
 
 def load() -> dict:
     return json.loads(DATASET.read_text(encoding="utf-8"))
+
+
+def schedule_date(spec: dict, today: dt.date) -> dt.date:
+    """일정 준비물 한 건의 날짜: 실행 날(`today`) + `dayOffset`.
+
+    `sameWeek: true` 면 `today` 가 속한 ISO 주의 일요일을 넘지 않게 당긴다(R8) — 「이번 주 우리 팀 일정」(S05)의
+    회고(dayOffset 2)가 토·일 실행에서 다음 주로 넘어가 정답이 사라지던 것. 실행기(`run_eval.make_schedules`)와
+    한 건 판정(`judge.dev_context`)이 모두 이 함수로 날짜를 정한다."""
+    day = today + dt.timedelta(days=spec["dayOffset"])
+    if spec.get("sameWeek"):
+        day = min(day, today + dt.timedelta(days=6 - today.weekday()))
+    return day
 
 
 def doc_path(name: str) -> Path:
@@ -67,8 +83,6 @@ def _flat(text: str) -> str:
 # 코드 블록(``` … ```, mermaid 흐름도 포함). 사실을 말하는 문장이 아니다 — 2026-12-11 C04 정답어 「아니」가
 # 흐름도 화살표 「아니오」에 걸려 사실이 없는 위키를 「있음」으로 셌다.
 _CODE_BLOCK_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
-# 아무 글에나 있는 부정 조각. 이것만으로는 어떤 사실도 말하지 않으므로 정답어로 쓰지 않는다(`check`).
-NEGATION_FRAGMENTS = frozenset({"않", "아니", "안", "없"})
 
 
 def strip_code(text: str) -> str:
@@ -93,29 +107,6 @@ def matches(alternative: str, text: str) -> bool:
     if _NUMERIC.match(alternative):
         return bool(claim_numbers(alternative) & answer_numbers(text))
     return _fold(alternative) in _fold(text)
-
-
-# 아래 `must` 묶음 대조 함수는 옛 채점기(`grade.py`)만 쓴다 — 새 채점기로 바꿀 때 지운다.
-
-
-def missing_groups(groups: list[list[str]], text: str) -> list[list[str]]:
-    """`must` 묶음 중 답에 없는 것."""
-    return [group for group in groups if not any(matches(alt, text) for alt in group)]
-
-
-def present_groups(groups: list[list[str]], text: str) -> list[list[str]]:
-    """`must_not` 묶음 중 답에 있는 것."""
-    return [group for group in groups if any(matches(alt, text) for alt in group)]
-
-
-def looks_like_refusal(text: str) -> bool:
-    return any(marker in text for marker in REFUSAL_MARKERS)
-
-
-def resolve(groups: list[list[str]], values: dict[str, str]) -> list[list[str]]:
-    """`{training.day}` 같은 자리를 실행 때 정해지는 값으로 바꾼다."""
-    return [[values.get(alt.strip("{}"), alt) if alt.startswith("{") else alt for alt in group]
-            for group in groups]
 
 
 def _quote_problems(item: dict, texts: dict[str, str]) -> list[str]:
@@ -151,10 +142,38 @@ def _fact_problems(item: dict) -> list[str]:
             elif "quote" not in evidence[ref]:
                 problems.append(f"{item['id']}: 사실 {n} 의 근거 {ref} 가 원본 문장이 아니다 "
                                 "— 일정은 schedule_facts 에 적는다")
-    if not item.get("answerable") and facts:
-        problems.append(f"{item['id']}: 답할 수 없는 문항에 사실이 있다")
-    if item.get("answerable") and not facts and not item.get("schedule_facts"):
+    answerable = item.get("answerable")
+    if not isinstance(answerable, bool):
+        # 빠진 `answerable` 을 거짓으로 읽으면 답할 수 있는 문항이 조용히 「모른다가 정답」 문항이 된다.
+        problems.append(f"{item['id']}: answerable 을 참/거짓으로 적어야 한다 — {answerable!r}")
+    elif not answerable and (facts or item.get("schedule_facts")):
+        problems.append(f"{item['id']}: 답할 수 없는 문항에 사실이나 일정 사실이 있다")
+    elif answerable and not facts and not item.get("schedule_facts"):
         problems.append(f"{item['id']}: 답할 수 있는 문항에 사실이 없다")
+    return problems
+
+
+def _forbidden_problems(item: dict, scope_symbols: set[str], schedules: set[str]) -> list[str]:
+    """금지 출처는 `{"scopes": [...], "schedules": [...]}` 꼴이고 아는 기호·일정만 쓴다."""
+    if "forbidden" not in item:
+        return []
+    forbidden = item["forbidden"]
+    if not isinstance(forbidden, dict) or set(forbidden) != FORBIDDEN_KEYS or not all(
+            isinstance(forbidden[k], list) for k in FORBIDDEN_KEYS):
+        return [f"{item['id']}: forbidden 은 scopes·schedules 목록 둘만 적는다 — {forbidden!r}"]
+    return ([f"{item['id']}: 금지 범위 {s!r} 를 모른다"
+             for s in forbidden["scopes"] if s not in scope_symbols]
+            + [f"{item['id']}: 금지 일정 {s!r} 가 fixtures 에 없다"
+               for s in forbidden["schedules"] if s not in schedules])
+
+
+def _fixture_problems(fixtures: dict) -> list[str]:
+    problems = []
+    for spec in fixtures.get("schedules", []):
+        if not isinstance(spec.get("dayOffset"), int):
+            problems.append(f"일정 {spec.get('key')}: dayOffset 은 정수")
+        if "sameWeek" in spec and not isinstance(spec["sameWeek"], bool):
+            problems.append(f"일정 {spec.get('key')}: sameWeek 는 참/거짓")
     return problems
 
 
@@ -162,10 +181,11 @@ def check() -> int:
     """세트를 검사하고 문제 수를 돌려준다(0 이 통과)."""
     data = load()
     items = data["items"]
-    schedules = {s["key"] for s in data.get("fixtures", {}).get("schedules", [])}
-    scope_symbols = set(json.loads(SCOPES.read_text(encoding="utf-8"))) | set(
-        data.get("fixtures", {}).get("users", {}))
-    problems: list[str] = []
+    fixtures = data.get("fixtures", {})
+    schedules = {s["key"] for s in fixtures.get("schedules", [])}
+    users = set(fixtures.get("users", {}))
+    scope_symbols = set(json.loads(SCOPES.read_text(encoding="utf-8"))) | users
+    problems: list[str] = _fixture_problems(fixtures)
     ids = Counter(i["id"] for i in items)
     problems += [f"{i}: id 중복" for i, n in ids.items() if n > 1]
     texts: dict[str, str] = {}
@@ -176,20 +196,23 @@ def check() -> int:
             problems.append(f"{item['id']}: 옛 필드 {old}")
         if item.get("split") not in SPLITS:
             problems.append(f"{item['id']}: split {item.get('split')!r} 는 dev/test 가 아니다")
+        if item.get("kind") not in KINDS:
+            problems.append(f"{item['id']}: kind {item.get('kind')!r} 를 모른다")
+        if item.get("asker", "dev") not in users:
+            problems.append(f"{item['id']}: 묻는 사원 {item.get('asker', 'dev')!r} 가 fixtures.users 에 없다")
         if item.get("followup_of") and item["followup_of"] not in ids:
             problems.append(f"{item['id']}: followup_of {item['followup_of']} 없음")
+        cited = {ev["schedule"] for ev in item.get("evidence", []) if "schedule" in ev}
         for fact in item.get("schedule_facts", []):
             if fact.get("schedule") not in schedules or fact.get("field") not in SCHEDULE_FIELDS:
                 problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정 키나 칸이 없다")
-        forbidden = item.get("forbidden") or {}
-        problems += [f"{item['id']}: 금지 범위 {s!r} 를 모른다"
-                     for s in forbidden.get("scopes", []) if s not in scope_symbols]
-        problems += [f"{item['id']}: 금지 일정 {s!r} 가 fixtures 에 없다"
-                     for s in forbidden.get("schedules", []) if s not in schedules]
+            elif fact["schedule"] not in cited:
+                problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정이 문항 근거(evidence)에 없다")
+        problems += _forbidden_problems(item, scope_symbols, schedules)
 
     by_kind: dict[str, Counter] = defaultdict(Counter)
     for item in items:
-        by_kind[item["kind"]][item.get("split")] += 1
+        by_kind[str(item.get("kind"))][item.get("split")] += 1
     print(f"문항 {len(items)}개 · 사실 {sum(len(i.get('facts', [])) for i in items)}개")
     for kind, counter in sorted(by_kind.items()):
         print(f"  {kind:14s} dev {counter['dev']:2d}  test {counter['test']:2d}")

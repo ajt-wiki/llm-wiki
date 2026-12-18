@@ -96,9 +96,10 @@ def check_wiki(snapshot: dict, expected_hash: str) -> None:
 def schedule_body(spec: dict, day: date, scope_keys: dict[str, str]) -> dict:
     """`fixtures.schedules` 한 건을 `day`(KST) 기준 일정 생성 본문으로.
 
-    `visibility` 는 `all` 또는 `space:<사원키>` 이고, 공간은 그 사원의 scopeKey 를 쓴다.
+    `visibility` 는 `all` 또는 `space:<사원키>` 이고, 공간은 그 사원의 scopeKey 를 쓴다. 날짜는
+    `evalset.schedule_date`(`dayOffset`, `sameWeek`).
     """
-    day = day + dt.timedelta(days=spec["dayOffset"])
+    day = evalset.schedule_date(spec, day)
     body = {"title": spec["title"], "content": spec["content"], "targetText": spec["targetText"],
             "location": spec["location"], "startAt": _at(day, spec["startKst"]),
             "endAt": _at(day, spec["endKst"])}
@@ -143,7 +144,7 @@ def make_schedules(api: R.Api, base_url: str, context: dict, today: date) -> Non
         info = created.json()
         if info.get("status") == "draft":
             api.request("POST", f"/api/v1/schedules/{info['scheduleId']}/approve").raise_for_status()
-        day = today + dt.timedelta(days=spec["dayOffset"])
+        day = evalset.schedule_date(spec, today)
         schedules[spec["key"]] = {"scheduleId": str(info["scheduleId"]),
                                   "date": day.isoformat(), "day": str(day.day)}
     context["schedules"] = schedules

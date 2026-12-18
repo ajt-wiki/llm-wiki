@@ -18,7 +18,7 @@ _spec.loader.exec_module(evalset)
 QUOTE_A = "반차 2회는 연차 1일로 계산한다."
 QUOTE_B = "팀장 부재 시에는 차상위 관리자의 승인으로 갈음할 수 있다."
 FIXTURES = {"uploads": [], "users": {"dev": {}, "ops": {}},
-            "schedules": [{"key": "audit", "title": "전사 보안 점검의 날"}]}
+            "schedules": [{"key": "audit", "title": "전사 보안 점검의 날", "dayOffset": 0}]}
 
 
 def _item(**fields) -> dict:
@@ -128,3 +128,57 @@ def test_금지_범위는_아는_기호만(tmp_path, monkeypatch):
 
 def test_옛_필드가_있으면_검사가_잡는다(tmp_path, monkeypatch):
     assert _check(tmp_path, monkeypatch, _item(must=[["2"]])) == 1
+
+
+# --- 판정용 100문항을 맥락 없이 쓰므로 검사가 마지막 안전망이다(Task 6 보강) ---------------------------
+
+def test_answerable_이_빠지면_답할_수_없는_문항으로_넘기지_않고_잡는다(tmp_path, monkeypatch):
+    item = _item()
+    del item["answerable"]
+    assert _check(tmp_path, monkeypatch, item) == 1
+    assert _check(tmp_path, monkeypatch, _item(answerable="yes")) == 1
+
+
+def test_묻는_사원은_fixtures_users_에_있어야_한다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(asker="hr")) == 1
+
+
+def test_kind_는_아는_유형이어야_한다(tmp_path, monkeypatch):
+    assert all(i["kind"] in evalset.KINDS for i in evalset.load()["items"])
+    assert _check(tmp_path, monkeypatch, _item(kind="facts")) == 1
+
+
+def test_금지_출처는_scopes_와_schedules_를_모두_적는다(tmp_path, monkeypatch):
+    base = _item(id="P1", answerable=False, facts=[], evidence=[], asker="ops")
+    assert _check(tmp_path, monkeypatch, dict(base, forbidden={"scopes": ["space:dev"]})) == 1
+    assert _check(tmp_path, monkeypatch, dict(base, forbidden={"scopes": ["space:dev"], "schedules": [],
+                                                               "scope": ["x"]})) == 1
+    assert _check(tmp_path, monkeypatch, dict(base, forbidden={"scopes": "space:dev",
+                                                               "schedules": []})) == 1
+
+
+def test_답할_수_없는_문항에는_일정_사실이_없다(tmp_path, monkeypatch):
+    item = _item(answerable=False, facts=[], evidence=[{"schedule": "audit"}],
+                 schedule_facts=[{"schedule": "audit", "field": "title"}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_일정_사실의_일정은_그_문항의_근거에_있어야_한다(tmp_path, monkeypatch):
+    item = _item(id="S1", kind="schedule", facts=[], evidence=[],
+                 schedule_facts=[{"schedule": "audit", "field": "title"}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_일정_준비물의_sameWeek_는_참거짓(tmp_path, monkeypatch):
+    path = tmp_path / "dataset.json"
+    fixtures = {**FIXTURES, "schedules": [{"key": "audit", "dayOffset": 2, "sameWeek": "yes"}]}
+    path.write_text(json.dumps({"version": 2, "fixtures": fixtures, "items": [_item()]},
+                               ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(evalset, "DATASET", path)
+    assert evalset.check() == 1
+
+
+def test_옛_must_대조_함수는_없다():
+    for name in ("missing_groups", "present_groups", "looks_like_refusal", "resolve",
+                 "REFUSAL_MARKERS", "NEGATION_FRAGMENTS"):
+        assert not hasattr(evalset, name), name

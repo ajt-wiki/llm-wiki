@@ -25,7 +25,7 @@
 | `sources/dev-oncall.md` | 권한 시험용 부서 전용 문서(개발팀만 볼 수 있다) |
 | `evalset.py` | 세트 검사와 공용 판정 함수 |
 | `run_eval.py` | `seed`(원본 업로드·사원·일정) → `chat`(문항마다 질문) |
-| `grade.py` | 결과 파일만 읽어 채점 → `graded.json`, `report.md` |
+| `grade.py` | 결과 폴더를 채점 — 단계 ①②③⑤⑥ 은 코드, ④답은 판정기(`judge.py`) → `graded.json` |
 | `make_review.py` | 사람 검수표 `review.md` 생성 |
 
 ## 돌리는 법
@@ -39,16 +39,19 @@ export STABILITY_ADMIN_PASSWORD=$(sed -n 's/^초기 비밀번호: //p' experimen
 uv run --extra deepagents python experiments/eval/evalset.py                       # 세트 검사
 uv run --extra deepagents python experiments/eval/run_eval.py seed --base-url https://localhost:8444 --out experiments/eval/results/<이름>
 uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out experiments/eval/results/<이름> --split dev --trials 3
-uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름>
+uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름> --judge-model claude-haiku-5-5
+uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름> --stages-only   # 판정기 없이 단계만
 ```
 
-## 판정 규칙의 한계
+## 채점 규칙 (2026-12-18 바꿈)
 
-- 글자 대조라 부정을 못 본다 — 「포함되지 않아요」 안의 「포함」을 찾는다. 예/아니오형 문항은
-  실패 목록과 함께 사람이 읽는다.
-- 한 자리 숫자 정답(예: 주 2일)은 답의 다른 숫자와 우연히 맞을 수 있다.
-- 거절 문항은 「모른다」 표지로 본다. 표지와 지어낸 숫자가 함께 있으면 통과로 두고 「사람이 볼 것」
-  목록에 올린다.
+- 답(④)은 판정기가 정답 사실마다 맞게 말함/말하지 않음/다르게 말함, 보여 준 자료에 없는 주장, 「모른다고
+  안내했나」를 내고, 채점기가 정확 +1 · 모름 0 · 틀림 −1 로 정한다(`grade.answer_label`). 낱말 대조·「모른다」
+  표지는 쓰지 않는다. HTTP 오류·시간 초과는 0점, 원인 「오류」.
+- 단계 ①고르기 ②읽기 ③추리기 ⑤출처 ⑥권한은 단계 기록(`trace.jsonl`)·응답 출처·정답 위치(`wiki/v1/gold.json`)로
+  코드가 본다. ③은 정답 절 원문(공백 정규화)이 답 단계에 보여 준 같은 페이지 본문에 있는지 본다.
+- 실패 원인은 처음 끊긴 단계다. 고르기를 놓쳐도 검색으로 읽었으면 원인이 아니고, 고정 위키에 정답이 없으면 「위키」.
+- 날짜 넘김·단계 기록 없음·판정 미완 기록은 점수에서 빼고 수를 따로 센다. 판정용(test) 문항은 화면에 합계만 찍는다.
 
 ## 기록
 

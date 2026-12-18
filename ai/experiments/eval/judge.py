@@ -308,11 +308,11 @@ def gold_shown(item_id: str) -> list[dict]:
 
 
 def dev_context(as_of: str) -> dict:
-    """한 건 판정용 실행 context: `as_of` 에 실행기와 같은 규칙(`asOf + dayOffset`)으로 일정 날짜를 만든다.
-    실제 실행 채점은 이것이 아니라 그 실행의 `context.json` 을 쓴다."""
+    """한 건 판정용 실행 context: `as_of` 에 실행기와 같은 규칙(`evalset.schedule_date` — `dayOffset`,
+    `sameWeek`)으로 일정 날짜를 만든다. 실제 실행 채점은 이것이 아니라 그 실행의 `context.json` 을 쓴다."""
     today = dt.date.fromisoformat(as_of)
     return {"asOf": as_of, "schedules": {
-        key: {"date": (today + dt.timedelta(days=spec["dayOffset"])).isoformat()}
+        key: {"date": evalset.schedule_date(spec, today).isoformat()}
         for key, spec in _schedule_specs().items()}}
 
 

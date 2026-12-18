@@ -63,3 +63,12 @@ def test_grade_sections_는_gold_sections_와_같다():
     page = "# A\n\n가\n\n## B\n\n나\n[^1]: 인용"
     assert grade.sections(page) == gold.sections(page)
     assert grade.sections.__module__ == "gold"
+
+
+def test_check_는_절_단위와_똑같을_때만_받는다():
+    """본문의 짧은 조각(「본문」)은 절이 아니다 — 주석 실수로 아무 글자나 적혀도 통과하던 구멍(Task 4 검토)."""
+    snap = {"ALL": {"1": {"title": "t", "content": "## 가\n\n본문 첫 문장. 둘째 문장.\n"}}}
+    assert len(gold.check({"X": {"0": [{"wikiId": "1", "section": "본문"}]}}, snap)) == 1
+    assert len(gold.check({"X": {"0": [{"wikiId": "1", "section": "## 가\n\n본문 첫 문장."}]}}, snap)) == 1
+    unit = gold.sections(snap["ALL"]["1"]["content"])[0]
+    assert gold.check({"X": {"0": [{"wikiId": "1", "section": unit}]}}, snap) == []

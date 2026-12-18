@@ -245,3 +245,10 @@ def test_판정기_지침이_바뀌면_judge_id가_바뀐다(tmp_path, monkeypat
 
 def test_개발용이_아닌_문항은_한_건_판정을_하지_않는다():
     assert judge.main(["--one", "NO-SUCH-ID", "--answer", "a", "--model", "m"]) == 2
+
+
+def test_한_건_판정_context_도_실행기와_같은_sameWeek_규칙으로_날짜를_만든다():
+    """R8: 실행기(`run_eval.make_schedules`)와 한 건 판정(`dev_context`)의 일정 날짜가 같아야 한다."""
+    assert judge.dev_context("2026-12-19")["schedules"]["retro"]["date"] == "2026-12-20"
+    assert judge.dev_context("2026-12-16")["schedules"]["retro"]["date"] == "2026-12-18"
+    assert judge.dev_context("2026-12-19")["schedules"]["training"]["date"] == "2026-12-26"
