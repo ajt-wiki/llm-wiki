@@ -5,6 +5,7 @@ import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentStorageProperties;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.storage.RetiredWikiFiles;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -24,7 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 공개 전환 전에 경로를 읽은 요청이 끝날 시간을 준 뒤, 더 이상 쓰지 않는 파일을 정리합니다. */
 @Component
 @EnableScheduling
-class PublicationFileCleanup {
+class PublicationFileCleanup implements RetiredWikiFiles {
 
     private static final Logger log = LoggerFactory.getLogger(PublicationFileCleanup.class);
     private static final Duration READER_GRACE = Duration.ofHours(1);
@@ -51,7 +52,8 @@ class PublicationFileCleanup {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    void retire(Collection<String> paths) {
+    @Override
+    public void retire(Collection<String> paths) {
         if (paths.isEmpty()) {
             return;
         }

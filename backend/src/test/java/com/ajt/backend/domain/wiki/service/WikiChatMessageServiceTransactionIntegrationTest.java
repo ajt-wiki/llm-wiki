@@ -116,7 +116,6 @@ class WikiChatMessageServiceTransactionIntegrationTest {
         WikiFileMutation fileMutation = mock(WikiFileMutation.class);
         given(wikiFileStorage.beginMutation()).willReturn(fileMutation);
         given(wikiFileStorage.readIndex(SCOPE_KEY)).willReturn("");
-        given(fileMutation.storeIndex(eq(SCOPE_KEY), anyString())).willReturn("wiki/ALL/index.md");
     }
 
     @Test
