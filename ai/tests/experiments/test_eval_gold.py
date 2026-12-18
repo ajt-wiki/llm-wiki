@@ -28,7 +28,8 @@ def test_적힌_절은_모두_스냅숏_본문에_있다():
     found = gold.check(g, json.loads(SNAPSHOT.read_text()))
     dev = [p for p in found if split_of.get(p.split("/", 1)[0]) == "dev"]
     assert dev == []
-    assert len(found) == 0
+    n = len(found)  # 실패 출력에 id·절 원문이 찍히지 않게 개수를 먼저 센다
+    assert n == 0, f"스냅숏에 없는 절 {n}건"
 
 
 def test_후보는_근거_숫자가_든_절을_먼저_준다():
@@ -97,7 +98,8 @@ def test_지금_데이터는_정답_위치가_빠진_문항이_없다():
     # 판정용은 개수만 본다 — 실패해도 판정용 id 가 화면에 찍히지 않게.
     problems = gold.coverage_problems(evalset.load()["items"], gold.load())
     assert [p for split, p in problems if split == "dev"] == []
-    assert len([p for split, p in problems if split == "test"]) == 0
+    n = len([p for split, p in problems if split == "test"])  # 실패 출력에 id가 찍히지 않게 개수를 먼저 센다
+    assert n == 0, f"정답 위치가 빠진 판정용 문항 {n}건"
 
 
 def test_판정용_후보는_out_없이_화면에_내지_않는다(capsys):
