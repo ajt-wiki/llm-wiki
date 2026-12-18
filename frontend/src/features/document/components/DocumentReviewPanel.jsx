@@ -16,7 +16,8 @@ import {
 import DocumentRejectDialog from './DocumentRejectDialog'
 
 // 승인을 기다리는 자료 하나. 내용과 이미 있는 비슷한 자료를 함께 보고 정한다.
-export default function DocumentReviewPanel({ documentId }) {
+// 승인·새 버전·반려가 끝나면 onDecided로 알려 화면이 다음 자료를 열게 한다.
+export default function DocumentReviewPanel({ documentId, onDecided = () => {} }) {
   const toast = useToast()
   const [rejecting, setRejecting] = useState(false)
   const { data: document, isError } = useDocument(documentId)
@@ -49,7 +50,13 @@ export default function DocumentReviewPanel({ documentId }) {
   function approve() {
     approveMutation.mutate(
       { documentId, contentHash: document.contentHash },
-      { onSuccess: () => toast.success('승인했습니다. AI가 위키에 반영합니다.'), onError },
+      {
+        onSuccess: () => {
+          toast.success('승인했습니다. AI가 위키에 반영합니다.')
+          onDecided()
+        },
+        onError,
+      },
     )
   }
 
@@ -61,8 +68,10 @@ export default function DocumentReviewPanel({ documentId }) {
         contentHash: document.contentHash,
       },
       {
-        onSuccess: () =>
-          toast.success(`「${existing.originalFileName}」의 새 버전으로 올렸습니다. AI가 위키를 맞춥니다.`),
+        onSuccess: () => {
+          toast.success(`「${existing.originalFileName}」의 새 버전으로 올렸습니다. AI가 위키를 맞춥니다.`)
+          onDecided()
+        },
         onError,
       },
     )
@@ -72,7 +81,10 @@ export default function DocumentReviewPanel({ documentId }) {
     rejectMutation.mutate(
       { documentId, reason },
       {
-        onSuccess: () => toast.success('반려했습니다. 올린 사람이 이유를 볼 수 있습니다.'),
+        onSuccess: () => {
+          toast.success('반려했습니다. 올린 사람이 이유를 볼 수 있습니다.')
+          onDecided()
+        },
         onError,
         onSettled: () => setRejecting(false),
       },

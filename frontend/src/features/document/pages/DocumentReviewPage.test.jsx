@@ -1,0 +1,67 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
+import { describe, expect, it, vi } from 'vitest'
+import DocumentReviewPage from './DocumentReviewPage'
+
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ canManageSpace: () => true }) }))
+vi.mock('../components/DocumentReviewPanel', () => ({
+  default: ({ documentId }) => <div data-panel={documentId} />,
+}))
+vi.mock('../queries', () => ({
+  useDocuments: () => ({
+    isLoading: false,
+    data: {
+      items: [
+        { documentId: '1', originalFileName: '취업규칙.pdf', scopeKey: 'S_hr', spaceName: '인사 규정', uploadedBy: { userId: 'u2', name: '이서연' }, uploadedAt: '2026-12-10T01:00:00Z' },
+        { documentId: '2', originalFileName: '배포절차.md', scopeKey: 'S_dev', spaceName: '개발팀', uploadedBy: { userId: 'u1', name: '김민수' }, uploadedAt: '2026-12-12T01:00:00Z' },
+        { documentId: '3', originalFileName: '연차.docx', scopeKey: 'S_hr', spaceName: '인사 규정', uploadedBy: { userId: 'u1', name: '김민수' }, uploadedAt: '2026-12-14T01:00:00Z' },
+      ],
+    },
+  }),
+}))
+
+const render = (search = '') =>
+  renderToStaticMarkup(
+    <MemoryRouter initialEntries={[`/admin/reviews${search}`]}>
+      <DocumentReviewPage />
+    </MemoryRouter>,
+  )
+const headings = (html) => [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((match) => match[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+const titles = (html) => [...html.matchAll(/<p class="truncate[^"]*" title="([^"]+)"/g)].map((match) => match[1])
+const count = (html, text) => html.split(text).length - 1
+
+describe('자료 승인 목록 정렬', () => {
+  it('처음에는 오래 기다린 순으로 묶지 않고 보이고, 가장 오래된 자료를 연다', () => {
+    const html = render()
+    expect(html).toContain('aria-label="정렬"')
+    expect(html).toMatch(/<option value="oldest" selected="">오래 기다린 순<\/option>/)
+    expect(headings(html)).toEqual([])
+    expect(titles(html)).toEqual(['취업규칙.pdf', '배포절차.md', '연차.docx'])
+    expect(html).toContain('data-panel="1"')
+  })
+
+  it('공간별이면 공간마다 묶고, 줄에는 공간 이름을 다시 적지 않는다', () => {
+    const html = render('?sort=space')
+    expect(html).toMatch(/<option value="space" selected="">공간별<\/option>/)
+    expect(headings(html)).toEqual(['개발팀 1', '인사 규정 2'])
+    expect(titles(html)).toEqual(['배포절차.md', '취업규칙.pdf', '연차.docx'])
+    expect(count(html, '인사 규정')).toBe(1)
+    expect(html).toContain('김민수')
+    expect(html).toContain('data-panel="2"')
+  })
+
+  it('올린 사람별이면 사람마다 묶고, 줄에는 이름 대신 공간을 적는다', () => {
+    const html = render('?sort=uploader')
+    expect(headings(html)).toEqual(['김민수 2', '이서연 1'])
+    expect(count(html, '김민수')).toBe(1)
+    expect(html).toContain('개발팀')
+  })
+
+  it('최근 올린 순이면 방금 올린 자료부터 보인다', () => {
+    expect(titles(render('?sort=newest'))).toEqual(['연차.docx', '배포절차.md', '취업규칙.pdf'])
+  })
+
+  it('주소의 정렬 값을 모르면 오래 기다린 순으로 본다', () => {
+    expect(render('?sort=size')).toMatch(/<option value="oldest" selected="">/)
+  })
+})
