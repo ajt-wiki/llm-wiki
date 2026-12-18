@@ -67,6 +67,16 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
             """)
     List<AiJob> findAbandonedForUpdate(@Param("now") Instant now, Limit limit);
 
+    /**
+     * DB 의 지금 시각입니다. 임대 시각은 서버마다 다를 수 있는 서버 시계가 아니라 이 시계 하나로 정하고 비교한다.
+     *
+     * <p>지금 시각을 SQL 안에서 바로 쓰지 않고 읽어 와 다시 넘기는 이유: 임대 시각 열은 시간대 없이 UTC 로 적는데
+     * ({@code hibernate.jdbc.time_zone}), DB 의 지금 시각을 그 열과 SQL 에서 바로 비교하면 접속의 시간대로 바뀌어
+     * 어긋난다. 한 번 {@link Instant} 로 받아 다른 시각과 같은 길로 적으면 그럴 일이 없다.
+     */
+    @Query("select instant")
+    Instant databaseNow();
+
     /** 아직 내가 주인인 작업만 임대를 늘립니다. 놓았거나 다른 작업자가 이어받은 작업은 건드리지 않는다. */
     @Modifying
     @Query("""

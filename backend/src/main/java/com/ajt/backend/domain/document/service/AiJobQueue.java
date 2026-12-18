@@ -29,7 +29,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>이어받기: 임대가 끝난 작업은 작업자가 사라진 것이므로 다시 대기로 돌린다.</li>
  * </ul>
  *
- * <p>시각은 서버 시계를 쓴다. 서버끼리 시계가 임대 시간(기본 2분)보다 크게 어긋나지 않는다고 본다.
+ * <p>임대 시각은 DB 시계 하나로 정하고 비교한다. 서버 시계를 쓰면 서버끼리 시계가 임대 시간(기본 2분)보다 크게
+ * 어긋났을 때, 시계가 빠른 서버는 살아 있는 작업을 이어받고 시계가 늦은 서버는 끝난 임대를 늦게 정리한다.
  */
 @Component
 @EnableConfigurationProperties(AiJobQueueProperties.class)
@@ -103,7 +104,7 @@ public class AiJobQueue {
     public int recoverAbandoned() {
         return transaction.execute(status -> {
             List<AiJob> abandoned =
-                    aiJobRepository.findAbandonedForUpdate(Instant.now(), Limit.of(RECOVERY_BATCH_SIZE));
+                    aiJobRepository.findAbandonedForUpdate(aiJobRepository.databaseNow(), Limit.of(RECOVERY_BATCH_SIZE));
             abandoned.forEach(this::recover);
             return abandoned.size();
         });
@@ -146,6 +147,6 @@ public class AiJobQueue {
     }
 
     private Instant leaseEnd() {
-        return Instant.now().plus(properties.lease());
+        return aiJobRepository.databaseNow().plus(properties.lease());
     }
 }
