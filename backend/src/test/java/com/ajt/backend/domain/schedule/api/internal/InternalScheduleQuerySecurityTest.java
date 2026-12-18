@@ -87,11 +87,10 @@ class InternalScheduleQuerySecurityTest {
     }
 
     @Test
-    @DisplayName("질문한 사람 기준으로 거른다 — 남의 부서 일정은 목록에도 상세에도 안 나온다")
+    @DisplayName("질문한 사람 기준으로 거른다 — 들어가 있지 않은 공간의 일정은 목록에도 상세에도 안 나온다")
     void filtersByTheAskingMember() throws Exception {
         Department mine = departmentRepository.save(new Department("개발부"));
-        Department other = departmentRepository.save(new Department("인사부"));
-        Member asker = memberRepository.save(Member.approvedEmployee(
+        Member asker = memberRepository.save(Member.approvedMember(
                 mine, "asker@ajt.com", "질문자", "encoded", "E0001"));
         AiQuestion question = questionRepository.save(AiQuestion.create(
                 asker, "chat-1", "다음 워크샵 언제야?", null, false, null));
@@ -102,9 +101,9 @@ class InternalScheduleQuerySecurityTest {
         scheduleRepository.save(companyWide);
 
         Schedule hrOnly = Schedule.create(asker.getId(), "인사부 회의", "인사부 안내",
-                "인사부", "본사", ScheduleVisibility.DEPARTMENT,
+                "인사부", "본사", ScheduleVisibility.SPACE,
                 Instant.parse("2026-08-04T01:00:00Z"), Instant.parse("2026-08-04T09:00:00Z"));
-        hrOnly.replaceDepartments(List.of(other.getId()));
+        hrOnly.publishTo(List.of("S-hr"));
         scheduleRepository.save(hrOnly);
 
         mockMvc.perform(get("/internal/v1/schedules")

@@ -1,45 +1,44 @@
 import { useMemo } from 'react'
 import { format } from 'date-fns'
 import { cn } from '@/shared/lib/cn'
-import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 import { layoutMonth, WEEKDAY_LABELS } from '@/features/schedule/calendarMatrix'
+import { occursOn, scheduleColor, scheduleTint } from '@/features/schedule/scheduleView'
 
 // 밴드 레이아웃 상수(px).
-const DAY_NUM_H = 28
+// 날짜 줄. 오늘 동그라미(위 4px + 24px)와 첫 일정 띠 사이를 6px 띄운다.
+const DAY_NUM_H = 34
 const LANE_H = 22
 const LANE_GAP = 3
 const MAX_LANES = 3
-
-// 공개 범위별 밴드 색.
-const VIS_STYLES = {
-  [SCHEDULE_VISIBILITY.ALL]: 'bg-primary-500 text-white',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'bg-sky-500 text-white',
-  [SCHEDULE_VISIBILITY.PERSONAL]: 'bg-emerald-500 text-white',
-}
 
 function pct(n) {
   return `${(n / 7) * 100}%`
 }
 
-// 월간 캘린더 + 멀티데이 밴드. 사원 통합 달력·관리자 일정 관리에서 공용으로 쓴다.
-export default function CalendarGrid({ monthDate, events = [], selectedDate, onSelectDate, onEventClick }) {
+// 한 달 달력. 달력 화면과 일정 관리가 함께 쓴다. 날을 누르면 옆 목록이 그날 일정으로 바뀐다.
+// fillHeight=true면 남는 높이를 주마다 똑같이 나눈다. 높이가 모자라면 줄이지 않고 화면이 굴러간다 —
+// 달력 안에 스크롤을 또 두면 마지막 주가 잘린 것처럼 보인다.
+export default function CalendarGrid({ monthDate, events = [], selectedDate, onSelectDate, fillHeight = false }) {
   const { weeks } = useMemo(
     () => layoutMonth(monthDate, events, { maxLanes: MAX_LANES }),
     [monthDate, events],
   )
 
-  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 20
+  const weekMinHeight = DAY_NUM_H + MAX_LANES * (LANE_H + LANE_GAP) + 18
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      {/* 요일 헤더 */}
-      <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50">
+    <div className={cn(
+      // clip 은 hidden 과 달리 안쪽 요일 줄이 화면 위에 붙어 있게 둔다.
+      'overflow-clip rounded-lg border border-slate-200 bg-white',
+      fillHeight && 'flex flex-col',
+    )}>
+      <div className="sticky top-0 z-30 grid shrink-0 grid-cols-7 border-b border-slate-200 bg-white">
         {WEEKDAY_LABELS.map((label, i) => (
           <div
             key={label}
             className={cn(
-              'py-2 text-center text-xs font-medium',
-              i === 0 ? 'text-rose-500' : i === 6 ? 'text-sky-500' : 'text-slate-500',
+              'px-2.5 py-2 text-xs font-semibold',
+              i === 0 ? 'text-rose-600' : i === 6 ? 'text-sky-700' : 'text-slate-600',
             )}
           >
             {label}
@@ -47,11 +46,10 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
         ))}
       </div>
 
-      {/* 주 단위 행 */}
       {weeks.map((week, wi) => (
         <div
           key={wi}
-          className="relative border-b border-slate-100 last:border-b-0"
+          className={cn('relative border-b border-slate-200 last:border-b-0', fillHeight && 'flex-1')}
           style={{ minHeight: weekMinHeight }}
         >
           {/* 배경: 날짜 셀 7칸 */}
@@ -64,10 +62,13 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
                   key={date.toISOString()}
                   type="button"
                   onClick={() => onSelectDate?.(date)}
+                  aria-pressed={Boolean(selected)}
+                  aria-label={`${format(date, 'M월 d일')}, 일정 ${events.filter((event) => occursOn(event, date)).length}개`}
                   className={cn(
-                    'focus-ring relative cursor-pointer border-r border-slate-100 text-left last:border-r-0',
-                    !isCurrentMonth && 'bg-slate-50/60',
-                    selected && 'z-10 bg-primary-50/60 ring-2 ring-inset ring-primary-500',
+                    'focus-ring relative cursor-pointer border-r border-slate-200 text-left last:border-r-0',
+                    !selected && 'hover:bg-slate-50',
+                    !isCurrentMonth && 'bg-slate-50',
+                    selected && 'z-10 bg-primary-50 ring-2 ring-inset ring-primary-600',
                   )}
                   style={{ height: '100%' }}
                 >
@@ -75,10 +76,10 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
                     className={cn(
                       'absolute left-1.5 top-1 inline-flex size-6 items-center justify-center rounded-full text-xs',
                       isToday && 'bg-primary-600 font-semibold text-white',
-                      !isToday && !isCurrentMonth && 'text-slate-300',
-                      !isToday && isCurrentMonth && dow === 0 && 'text-rose-500',
-                      !isToday && isCurrentMonth && dow === 6 && 'text-sky-500',
-                      !isToday && isCurrentMonth && dow !== 0 && dow !== 6 && 'text-slate-600',
+                      !isToday && !isCurrentMonth && 'text-slate-500',
+                      !isToday && isCurrentMonth && dow === 0 && 'text-rose-600',
+                      !isToday && isCurrentMonth && dow === 6 && 'text-sky-700',
+                      !isToday && isCurrentMonth && dow !== 0 && dow !== 6 && 'text-slate-900',
                     )}
                   >
                     {format(date, 'd')}
@@ -88,43 +89,36 @@ export default function CalendarGrid({ monthDate, events = [], selectedDate, onS
             })}
           </div>
 
-          {/* 오버레이: 멀티데이 밴드 */}
-          <div className="pointer-events-none absolute inset-x-0 z-20" style={{ top: DAY_NUM_H }}>
+          {/* 오버레이: 일정 띠. 누르는 것은 아래의 날짜 칸이 받는다. */}
+          <div className="pointer-events-none absolute inset-x-0 z-20" style={{ top: DAY_NUM_H }} aria-hidden="true">
             {week.segments.map((seg) => (
-              <button
+              <div
                 key={`${seg.event.id}-${seg.colStart}`}
-                type="button"
-                onClick={onEventClick ? (event) => {
-                  event.stopPropagation()
-                  onEventClick(seg.event)
-                } : undefined}
-                title={seg.event.title}
                 className={cn(
-                  'absolute flex h-5 items-center truncate px-1.5 text-[11px] font-medium',
-                  onEventClick && 'pointer-events-auto',
-                  VIS_STYLES[seg.event.visibilityType] ?? 'bg-slate-500 text-white',
-                  seg.isStart ? 'rounded-l-md' : 'rounded-l-none',
-                  seg.isEnd ? 'rounded-r-md' : 'rounded-r-none',
+                  'absolute flex h-5 items-center overflow-hidden pr-1 pl-2 text-xs font-medium text-slate-900',
+                  seg.isStart && 'rounded-l-[3px]',
+                  seg.isEnd && 'rounded-r-[3px]',
                 )}
                 style={{
-                  left: `calc(${pct(seg.colStart)} + 3px)`,
-                  width: `calc(${pct(seg.colSpan)} - 6px)`,
+                  left: `calc(${pct(seg.colStart)} + 5px)`,
+                  width: `calc(${pct(seg.colSpan)} - 10px)`,
                   top: seg.lane * (LANE_H + LANE_GAP),
+                  backgroundColor: scheduleTint(seg.event),
+                  boxShadow: seg.isStart ? `inset 3px 0 0 ${scheduleColor(seg.event)}` : undefined,
                 }}
               >
                 {(seg.isStart || seg.colStart === 0) && <span className="truncate">{seg.event.title}</span>}
-              </button>
+              </div>
             ))}
 
-            {/* 레인 초과분 "+N" */}
             {week.overflowByCol.map((count, ci) =>
               count > 0 ? (
                 <span
                   key={ci}
-                  className="absolute text-[10px] font-medium text-slate-400"
-                  style={{ left: `calc(${pct(ci)} + 4px)`, top: MAX_LANES * (LANE_H + LANE_GAP) }}
+                  className="absolute text-xs font-medium text-slate-600"
+                  style={{ left: `calc(${pct(ci)} + 11px)`, top: MAX_LANES * (LANE_H + LANE_GAP) }}
                 >
-                  +{count}
+                  {count}개 더
                 </span>
               ) : null,
             )}

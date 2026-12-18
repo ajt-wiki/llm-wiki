@@ -2,6 +2,7 @@ package com.ajt.backend.domain.document.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -12,9 +13,12 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -27,21 +31,30 @@ class AiJobCancelServiceTest {
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentRepository documentRepository = mock(DocumentRepository.class);
     private final AiJobCancelService service = new AiJobCancelService(
-            currentMemberProvider,
+            new AiJobAccessPolicy(
+                    currentMemberProvider, superAdminPolicy(), aiJobRepository),
             aiJobRepository,
             documentRepository
     );
+
+    /** 이 시험은 작업 처리만 본다. 누가 다룰 수 있는지는 DataAccessBoundaryTest 가 확인한다. */
+    private static SpaceAccessPolicy superAdminPolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
+        given(policy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
+        return policy;
+    }
 
     @Test
     @DisplayName("관리자는 아직 시작하지 않은 문서를 취소하고 작업 상태를 취소로 바꾼다")
     void cancelsPendingDocumentsAndJob() throws Exception {
         AiJob job = job(42L, 15L, 16L);
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         Document uploaded = uploadedDocument(15L, "waiting.md");
         Document processing = uploadedDocument(16L, "processing.md");
         processing.startParsing();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
         given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(uploaded, processing));
 
         AiJobCancelResponse response = service.cancel(42L);
@@ -54,9 +67,9 @@ class AiJobCancelServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 AI 작업을 취소할 수 없다")
+    @DisplayName("관리하는 공간이 없으면 AI 작업을 취소할 수 없다")
     void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
 
         assertThatThrownBy(() -> service.cancel(42L))
                 .isInstanceOf(BusinessException.class)
@@ -69,8 +82,8 @@ class AiJobCancelServiceTest {
     void rejectsAlreadyCancelledJob() throws Exception {
         AiJob job = job(42L, 15L);
         job.cancel();
-        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
-        given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
 
         assertThatThrownBy(() -> service.cancel(42L))
                 .isInstanceOf(BusinessException.class)

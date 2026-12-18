@@ -175,6 +175,85 @@ def test_목차에_없는_번호는_열지_않는다(monkeypatch):
     assert len(_searches(seen)) == 1
 
 
+# ---- 목차 링크가 페이지 경로일 때 (S15P11B106-280) ----------------------------
+#
+# Spring 은 목차 링크를 `wiki_path` 로 그린다(`pages/eddb3cec8f14.md`). 고르기는 wikiId 번호로
+# 하므로 서버가 페이지 목록으로 링크를 `pages/{wikiId}.md` 로 바꿔 싣는다.
+
+HEX_REQUEST = {**REQUEST, "wikiIndexes": [
+    {"scopeKey": "ALL",
+     "indexMarkdown": ("# 목차\n\n- [휴가 규정](pages/eddb3cec8f14.md) — 연차 기준\n"
+                       "- [출장](pages/2f8c41d7ab90.md)\n- [사라진 페이지](pages/0badc0ffee00.md)"),
+     "wikiCapability": "cap-all"}]}
+HEX_KEYS = {"101": "eddb3cec8f14", "102": "2f8c41d7ab90", "103": "a67336b0c716"}
+
+
+def test_경로로_된_목차_링크는_wikiId_번호로_바꿔_싣고_그_번호로_연다(monkeypatch):
+    seen = []
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call(wikis=["101"])])
+    response = _post(monkeypatch, runtime, body=HEX_REQUEST,
+                     transport=wiki_and_schedule_backend(wikis=WIKIS, seen=seen,
+                                                         page_keys=HEX_KEYS))
+    assert response.status_code == 200
+    assert response.json()["sources"] == [{"type": "wiki", "wikiId": "101", "title": "휴가 규정"}]
+    plan_system = runtime.model.seen[0][0].content
+    assert "[휴가 규정](pages/101.md) — 연차 기준" in plan_system
+    assert "[출장](pages/102.md)" in plan_system
+    assert "eddb3cec8f14" not in plan_system
+    assert _opened(seen) == ["101"]
+    # 페이지 목록은 범위의 허가값으로 부른다.
+    assert [p for p, params in seen if p.endswith("/wiki-pages")] == ["/internal/v1/wiki-pages"]
+
+
+def test_wikiId_를_모르는_경로_링크는_제목만_남는다(monkeypatch):
+    """경로 조각이 모델 앞에 남으면 그것을 wikiId 자리에 넣는다(2026-08-09 실측) — 제목만 둔다."""
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[("ALL", "101")]),
+                                     draft_call(wikis=["101"])])
+    _post(monkeypatch, runtime, body=HEX_REQUEST,
+          transport=wiki_and_schedule_backend(wikis=WIKIS, page_keys=HEX_KEYS))
+    plan_system = runtime.model.seen[0][0].content
+    assert "- 사라진 페이지" in plan_system
+    assert "0badc0ffee00" not in plan_system
+
+
+def test_고르기_스키마는_바꾼_번호만_허용한다():
+    from wiki_api.answer_guide import plan_schema
+    from wiki_api.answer_tools import index_wiki_ids, rewrite_index_links
+
+    index = rewrite_index_links(HEX_REQUEST["wikiIndexes"][0]["indexMarkdown"],
+                                {f"pages/{key}.md": wiki_id for wiki_id, key in HEX_KEYS.items()})
+    ids = index_wiki_ids([{"scopeKey": "ALL", "indexMarkdown": index}])
+    assert ids == {"ALL": {"101", "102"}}
+    schema = plan_schema(ids).model_json_schema()
+    assert '"enum": ["101", "102"]' in __import__("json").dumps(schema, ensure_ascii=False)
+
+
+def test_페이지_목록을_못_받으면_숫자_링크는_그대로_두고_경로_링크는_제목만_남긴다():
+    from wiki_api.answer_tools import rewrite_index_links
+
+    index = "- [휴가 규정](pages/101.md) — 연차\n- [출장](pages/2f8c41d7ab90.md)"
+    assert rewrite_index_links(index, {}) == "- [휴가 규정](pages/101.md) — 연차\n- 출장"
+
+
+def test_페이지_목록이_실패해도_답한다(monkeypatch):
+    """목록 실패는 요청 실패가 아니다 — 고를 번호가 없으니 검색으로 간다."""
+    seen = []
+
+    def handler(request):
+        if request.url.path.endswith("/wiki-pages"):
+            return httpx.Response(500, json={"message": "고장"})
+        return inner.handle_request(request)
+
+    inner = wiki_and_schedule_backend(wikis=WIKIS, seen=seen, search_hits=["101"])
+    runtime = ScriptedAnswerRuntime([plan_call(pages=[]), draft_call(wikis=["101"])])
+    response = _post(monkeypatch, runtime, body=HEX_REQUEST,
+                     transport=httpx.MockTransport(handler))
+    assert response.status_code == 200
+    assert response.json()["sources"] == [{"type": "wiki", "wikiId": "101", "title": "휴가 규정"}]
+    assert len(_searches(seen)) == 1
+
+
 # ---- 충분성 판정에 따른 갈림 -------------------------------------------------
 
 def test_부족하면_검색을_한_번_하고_다시_답한다(monkeypatch):

@@ -24,8 +24,8 @@ from pydantic import BaseModel, Field, create_model
 # (*How we built our multi-agent research system*, 2025-06). 고르기 4 + 검색 3 = 최대 7장.
 MAX_PICKED_PAGES = 4
 
-# 목차 링크의 번호는 wikiId 다. Spring 이 목차를 그렇게 렌더한다(`WikiIndex.render`, 회귀 테스트
-# `InternalWikiQueryServiceTest.indexLinkNumberIsTheWikiIdEvenWhenWikiPathIsNotNumeric`).
+# 모델에게 보여 주는 목차 링크의 번호는 wikiId 다. Spring 목차는 페이지 경로로 링크하므로
+# (S15P11B106-280) `answer_tools.resolve_index_links` 가 싣기 전에 `pages/{wikiId}.md` 로 바꾼다.
 INDEX_LINK_RULE = "목차 링크 `pages/{번호}.md` 의 번호가 그 페이지의 `wikiId` 다"
 
 # 자료로 답할 수 없을 때 나가는 정해진 답. 모델이 쓰지 않는다 — 「없다」를 지어내는 길도,

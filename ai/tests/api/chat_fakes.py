@@ -87,13 +87,16 @@ def wiki_and_schedule_backend(*, wikis: dict[str, str] | None = None,
                               schedules: dict[str, str] | None = None,
                               search_hits: list[str] | None = None,
                               status: int = 200, seen: list | None = None,
-                              bodies: dict[str, str] | None = None):
+                              bodies: dict[str, str] | None = None,
+                              page_keys: dict[str, str] | None = None):
     """`httpx.MockTransport` 핸들러. 제목 표는 `{id: 제목}` 이다.
 
     `search_hits` 를 주면 검색이 그 wikiId 만 돌려준다(없으면 위키 전부). `seen` 에 부른
-    경로를 남긴다. 없는 위키를 열면 404 다.
+    경로를 남긴다. 없는 위키를 열면 404 다. 페이지 목록(`/wiki-pages`)의 `wikiPath` 는
+    `wiki/{scopeKey}/pages/{키}.md` 이고 키는 `page_keys[wikiId]`, 없으면 wikiId 다.
     """
     wikis = wikis if wikis is not None else {"101": "휴가 규정"}
+    page_keys = page_keys or {}
     schedules = schedules if schedules is not None else {"31": "8월 휴가 일정"}
     bodies = bodies or {}
 
@@ -103,6 +106,12 @@ def wiki_and_schedule_backend(*, wikis: dict[str, str] | None = None,
             seen.append((path, dict(request.url.params)))
         if status != 200:
             return httpx.Response(status, json={"message": "거절"})
+        if path.endswith("/wiki-pages"):
+            scope_key = request.url.params.get("scopeKey")
+            return httpx.Response(200, json={"scopeVersion": 1, "nextCursor": None, "items": [
+                {"wikiId": wiki_id, "title": title,
+                 "wikiPath": f"wiki/{scope_key}/pages/{page_keys.get(wiki_id, wiki_id)}.md"}
+                for wiki_id, title in wikis.items()]})
         if "/wiki-search" in path:
             hits = search_hits if search_hits is not None else list(wikis)
             return httpx.Response(200, json={"items": [

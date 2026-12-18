@@ -1,8 +1,5 @@
 package com.ajt.backend.domain.document.service;
 
-public record CurrentMember(long memberId, CurrentMemberRole role) {
-
-    public boolean isAdmin() {
-        return role == CurrentMemberRole.ADMIN;
-    }
+/** 로그인한 사람입니다. 무엇을 할 수 있는지는 {@code SpaceAccessPolicy} 로 확인합니다. */
+public record CurrentMember(long memberId) {
 }

@@ -7,6 +7,7 @@ import {
   findWikiCategoryById,
   findDocumentById,
   buildWikiSpaces,
+  canReadSpace,
   issueWikiChatMessageId,
 } from '../db'
 
@@ -78,14 +79,16 @@ export const wikiHandlers = [
     const page = Number(url.searchParams.get('page') ?? '1')
     const size = Number(url.searchParams.get('size') ?? '20')
 
-    let filtered = wikis
+    let filtered = wikis.filter((w) => canReadSpace(w.scopeKey))
     if (scopeKey) filtered = filtered.filter((w) => w.scopeKey === scopeKey)
     if (wikiCategoryId) filtered = filtered.filter((w) => w.wikiCategoryId === wikiCategoryId)
     if (keyword) {
       filtered = filtered.filter(
-        (w) => w.title.includes(keyword) || w.contentMarkdown.includes(keyword),
+        (w) => w.title.includes(keyword) || w.summary.includes(keyword),
       )
     }
+    // 서버 기본값과 같이 최근에 바뀐 것부터.
+    filtered = [...filtered].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 
     const totalCount = filtered.length
     const totalPages = Math.max(1, Math.ceil(totalCount / size))
@@ -96,7 +99,7 @@ export const wikiHandlers = [
 
   http.get('/api/v1/wikis/:wikiId', ({ params }) => {
     const wiki = findWikiById(params.wikiId)
-    if (!wiki) {
+    if (!wiki || !canReadSpace(wiki.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'WIKI_NOT_FOUND', 'Wiki가 없거나 접근할 수 없습니다.', `/api/v1/wikis/${params.wikiId}`),
         { status: 404 },
@@ -108,7 +111,7 @@ export const wikiHandlers = [
   // TODO(BE): 실제 응답 확인 후 필드명 수정("작업 상태" 필드 미확정이라 우선 생략)
   http.get('/api/v1/wikis/:wikiId/chat-messages', ({ params }) => {
     const wiki = findWikiById(params.wikiId)
-    if (!wiki) {
+    if (!wiki || !canReadSpace(wiki.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'WIKI_NOT_FOUND', '존재하지 않는 Wiki입니다.', `/api/v1/wikis/${params.wikiId}/chat-messages`),
         { status: 404 },
@@ -119,7 +122,7 @@ export const wikiHandlers = [
 
   http.post('/api/v1/wikis/:wikiId/chat-messages', async ({ request, params }) => {
     const wiki = findWikiById(params.wikiId)
-    if (!wiki) {
+    if (!wiki || !canReadSpace(wiki.scopeKey)) {
       return HttpResponse.json(
         errorBody(404, 'WIKI_NOT_FOUND', '존재하지 않는 Wiki입니다.', `/api/v1/wikis/${params.wikiId}/chat-messages`),
         { status: 404 },

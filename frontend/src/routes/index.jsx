@@ -1,16 +1,17 @@
 import { createBrowserRouter } from 'react-router-dom'
-import { ROLES } from '@/constants/roles'
 import AppShell from '@/components/layout/AppShell'
 import AuthLayout from '@/components/layout/AuthLayout'
 import ProtectedRoute from './guards/ProtectedRoute'
-import RoleRoute from './guards/RoleRoute'
+import SpaceManagerRoute from './guards/SpaceManagerRoute'
 import SuperAdminRoute from './guards/SuperAdminRoute'
 import GuestRoute from './guards/GuestRoute'
 import LoginPage from '@/pages/auth/LoginPage'
 import SignupPage from '@/pages/auth/SignupPage'
 import PasswordFindPage from '@/pages/auth/PasswordFindPage'
 import PasswordResetPage from '@/pages/auth/PasswordResetPage'
-import AdminPage from '@/pages/AdminPage'
+import HomePage from '@/pages/home/HomePage'
+import CalendarPage from '@/pages/calendar/CalendarPage'
+import SearchPage from '@/features/search/pages/SearchPage'
 import AdminSchedulePage from '@/pages/admin/AdminSchedulePage'
 import ForbiddenPage from '@/pages/ForbiddenPage'
 import NotFoundPage from '@/pages/NotFoundPage'
@@ -28,17 +29,23 @@ import EmployeeDetailPage from '@/features/member/pages/EmployeeDetailPage'
 import EmployeeEditPage from '@/features/member/pages/EmployeeEditPage'
 import SignupRequestsPage from '@/features/member/pages/SignupRequestsPage'
 import DepartmentManagementPage from '@/features/department/pages/DepartmentManagementPage'
+import VersionRetentionPage from '@/features/document/pages/VersionRetentionPage'
 import InquiryManagementPage from '@/features/inquiry/pages/InquiryManagementPage'
 import InquiryDetailPage from '@/features/inquiry/pages/InquiryDetailPage'
 import EmployeeInquiriesPage from '@/features/inquiry/pages/EmployeeInquiriesPage'
 import CreateInquiryPage from '@/features/inquiry/pages/CreateInquiryPage'
 import MyProfilePage from '@/features/me/pages/MyProfilePage'
-import RoleHomePage from './RoleHomePage'
+import MyDocumentsPage from '@/features/document/pages/MyDocumentsPage'
+import DocumentReviewPage from '@/features/document/pages/DocumentReviewPage'
+import SpaceListPage from '@/features/space/pages/SpaceListPage'
+import SpaceDetailPage from '@/features/space/pages/SpaceDetailPage'
+import ActivityLogPage from '@/features/activity/pages/ActivityLogPage'
 
 // 라우트 레벨 접근 제어:
-//  - GuestRoute:     비로그인 전용(로그인 화면)
-//  - ProtectedRoute: 로그인 필요(모든 인증 사용자)
-//  - RoleRoute:      특정 역할 필요(예: ADMIN 전용)
+//  - GuestRoute:        비로그인 전용(로그인 화면)
+//  - ProtectedRoute:    로그인한 모든 사람
+//  - SpaceManagerRoute: 공간을 하나라도 관리하는 사람(최고관리자 포함)
+//  - SuperAdminRoute:   최고관리자
 export const router = createBrowserRouter([
   {
     element: <GuestRoute />,
@@ -60,35 +67,33 @@ export const router = createBrowserRouter([
       {
         element: <AppShell />,
         children: [
-          { index: true, element: <RoleHomePage /> },
-          // Wiki 열람은 관리자·사원 공통(6R/S2). ADMIN 전용 블록 밖에 둔다.
+          { index: true, element: <HomePage /> },
+          { path: 'search', element: <SearchPage /> },
+          { path: 'calendar', element: <CalendarPage /> },
           { path: 'wiki', element: <WikiPage /> },
           { path: 'wiki/:wikiId', element: <WikiPage /> },
           { path: 'me', element: <MyProfilePage /> },
+          { path: 'my-documents', element: <MyDocumentsPage /> },
+          { path: 'spaces', element: <SpaceListPage /> },
+          { path: 'spaces/:scopeKey', element: <SpaceDetailPage /> },
+          { path: 'inquiries', element: <EmployeeInquiriesPage /> },
+          { path: 'inquiries/new', element: <CreateInquiryPage /> },
           {
-            element: <RoleRoute allowedRoles={[ROLES.EMPLOYEE]} />,
+            element: <SuperAdminRoute />,
             children: [
-              { path: 'inquiries', element: <EmployeeInquiriesPage /> },
-              { path: 'inquiries/new', element: <CreateInquiryPage /> },
+              { path: 'admin/users/:userId', element: <EmployeeDetailPage /> },
+              { path: 'admin/users/:userId/edit', element: <EmployeeEditPage /> },
+              { path: 'admin/signup-requests', element: <SignupRequestsPage /> },
+              { path: 'admin/departments', element: <DepartmentManagementPage /> },
+              { path: 'admin/storage', element: <VersionRetentionPage /> },
             ],
           },
           {
-            element: <RoleRoute allowedRoles={[ROLES.ADMIN]} />,
+            element: <SpaceManagerRoute />,
             children: [
-              { path: 'admin', element: <AdminPage /> },
-              // 사용자 목록은 부서관리자도 볼 수 있다(S15P11B106-104).
               { path: 'admin/users', element: <EmployeeListPage /> },
-              // 가입 신청과 사용자 상세·수정은 최고관리자 전용(S15P11B106-104, -222).
-              // 부서관리자가 URL로 직접 들어오면 403으로 보낸다.
-              {
-                element: <SuperAdminRoute />,
-                children: [
-                  { path: 'admin/users/:userId', element: <EmployeeDetailPage /> },
-                  { path: 'admin/users/:userId/edit', element: <EmployeeEditPage /> },
-                  { path: 'admin/signup-requests', element: <SignupRequestsPage /> },
-                ],
-              },
-              { path: 'admin/departments', element: <DepartmentManagementPage /> },
+              { path: 'admin/reviews', element: <DocumentReviewPage /> },
+              { path: 'admin/activity', element: <ActivityLogPage /> },
               { path: 'admin/inquiries', element: <InquiryManagementPage /> },
               { path: 'admin/inquiries/:inquiryId', element: <InquiryDetailPage /> },
               { path: 'admin/schedules', element: <AdminSchedulePage /> },

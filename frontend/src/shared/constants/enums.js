@@ -1,12 +1,20 @@
 // 백엔드 도메인 ENUM과 공개 API JSON 표기(소문자)를 한곳에 모은다.
 // 화면·검증·표시 로직은 문자열 리터럴을 직접 쓰지 말고 이 상수를 참조한다.
 
-// member.role — 공개 API는 소문자로 내려온다.
+// member.role — 회사 전체에서의 역할. 무엇을 볼 수 있는지는 이 값이 아니라 공간으로 정해진다.
 export const ROLES = Object.freeze({
-  ADMIN: 'admin',
-  EMPLOYEE: 'employee',
+  SUPER_ADMIN: 'super_admin',
+  MEMBER: 'member',
 })
-export const ALL_ROLES = Object.values(ROLES)
+
+// space_member.role — 공간 안에서의 역할. 한 사람이 공간마다 다른 역할을 가질 수 있다.
+export const SPACE_ROLES = Object.freeze({
+  MANAGER: 'manager',
+  MEMBER: 'member',
+})
+
+// 전체 공개 공간의 키. 모든 직원이 보고 최고관리자만 고친다. 구성원 목록이 없다.
+export const ALL_SCOPE_KEY = 'ALL'
 
 // member.account_status
 export const ACCOUNT_STATUS = Object.freeze({
@@ -24,7 +32,7 @@ export const SIGNUP_STATUS = Object.freeze({
 // schedule.visibility_type
 export const SCHEDULE_VISIBILITY = Object.freeze({
   ALL: 'all',
-  DEPARTMENT: 'department',
+  SPACE: 'space',
   PERSONAL: 'personal',
 })
 
@@ -63,6 +71,14 @@ export const DOCUMENT_STATUS = Object.freeze({
   FAILED: 'failed',
 })
 
+// document.approval_status — 공간 관리자의 승인 여부. 처리 상태(status)와 따로 움직인다.
+// 승인 전 자료는 AI가 읽지 않고, 올린 사람과 그 공간의 관리자에게만 보인다.
+export const DOCUMENT_APPROVAL = Object.freeze({
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+})
+
 // ai_job.status — AI 작업 상태
 export const AI_JOB_STATUS = Object.freeze({
   WAITING: 'waiting',
@@ -70,12 +86,6 @@ export const AI_JOB_STATUS = Object.freeze({
   COMPLETED: 'completed',
   FAILED: 'failed',
   CANCELLED: 'cancelled',
-})
-
-// wiki_scope.visibility_type
-export const WIKI_VISIBILITY = Object.freeze({
-  ALL: 'all',
-  DEPARTMENT: 'department',
 })
 
 // 파일 업로드 제약(요구사항 NFR-FILE-001). 확장자는 소문자, 크기는 바이트.
@@ -90,12 +100,41 @@ export const FILE_ACCEPT = Object.freeze({
   INQUIRY_IMAGE: Object.freeze(['png', 'jpg', 'jpeg']),
 })
 
+// 확장자별 허용 MIME — 백엔드 DocumentUploadRequest·ScheduleSourceService의
+// ALLOWED_MIME_TYPES와 같은 값이다. 확장자만 바꿔치기한 파일을 걸러내는 데 쓴다.
+// 브라우저가 type을 못 채우는 경우가 있어(특히 .md), 값이 비어 있으면 검사하지 않는다.
+export const FILE_MIME_TYPES = Object.freeze({
+  txt: Object.freeze(['text/plain']),
+  md: Object.freeze(['text/markdown', 'text/plain']),
+  pdf: Object.freeze(['application/pdf']),
+  docx: Object.freeze([
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ]),
+  csv: Object.freeze(['text/csv', 'text/plain', 'application/vnd.ms-excel']),
+  xlsx: Object.freeze(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']),
+})
+
+// 백엔드 DocumentUploadRequest의 MAX_FILE_COUNT·MAX_TOTAL_SIZE와 같은 값.
+export const MAX_UPLOAD_FILE_COUNT = 20
+export const MAX_UPLOAD_TOTAL_SIZE_BYTES = 100 * 1024 * 1024
+
 export const INQUIRY_ATTACHMENT_MAX_COUNT = 5
 
 // 한글 라벨 — 화면에서 badge·select 표기에 사용한다.
 export const ROLE_LABELS = Object.freeze({
-  [ROLES.ADMIN]: '관리자',
-  [ROLES.EMPLOYEE]: '사원',
+  [ROLES.SUPER_ADMIN]: '최고관리자',
+  [ROLES.MEMBER]: '구성원',
+})
+
+export const SPACE_ROLE_LABELS = Object.freeze({
+  [SPACE_ROLES.MANAGER]: '공간 관리자',
+  [SPACE_ROLES.MEMBER]: '구성원',
+})
+
+export const DOCUMENT_APPROVAL_LABELS = Object.freeze({
+  [DOCUMENT_APPROVAL.PENDING]: '승인 대기',
+  [DOCUMENT_APPROVAL.APPROVED]: '승인됨',
+  [DOCUMENT_APPROVAL.REJECTED]: '반려됨',
 })
 
 export const ACCOUNT_STATUS_LABELS = Object.freeze({
@@ -111,17 +150,11 @@ export const SIGNUP_STATUS_LABELS = Object.freeze({
 
 export const SCHEDULE_VISIBILITY_LABELS = Object.freeze({
   [SCHEDULE_VISIBILITY.ALL]: '전체',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: '부서',
+  [SCHEDULE_VISIBILITY.SPACE]: '공간',
   [SCHEDULE_VISIBILITY.PERSONAL]: '개인',
 })
 
-export const INQUIRY_PRIORITY_LABELS = Object.freeze({
-  [INQUIRY_PRIORITY.HIGH]: '높음',
-  [INQUIRY_PRIORITY.NORMAL]: '보통',
-  [INQUIRY_PRIORITY.LOW]: '낮음',
-})
-
 export const INQUIRY_STATUS_LABELS = Object.freeze({
-  [INQUIRY_STATUS.PENDING]: '대기중',
-  [INQUIRY_STATUS.DONE]: '답변완료',
+  [INQUIRY_STATUS.PENDING]: '답변 대기',
+  [INQUIRY_STATUS.DONE]: '답변 완료',
 })

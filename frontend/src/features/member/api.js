@@ -1,4 +1,5 @@
 import apiClient from '@/api/client'
+import { SIGNUP_STATUS } from '@/shared/constants/enums'
 
 // 직원 목록 조회에 사용하는 검색 조건입니다.
 // 아래 이름은 DB 칼럼명이 아니라 백엔드 GET /users API의 쿼리 파라미터 이름입니다.
@@ -25,6 +26,9 @@ export async function fetchDepartments() {
   return data.items
 }
 
+/** 승인을 기다리는 신청의 개수만 물을 때의 조건. 메뉴와 탭이 함께 쓴다. */
+export const PENDING_SIGNUPS = { status: SIGNUP_STATUS.PENDING, page: 1, size: 1 }
+
 // 가입 신청 목록의 각 항목은 userId, name, email, department,
 // signupStatus, requestedAt을 백엔드 JSON으로 전달받습니다.
 export async function fetchSignupRequests(params = {}) {
@@ -32,8 +36,9 @@ export async function fetchSignupRequests(params = {}) {
   return data
 }
 
-export async function approveSignupRequest(userId) {
-  const { data } = await apiClient.post(`/signup-requests/${userId}/approve`)
+// scopeKeys: 승인하면서 넣을 공간. 비우면 전체 공개 자료만 볼 수 있다.
+export async function approveSignupRequest(userId, scopeKeys = []) {
+  const { data } = await apiClient.post(`/signup-requests/${userId}/approve`, { scopeKeys })
   return data
 }
 

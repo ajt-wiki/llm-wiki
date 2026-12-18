@@ -6,24 +6,22 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
-import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.wiki.model.Wiki;
-import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
+import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
-import java.util.Optional;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class InternalWikiQueryServiceTest {
@@ -56,46 +54,6 @@ class InternalWikiQueryServiceTest {
         InternalWikiQueryService.WikiContent response = service.content("D1-D2", 101L);
 
         assertThat(response.scopeVersion()).isEqualTo(47L);
-        assertThat(response.wikiId()).isEqualTo("101");
-        assertThat(response.contentMarkdown()).isEqualTo("# 휴가 규정");
-    }
-
-    /**
-     * 목차 링크의 숫자는 곧 {@code wikiId}이고, 그 값을 그대로 {@code content()}에 넣으면 읽힙니다.
-     *
-     * <p>즉 챗봇은 목차에서 페이지로 <b>바로</b> 들어갈 수 있습니다. 검색을 거치지 않아도 됩니다.
-     *
-     * <p>이 테스트가 막는 혼동: {@code wiki_path}는 16진수 주소일 수 있지만
-     * ({@code pages/eddb3cec8f14.md} — AI 작업 공간에서 온 주소) 목차 링크는 그것이 아니라
-     * {@code WikiIndex.render}가 박은 {@code wikiId}입니다. 둘을 같은 것으로 본 탓에 챗봇
-     * 지침(`answer_guide.py`)에 "목차 링크는 파일 이름이고 wikiId 가 아니다"라고 적혀 있었고,
-     * 그래서 챗봇이 멀쩡한 경로를 두고 전문 검색만 타고 있었습니다.
-     */
-    @Test
-    void indexLinkNumberIsTheWikiIdEvenWhenWikiPathIsNotNumeric() throws Exception {
-        // 반영 때 Spring 이 렌더한 목차. 챗봇이 프롬프트로 받는 것이 이 문자열이다.
-        String indexMarkdown = WikiIndex.render(List.of(
-                new WikiIndex.Entry(101L, "휴가 규정", "연차와 반차 사용 기준")));
-        Matcher link = Pattern.compile("\\(pages/(\\d+)\\.md\\)").matcher(indexMarkdown);
-        assertThat(link.find()).isTrue();
-        long wikiIdFromIndexLink = Long.parseLong(link.group(1));
-
-        WikiScope scope = mock(WikiScope.class);
-        Wiki wiki = mock(Wiki.class);
-        given(scope.scopeVersion()).willReturn(47L);
-        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
-        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
-        given(wiki.scopeKey()).willReturn("ALL");
-        given(wiki.id()).willReturn(101L);
-        given(wiki.title()).willReturn("휴가 규정");
-        given(wiki.wikiPath()).willReturn("wiki/ALL/pages/eddb3cec8f14.md");
-        given(wiki.contentHash()).willReturn("hash");
-        given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/eddb3cec8f14.md"))
-                .willReturn("# 휴가 규정");
-
-        InternalWikiQueryService.WikiContent response = service.content("ALL", wikiIdFromIndexLink);
-
-        assertThat(wikiIdFromIndexLink).isEqualTo(101L);
         assertThat(response.wikiId()).isEqualTo("101");
         assertThat(response.contentMarkdown()).isEqualTo("# 휴가 규정");
     }
@@ -281,6 +239,40 @@ class InternalWikiQueryServiceTest {
 
         then(wikiSearchChunkRepository).should()
                 .searchByScopeKey("D1-D2", "%복무규정%\n%제5조%\n%연차일수%", "복무규정 제5조 연차일수", 10);
+    }
+
+    @Test
+    void doesNotWrapAMultiWordQueryIntoAnExactPhrase() {
+        // 앞 판본은 질의를 통째로 큰따옴표로 감쌌다. boolean mode 에서 그것은 정확 구문이고,
+        // 색인이 ngram(2글자)이라 어절이 둘 이상인 질의는 그 연속 문자열이 본문에 그대로
+        // 없으면 0건이 됐다 — 「출장비(여비) 정산 안내」가 있는데 `출장비 정산`이 0건이었다.
+        // 실측(2026-08-05, corpus-ko dev): 1어절 0/10 0건, 2어절 이상 10/10 0건.
+        // PostgreSQL 이관(2026-09-19)은 이 수정 전 판본을 옮겨 `LIKE '%질의 전체%'` 로 같은
+        // 결함을 되살렸다 — 어절마다 패턴을 따로 만들어 하나라도 맞으면 낸다.
+        WikiScope scope = mock(WikiScope.class);
+        given(scope.scopeVersion()).willReturn(47L);
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
+
+        service.search("ALL", "출장비 정산 안내", 10);
+
+        then(wikiSearchChunkRepository).should()
+                .searchByScopeKey("ALL", "%출장비%\n%정산%\n%안내%", "출장비 정산 안내", 10);
+    }
+
+    @Test
+    void keepsOnlyLettersAndDigitsSoNoSymbolReachesThePattern() {
+        // MySQL 시절에는 boolean mode 연산자(`-` 는 NOT)를 걸러야 했다. LIKE 에서 위험한 것은
+        // `%`·`_`·`\` 다 — 하나라도 패턴에 들어가면 전체 일치나 임의 한 글자가 된다.
+        // 글자·숫자 덩어리만 어절로 쓰므로 둘 다 패턴에 닿지 않는다. 괄호 속 어절도 살린다.
+        WikiScope scope = mock(WikiScope.class);
+        given(scope.scopeVersion()).willReturn(47L);
+        given(wikiScopeRepository.findById("ALL")).willReturn(Optional.of(scope));
+
+        service.search("ALL", "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
+
+        then(wikiSearchChunkRepository).should()
+                .searchByScopeKey("ALL", "%연차%\n%이월%\n%부여%\n%출장비%\n%여비%\n%100%\n%기준%",
+                        "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
     }
 
     @Test

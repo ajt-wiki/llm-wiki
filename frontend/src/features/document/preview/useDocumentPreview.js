@@ -12,6 +12,7 @@ import { previewKindOf } from './kind'
 // 같은 문서를 상세 화면과 모달에서 연달아 열 때 재요청만 막는 정도가 목적이다.
 export function useDocumentPreview({
   documentId,
+  contentHash,
   fileName,
   mimeType,
   sourceFile,
@@ -23,7 +24,7 @@ export function useDocumentPreview({
   // 그때는 로컬 파일이 없는 것으로 보고 "원본 파일을 찾을 수 없음"으로 흘려보낸다.
   const useLocalFile = sourceFile instanceof Blob
   const query = useQuery({
-    queryKey: qk.documents.file(documentId),
+    queryKey: qk.documents.file(documentId, contentHash),
     queryFn: async () => (await fetchDocumentFile(documentId)).blob,
     // localOnly: 아직 서버에 없는 업로드 대기 문서. documentId 가 임시값이라 파일 요청을 보내면 안 된다.
     enabled: enabled && !useLocalFile && !localOnly && Boolean(documentId),

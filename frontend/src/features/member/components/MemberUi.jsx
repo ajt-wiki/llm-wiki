@@ -1,6 +1,6 @@
-import { UserRound } from 'lucide-react'
-import Badge from '@/components/ui/Badge'
-import Card from '@/components/ui/Card'
+import { SpaceTab } from '@/components/ui/SpaceName'
+import StateText from '@/components/ui/StateText'
+import { cn } from '@/shared/lib/cn'
 import {
   ACCOUNT_STATUS,
   ACCOUNT_STATUS_LABELS,
@@ -8,71 +8,72 @@ import {
   ROLES,
   SIGNUP_STATUS,
   SIGNUP_STATUS_LABELS,
+  SPACE_ROLES,
 } from '@/shared/constants/enums'
-import { cn } from '@/shared/lib/cn'
 
-const AVATAR_COLORS = [
-  'bg-blue-100 text-blue-700',
-  'bg-rose-100 text-rose-700',
-  'bg-emerald-100 text-emerald-700',
-  'bg-amber-100 text-amber-700',
-  'bg-violet-100 text-violet-700',
-  'bg-cyan-100 text-cyan-700',
-]
-
-export function EmployeeAvatar({ employee, large = false }) {
-  const seed = Number(employee?.userId ?? 0)
+/** 목록의 이름 칸. 이메일을 아래에 작게 적는다. */
+export function PersonName({ name, email }) {
   return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-xl font-bold',
-        AVATAR_COLORS[seed % AVATAR_COLORS.length],
-        large ? 'size-14 text-xl' : 'size-8 text-sm',
-      )}
-    >
-      {employee?.name?.slice(0, 1) ?? <UserRound className="size-4" />}
+    <>
+      <span className="block truncate font-semibold text-slate-900" title={name}>
+        {name}
+      </span>
+      <span className="block truncate text-xs text-slate-500" title={email}>
+        {email}
+      </span>
+    </>
+  )
+}
+
+export function RoleText({ role }) {
+  return (
+    <span className={role === ROLES.SUPER_ADMIN ? 'font-semibold text-slate-900' : undefined}>
+      {ROLE_LABELS[role] ?? role}
     </span>
   )
 }
 
-export function RoleBadge({ role }) {
-  return <Badge tone={role === ROLES.ADMIN ? 'primary' : 'neutral'}>{ROLE_LABELS[role] ?? role}</Badge>
-}
-
-export function AccountBadge({ status }) {
+// 들어가 있는 공간. 관리하는 공간을 앞에 두고 「관리자」를 붙인다.
+// 목록에서는 limit 을 주어 줄 높이를 지킨다. 나머지는 수로 적고, 그 사람의 화면에서 모두 본다.
+export function MemberSpaces({ spaces, limit = Infinity }) {
+  if (!spaces?.length) return <span className="font-normal text-slate-500">없음</span>
+  const manages = (space) => space.role === SPACE_ROLES.MANAGER
+  const ordered = [...spaces.filter(manages), ...spaces.filter((space) => !manages(space))]
+  // 하나만 남을 때는 「외 1개」라고 적는 자리에 이름을 적는 편이 낫다.
+  const shown = ordered.length > limit + 1 ? ordered.slice(0, limit) : ordered
+  const rest = ordered.slice(shown.length)
   return (
-    <Badge tone={status === ACCOUNT_STATUS.ACTIVE ? 'success' : 'neutral'}>
-      {ACCOUNT_STATUS_LABELS[status] ?? status}
-    </Badge>
+    <span className="flex flex-wrap gap-x-3.5 gap-y-1">
+      {shown.map((space) => (
+        <span key={space.scopeKey} className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
+          <SpaceTab scopeKey={space.scopeKey} />
+          <span className={cn('truncate', limit < Infinity && 'max-w-32')} title={space.name}>
+            {space.name}
+          </span>
+          {manages(space) && <span className="text-xs font-normal text-slate-500">관리자</span>}
+        </span>
+      ))}
+      {rest.length > 0 && (
+        <span className="text-slate-500" title={rest.map((space) => space.name).join(', ')}>
+          외 {rest.length}개
+        </span>
+      )}
+    </span>
   )
 }
 
-export function SignupBadge({ status }) {
-  const tone = {
-    [SIGNUP_STATUS.PENDING]: 'warning',
-    [SIGNUP_STATUS.APPROVED]: 'success',
-    [SIGNUP_STATUS.REJECTED]: 'neutral',
-  }[status]
-  return <Badge tone={tone}>{SIGNUP_STATUS_LABELS[status] ?? status}</Badge>
+// 대부분의 계정은 활성이라 강조하지 않는다. 막힌 계정만 눈에 띄면 된다.
+export function AccountText({ status }) {
+  if (status === ACCOUNT_STATUS.ACTIVE) return ACCOUNT_STATUS_LABELS[status]
+  return <StateText tone="danger">{ACCOUNT_STATUS_LABELS[status] ?? status}</StateText>
 }
 
-export function StatCard({ label, value, suffix = '명', tone = 'primary', caption }) {
-  const toneClass = {
-    primary: 'bg-primary-50 text-primary-600',
-    blue: 'bg-blue-50 text-blue-600',
-    amber: 'bg-amber-50 text-amber-600',
-    slate: 'bg-slate-100 text-slate-500',
-  }[tone]
-  return (
-    <Card className="p-5">
-      <div className={cn('mb-4 flex size-9 items-center justify-center rounded-xl', toneClass)}>
-        <span className="size-3 rounded bg-current" />
-      </div>
-      <p className="text-sm text-slate-500">{label}</p>
-      <p className="mt-2 text-3xl font-bold text-slate-900">
-        {value}<span className="ml-1 text-sm font-medium text-slate-400">{suffix}</span>
-      </p>
-      {caption && <p className="mt-3 text-xs text-slate-400">{caption}</p>}
-    </Card>
-  )
+const SIGNUP_TONE = {
+  [SIGNUP_STATUS.PENDING]: 'warning',
+  [SIGNUP_STATUS.APPROVED]: 'success',
+  [SIGNUP_STATUS.REJECTED]: 'neutral',
+}
+
+export function SignupText({ status }) {
+  return <StateText tone={SIGNUP_TONE[status]}>{SIGNUP_STATUS_LABELS[status] ?? status}</StateText>
 }

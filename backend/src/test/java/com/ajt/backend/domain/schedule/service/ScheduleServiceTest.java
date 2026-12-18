@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
@@ -16,11 +18,15 @@ import com.ajt.backend.domain.schedule.api.ScheduleUpdateRequest;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.time.Instant;
 import java.util.List;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,8 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=create-drop",
-        "ajt.local-data.enabled=false",
-        "ajt.super-admin.email=admin@ajt.com"
+        "ajt.local-data.enabled=false"
 })
 @Transactional
 @DisplayName("일정 서비스")
@@ -47,18 +52,24 @@ class ScheduleServiceTest {
     private final ScheduleRepository scheduleRepository;
     private final MemberRepository memberRepository;
     private final DepartmentRepository departmentRepository;
+    private final WikiScopeRepository spaceRepository;
+    private final SpaceMemberRepository spaceMemberRepository;
 
     @Autowired
     ScheduleServiceTest(
             ScheduleService scheduleService,
             ScheduleRepository scheduleRepository,
             MemberRepository memberRepository,
-            DepartmentRepository departmentRepository
+            DepartmentRepository departmentRepository,
+            WikiScopeRepository spaceRepository,
+            SpaceMemberRepository spaceMemberRepository
     ) {
         this.scheduleService = scheduleService;
         this.scheduleRepository = scheduleRepository;
         this.memberRepository = memberRepository;
         this.departmentRepository = departmentRepository;
+        this.spaceRepository = spaceRepository;
+        this.spaceMemberRepository = spaceMemberRepository;
     }
 
     @Test
@@ -74,184 +85,95 @@ class ScheduleServiceTest {
         assertThat(response.status()).isEqualTo("approved");
         assertThat(response.visibilityType()).isEqualTo("personal");
         assertThat(response.ownerId()).isEqualTo(String.valueOf(employee.getId()));
-        assertThat(response.departmentIds()).isEmpty();
+        assertThat(response.scopeKeys()).isEmpty();
     }
 
     @Test
-    @DisplayName("관리자는 department 일정을 지정 부서와 함께 생성한다")
-    void adminCreatesDepartmentSchedule() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Department plan = departmentRepository.save(new Department("기획부"));
-        Member admin = memberRepository.save(admin(dev));
+    @DisplayName("공간 관리자는 관리하는 공간들에 함께 일정을 공개한다")
+    void managerCreatesScheduleForManagedSpaces() {
+        Member manager = member("mgr@ajt.com");
+        String dev = space("개발", manager, SpaceRole.MANAGER);
+        String launch = space("출시", manager, SpaceRole.MANAGER);
 
         ScheduleCreateResponse response = scheduleService.create(
-                authOf(admin),
-                new ScheduleCreateRequest("부서 회의", null, "개발/기획", "3층",
-                        "department",
-                        List.of(String.valueOf(dev.getId()), String.valueOf(plan.getId())),
-                        START, END));
+                authOf(manager), spaceSchedule(dev, launch, dev));
 
         assertThat(response.status()).isEqualTo("approved");
-        assertThat(response.departmentIds())
-                .containsExactly(String.valueOf(dev.getId()), String.valueOf(plan.getId()));
+        assertThat(response.visibilityType()).isEqualTo("space");
+        assertThat(response.scopeKeys()).containsExactlyInAnyOrder(dev, launch);
     }
 
     @Test
-    @DisplayName("부서관리자는 전체(ALL) 일정을 생성할 수 없다(S15P11B106-199)")
-    void departmentManagerCannotCreateAllSchedule() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
+    @DisplayName("관리하지 않는 공간이 하나라도 섞이면 공개할 수 없다")
+    void cannotPublishToSpaceNotManaged() {
+        Member manager = member("mgr@ajt.com");
+        String managed = space("개발", manager, SpaceRole.MANAGER);
+        String joined = space("인사", manager, SpaceRole.MEMBER);
 
-        assertThatThrownBy(() -> scheduleService.create(
-                authOf(manager),
-                new ScheduleCreateRequest("전사 공지", null, null, null,
-                        "all", List.of(), START, END)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        for (ScheduleCreateRequest request : List.of(
+                spaceSchedule(joined), spaceSchedule(managed, joined), spaceSchedule(managed, "S없는공간"))) {
+            assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED, () -> scheduleService.create(authOf(manager), request));
+        }
     }
 
     @Test
-    @DisplayName("부서관리자는 담당 부서 일정을 생성할 수 있다(S15P11B106-199)")
-    void departmentManagerCreatesOwnDepartmentSchedule() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
+    @DisplayName("전체 공개 일정은 최고관리자만 만든다")
+    void onlySuperAdminCreatesCompanyWideSchedule() {
+        Member manager = member("mgr@ajt.com");
+        space("개발", manager, SpaceRole.MANAGER);
+        Member superAdmin = memberRepository.save(admin(departmentRepository.save(new Department("본사"))));
+        ScheduleCreateRequest request = new ScheduleCreateRequest(
+                "전사 공지", null, null, null, "all", List.of(), START, END);
 
-        ScheduleCreateResponse response = scheduleService.create(
-                authOf(manager),
-                new ScheduleCreateRequest("부서 회의", null, null, null,
-                        "department", List.of(String.valueOf(dev.getId())), START, END));
-
-        assertThat(response.status()).isEqualTo("approved");
-        assertThat(response.departmentIds()).containsExactly(String.valueOf(dev.getId()));
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED, () -> scheduleService.create(authOf(manager), request));
+        assertThat(scheduleService.create(authOf(superAdmin), request).visibilityType()).isEqualTo("all");
     }
 
     @Test
-    @DisplayName("부서관리자는 타부서 일정을 생성할 수 없다(S15P11B106-199)")
-    void departmentManagerCannotCreateOtherDepartmentSchedule() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Department other = departmentRepository.save(new Department("기획부"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
+    @DisplayName("공간을 지정하지 않은 공간 일정과, 공간을 지정한 전체·개인 일정은 400 이다")
+    void rejectsMismatchedSpaces() {
+        Member manager = member("mgr@ajt.com");
+        String dev = space("개발", manager, SpaceRole.MANAGER);
 
-        assertThatThrownBy(() -> scheduleService.create(
-                authOf(manager),
-                new ScheduleCreateRequest("타부서 회의", null, null, null,
-                        "department", List.of(String.valueOf(other.getId())), START, END)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        assertError(ErrorCode.INVALID_SCHEDULE, () -> scheduleService.create(authOf(manager), spaceSchedule()));
+        assertError(ErrorCode.INVALID_SCHEDULE, () -> scheduleService.create(authOf(manager), spaceSchedule("ALL")));
+        assertError(ErrorCode.INVALID_SCHEDULE, () -> scheduleService.create(authOf(manager),
+                new ScheduleCreateRequest("개인", null, null, null, "personal", List.of(dev), START, END)));
     }
 
     @Test
-    @DisplayName("부서관리자는 승인된 전체(ALL) 일정을 목록에서 조회할 수 있고 draft 전체 일정은 제외된다(S15P11B106-240)")
-    void departmentManagerSeesApprovedAllButNotDraftAllInList() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(admin(dev, "admin@ajt.com"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
-        scheduleRepository.save(Schedule.create(superAdmin.getId(), "승인 공지", null, null, null,
-                ScheduleVisibility.ALL, START, END));
-        scheduleRepository.save(Schedule.draft(superAdmin.getId(), "초안 공지", null, null, null,
-                ScheduleVisibility.ALL, START, END));
+    @DisplayName("여러 공간에 공개한 일정은 그중 한 공간의 관리자가 고치되, 다른 공간을 새로 더하지는 못한다")
+    void anyManagerEditsSharedSchedule() {
+        Member devManager = member("dev@ajt.com");
+        Member hrManager = member("hr@ajt.com");
+        String dev = space("개발", devManager, SpaceRole.MANAGER);
+        String hr = space("인사", hrManager, SpaceRole.MANAGER);
+        String secret = space("경영", hrManager, SpaceRole.MANAGER);
+        Schedule shared = scheduleRepository.save(scheduleIn(hrManager.getId(), "공동 워크숍", dev, hr));
+        ScheduleUpdateRequest rename = new ScheduleUpdateRequest();
+        rename.setTitle("공동 워크숍(변경)");
+        ScheduleUpdateRequest widen = new ScheduleUpdateRequest();
+        widen.setScopeKeys(List.of(dev, hr, secret));
 
-        ScheduleListResponse response = scheduleService.list(authOf(manager), FROM, TO, null, null, null);
-
-        assertThat(response.items()).extracting(ScheduleListResponse.Item::title)
-                .contains("승인 공지")
-                .doesNotContain("초안 공지");
+        assertThat(scheduleService.update(authOf(devManager), shared.id(), rename).scopeKeys())
+                .containsExactlyInAnyOrder(dev, hr);
+        assertError(ErrorCode.ADMIN_PERMISSION_REQUIRED,
+                () -> scheduleService.update(authOf(devManager), shared.id(), widen));
     }
 
     @Test
-    @DisplayName("부서관리자는 승인된 전체(ALL) 일정 상세를 조회할 수 있고 draft 전체 일정 상세는 404다(S15P11B106-240)")
-    void departmentManagerReadsApprovedAllDetailButNotDraft() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(admin(dev, "admin@ajt.com"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
-        Schedule approved = scheduleRepository.save(Schedule.create(superAdmin.getId(), "전사 승인", null, null, null,
-                ScheduleVisibility.ALL, START, END));
-        Schedule draft = scheduleRepository.save(Schedule.draft(superAdmin.getId(), "전사 초안", null, null, null,
-                ScheduleVisibility.ALL, START, END));
+    @DisplayName("공간이 지워지면 다른 공간에도 공개한 일정만 남는다")
+    void removingSpaceKeepsSharedSchedules() {
+        Member manager = member("mgr@ajt.com");
+        String dev = space("개발", manager, SpaceRole.MANAGER);
+        String hr = space("인사", manager, SpaceRole.MANAGER);
+        long only = scheduleRepository.save(scheduleIn(manager.getId(), "개발만", dev)).id();
+        long shared = scheduleRepository.save(scheduleIn(manager.getId(), "함께", dev, hr)).id();
 
-        assertThat(scheduleService.getDetail(authOf(manager), approved.id()).title()).isEqualTo("전사 승인");
-        assertThatThrownBy(() -> scheduleService.getDetail(authOf(manager), draft.id()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.SCHEDULE_NOT_FOUND);
-    }
+        scheduleService.removeSpace(dev);
 
-    @Test
-    @DisplayName("부서관리자는 승인된 전체(ALL) 일정을 조회만 가능하고 수정·삭제는 여전히 불가하다(S15P11B106-240)")
-    void departmentManagerCannotModifyApprovedAll() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member superAdmin = memberRepository.save(admin(dev, "admin@ajt.com"));
-        Member manager = memberRepository.save(admin(dev, "mgr@ajt.com"));
-        dev.assignManager(manager);
-        departmentRepository.save(dev);
-        Schedule approved = scheduleRepository.save(Schedule.create(superAdmin.getId(), "전사 승인", null, null, null,
-                ScheduleVisibility.ALL, START, END));
-        ScheduleUpdateRequest request = new ScheduleUpdateRequest();
-        request.setTitle("무단 변경");
-
-        assertThatThrownBy(() -> scheduleService.update(authOf(manager), approved.id(), request))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.SCHEDULE_NOT_FOUND);
-        assertThatThrownBy(() -> scheduleService.delete(authOf(manager), approved.id()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.SCHEDULE_NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("사원이 department 일정을 생성하려 하면 403으로 거절한다")
-    void employeeCannotCreateDepartmentSchedule() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member employee = memberRepository.save(employee(dev));
-
-        assertThatThrownBy(() -> scheduleService.create(
-                authOf(employee),
-                new ScheduleCreateRequest("부서 회의", null, null, null,
-                        "department", List.of(String.valueOf(dev.getId())), START, END)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-    }
-
-    @Test
-    @DisplayName("department 일정에 부서를 지정하지 않으면 400으로 거절한다")
-    void departmentScheduleRequiresDepartments() {
-        Member admin = memberRepository.save(admin(departmentRepository.save(new Department("개발부"))));
-
-        assertThatThrownBy(() -> scheduleService.create(
-                authOf(admin),
-                new ScheduleCreateRequest("부서 회의", null, null, null,
-                        "department", List.of(), START, END)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_SCHEDULE);
-    }
-
-    @Test
-    @DisplayName("존재하지 않는 부서로 department 일정을 생성하면 400으로 거절한다")
-    void departmentScheduleRejectsUnknownDepartment() {
-        Member admin = memberRepository.save(admin(departmentRepository.save(new Department("개발부"))));
-
-        assertThatThrownBy(() -> scheduleService.create(
-                authOf(admin),
-                new ScheduleCreateRequest("부서 회의", null, null, null,
-                        "department", List.of("999999"), START, END)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_SCHEDULE);
+        assertThat(scheduleRepository.findById(only)).isEmpty();
+        assertThat(scheduleRepository.findById(shared).orElseThrow().scopeKeys()).containsExactly(hr);
     }
 
     @Test
@@ -327,29 +249,45 @@ class ScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("목록: 사원은 승인된 전체·소속부서·본인 개인 일정만 조회한다")
-    void listReturnsOnlyVisibleApprovedForEmployee() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Department plan = departmentRepository.save(new Department("기획부"));
-        Member employee = memberRepository.save(employee(dev));
-        Member admin = memberRepository.save(admin(dev, "admin@ajt.com"));
-        Member colleague = memberRepository.save(employeeWithEmail(dev, "colleague@ajt.com"));
+    @DisplayName("목록: 승인된 전체·들어가 있는 공간·본인 개인 일정만 조회한다")
+    void listReturnsOnlyVisibleApproved() {
+        Member reader = member("reader@ajt.com");
+        Member writer = member("writer@ajt.com");
+        String joined = space("개발", reader, SpaceRole.MEMBER);
+        String other = space("기획", writer, SpaceRole.MANAGER);
 
-        scheduleRepository.save(Schedule.create(admin.getId(), "전체 공지", null, null, null,
+        scheduleRepository.save(Schedule.create(writer.getId(), "전체 공지", null, null, null,
                 ScheduleVisibility.ALL, START, END));
-        scheduleRepository.save(departmentSchedule(admin.getId(), "개발부 회의", dev.getId()));
-        scheduleRepository.save(departmentSchedule(admin.getId(), "기획부 회의", plan.getId()));
-        scheduleRepository.save(Schedule.create(employee.getId(), "내 개인", null, null, null,
+        scheduleRepository.save(scheduleIn(writer.getId(), "개발 회의", joined));
+        scheduleRepository.save(scheduleIn(writer.getId(), "기획 회의", other));
+        scheduleRepository.save(Schedule.create(reader.getId(), "내 개인", null, null, null,
                 ScheduleVisibility.PERSONAL, START, END));
-        scheduleRepository.save(Schedule.create(colleague.getId(), "남 개인", null, null, null,
+        scheduleRepository.save(Schedule.create(writer.getId(), "남 개인", null, null, null,
                 ScheduleVisibility.PERSONAL, START, END));
-        scheduleRepository.save(Schedule.draft(admin.getId(), "초안 공지", null, null, null,
+        scheduleRepository.save(Schedule.draft(writer.getId(), "초안 공지", null, null, null,
                 ScheduleVisibility.ALL, START, END));
 
-        ScheduleListResponse response = scheduleService.list(authOf(employee), FROM, TO, null, null, null);
+        ScheduleListResponse response = scheduleService.list(authOf(reader), FROM, TO, null, null, null);
 
         assertThat(response.items()).extracting(ScheduleListResponse.Item::title)
-                .containsExactlyInAnyOrder("전체 공지", "개발부 회의", "내 개인");
+                .containsExactlyInAnyOrder("전체 공지", "개발 회의", "내 개인");
+    }
+
+    @Test
+    @DisplayName("목록: 공간 관리자는 자기 공간의 초안만 보고 다른 공간과 전체 공개의 초안은 보지 못한다")
+    void managerSeesDraftsOfOwnSpaceOnly() {
+        Member manager = member("mgr@ajt.com");
+        Member writer = member("writer@ajt.com");
+        String managed = space("개발", manager, SpaceRole.MANAGER);
+        String joined = space("기획", manager, SpaceRole.MEMBER);
+        scheduleRepository.save(draftIn(writer.getId(), "개발 초안", managed));
+        scheduleRepository.save(draftIn(writer.getId(), "기획 초안", joined));
+        scheduleRepository.save(Schedule.draft(writer.getId(), "전체 초안", null, null, null,
+                ScheduleVisibility.ALL, START, END));
+
+        ScheduleListResponse response = scheduleService.list(authOf(manager), null, null, "draft", null, null);
+
+        assertThat(response.items()).extracting(ScheduleListResponse.Item::title).containsExactly("개발 초안");
     }
 
     @Test
@@ -445,19 +383,17 @@ class ScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("목록: departmentId 필터는 해당 부서를 포함하는 일정만 남긴다")
-    void listFiltersByDepartmentId() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Department plan = departmentRepository.save(new Department("기획부"));
-        Member admin = memberRepository.save(admin(dev));
-        scheduleRepository.save(departmentSchedule(admin.getId(), "개발부 회의", dev.getId()));
-        scheduleRepository.save(departmentSchedule(admin.getId(), "기획부 회의", plan.getId()));
+    @DisplayName("목록: scopeKey 필터는 그 공간에 공개한 일정만 남긴다")
+    void listFiltersBySpace() {
+        Member member = member("member@ajt.com");
+        String dev = space("개발", member, SpaceRole.MEMBER);
+        String plan = space("기획", member, SpaceRole.MEMBER);
+        scheduleRepository.save(scheduleIn(member.getId(), "개발 회의", dev));
+        scheduleRepository.save(scheduleIn(member.getId(), "기획 회의", plan));
 
-        ScheduleListResponse response = scheduleService.list(
-                authOf(admin), FROM, TO, null, null, String.valueOf(dev.getId()));
+        ScheduleListResponse response = scheduleService.list(authOf(member), FROM, TO, null, null, dev);
 
-        assertThat(response.items()).extracting(ScheduleListResponse.Item::title)
-                .containsExactly("개발부 회의");
+        assertThat(response.items()).extracting(ScheduleListResponse.Item::title).containsExactly("개발 회의");
     }
 
     @Test
@@ -635,18 +571,17 @@ class ScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("승인: 사원이 승인하려 하면 관리자 권한 오류다")
-    void approveByEmployeeRejected() {
-        Department dev = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(admin(dev, "admin@ajt.com"));
-        Member employee = memberRepository.save(employee(dev));
-        Schedule draft = scheduleRepository.save(Schedule.draft(
-                admin.getId(), "초안", null, null, null, ScheduleVisibility.ALL, START, END));
+    @DisplayName("승인: 초안을 볼 수 없는 사람에게는 404 다")
+    void approveByOutsiderLooksAbsent() {
+        Member manager = member("mgr@ajt.com");
+        Member reader = member("reader@ajt.com");
+        String dev = space("개발", manager, SpaceRole.MANAGER);
+        join(dev, reader, SpaceRole.MEMBER);
+        Schedule draft = scheduleRepository.save(draftIn(manager.getId(), "초안", dev));
 
-        assertThatThrownBy(() -> scheduleService.approve(authOf(employee), draft.id()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        assertError(ErrorCode.SCHEDULE_NOT_FOUND, () -> scheduleService.approve(authOf(reader), draft.id()));
+        assertThat(scheduleService.approve(authOf(manager), draft.id()).status()).isEqualTo("approved");
+        assertThat(scheduleService.getDetail(authOf(reader), draft.id()).title()).isEqualTo("초안");
     }
 
     @Test
@@ -732,24 +667,40 @@ class ScheduleServiceTest {
                 .isEqualTo(ErrorCode.SCHEDULE_NOT_FOUND);
     }
 
-    @Test
-    @DisplayName("원본조회: 사원은 관리자 권한 오류로 거절된다")
-    void sourceFileByEmployeeRejected() {
-        Member employee = memberRepository.save(employee(departmentRepository.save(new Department("개발부"))));
-        Schedule schedule = scheduleRepository.save(Schedule.create(
-                employee.getId(), "개인", null, null, null, ScheduleVisibility.PERSONAL, START, END));
-
-        assertThatThrownBy(() -> scheduleService.getSourceFile(authOf(employee), schedule.id()))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+    private Member member(String email) {
+        Department department = departmentRepository.save(new Department("부서 " + email));
+        return memberRepository.save(employeeWithEmail(department, email));
     }
 
-    private Schedule departmentSchedule(long authorId, String title, long departmentId) {
-        Schedule schedule = Schedule.create(authorId, title, null, null, null,
-                ScheduleVisibility.DEPARTMENT, START, END);
-        schedule.replaceDepartments(List.of(departmentId));
+    private String space(String name, Member member, SpaceRole role) {
+        String scopeKey = spaceRepository.save(WikiScope.create(name)).scopeKey();
+        join(scopeKey, member, role);
+        return scopeKey;
+    }
+
+    private void join(String scopeKey, Member member, SpaceRole role) {
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(scopeKey, member.getId(), role));
+    }
+
+    private static ScheduleCreateRequest spaceSchedule(String... scopeKeys) {
+        return new ScheduleCreateRequest("회의", null, null, null, "space", List.of(scopeKeys), START, END);
+    }
+
+    private static Schedule scheduleIn(long authorId, String title, String... scopeKeys) {
+        Schedule schedule = Schedule.create(authorId, title, null, null, null, ScheduleVisibility.SPACE, START, END);
+        schedule.publishTo(List.of(scopeKeys));
         return schedule;
+    }
+
+    private static Schedule draftIn(long authorId, String title, String scopeKey) {
+        Schedule schedule = Schedule.draft(authorId, title, null, null, null, ScheduleVisibility.SPACE, START, END);
+        schedule.publishTo(List.of(scopeKey));
+        return schedule;
+    }
+
+    private static void assertError(ErrorCode code, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
+                exception -> assertThat(exception.errorCode()).isEqualTo(code));
     }
 
     private AuthenticatedMember authOf(Member member) {
@@ -761,7 +712,7 @@ class ScheduleServiceTest {
     }
 
     private Member employeeWithEmail(Department department, String email) {
-        return Member.approvedEmployee(department, email, "홍길동", "hashed-password", employeeNo(email));
+        return Member.approvedMember(department, email, "홍길동", "hashed-password", employeeNo(email));
     }
 
     private Member admin(Department department) {
@@ -769,7 +720,7 @@ class ScheduleServiceTest {
     }
 
     private Member admin(Department department, String email) {
-        return Member.approved(department, email, "관리자", "hashed-password", employeeNo(email), Role.ADMIN);
+        return Member.approved(department, email, "관리자", "hashed-password", employeeNo(email), Role.SUPER_ADMIN);
     }
 
     private String employeeNo(String email) {

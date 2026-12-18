@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REQUESTED_ADMIN_EMAIL="${1:-}"
+ADMIN_EMAIL="${1:-}"
 DEPLOY_ENV_FILE="${DEPLOY_ENV_FILE:-/var/lib/jenkins/ajt-secrets/prod.env}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-/var/lib/jenkins/ajt-deploy}"
 DEPLOY_COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-${REPO_ROOT}/docker-compose.yml}"
@@ -29,9 +29,9 @@ command -v docker >/dev/null 2>&1 || die_config "docker command not found"
 command -v openssl >/dev/null 2>&1 || die_config "openssl command not found"
 command -v htpasswd >/dev/null 2>&1 || die_config "htpasswd command not found"
 
-if [[ -n "$REQUESTED_ADMIN_EMAIL" \
-      && ! "$REQUESTED_ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid admin email: $REQUESTED_ADMIN_EMAIL"
+[[ -n "$ADMIN_EMAIL" ]] || die_config "admin email is required: bash scripts/bootstrap-admin.sh admin@example.com"
+if [[ ! "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+  die_config "invalid admin email: $ADMIN_EMAIL"
 fi
 
 compose_exec() {
@@ -52,30 +52,15 @@ psql_exec() {
       sh -c 'exec psql -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
-configured_admin_email="$(
-  compose_exec backend sh -c 'printf "%s" "${SUPER_ADMIN_EMAIL:-}"' |
-    tr -d '\r\n'
-)"
-
-if [[ ! "$configured_admin_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid or missing SUPER_ADMIN_EMAIL in deployed backend"
-fi
-
-ADMIN_EMAIL="${REQUESTED_ADMIN_EMAIL:-$configured_admin_email}"
-if [[ ! "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
-  die_config "invalid admin email: $ADMIN_EMAIL"
-fi
-if [[ "${ADMIN_EMAIL,,}" != "${configured_admin_email,,}" ]]; then
-  die_config "admin email does not match deployed SUPER_ADMIN_EMAIL"
-fi
-
 existing_count="$(psql_exec "SELECT COUNT(*) FROM member WHERE email = '${ADMIN_EMAIL}';" | tr -d '[:space:]')"
 if [[ "$existing_count" != "0" ]]; then
   printf 'ERROR: member already exists: %s\n' "$ADMIN_EMAIL" >&2
   exit 3
 fi
 
-admin_password="$(openssl rand -hex 16)"
+# 초기 비밀번호는 15자 영숫자(대소문자+숫자, 약 89비트)로 만든다. 백엔드 정책(8~100자) 안에 든다.
+# pipefail 환경이라 파이프를 일찍 닫는 head -c 대신, 입력을 끝까지 읽는 cut 으로 15자를 취한다.
+admin_password="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-15)"
 password_hash="$(htpasswd -bnBC 12 "" "$admin_password" | cut -d: -f2 | tr -d '\n')"
 [[ -n "$password_hash" ]] || die_config "failed to generate BCrypt password hash"
 
@@ -103,21 +88,19 @@ SELECT
   '${ADMIN_EMAIL}',
   '최고관리자',
   '${password_hash}',
-  'ADMIN',
+  'SUPER_ADMIN',
   'APPROVED',
   'ACTIVE'
 FROM dept;
 INSERT INTO wiki_scope (
   scope_key,
-  visibility_type,
-  department_refs,
+  name,
   index_path,
   scope_version
 )
 VALUES (
   'ALL',
-  'ALL',
-  '[]'::jsonb,
+  '전체 공개',
   'wiki/ALL/index.md',
   0
 )

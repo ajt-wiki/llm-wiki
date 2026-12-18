@@ -1,79 +1,41 @@
 import { Button, Modal } from '@/components/ui'
-import { FileText } from 'lucide-react'
+import FileCell from './FileCell'
 
-// 문서의 공개 범위를 짧은 라벨로. (전체 공개 / 부서명 / N개 부서)
-function visibilityLabel(doc) {
-  if (doc?.visibilityType === 'all') return '전체 공개'
-  const names = (doc?.departments ?? []).map((d) => d.name)
-  if (names.length === 0) return '부서 미지정'
-  return names.length <= 2 ? names.join(', ') : `${names[0]} 외 ${names.length - 1}`
-}
-
-// Figma 4-4R — AI 작업 시작 확인.
-// 작업은 업로드 시점에 waiting으로 생성되어 있고, 확인하면 상위가 POST /ai-jobs/:jobId/start 를 호출한다.
-export default function AiJobStartDialog({
-  open,
-  onClose,
-  onConfirm,
-  documents = [],
-  pending = false,
-}) {
+// AI 작업 시작 확인. 파일은 이미 서버에 있으므로 여기서 보내는 것은 없다(S15P11B106-276).
+export default function AiJobStartDialog({ open, onClose, onConfirm, documents = [], pending = false }) {
   return (
     <Modal
       open={open}
       onClose={pending ? undefined : onClose}
-      showClose={false}
       closeOnOverlay={!pending}
       size="lg"
+      title={`파일 ${documents.length}개를 AI가 읽게 할까요?`}
+      description="읽은 내용으로 위키와 일정을 만듭니다. 고른 공간에 들어가 있는 사람에게 보입니다."
       footer={
         <>
-          <Button
-            variant="outline"
-            onClick={onClose}
-            disabled={pending}
-            className="min-w-16"
-          >
+          <Button variant="outline" onClick={onClose} disabled={pending}>
             취소
           </Button>
-          <Button
-            variant="primary"
-            onClick={onConfirm}
-            disabled={pending}
-            className="min-w-28 shadow-lg shadow-primary-200"
-          >
-            {pending ? '시작 중…' : 'AI 작업 시작'}
+          <Button onClick={onConfirm} loading={pending}>
+            AI 작업 시작
           </Button>
         </>
       }
     >
-      <div className="pt-1">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600">
-          <span className="size-4 rounded-[5px] bg-white" />
-        </span>
-
-        <h2 className="mt-4 text-lg font-bold text-slate-900">
-          {documents.length}개 파일의 AI 작업을 시작할까요?
-        </h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          AI가 문서를 파싱·분류하고 위키 문서와 일정을 생성합니다. 지정한 부서 소속 직원에게 공개됩니다.
-        </p>
-
-        <ul className="mt-4 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
-          {documents.map((doc) => (
-            <li key={doc.documentId} className="flex items-center gap-3 rounded-lg px-2 py-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
-                <FileText className="size-3.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-800">{doc.originalFileName}</p>
-                <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                  {doc.documentCategoryName ?? '미분류'} · {visibilityLabel(doc)}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ul className="divide-y divide-slate-200 border-y border-slate-200">
+        {documents.map((doc) => (
+          <li key={doc.documentId} className="py-2">
+            <FileCell
+              document={doc}
+              detail={
+                doc.uploadKind === 'schedule'
+                  ? '일정 파일'
+                  : [doc.spaceName, doc.documentCategoryName].filter(Boolean).join(', ')
+              }
+            />
+          </li>
+        ))}
+      </ul>
     </Modal>
   )
 }

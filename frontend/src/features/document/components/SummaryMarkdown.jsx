@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
 
 // AI 요약이 쓰는 내부 링크 패턴. WikiMarkdown 과 같은 규칙이다.
 const INTERNAL_LINK = /(?:^|\/)pages\/([^/]+)\.md$/
@@ -83,7 +84,11 @@ export default function SummaryMarkdown({ markdown }) {
   }, [navigate])
 
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown
+      remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
+      rehypePlugins={[rehypeKeepUnits]}
+      components={components}
+    >
       {markdown ?? ''}
     </ReactMarkdown>
   )

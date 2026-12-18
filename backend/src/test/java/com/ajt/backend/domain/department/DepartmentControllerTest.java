@@ -64,14 +64,14 @@ class DepartmentControllerTest {
         Department development = departmentRepository.save(new Department("개발부"));
         Department sales = departmentRepository.save(new Department("영업부"));
         Member admin = memberRepository.save(approvedAdmin(development, "admin@ajt.com", "AJT-2026-9001"));
-        sales.assignManager(admin);
 
         mockMvc.perform(get("/api/v1/departments")
                         .cookie(accessTokenCookie(admin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(2)))
                 .andExpect(jsonPath("$.items[0].name").value("개발부"))
-                .andExpect(jsonPath("$.items[1].manager.userId").value(String.valueOf(admin.getId())));
+                .andExpect(jsonPath("$.items[1].departmentId").value(String.valueOf(sales.getId())))
+                .andExpect(jsonPath("$.items[1].name").value("영업부"));
     }
 
     @Test
@@ -97,32 +97,29 @@ class DepartmentControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/v1/departments는 관리자가 부서를 생성한다")
+    @DisplayName("POST /api/v1/departments는 최고관리자가 부서를 생성한다")
     void createDepartmentCreatesDepartment() throws Exception {
         Department baseDepartment = departmentRepository.save(new Department("기본부"));
-        Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
 
         mockMvc.perform(post("/api/v1/departments")
-                        .cookie(accessTokenCookie(admin))
+                        .cookie(accessTokenCookie(superAdmin(baseDepartment)))
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "name": "플랫폼개발부",
-                                  "managerId": "%s"
+                                  "name": "플랫폼개발부"
                                 }
-                                """.formatted(admin.getId())))
+                                """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("플랫폼개발부"))
-                .andExpect(jsonPath("$.manager.name").value("관리자"));
+                .andExpect(jsonPath("$.name").value("플랫폼개발부"));
     }
 
     @Test
     @DisplayName("POST /api/v1/departments는 일반 사용자를 403으로 거절한다")
     void createDepartmentRejectsEmployee() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member employee = memberRepository.save(approvedEmployee(department, "employee@ajt.com", "AJT-2026-0001"));
+        Member employee = memberRepository.save(approvedMember(department, "employee@ajt.com", "AJT-2026-0001"));
 
         mockMvc.perform(post("/api/v1/departments")
                         .cookie(accessTokenCookie(employee))
@@ -139,47 +136,23 @@ class DepartmentControllerTest {
     }
 
     @Test
-    @DisplayName("PATCH /api/v1/departments/{departmentId}는 부서명과 지정 관리자를 수정한다")
-    void updateDepartmentChangesNameAndManager() throws Exception {
+    @DisplayName("PATCH /api/v1/departments/{departmentId}는 부서명을 바꾼다")
+    void updateDepartmentChangesName() throws Exception {
         Department baseDepartment = departmentRepository.save(new Department("기본부"));
         Department targetDepartment = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
 
         mockMvc.perform(patch("/api/v1/departments/{departmentId}", targetDepartment.getId())
-                        .cookie(accessTokenCookie(admin))
+                        .cookie(accessTokenCookie(superAdmin(baseDepartment)))
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "name": "플랫폼개발부",
-                                  "managerId": "%s"
-                                }
-                                """.formatted(admin.getId())))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("플랫폼개발부"))
-                .andExpect(jsonPath("$.manager.userId").value(String.valueOf(admin.getId())));
-    }
-
-    @Test
-    @DisplayName("PATCH /api/v1/departments/{departmentId}는 managerId null로 지정 관리자를 해제한다")
-    void updateDepartmentClearsManager() throws Exception {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "AJT-2026-9001"));
-        department.assignManager(admin);
-
-        mockMvc.perform(patch("/api/v1/departments/{departmentId}", department.getId())
-                        .cookie(accessTokenCookie(admin))
-                        .cookie(csrfCookie())
-                        .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "managerId": null
+                                  "name": "플랫폼개발부"
                                 }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.manager").doesNotExist());
+                .andExpect(jsonPath("$.name").value("플랫폼개발부"));
     }
 
     @Test
@@ -189,7 +162,7 @@ class DepartmentControllerTest {
         Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "AJT-2026-9001"));
 
         mockMvc.perform(delete("/api/v1/departments/{departmentId}", department.getId())
-                        .cookie(accessTokenCookie(admin))
+                        .cookie(accessTokenCookie(superAdmin(department)))
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN))
                 .andExpect(status().isConflict())
@@ -201,10 +174,9 @@ class DepartmentControllerTest {
     void deleteDepartmentDeletesUnusedDepartment() throws Exception {
         Department baseDepartment = departmentRepository.save(new Department("기본부"));
         Department targetDepartment = departmentRepository.save(new Department("개발부"));
-        Member admin = memberRepository.save(approvedAdmin(baseDepartment, "admin@ajt.com", "AJT-2026-9001"));
 
         mockMvc.perform(delete("/api/v1/departments/{departmentId}", targetDepartment.getId())
-                        .cookie(accessTokenCookie(admin))
+                        .cookie(accessTokenCookie(superAdmin(baseDepartment)))
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN))
                 .andExpect(status().isNoContent());
@@ -225,12 +197,17 @@ class DepartmentControllerTest {
                 "관리자",
                 passwordEncoder.encode("password123!"),
                 employeeNo,
-                Role.ADMIN
+                Role.SUPER_ADMIN
         );
     }
 
-    private Member approvedEmployee(Department department, String email, String employeeNo) {
-        return Member.approvedEmployee(
+    /** 부서 관리는 최고관리자만 한다. */
+    private Member superAdmin(Department department) {
+        return memberRepository.save(approvedAdmin(department, "superadmin@ajt.com", "AJT-2026-9000"));
+    }
+
+    private Member approvedMember(Department department, String email, String employeeNo) {
+        return Member.approvedMember(
                 department,
                 email,
                 "홍길동",

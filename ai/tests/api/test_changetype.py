@@ -117,9 +117,10 @@ class ReplacingRuntime:
 
     name = "fake-replace"
 
-    def __init__(self):
+    def __init__(self, citation_name=SOURCE_NAME):
         self.instructions: list[str] = []
         self.source_seen: str | None = None
+        self.citation_name = citation_name
 
     async def arun(self, instruction, *, fs, scope_id, **_):
         self.instructions.append(instruction)
@@ -130,7 +131,7 @@ class ReplacingRuntime:
 
         await fs.get(scope_id, PAGE_ADDRESS)
         body = (PAGE_MD.rstrip() + "\n\n주간 회의는 45분을 넘기지 않는다[^1].\n\n"
-                f'[^1]: {SOURCE_NAME}, 2장 정례 회의 — "주간 회의는 45분을 넘기지 않는다"\n')
+                f'[^1]: {self.citation_name}, 2장 정례 회의 — "주간 회의는 45분을 넘기지 않는다"\n')
         await fs.write(scope_id, PAGE_ADDRESS, body, title="커뮤니케이션 가이드",
                        category="근무 정책", tags=["커뮤니케이션", "회의"])
         await sync_references(fs, scope_id, PAGE_ADDRESS, body)
@@ -161,6 +162,33 @@ def test_replaced_backlinks_are_still_found_from_the_old_content():
     runtime = ReplacingRuntime()
     _post(runtime, REPLACED)
     assert PAGE_ADDRESS in runtime.instructions[0]
+
+
+def test_replacement_uses_old_filename_to_find_backlinks_and_new_filename_in_citations():
+    revised_name = "회의 운영 개정본.pdf"
+    runtime = ReplacingRuntime(citation_name=revised_name)
+    response = _post(runtime, dict(REPLACED, replacementFileName=revised_name))
+    assert response.status_code == 200, response.json()
+    assert PAGE_ADDRESS in runtime.instructions[0]
+    change = response.json()["wikiChanges"][0]
+    assert revised_name in change["contentMarkdown"]
+    assert change["evidence"][0]["documentId"] == "15"
+
+
+def test_replacement_requires_fixing_old_citations_even_if_the_page_was_edited():
+    class LeavesOldCitation:
+        name = "fake-unchanged-citation"
+
+        async def arun(self, instruction, *, fs, scope_id, **_):
+            await fs.get(scope_id, PAGE_ADDRESS)
+            await fs.write(scope_id, PAGE_ADDRESS, CITED_PAGE_MD + "\n검토했습니다.\n",
+                           title="커뮤니케이션 가이드", category="근무 정책",
+                           tags=["커뮤니케이션", "회의"])
+            return RunResult(text="검토했다", tool_calls={"guide": 1, "read": 1, "edit": 1, "lint": 1})
+
+    response = _post(LeavesOldCitation(), dict(REPLACED, replacementFileName="회의 운영 개정본.pdf"))
+    assert response.status_code == 500, response.json()
+    assert response.json()["failureStage"] == "lint_failed"
 
 
 def test_replaced_does_not_emit_a_removal_unlink():

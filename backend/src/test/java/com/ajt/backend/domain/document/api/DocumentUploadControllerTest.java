@@ -19,21 +19,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.ajt.backend.domain.document.service.DocumentFileDownload;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
-import com.ajt.backend.global.error.GlobalExceptionHandler;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.GlobalExceptionHandler;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -55,29 +54,28 @@ class DocumentUploadControllerTest {
     }
 
     @Test
-    @DisplayName("multipart 업로드 성공 시 202와 AI 작업 정보를 반환한다")
+    @DisplayName("multipart 업로드 성공 시 202와 업로드된 문서 정보를 반환한다")
     void uploadsDocuments() throws Exception {
         given(documentUploadService.upload(any(DocumentUploadRequest.class))).willReturn(new DocumentUploadResponse(
-                "42",
                 List.of("15", "16"),
                 "D1-D2",
-                "waiting",
-                LocalDateTime.parse("2026-07-28T13:00:00")
+                "uploaded",
+                "pending",
+                Instant.parse("2026-07-28T13:00:00Z")
         ));
 
         mockMvc.perform(multipart("/api/v1/documents")
                         .file(markdownFile("one.md"))
                         .file(markdownFile("two.md"))
                         .param("documentCategoryId", "7")
-                        .param("visibilityType", "department")
-                        .param("departmentIds", "1", "2"))
+                        .param("scopeKey", "D1-D2"))
                 .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.jobId").value("42"))
                 .andExpect(jsonPath("$.documentIds[0]").value("15"))
                 .andExpect(jsonPath("$.documentIds[1]").value("16"))
                 .andExpect(jsonPath("$.scopeKey").value("D1-D2"))
-                .andExpect(jsonPath("$.status").value("waiting"))
-                .andExpect(jsonPath("$.createdAt").value("2026-07-28T13:00:00"));
+                .andExpect(jsonPath("$.status").value("uploaded"))
+                .andExpect(jsonPath("$.approvalStatus").value("pending"))
+                .andExpect(jsonPath("$.createdAt").value("2026-07-28T13:00:00Z"));
     }
 
     @Test
@@ -85,7 +83,7 @@ class DocumentUploadControllerTest {
     void returnsInvalidDocumentUpload() throws Exception {
         mockMvc.perform(multipart("/api/v1/documents")
                         .param("documentCategoryId", "7")
-                        .param("visibilityType", "all"))
+                        .param("scopeKey", "ALL"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"))
@@ -102,7 +100,7 @@ class DocumentUploadControllerTest {
         mockMvc.perform(multipart("/api/v1/documents")
                         .file(markdownFile("one.md"))
                         .param("documentCategoryId", "0")
-                        .param("visibilityType", "all"))
+                        .param("scopeKey", "ALL"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_DOCUMENT_UPLOAD"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("documentCategoryId"))
@@ -118,13 +116,18 @@ class DocumentUploadControllerTest {
                 "rule.md",
                 "text/markdown",
                 2048L,
+                1,
                 "7",
                 "취업규칙",
                 "ALL",
-                "all",
-                List.of(),
+                "공간 이름",
                 "failed",
                 "파싱 실패",
+                "approved",
+                null,
+                null,
+                null,
+                "a1b2",
                 new DocumentUploaderResponse("10", "김관리"),
                 Instant.parse("2026-07-28T05:00:00Z"),
                 "/api/v1/documents/15/file",
@@ -140,8 +143,7 @@ class DocumentUploadControllerTest {
                 .andExpect(jsonPath("$.documentCategoryId").value("7"))
                 .andExpect(jsonPath("$.documentCategoryName").value("취업규칙"))
                 .andExpect(jsonPath("$.scopeKey").value("ALL"))
-                .andExpect(jsonPath("$.visibilityType").value("all"))
-                .andExpect(jsonPath("$.departments", empty()))
+                .andExpect(jsonPath("$.spaceName").value("공간 이름"))
                 .andExpect(jsonPath("$.status").value("failed"))
                 .andExpect(jsonPath("$.failureReason").value("파싱 실패"))
                 .andExpect(jsonPath("$.uploadedBy.userId").value("10"))
@@ -155,7 +157,7 @@ class DocumentUploadControllerTest {
     @DisplayName("문서 목록 조회 성공 시 200과 목록·페이지 정보를 반환한다")
     void listsDocuments() throws Exception {
         given(documentManagementService.findDocuments(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .willReturn(new DocumentListResponse(
                         List.of(new DocumentSummaryResponse(
                                 "15",
@@ -165,12 +167,17 @@ class DocumentUploadControllerTest {
                                 "7",
                                 "취업규칙",
                                 "ALL",
-                                "all",
-                                List.of(),
+                                "공간 이름",
                                 "uploaded",
                                 null,
+                                "approved",
+                                null,
+                                1,
+                                List.of(new DocumentDetailResponse.RelatedWikiResponse("101", "휴가 규정")),
+                                2,
                                 new DocumentUploaderResponse("10", "김관리"),
-                                Instant.parse("2026-07-28T05:00:00Z")
+                                Instant.parse("2026-07-28T05:00:00Z"),
+                                Instant.parse("2026-07-29T05:00:00Z")
                         )),
                         1,
                         20,
@@ -201,7 +208,7 @@ class DocumentUploadControllerTest {
                 "42",
                 "15",
                 "waiting",
-                LocalDateTime.parse("2026-07-28T14:00:00")
+                Instant.parse("2026-07-28T14:00:00Z")
         ));
 
         mockMvc.perform(post("/api/v1/documents/{documentId}/retry", 15L))
@@ -209,7 +216,7 @@ class DocumentUploadControllerTest {
                 .andExpect(jsonPath("$.jobId").value("42"))
                 .andExpect(jsonPath("$.documentId").value("15"))
                 .andExpect(jsonPath("$.status").value("waiting"))
-                .andExpect(jsonPath("$.createdAt").value("2026-07-28T14:00:00"));
+                .andExpect(jsonPath("$.createdAt").value("2026-07-28T14:00:00Z"));
 
         verify(documentManagementService).retry(15L);
     }
@@ -294,12 +301,17 @@ class DocumentUploadControllerTest {
                         "rule.md",
                         "text/markdown",
                         2048L,
+                        1,
                         "4",
                         "사규",
                         "D1-D3",
-                        "department",
-                        List.of(),
+                        "공간 이름",
                         "uploaded",
+                        null,
+                        "approved",
+                        null,
+                        null,
+                        null,
                         null,
                         new DocumentUploaderResponse("10", "김관리"),
                         Instant.parse("2026-07-28T05:00:00Z"),
@@ -309,7 +321,7 @@ class DocumentUploadControllerTest {
 
         mockMvc.perform(patch("/api/v1/documents/{documentId}", 15L)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"documentCategoryId\":4,\"visibilityType\":\"department\",\"departmentIds\":[1,3]}"))
+                        .content("{\"documentCategoryId\":4,\"scopeKey\":\"D1-D3\"}"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.jobId").value("42"))
                 .andExpect(jsonPath("$.status").value("waiting"))

@@ -71,9 +71,8 @@ async def test_every_index_entry_of_a_first_upload_has_a_title_and_a_summary(vau
     """빈 범위 첫 업로드 (점검 2026-12-07 §0 실패 1).
 
     Spring 은 `indexEntries[].summary` 가 비면 응답 전체를 `INVALID_RESPONSE` 로 버린다.
-    목차를 에이전트가 쓰던 때는 요약 없는 줄 하나가 그것을 일으켰다. 이제 서버가 페이지
-    제목과 frontmatter `description` 으로 만든다 — 설명이 없으면 본문 첫 줄, 본문도 없으면
-    「제목 관련 내용.」이다. 에이전트가 목차를 전혀 쓰지 않아도 모든 페이지가 실린다.
+    목차는 Spring 이 DB 로 그리고(S15P11B106-280) 이 배열은 요약 제안이라, 설명이 없는 페이지는
+    항목을 내지 않는다 — 빈 요약이 나갈 길이 없다.
     """
     _, scope_id, fs = vault
     await _write_titled(fs, scope_id, "가 회의", _titled_page("가 회의", "회의 운영 기준"))
@@ -84,11 +83,7 @@ async def test_every_index_entry_of_a_first_upload_has_a_title_and_a_summary(vau
     response = await build_response(fs, scope_id, summary="x")
 
     temp_ids = {c.title: c.tempWikiId for c in response.wikiChanges}
-    assert _entries(response) == [
-        (temp_ids["가 회의"], 1, "가 회의", "회의 운영 기준"),
-        (temp_ids["나 휴가"], 2, "나 휴가", "산정"),
-        (temp_ids["다 보상"], 3, "다 보상", "다 보상 관련 내용."),
-    ]
+    assert _entries(response) == [(temp_ids["가 회의"], 1, "가 회의", "회의 운영 기준")]
     assert all(e.title.strip() and e.summary.strip() for e in response.indexEntries)
 
 
@@ -125,36 +120,6 @@ def test_first_present_skips_blank_candidates_and_normalizes_the_winner():
     assert _first_present("가" * 300, limit=200) == "가" * 200
 
 
-async def test_existing_index_order_is_kept_and_new_pages_follow(vault, scope_row):
-    """Spring 은 목차를 `indexEntries` 로 통째로 바꾼다 (`WikiTransformationApplier.writeIndex`).
-
-    순서는 기존 목차를 따르고 새 페이지는 뒤에 붙는다. 설명이 없는 기존 페이지는 기존 목차의
-    요약을 물려받는다 — 조회 API 경로에서는 안 읽은 페이지의 본문이 비어 있어 본문 첫 줄을
-    만들 수 없고, 그 자리에 「제목 관련 내용.」을 내면 멀쩡한 요약을 덮는다.
-    """
-    _, scope_id, fs = vault
-    await _write_titled(fs, scope_id, "가 회의", _titled_page("가 회의", "회의 운영 기준"))
-    await _write_titled(fs, scope_id, "나 휴가", _titled_page("나 휴가"))
-    first = await _commit(fs, scope_id)
-    index = (f"# 목차\n\n- [나 휴가](pages/x.md) — 목차의 휴가 요약\n"
-             f"- [가 회의](pages/y.md) — 목차의 회의 요약\n")
-    addresses = {doc["title"]: doc["address"]
-                 for doc in await fs.list_documents(scope_id) if doc["kind"] == "page"}
-    index = (index.replace("pages/x.md", addresses["나 휴가"])
-             .replace("pages/y.md", addresses["가 회의"]))
-    await fs.write(scope_id, "index.md", index)
-    await _commit(fs, scope_id)
-
-    await _write_titled(fs, scope_id, "다 보상", _titled_page("다 보상", "보상 기준"))
-    response = await build_response(fs, scope_id, summary="x")
-
-    assert _entries(response) == [
-        (first["나 휴가"], 1, "나 휴가", "목차의 휴가 요약"),
-        (first["가 회의"], 2, "가 회의", "회의 운영 기준"),
-        ("wiki-temp-1", 3, "다 보상", "보상 기준"),
-    ]
-
-
 async def test_removed_and_merged_pages_leave_the_index(vault, scope_row):
     from wiki_mcp.tools.write import WriteHandler
 
@@ -173,7 +138,8 @@ async def test_removed_and_merged_pages_leave_the_index(vault, scope_row):
 
 
 async def test_a_page_the_agent_left_out_of_index_md_still_gets_an_entry(vault, scope_row):
-    """목차에서 빠진 페이지는 Spring 목차에서 조용히 사라졌다 — 이제 목차 본문과 무관하다."""
+    """목차에서 빠진 페이지는 Spring 목차에서 조용히 사라졌다 — 이제 목차 본문과 무관하다.
+    손댄 페이지마다 자기 frontmatter 로 요약을 낸다."""
     _, scope_id, fs = vault
     listed = await _write_titled(fs, scope_id, "가 회의", _titled_page("가 회의", "회의"))
     await _write_titled(fs, scope_id, "나 휴가", _titled_page("나 휴가", "휴가"))
@@ -181,14 +147,13 @@ async def test_a_page_the_agent_left_out_of_index_md_still_gets_an_entry(vault, 
 
     response = await build_response(fs, scope_id, summary="x")
 
-    assert [(e.title, e.summary) for e in response.indexEntries] == [
+    assert sorted((e.title, e.summary) for e in response.indexEntries) == [
         ("가 회의", "회의"), ("나 휴가", "휴가")]
 
 
 async def test_nothing_changed_sends_no_index_entries(vault, scope_row):
-    """변경이 없으면 목차도 보내지 않는다. Spring 은 빈 목록이면 기존 목차를 그대로 두고
-    (`survivingPreviousEntries`) 범위 버전도 올리지 않는다 — 무변경 재투입(FR-DOC-012)이
-    같은 범위의 다른 작업을 `scope_changed` 로 떨어뜨리지 않는다."""
+    """변경이 없으면 요약 제안도 보내지 않는다 — 무변경 재투입(FR-DOC-012)이 아무 요약도
+    건드리지 않는다."""
     _, scope_id, fs = vault
     address = await _write_titled(fs, scope_id, "가 회의", _titled_page("가 회의", "회의"))
     await fs.write(scope_id, "index.md", f"# 목차\n\n- [가 회의]({address}) — 회의\n")
@@ -197,6 +162,57 @@ async def test_nothing_changed_sends_no_index_entries(vault, scope_row):
     response = await build_response(fs, scope_id, summary="변경이 없습니다.")
 
     assert response.wikiChanges == []
+    assert response.indexEntries == []
+
+
+async def test_index_entries_carry_the_frontmatter_description_of_touched_pages(
+        vault, scope_row):
+    """`indexEntries` 는 이제 「목차 제안」이 아니라 「요약 제안 채널」이다.
+    목차 마크다운을 파싱하지 않고 페이지 자신의 frontmatter 에서 가져온다."""
+    _, scope_id, fs = vault
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address,
+                   "---\ntitle: 연차 규정\ndescription: 연차 부여와 이월 기준\n"
+                   "tags: [연차]\ncategory: 인사\n---\n\n# 연차 규정\n")
+
+    response = await build_response(fs, scope_id, summary="요약")
+
+    assert [(e.title, e.summary) for e in response.indexEntries] == [
+        ("연차 규정", "연차 부여와 이월 기준")]
+
+
+async def test_a_page_without_a_description_is_not_sent_as_an_index_entry(
+        vault, scope_row):
+    """빈 요약을 보내면 Spring 이 `changeSummary(null)` 로 기존 요약을 지운다."""
+    _, scope_id, fs = vault
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address,
+                   "---\ntitle: 연차 규정\ntags: [연차]\ncategory: 인사\n---\n\n# 연차 규정\n")
+
+    response = await build_response(fs, scope_id, summary="요약")
+
+    assert response.indexEntries == []
+
+
+async def test_a_description_that_scrubs_to_empty_is_not_sent_as_an_index_entry(
+        vault, scope_row):
+    """`description` 이 내부 토큰만 담은 괄호 하나뿐이면 스크럽 후 빈 문자열이 된다.
+
+    `(document-32 반영)` 은 `reply_sanitizer._INTERNAL_ONLY_PARENTHETICAL_RE` 가 통째로
+    지우는 모양이다 — 그 정규식을 겨냥한 `test_scrub_removes_a_parenthetical_that_only_
+    names_an_internal_document`(`tests/agent_runtime/test_reply_sanitizer.py`)와 같은 계열
+    입력이라 실제로 빈 문자열이 되는 것을 그 테스트로 확인할 수 있다. 이걸 그대로 보내면
+    Spring 이 `changeSummary("")` 를 `changeSummary(null)` 과 같이 취급해 기존 요약을
+    지운다 — description 이 원래 없던 경우보다 늦게, 스크럽 이후에만 걸리는 버그다.
+    """
+    _, scope_id, fs = vault
+    address = await fs.allocate_page(scope_id)
+    await fs.write(scope_id, address,
+                   "---\ntitle: 연차 규정\ndescription: (document-32 반영)\n"
+                   "tags: [연차]\ncategory: 인사\n---\n\n# 연차 규정\n")
+
+    response = await build_response(fs, scope_id, summary="요약")
+
     assert response.indexEntries == []
 
 

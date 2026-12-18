@@ -33,8 +33,15 @@ SEARCH_ROWS_PER_SCOPE = 10
 MAX_SCHEDULE_ROWS = 50
 
 KST = ZoneInfo("Asia/Seoul")
-# 목차 링크 `pages/{번호}.md` 의 번호가 wikiId 다 (Spring `WikiIndex.render`).
+# 모델에게 보여 주는 목차 링크 `pages/{번호}.md` 의 번호가 wikiId 다. Spring 이 보내는 목차의 링크는
+# 페이지 경로(`pages/eddb3cec8f14.md`)라서 `resolve_index_links` 가 이 꼴로 바꿔 둔다.
 _INDEX_LINK = re.compile(r"pages/(\d+)\.md")
+# Spring 목차의 항목 링크 하나 (`WikiIndex.Entry.toMarkdown`: `- [제목](pages/x.md) — 요약`).
+_INDEX_ENTRY_LINK = re.compile(r"\[(?P<title>[^\]]+)\]\((?P<target>pages/[^)\s]+?\.md)\)")
+# 페이지 목록 한 번에 받을 행(계약 상한 500)과 따라갈 커서 수. 목록이 이보다 길면 나머지 링크는
+# 제목만 남는다 — 검색 단계로는 여전히 열 수 있다.
+PAGE_LIST_LIMIT = 500
+MAX_PAGE_LIST_CALLS = 10
 
 
 class QueryFailed(RuntimeError):
@@ -117,6 +124,67 @@ class ChatQueryClient:
             # 본문을 그대로 싣지 않는다 — 허가값이 되돌아올 여지를 남기지 않는다.
             raise QueryFailed(f"조회 실패 {response.status_code} — {path}")
         return response.json()
+
+
+def page_link_ids(client: ChatQueryClient, scope_key: str) -> dict[str, str]:
+    """범위의 목차 링크 주소(`pages/x.md`) → wikiId. 조회 실패면 빈 표다.
+
+    Spring 은 목차 링크를 `wiki_path` 에서 만든다(S15P11B106-280, `indexLinkTarget`:
+    `wiki/{scopeKey}/pages/x.md` → `pages/x.md`). 페이지 목록의 `wikiPath` 도 같은 값
+    (`Wiki.logicalPath`)이라 같은 규칙으로 잘라 맞댄다.
+    """
+    prefix = f"wiki/{scope_key}/"
+    ids: dict[str, str] = {}
+    cursor: str | None = None
+    for _ in range(MAX_PAGE_LIST_CALLS):
+        params: dict = {"scopeKey": scope_key, "limit": PAGE_LIST_LIMIT}
+        if cursor:
+            params["cursor"] = cursor
+        try:
+            body = client.get("/internal/v1/wiki-pages", scope_key=scope_key, params=params)
+        except (QueryFailed, ValueError) as failed:
+            logger.warning("위키 목록 실패 — scope=%s: %s", scope_key, failed)
+            break
+        for row in body.get("items") or []:
+            path, wiki_id = str(row.get("wikiPath") or ""), str(row.get("wikiId") or "")
+            if path and wiki_id:
+                ids[path[len(prefix):] if path.startswith(prefix) else path] = wiki_id
+        cursor = body.get("nextCursor")
+        if not cursor:
+            break
+    return ids
+
+
+def rewrite_index_links(index_markdown: str, link_ids: dict[str, str]) -> str:
+    """목차 링크를 `pages/{wikiId}.md` 로 바꾼다. wikiId 를 모르는 링크는 제목만 남긴다.
+
+    **고르기 단계는 목차 번호로 페이지를 고른다** (2026-12 측정 설계, `INDEX_LINK_RULE`). 링크가
+    경로 그대로면 모델이 경로 조각을 wikiId 자리에 넣는다 — 2026-08-09 실측에서 그렇게 나간
+    `read_wiki` 가 400 을 받았다. 그래서 모르는 링크는 남기지 않고 제목만 둔다(제목·요약으로
+    「무엇이 있는지」 보는 쓰임은 그대로다). 숫자뿐인 링크는 예전 목차(링크가 wikiId 이던 때)일 수
+    있어, 목록에 같은 wikiId 가 있거나 목록을 못 받았을 때는 그대로 둔다.
+    """
+    known = set(link_ids.values())
+
+    def replace(match: re.Match) -> str:
+        title, target = match.group("title"), match.group("target")
+        wiki_id = link_ids.get(target)
+        if wiki_id:
+            return f"[{title}](pages/{wiki_id}.md)"
+        legacy = _INDEX_LINK.fullmatch(target)
+        if legacy and (not link_ids or legacy.group(1) in known):
+            return match.group(0)
+        return title
+
+    return _INDEX_ENTRY_LINK.sub(replace, index_markdown)
+
+
+def resolve_index_links(client: ChatQueryClient, indexes: list[dict]) -> list[dict]:
+    """요청의 목차마다 링크를 wikiId 꼴로 바꾼 사본. 범위별 페이지 목록은 동시에 받는다."""
+    scopes = [str(entry.get("scopeKey")) for entry in indexes]
+    tables = in_parallel(lambda scope_key: page_link_ids(client, scope_key), scopes)
+    return [{**entry, "indexMarkdown": rewrite_index_links(entry.get("indexMarkdown") or "", table)}
+            for entry, table in zip(indexes, tables)]
 
 
 def index_wiki_ids(indexes: list[dict]) -> dict[str, set[str]]:

@@ -1,255 +1,124 @@
-import { useMemo, useState } from 'react'
-import {
-  startOfMonth,
-  endOfMonth,
-  startOfWeek,
-  endOfWeek,
-  startOfDay,
-  endOfDay,
-  addMonths,
-  format,
-  isWithinInterval,
-  getDate,
-  getDaysInMonth,
-  setDate,
-} from 'date-fns'
-import { ko } from 'date-fns/locale'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  MapPin,
-  AlertTriangle,
-  RotateCw,
-} from 'lucide-react'
-import CalendarGrid from '@/components/calendar/CalendarGrid'
-import ScheduleFormModal from '@/components/calendar/ScheduleFormModal'
-import { Button, Card, EmptyState, Badge } from '@/components/ui'
-import { useToast } from '@/components/ui'
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import BigSearch from '@/features/search/components/BigSearch'
 import { useSchedules } from '@/features/schedule/useSchedules'
-import {
-  SCHEDULE_VISIBILITY,
-  SCHEDULE_VISIBILITY_LABELS,
-} from '@/shared/constants/enums'
+import { useWikiSpaces, useWikis } from '@/features/wiki/queries'
+import { dayLabel } from '@/shared/lib/dateLabel'
+import { restOfWeek, upcomingSchedules } from './thisWeek'
 
-const VIS_TONE = {
-  [SCHEDULE_VISIBILITY.ALL]: 'primary',
-  [SCHEDULE_VISIBILITY.DEPARTMENT]: 'info',
-  [SCHEDULE_VISIBILITY.PERSONAL]: 'success',
-}
+const ROW = 'focus-ring flex items-baseline gap-3 border-b border-slate-200 py-2.5 text-sm'
 
-// 일정이 특정 날짜에 걸치는지.
-function occursOn(event, date) {
-  return isWithinInterval(date, { start: startOfDay(event.start), end: endOfDay(event.end) })
-}
-
-function timeRange(event) {
-  const sameDay = format(event.start, 'yyyy-MM-dd') === format(event.end, 'yyyy-MM-dd')
-  return sameDay
-    ? `${format(event.start, 'M.d HH:mm')} – ${format(event.end, 'HH:mm')}`
-    : `${format(event.start, 'M.d HH:mm')} – ${format(event.end, 'M.d HH:mm')}`
-}
-
-function ScheduleRow({ event, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onClick(event)}
-      className="focus-ring flex w-full items-start gap-3 rounded-lg border border-slate-100 px-3 py-2.5 text-left hover:bg-slate-50"
-    >
-      <span
-        className={
-          'mt-1 size-2.5 shrink-0 rounded-full ' +
-          (event.visibilityType === SCHEDULE_VISIBILITY.ALL
-            ? 'bg-primary-500'
-            : event.visibilityType === SCHEDULE_VISIBILITY.DEPARTMENT
-              ? 'bg-sky-500'
-              : 'bg-emerald-500')
-        }
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium text-slate-800">{event.title}</p>
-          <Badge tone={VIS_TONE[event.visibilityType]}>
-            {SCHEDULE_VISIBILITY_LABELS[event.visibilityType]}
-          </Badge>
-        </div>
-        <p className="mt-0.5 text-xs text-slate-500">{timeRange(event)}</p>
-        {event.location && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
-            <MapPin className="size-3" />
-            {event.location}
-          </p>
-        )}
-      </div>
-    </button>
-  )
-}
-
-// S1 홈·통합 달력. 권한 내 전체·부서 일정 + 본인 개인 일정을 한 달력에서 본다.
+// 홈. 이 제품에 들어오는 이유는 대부분 찾기라서 찾기 칸을 화면 가운데 조금 위에 둔다(위 여백이
+// 화면 높이를 따라간다). 제목·찾기 칸·목록은 왼쪽 끝을 맞춘다.
+// 달력은 따로 화면이 있고(/calendar) 여기에는 이번 주에 남은 일정만 보여 준다.
 export default function HomePage() {
-  const toast = useToast()
-  const [month, setMonth] = useState(() => startOfMonth(new Date()))
-  const [selectedDate, setSelectedDate] = useState(() => new Date())
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editing, setEditing] = useState(null)
-
-  // 보이는 그리드 전체 범위로 조회(앞뒤 달 걸침 포함).
-  const range = useMemo(
-    () => ({
-      startDate: format(startOfWeek(startOfMonth(month), { weekStartsOn: 0 }), 'yyyy-MM-dd'),
-      endDate: format(endOfWeek(endOfMonth(month), { weekStartsOn: 0 }), 'yyyy-MM-dd'),
-    }),
-    [month],
+  return (
+    <div className="mx-auto w-full max-w-[720px] pt-[6vh] lg:pt-[15vh]">
+      <h1 className="mb-5 text-[1.75rem] leading-tight font-bold tracking-tight text-slate-900 sm:text-[2rem]">
+        무엇이 궁금하세요?
+      </h1>
+      <BigSearch />
+      <div className="mt-14 grid gap-x-11 gap-y-10 md:grid-cols-[1.25fr_1fr]">
+        <RecentWikis />
+        <ThisWeek />
+      </div>
+    </div>
   )
+}
 
-  const { data: events = [], isLoading, isError, refetch, isFetching } = useSchedules(range)
-
-  const daySchedules = useMemo(
-    () => events.filter((e) => occursOn(e, selectedDate)).sort((a, b) => a.start - b.start),
-    [events, selectedDate],
+function Section({ title, to, linkLabel, children }) {
+  return (
+    <section className="min-w-0">
+      <div className="mb-1.5 flex items-baseline justify-between">
+        <h2 className="text-[0.9375rem] font-bold text-slate-900">{title}</h2>
+        <Link to={to} className="focus-ring rounded-sm text-xs text-slate-500 hover:text-primary-700 hover:underline">
+          {linkLabel}
+        </Link>
+      </div>
+      {children}
+    </section>
   )
+}
 
-  const myMonthSchedules = useMemo(() => {
-    const monthStart = startOfMonth(month)
-    const monthEnd = endOfMonth(month)
-    // 일정 기간이 이번 달과 겹치면 포함(월 경계에 걸친 일정 누락 방지).
-    return events
-      .filter((e) => e.visibilityType === SCHEDULE_VISIBILITY.PERSONAL)
-      .filter((e) => e.end >= monthStart && e.start <= monthEnd)
-      .sort((a, b) => a.start - b.start)
-  }, [events, month])
-
-  // 월 이동 시 선택 날짜도 새 달의 같은 일(길이 초과 시 말일로 보정)로 옮긴다.
-  const moveMonth = (delta) => {
-    const next = addMonths(month, delta)
-    const day = Math.min(getDate(selectedDate), getDaysInMonth(next))
-    setMonth(next)
-    setSelectedDate(setDate(next, day))
-  }
-
-  const openCreate = () => {
-    setEditing(null)
-    setModalOpen(true)
-  }
-
-  const handleEventClick = (event) => {
-    if (event.visibilityType === SCHEDULE_VISIBILITY.PERSONAL) {
-      setEditing(event)
-      setModalOpen(true)
-    } else {
-      toast.info(event.title, timeRange(event))
-    }
-  }
+function RecentWikis() {
+  const { data, isLoading } = useWikis({ size: 5, sort: 'updatedAt,desc' })
+  const { data: spaces = [] } = useWikiSpaces()
+  const wikis = data?.items ?? []
+  const nameOf = (scopeKey) => spaces.find((space) => space.scopeKey === scopeKey)?.name
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-bold text-slate-800">{format(month, 'yyyy년 M월')}</h1>
-          <div className="flex items-center">
-            <button
-              type="button"
-              onClick={() => moveMonth(-1)}
-              className="focus-ring rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-              aria-label="이전 달"
-            >
-              <ChevronLeft className="size-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMonth(startOfMonth(new Date()))
-                setSelectedDate(new Date())
-              }}
-              className="focus-ring rounded-lg px-2.5 py-1 text-sm text-slate-600 hover:bg-slate-100"
-            >
-              오늘
-            </button>
-            <button
-              type="button"
-              onClick={() => moveMonth(1)}
-              className="focus-ring rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-              aria-label="다음 달"
-            >
-              <ChevronRight className="size-5" />
-            </button>
-          </div>
-        </div>
-        <Button onClick={openCreate}>
-          <Plus className="size-4" />
-          일정 추가
-        </Button>
-      </div>
-
-      {isError ? (
-        <Card>
-          <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-rose-50 text-rose-500">
-              <AlertTriangle className="size-6" />
-            </span>
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-700">일정을 불러오지 못했어요</p>
-              <p className="text-xs text-slate-400">네트워크 상태를 확인하고 다시 시도해 주세요.</p>
-            </div>
-            <Button variant="outline" onClick={() => refetch()} loading={isFetching}>
-              <RotateCw className="size-4" />
-              다시 시도
-            </Button>
-          </div>
-        </Card>
+    <Section title="최근에 바뀐 위키" to="/wiki" linkLabel="모두 보기">
+      {isLoading ? (
+        <Loading />
+      ) : wikis.length === 0 ? (
+        <p className="py-2.5 text-sm leading-6 text-slate-500">
+          아직 위키가 없습니다.{' '}
+          <Link to="/my-documents" className="font-semibold text-primary-700 hover:underline">
+            자료를 올리면
+          </Link>{' '}
+          AI가 읽고 위키로 정리합니다.
+        </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
-        <CalendarGrid
-          monthDate={month}
-          events={events}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-          onEventClick={handleEventClick}
-        />
-
-        <div className="space-y-4">
-          <Card>
-            <div className="border-b border-slate-100 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-800">
-                {format(selectedDate, 'M월 d일 (EEE)', { locale: ko })} 일정
-              </h2>
-            </div>
-            <div className="space-y-2 p-3">
-              {isLoading ? (
-                <p className="px-1 py-6 text-center text-sm text-slate-400">불러오는 중…</p>
-              ) : daySchedules.length === 0 ? (
-                <EmptyState title="일정이 없어요" description="이 날에는 등록된 일정이 없습니다." className="py-8" />
-              ) : (
-                daySchedules.map((e) => <ScheduleRow key={e.id} event={e} onClick={handleEventClick} />)
+        wikis.map((wiki) => (
+          <Link key={wiki.wikiId} to={`/wiki/${wiki.wikiId}`} className={`${ROW} group`}>
+            <span className="min-w-0 truncate font-semibold text-slate-900 group-hover:text-primary-700 group-hover:underline">
+              {wiki.title}
+            </span>
+            {/* 공간 이름이 길면 위키 제목이 아니라 공간 이름을 줄인다. */}
+            <span className="ml-auto flex max-w-[45%] shrink-0 text-xs text-slate-500">
+              {nameOf(wiki.scopeKey) && (
+                <>
+                  <span className="truncate" title={nameOf(wiki.scopeKey)}>
+                    {nameOf(wiki.scopeKey)}
+                  </span>
+                  <span className="shrink-0 whitespace-pre">, </span>
+                </>
               )}
-            </div>
-          </Card>
-
-          <Card>
-            <div className="border-b border-slate-100 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-800">이번 달 내 일정</h2>
-            </div>
-            <div className="space-y-2 p-3">
-              {myMonthSchedules.length === 0 ? (
-                <p className="px-1 py-6 text-center text-sm text-slate-400">개인 일정이 없어요</p>
-              ) : (
-                myMonthSchedules.map((e) => <ScheduleRow key={e.id} event={e} onClick={handleEventClick} />)
-              )}
-            </div>
-          </Card>
-        </div>
-        </div>
+              <span className="shrink-0">{dayLabel(wiki.updatedAt)}</span>
+            </span>
+          </Link>
+        ))
       )}
+    </Section>
+  )
+}
 
-      {/* AI 어시스턴트 FAB은 전역 ChatAssistant(AppShell)가 담당하고,
-          일정 추가는 상단 헤더 버튼이 담당하므로 페이지 자체 Fab은 두지 않는다. */}
-      <ScheduleFormModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        initial={editing}
-        defaultDate={selectedDate}
-      />
+function ThisWeek() {
+  const range = useMemo(() => restOfWeek(), [])
+  const { data = [], isLoading } = useSchedules(range)
+  const schedules = upcomingSchedules(data)
+
+  return (
+    <Section title="이번 주 일정" to="/calendar" linkLabel="달력 보기">
+      {isLoading ? (
+        <Loading />
+      ) : schedules.length === 0 ? (
+        <p className="py-2.5 text-sm text-slate-500">이번 주에 남은 일정이 없습니다.</p>
+      ) : (
+        schedules.map((schedule) => (
+          <Link key={schedule.id} to={`/calendar?date=${schedule.date}`} className={`${ROW} group`}>
+            <span className="w-16 shrink-0 text-slate-500 tabular-nums">{schedule.day}</span>
+            <span className="min-w-0 truncate font-semibold text-slate-900 group-hover:text-primary-700 group-hover:underline">
+              {schedule.title}
+            </span>
+            {schedule.time && (
+              <span className="ml-auto shrink-0 text-xs text-slate-500 tabular-nums">{schedule.time}</span>
+            )}
+          </Link>
+        ))
+      )}
+    </Section>
+  )
+}
+
+function Loading() {
+  return (
+    <div className="animate-pulse" aria-label="불러오는 중">
+      {[70, 55, 62].map((width) => (
+        <div key={width} className="border-b border-slate-200 py-3">
+          <div className="h-4 rounded bg-slate-100" style={{ width: `${width}%` }} />
+        </div>
+      ))}
     </div>
   )
 }

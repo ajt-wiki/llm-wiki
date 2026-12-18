@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
 import {
@@ -7,6 +8,16 @@ import {
   fetchDocument,
   updateDocument,
   replaceDocumentFile,
+  fetchDocumentVersions,
+  restoreDocumentVersion,
+  changeKeepAllVersions,
+  fetchVersionRetention,
+  fetchVersionRetentionPreview,
+  changeVersionRetention,
+  fetchSimilarDocuments,
+  mergeDocumentAsVersion,
+  approveDocument,
+  rejectDocument,
   deleteDocument,
   retryDocument,
   fetchDocumentCategories,
@@ -17,12 +28,27 @@ import {
   fetchAiJobs,
   startAiJob,
   cancelAiJob,
+  createAiJob,
 } from './api'
+import { trackAiJobsFromResponse } from './aiJobNotifications'
 
-export function useDocuments(filters) {
+// AI 작업이 끝나면 그 작업이 바꿔놓은 캐시를 모두 무효화한다.
+//
+// 위키 화면(features/wiki)은 작업을 폴링하지 않으므로, 작업을 지켜보는 쪽에서 위키 캐시를
+// 걷어내지 않으면 편집이 끝난 위키가 새로고침 전까지 옛 내용으로 남는다 — spaces·categories는
+// `wikis` 접두 밖이라 따로 지운다(카테고리가 새로 생기거나 비는 경우가 있다).
+export function invalidateAfterAiJob(queryClient) {
+  queryClient.invalidateQueries({ queryKey: qk.documents.all })
+  queryClient.invalidateQueries({ queryKey: qk.wikis.all })
+  queryClient.invalidateQueries({ queryKey: qk.wikis.spaces })
+  queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll })
+}
+
+export function useDocuments(filters, { enabled = true } = {}) {
   return useQuery({
     queryKey: qk.documents.list(filters),
     queryFn: () => fetchDocuments(filters),
+    enabled,
   })
 }
 
@@ -54,7 +80,7 @@ export function useUploadScheduleSource() {
   })
 }
 
-// 공개 범위·카테고리 변경. 응답에 재처리 jobId가 포함되므로 aiJobs 캐시도 함께 무효화한다.
+// 공간·카테고리 변경. 응답에 재처리 jobId가 포함되므로 aiJobs 캐시도 함께 무효화한다.
 export function useUpdateDocument(documentId) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -83,20 +109,132 @@ export function useUpdateDocument(documentId) {
 export function useReplaceDocumentFile(documentId) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (file) => replaceDocumentFile(documentId, file),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
+    // payload: { file, onUploadProgress } — 진행률은 axios 업로드 이벤트를 그대로 넘긴다.
+    mutationFn: ({ file, onUploadProgress }) =>
+      replaceDocumentFile(documentId, file, { onUploadProgress }),
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
 }
 
+export function useDocumentVersions(documentId) {
+  return useQuery({
+    queryKey: qk.documents.versions(documentId),
+    queryFn: () => fetchDocumentVersions(documentId),
+    enabled: Boolean(documentId),
+  })
+}
+
+export function useRestoreDocumentVersion(documentId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (versionNo) => restoreDocumentVersion(documentId, versionNo),
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+export function useChangeKeepAllVersions(documentId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (keepAll) => changeKeepAllVersions(documentId, keepAll),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: qk.documents.versions(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+    },
+  })
+}
+
+export function useVersionRetention() {
+  return useQuery({ queryKey: qk.versionRetention.current, queryFn: fetchVersionRetention, staleTime: 0 })
+}
+
+// 지운 파일은 되살릴 수 없다. 예전에 계산한 값을 보여 주지 않게 캐시를 쓰지 않는다.
+export function useVersionRetentionPreview(keepCount) {
+  return useQuery({
+    queryKey: qk.versionRetention.preview(keepCount),
+    queryFn: () => fetchVersionRetentionPreview(keepCount),
+    enabled: keepCount != null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function useChangeVersionRetention() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: changeVersionRetention,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.versionRetention.all })
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+    },
+  })
+}
+
+// 공간이 정해져야 어느 자료와 견줄지 알 수 있다. 공간을 고르기 전에는 묻지 않는다.
+export function useSimilarDocuments(documentId, scopeKey, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: qk.documents.similar(documentId, scopeKey),
+    queryFn: () => fetchSimilarDocuments(documentId, scopeKey),
+    enabled: enabled && Boolean(documentId && scopeKey),
+    // 아직 만들어지지 않은 공간이면 404다. 비슷한 자료가 없는 것과 같다.
+    retry: false,
+  })
+}
+
+// 확정된 문서로 AI 작업을 만들고 바로 시작한다(S15P11B106-276).
+// 작업이 문서 상태를 바꾸므로 문서 목록도 함께 무효화한다 — 대기 목록에서 빠져야 한다.
+export function useCreateAiJob() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: createAiJob,
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+// 승인·합치기·반려. 그사이 파일이 바뀌었거나 다른 관리자가 먼저 처리했으면 서버가 거절한다.
+// 어느 쪽이든 화면의 자료가 옛것이라는 뜻이므로 실패해도 다시 읽는다.
+function useReviewMutation(mutationFn) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: (response) => trackAiJobsFromResponse(response),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+    },
+  })
+}
+
+export const useApproveDocument = () =>
+  useReviewMutation(({ documentId, contentHash }) => approveDocument(documentId, contentHash))
+export const useMergeDocumentAsVersion = () => useReviewMutation(mergeDocumentAsVersion)
+export const useRejectDocument = () =>
+  useReviewMutation(({ documentId, reason }) => rejectDocument(documentId, reason))
+
 export function useDeleteDocument() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteDocument,
-    onSuccess: () => {
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      // 삭제는 위키를 걷어내는 재처리 작업(jobId)을 새로 만든다. 이걸 무효화하지 않으면
+      // 요약 목록이 삭제 전 캐시(전부 종료 상태 → 폴링도 꺼짐)를 그대로 그려서,
+      // 방금 시작된 「진행 중인 AI 작업 1건」이 새로고침해야 보인다.
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
 }
@@ -105,7 +243,8 @@ export function useRetryDocument() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: retryDocument,
-    onSuccess: (_data, documentId) => {
+    onSuccess: (response, documentId) => {
+      trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
@@ -120,63 +259,39 @@ export function useDocumentCategories(scopeKey) {
   })
 }
 
+// 카테고리 관리 화면용 전체 목록입니다(S15P11B106-290).
+// scopeKey 없이 요청하면 백엔드가 볼 수 있는 모든 공간의 카테고리를 반환한다.
+export function useAllDocumentCategories() {
+  return useQuery({
+    queryKey: qk.documentCategories.list(null),
+    queryFn: () => fetchDocumentCategories(),
+  })
+}
+
+// 카테고리 생성/수정/삭제 후에는 카테고리 관련 모든 목록을 무효화한다(S15P11B106-290).
+//   예전에는 'ALL' 캐시에 setQueryData로 직접 끼워넣어 실제 서버와 어긋났고, 삭제 후 재조회에서
+//   공간 카테고리가 통째로 사라지는(증발) 문제가 있었다. 이제 전체 조회 API가 있어 무효화만 하면 된다.
 export function useCreateDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createDocumentCategory,
-    onSuccess: (createdCategory, variables) => {
-      // 관리 화면은 `ALL` 키를 전체 카테고리 목록으로 사용한다. 실제 API는 scopeKey가
-      // 정확히 일치하는 항목만 반환하므로, 부서 범위(D1-D2 등)로 생성한 항목은 생성
-      // 응답을 관리 화면 캐시에 직접 추가해야 즉시 목록에 유지된다.
-      queryClient.setQueryData(qk.documentCategories.list('ALL'), (current = []) => {
-        const exists = current.some(
-          (category) => category.documentCategoryId === createdCategory.documentCategoryId,
-        )
-        return exists ? current : [...current, createdCategory]
-      })
-
-      // 업로드 화면 등 실제 공개 범위별 카테고리 목록은 서버 값으로 다시 동기화한다.
-      if (variables.scopeKey !== 'ALL') {
-        queryClient.invalidateQueries({
-          queryKey: qk.documentCategories.list(variables.scopeKey),
-        })
-      }
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documentCategories.all }),
   })
 }
 
-export function useUpdateDocumentCategory(scopeKey) {
+export function useUpdateDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ categoryId, ...payload }) => updateDocumentCategory(categoryId, payload),
-    onSuccess: (updatedCategory) => {
-      // 카테고리 관리 화면의 `ALL` 캐시는 여러 공개 범위의 카테고리를 합쳐 보여주는
-      // 화면용 목록이다. 수정 후 `ALL`을 재조회하면 실제 scopeKey가 D1-D2인 항목은
-      // 응답에서 빠지므로, 수정된 행만 응답값으로 교체한다.
-      queryClient.setQueryData(qk.documentCategories.list(scopeKey), (current = []) =>
-        current.map((category) =>
-          category.documentCategoryId === updatedCategory.documentCategoryId
-            ? { ...category, ...updatedCategory }
-            : category,
-        ),
-      )
-
-      if (scopeKey !== updatedCategory.scopeKey) {
-        queryClient.invalidateQueries({
-          queryKey: qk.documentCategories.list(updatedCategory.scopeKey),
-        })
-      }
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documentCategories.all }),
   })
 }
 
-export function useDeleteDocumentCategory(scopeKey) {
+export function useDeleteDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteDocumentCategory,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.documentCategories.list(scopeKey) })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documentCategories.all }),
   })
 }
 
@@ -208,13 +323,40 @@ export function hasUnsettledWork(items) {
   )
 }
 
+// 폴링하는 화면이 「지금 상태」를 보여주려면 전역 기본값 세 가지를 되돌려야 한다.
+// 기본값은 관리 화면 일반을 위한 것이고(30초 캐시·포커스 재요청 없음), 진행 중인 작업을
+// 지켜보는 화면에는 맞지 않는다 — 작업이 몇 분씩 걸려 사용자가 탭을 떠나 있기 때문이다.
+//
+//  - refetchIntervalInBackground: 탭이 뒤로 가면 react-query 가 폴링을 멈춘다. 그동안
+//    작업이 끝나도 화면은 떠날 때 모습 그대로다.
+//  - refetchOnWindowFocus: 돌아온 순간 바로 맞춘다. 없으면 다음 폴링까지 옛 화면을 본다.
+//  - staleTime 0: 다른 화면에 갔다가 30초 안에 돌아오면 기본값은 캐시를 그대로 믿어
+//    다시 읽지 않는다. 그 사이에 끝난 작업이 「처리 중」으로 남는다.
+export const LIVE_QUERY_OPTIONS = {
+  refetchIntervalInBackground: true,
+  refetchOnWindowFocus: true,
+  staleTime: 0,
+}
+
 export function useAiJobs(filters = {}) {
-  return useQuery({
+  const queryClient = useQueryClient()
+  const query = useQuery({
     queryKey: qk.aiJobs.list(filters),
     queryFn: () => fetchAiJobs(filters),
     refetchInterval: (query) =>
       hasUnsettledWork(query.state.data?.items ?? []) ? RUNNING_JOB_POLL_MS : false,
+    ...LIVE_QUERY_OPTIONS,
   })
+
+  // 진행 중이던 작업이 전부 끝난 순간 한 번, 그 작업이 바꿔놓은 문서·위키 캐시를 걷어낸다.
+  const unsettled = hasUnsettledWork(query.data?.items ?? [])
+  const wasUnsettled = useRef(false)
+  useEffect(() => {
+    if (wasUnsettled.current && !unsettled) invalidateAfterAiJob(queryClient)
+    wasUnsettled.current = unsettled
+  }, [unsettled, queryClient])
+
+  return query
 }
 
 // 단발 조회. 2초 폴링이 필요한 화면은 hooks/useAiJobPolling을 사용한다.
@@ -231,8 +373,10 @@ export function useStartAiJob() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: startAiJob,
-    onSuccess: (_data, jobId) => {
+    onSuccess: (response, jobId) => {
+      trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.detail(jobId) })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
 }

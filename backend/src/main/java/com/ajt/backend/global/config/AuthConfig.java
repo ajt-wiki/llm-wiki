@@ -9,7 +9,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
-@EnableConfigurationProperties({AuthTokenProperties.class, SuperAdminProperties.class})
+@EnableConfigurationProperties(AuthTokenProperties.class)
 public class AuthConfig {
 
     @Bean

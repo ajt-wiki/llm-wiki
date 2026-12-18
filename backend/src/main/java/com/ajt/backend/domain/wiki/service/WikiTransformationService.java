@@ -39,7 +39,7 @@ public class WikiTransformationService {
      * <p>AI 호출은 장시간 걸릴 수 있어 트랜잭션 없이 수행합니다. 응답 반영은 호출자가 별도
      * 트랜잭션 서비스에 맡깁니다.
      */
-    public WikiTransformationResponse requestForAddedDocument(
+    public VersionedTransformation requestForAddedDocument(
             long jobId,
             long documentId,
             String scopeKey,
@@ -65,7 +65,7 @@ public class WikiTransformationService {
      * <p>{@code scopeKey}는 문서의 현재 범위가 아니라 <b>작업의 범위</b>다. 범위 변경 재처리에서
      * 문서 행은 이미 새 범위로 옮겨져 있어, 문서 기준으로 잡으면 걷어낼 옛 범위를 찾지 못한다.
      */
-    public WikiTransformationResponse requestForDocumentChange(
+    public VersionedTransformation requestForDocumentChange(
             long jobId,
             long documentId,
             String scopeKey,
@@ -74,6 +74,29 @@ public class WikiTransformationService {
             String removedParsedMarkdown
     ) {
         long scopeVersion = wikiScopeRepository.findById(scopeKey).orElseThrow().scopeVersion();
+        return new VersionedTransformation(scopeVersion, requestChange(
+                jobId, documentId, scopeKey, changeType, parsedMarkdown, removedParsedMarkdown, scopeVersion, null));
+    }
+
+    public VersionedTransformation requestForReplacement(
+            long jobId, long documentId, String scopeKey, String parsedMarkdown, String previousMarkdown,
+            String replacementFileName
+    ) {
+        long scopeVersion = wikiScopeRepository.findById(scopeKey).orElseThrow().scopeVersion();
+        WikiDocumentChangeType changeType = previousMarkdown == null || previousMarkdown.isBlank()
+                ? WikiDocumentChangeType.DOCUMENT_ADDED : WikiDocumentChangeType.DOCUMENT_REPLACED;
+        return new VersionedTransformation(scopeVersion, requestChange(
+                jobId, documentId, scopeKey, changeType, parsedMarkdown, previousMarkdown, scopeVersion,
+                replacementFileName));
+    }
+
+    /** AI 응답과 AI 가 위키를 읽은 시점의 공간 버전입니다. 반영할 때 버전이 그대로인지 확인한다. */
+    public record VersionedTransformation(long scopeVersion, WikiTransformationResponse response) {}
+
+    private WikiTransformationResponse requestChange(
+            long jobId, long documentId, String scopeKey, WikiDocumentChangeType changeType,
+            String parsedMarkdown, String removedParsedMarkdown, long scopeVersion, String replacementFileName
+    ) {
         String capability = wikiCapabilityService.issue(scopeKey, scopeVersion, Duration.ofMinutes(30));
         try {
             return aiClient.transformWiki(new WikiTransformationRequest(
@@ -84,7 +107,8 @@ public class WikiTransformationService {
                     parsedMarkdown,
                     removedParsedMarkdown,
                     capability,
-                    scopeVersion
+                    scopeVersion,
+                    replacementFileName
             ));
         } finally {
             wikiCapabilityService.revoke(capability);

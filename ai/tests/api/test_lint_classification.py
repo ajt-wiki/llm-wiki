@@ -87,6 +87,7 @@ ROWS = [
     (_issue("footnotes-not-at-tail", severity="warn"), "info"),
     (_issue("citation-without-location", severity="warn"), "info"),
     (_issue("citation-quote-not-found", severity="warn"), "info"),
+    (_issue("table-without-citation", severity="warn"), "info"),
     (_issue("orphan-page", severity="warn"), "info"),
     (_issue("stale-page", severity="warn"), "info"),
     (_issue("legacy-footnotes", severity="info"), "info"),

@@ -1,34 +1,43 @@
 package com.ajt.backend.domain.document.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("Wiki 공개 범위")
+@DisplayName("공간")
 class WikiScopeTest {
 
     @Test
-    @DisplayName("전체 공개 범위는 ALL scope key와 index 경로를 가진다")
-    void createsAllScope() {
-        WikiScope scope = WikiScope.all();
+    @DisplayName("전체 공개 공간은 ALL 키와 index 경로를 가진다")
+    void createsAllSpace() {
+        WikiScope space = WikiScope.all();
 
-        assertThat(scope.scopeKey()).isEqualTo("ALL");
-        assertThat(scope.visibilityType()).isEqualTo(WikiScopeVisibilityType.ALL);
-        assertThat(scope.scopeVersion()).isZero();
-        assertThat(scope.departmentRefs()).isEmpty();
-        assertThat(scope.indexPath()).isEqualTo("wiki/ALL/index.md");
+        assertThat(space.scopeKey()).isEqualTo("ALL");
+        assertThat(space.isAll()).isTrue();
+        assertThat(space.scopeVersion()).isZero();
+        assertThat(space.indexPath()).isEqualTo("wiki/ALL/index.md");
     }
 
     @Test
-    @DisplayName("부서 공개 범위는 정렬된 부서 ID로 scope key와 index 경로를 가진다")
-    void createsDepartmentScope() {
-        WikiScope scope = WikiScope.department(List.of(2L, 1L, 2L));
+    @DisplayName("이름을 바꿔도 키와 파일 경로는 그대로다")
+    void renameKeepsKey() {
+        WikiScope space = WikiScope.create(" 신제품 출시 ");
+        String key = space.scopeKey();
 
-        assertThat(scope.scopeKey()).isEqualTo("D1-D2");
-        assertThat(scope.visibilityType()).isEqualTo(WikiScopeVisibilityType.DEPARTMENT);
-        assertThat(scope.departmentRefs()).containsExactly(1L, 2L);
-        assertThat(scope.indexPath()).isEqualTo("wiki/D1-D2/index.md");
+        space.rename("출시 준비");
+
+        assertThat(key).matches("S[0-9a-f]{12}");
+        assertThat(space.scopeKey()).isEqualTo(key);
+        assertThat(space.indexPath()).isEqualTo("wiki/" + key + "/index.md");
+        assertThat(space.name()).isEqualTo("출시 준비");
+    }
+
+    @Test
+    @DisplayName("빈 이름과 50자를 넘는 이름은 쓸 수 없다")
+    void rejectsInvalidName() {
+        assertThatThrownBy(() -> WikiScope.create("  ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> WikiScope.create("가".repeat(51))).isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 
 from wiki_api.app import create_app
 from agent_runtime.base import RunResult
+from agent_runtime.deep_agents import turn_cap_message
 
 API_KEY = "secret-key"
 SCOPE = "D1-D2"
@@ -1203,7 +1204,7 @@ class CappedAfterWritesRuntime(FakeRuntime):
     async def arun(self, instruction, *, fs, scope_id, **kwargs) -> RunResult:
         run = await super().arun(instruction, fs=fs, scope_id=scope_id, **kwargs)
         return RunResult(text="", tool_calls=run.tool_calls,
-                         error="턴 상한(25회)에 도달했다")
+                         error=turn_cap_message())
 
 
 def test_a_turn_cap_after_writes_that_cite_the_document_reaches_the_gate(make_client):
@@ -1224,4 +1225,4 @@ def test_a_turn_cap_after_writes_that_never_cite_the_document_fails(make_client)
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["failureStage"] == "agent_error"
-    assert body["message"].startswith("에이전트 실행에 실패했습니다 — 턴 상한(25회)에 도달했다")
+    assert body["message"].startswith("에이전트 실행에 실패했습니다 — " + turn_cap_message())

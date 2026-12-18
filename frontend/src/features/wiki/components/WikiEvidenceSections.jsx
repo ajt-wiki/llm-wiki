@@ -1,100 +1,172 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { FileText } from 'lucide-react'
-import { useWiki } from '../queries'
-import WikiSourcePreviewModal from './WikiSourcePreviewModal'
+import { ExternalLink } from 'lucide-react'
+import { cn } from '@/shared/lib/cn'
 
-// 출처 원본·관련 위키를 **본문 뒤에 이어지는 섹션**으로 보여준다.
+const NO_QUOTES = []
+// 문서 하나에서 이만큼까지는 펼쳐 두고, 나머지는 눌러서 본다.
+const QUOTES_SHOWN = 3
+
+// 본문 끝에 이어지는 근거 문서와 관련 위키. 근거 표시가 이 제품의 핵심이라 어떤 폭에서도 접지 않는다.
 //
-// 예전에는 이 둘이 우측 열의 카드였고, 그 열은 AI 편집 탭과 자리를 다퉜다. 좁은 화면에서는
-// 열째 접혀서 근거가 통째로 사라졌다 — 근거 표시가 이 제품의 핵심인데 버튼 뒤로 숨은 것이다.
-//
-// 지금은 본문 다음 자리에 있다. 정보 구조로도 그게 맞다: 각주가 본문 끝에 오는 것과 같은
-// 이유로, "이 문서의 근거"는 문서를 읽은 뒤에 온다. 어떤 폭에서도 접히지 않는다.
-export default function WikiEvidenceSections({ wikiId }) {
-  const [previewDoc, setPreviewDoc] = useState(null)
-  const { data: wiki } = useWiki(wikiId)
-
-  const sources = wiki?.evidenceDocuments ?? []
-  const related = wiki?.relatedWikis ?? []
-
-  // 둘 다 비면 아무것도 붙이지 않는다 — 빈 카드 두 개가 본문 끝에 남는 것보다 없는 편이 낫다.
-  if (!sources.length && !related.length) return null
+// 파일과 그 파일에서 인용한 원문을 한자리에 둔다. 파일을 누르면 본문에서 그 문서를 근거로 쓴 문장이
+// 칠해지고, 원본 파일은 옆 단추로 연다. 본문 각주에 나오지 않는 문서는 칠할 문장이 없으므로 원본만 열 수 있다.
+export default function WikiEvidenceSections({
+  ref,
+  documents,
+  quotes,
+  missing,
+  related,
+  cited,
+  activeId,
+  onSelect,
+  onPreview,
+}) {
+  const hasSources = documents.length > 0 || missing.length > 0
+  if (!hasSources && !related.length) return null
 
   return (
-    <>
-      <section className="mt-10 border-t border-slate-200 pt-6">
-        <h2 className="mb-3 text-xs font-semibold tracking-wide text-slate-400">
-          근거와 관련 문서
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {sources.length > 0 && (
-            <EvidenceCard
-              title="출처 원본"
-              subtitle="이 위키를 생성할 때 참고한 원본 문서"
-              count={sources.length}
-            >
-              <ul className="space-y-2">
-                {sources.map((document) => (
-                  <li key={document.documentId}>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewDoc(document)}
-                      className="focus-ring flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left text-xs text-slate-500 transition-colors hover:border-primary-200 hover:bg-primary-50"
-                    >
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-500">
-                        <FileText className="size-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{document.originalFileName}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </EvidenceCard>
+    <footer ref={ref} className="mt-7 scroll-mt-16 border-t border-slate-200 pt-4">
+      {hasSources && (
+        <section>
+          <h2 className="text-sm font-bold text-slate-900">근거 문서</h2>
+          {cited.size > 0 && (
+            <p className="mt-0.5 text-xs text-slate-500">누르면 이 문서에서 나온 문장을 본문에 칠합니다.</p>
           )}
+          <ul className="mt-2.5 space-y-2.5">
+            {documents.map((document, index) => (
+              <EvidenceDocument
+                key={document.documentId}
+                number={index + 1}
+                document={document}
+                quotes={quotes[document.documentId]}
+                cited={cited.has(String(document.documentId))}
+                active={activeId === String(document.documentId)}
+                onSelect={onSelect}
+                onPreview={onPreview}
+              />
+            ))}
+            {missing.map((source) => (
+              <li key={source.number} className="rounded-lg border border-dashed border-slate-300 bg-white">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 py-2.5 px-3 text-sm">
+                  <SourceNumber>{source.number}</SourceNumber>
+                  <span className="min-w-0 truncate font-semibold text-slate-600">{source.name ?? '이름이 적히지 않은 파일'}</span>
+                  <span className="text-xs text-slate-500">지금은 없는 파일</span>
+                </div>
+                <Quotes items={source.quotes} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
-          {related.length > 0 && (
-            <EvidenceCard title="관련 위키" count={related.length}>
-              <ul className="space-y-2">
-                {related.map((relatedWiki) => (
-                  <li key={relatedWiki.wikiId}>
-                    <Link
-                      to={`/wiki/${relatedWiki.wikiId}`}
-                      className="focus-ring block truncate rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-medium text-slate-600 transition-colors hover:border-violet-200 hover:bg-violet-50 hover:text-violet-600"
-                    >
-                      {relatedWiki.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </EvidenceCard>
-          )}
-        </div>
-      </section>
-
-      <WikiSourcePreviewModal
-        open={Boolean(previewDoc)}
-        evidenceDocument={previewDoc}
-        onClose={() => setPreviewDoc(null)}
-      />
-    </>
+      {related.length > 0 && (
+        <section className={hasSources ? 'mt-6' : undefined}>
+          <h2 className="text-sm font-bold text-slate-900">관련 위키</h2>
+          <ul className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
+            {related.map((wiki) => (
+              <li key={wiki.wikiId}>
+                <Link to={`/wiki/${wiki.wikiId}`} className="focus-ring rounded-sm font-semibold text-primary-700 hover:underline">
+                  {wiki.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </footer>
   )
 }
 
-// 본문 안에 있으므로 카드는 테두리만 두고 배경을 흰색으로 두지 않는다 — 흰 본문 위 흰 카드는
-// 경계가 테두리 하나뿐이라 떠 보이지 않는다. 높이는 내용이 정하고, 안쪽 스크롤은 걸지
-// 않는다(페이지가 스크롤하는데 카드도 스크롤하면 스크롤이 두 겹이 된다).
-function EvidenceCard({ title, subtitle, count, children }) {
+function SourceNumber({ active, children }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
-      <div className="mb-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-bold text-slate-800">{title}</h3>
-          <span className="text-xs font-semibold text-slate-400">{count}</span>
-        </div>
-        {subtitle && <p className="mt-1 text-xs text-slate-400">{subtitle}</p>}
-      </div>
+    <span
+      className={cn(
+        'grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded px-1 text-xs leading-none font-bold text-slate-900',
+        active ? 'bg-white' : 'bg-primary-100',
+      )}
+    >
       {children}
-    </section>
+    </span>
+  )
+}
+
+function EvidenceDocument({ number, document, quotes, cited, active, onSelect, onPreview }) {
+  const name = document.originalFileName
+  const label = (
+    <>
+      <SourceNumber active={active}>{number}</SourceNumber>
+      <span className="min-w-0 truncate" title={name}>
+        {name}
+      </span>
+    </>
+  )
+  const main = 'flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-3 text-left text-sm font-semibold text-slate-900'
+
+  return (
+    <li
+      className={cn(
+        'overflow-hidden rounded-lg border transition-colors',
+        active ? 'border-primary-600 bg-evidence' : 'border-slate-300 bg-white',
+      )}
+    >
+      <div className="flex items-stretch">
+        {cited ? (
+          <button
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSelect(String(document.documentId))}
+            className={cn(main, 'focus-ring-inset rounded-l-lg', !active && 'hover:bg-primary-50')}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className={main}>{label}</span>
+        )}
+        <button
+          type="button"
+          onClick={() => onPreview(document)}
+          aria-label={`${name} 원본 보기`}
+          title="원본 보기"
+          className="focus-ring-inset flex w-10 shrink-0 items-center justify-center rounded-r-lg text-slate-500 hover:text-primary-700"
+        >
+          <ExternalLink className="size-4" />
+        </button>
+      </div>
+      <Quotes items={quotes} />
+    </li>
+  )
+}
+
+// 그 문서에서 인용한 원문. 본문 문장과 대조할 수 있게 원문 그대로 둔다.
+function Quotes({ items = NO_QUOTES }) {
+  if (!items.length) return null
+  const rest = items.slice(QUOTES_SHOWN)
+  return (
+    <div className="pr-4 pb-3 pl-[38px] text-[13px] leading-relaxed text-slate-600">
+      <QuoteList items={items.slice(0, QUOTES_SHOWN)} />
+      {rest.length > 0 && (
+        <details className="mt-1.5">
+          <summary className="focus-ring w-max cursor-pointer rounded-sm text-slate-500 hover:text-primary-700">
+            인용 {rest.length}개 더 보기
+          </summary>
+          <div className="mt-1.5">
+            <QuoteList items={rest} />
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function QuoteList({ items }) {
+  return (
+    <ul className="space-y-1">
+      {items.map(({ location, quote }) => (
+        <li key={`${location}|${quote}`}>
+          {location && <span className="mr-2 text-slate-500">{location}</span>}
+          {quote && `“${quote}”`}
+        </li>
+      ))}
+    </ul>
   )
 }

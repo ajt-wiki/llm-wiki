@@ -38,7 +38,7 @@ class AiJobRepositoryOrderTest {
         AiJob first = aiJobRepository.save(AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(15L)));
         AiJob second = aiJobRepository.save(AiJob.waiting(10L, "ALL", "ALL/jobs/2", List.of(16L)));
 
-        Page<AiJob> page = aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 20));
+        Page<AiJob> page = aiJobRepository.findAllByScopeKeyInOrderByCreatedAtDescIdDesc(List.of("ALL"), PageRequest.of(0, 20));
 
         assertThat(page.getTotalElements()).isEqualTo(2);
         assertThat(page.getContent()).extracting(AiJob::id)
@@ -52,7 +52,7 @@ class AiJobRepositoryOrderTest {
             aiJobRepository.save(AiJob.waiting(10L, "ALL", "ALL/jobs/%d".formatted(index), List.of(15L)));
         }
 
-        Page<AiJob> page = aiJobRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(1, 2));
+        Page<AiJob> page = aiJobRepository.findAllByScopeKeyInOrderByCreatedAtDescIdDesc(List.of("ALL"), PageRequest.of(1, 2));
 
         assertThat(page.getTotalElements()).isEqualTo(3);
         assertThat(page.getTotalPages()).isEqualTo(2);

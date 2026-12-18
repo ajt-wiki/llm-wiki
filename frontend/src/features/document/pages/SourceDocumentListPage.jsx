@@ -1,313 +1,185 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown } from 'lucide-react'
-import { Pagination, EmptyState, SearchBar, Select } from '@/components/ui'
-import { useDepartments } from '@/features/department/useDepartments'
-import { useDocuments } from '../queries'
-import DocumentTable from '../components/DocumentTable'
+import { useMemo } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Upload } from 'lucide-react'
+import { EmptyState, Pagination, Select } from '@/components/ui'
+import SearchField from '@/components/ui/SearchField'
+import { SpaceTab } from '@/components/ui/SpaceName'
+import { useSpaces } from '@/features/space/queries'
+import { cn } from '@/shared/lib/cn'
 import DocumentSectionTabs from '../components/DocumentSectionTabs'
-import { readPreviewSourceDocuments } from '../previewStorage'
+import SourceDocumentTable from '../components/SourceDocumentTable'
+import { useDocuments } from '../queries'
+import { SOURCE_DOCUMENTS } from '../sourceDocuments'
+import { sourceFacets } from '../sourceFacets'
 
 const PAGE_SIZE = 20
+const FACET_SIZE = 100
+const FILTER_KEYS = ['scopeKey', 'categoryId', 'keyword']
+const SORTS = [
+  { value: 'updatedAt,desc', label: '최근 바뀐 순' },
+  { value: 'updatedAt,asc', label: '오래된 순' },
+  { value: 'originalFileName,asc', label: '이름 순' },
+]
+const NO_ITEMS = []
 
-function filtersFromParams(params) {
-  const filters = { page: Number(params.get('page') ?? '1'), size: PAGE_SIZE }
-  // 새 4-7R에서 실제로 노출하는 필터만 API 요청에 포함한다.
-  // 제거된 예전 필터가 URL에 남아 목록을 0건으로 만드는 문제를 방지한다.
-  for (const key of ['categoryId', 'keyword', 'departmentId']) {
-    const value = params.get(key)
-    if (value) filters[key] = value
-  }
-  return filters
-}
-
-// Figma 4-7R — 원본 문서 목록. 권한 내 Wiki 원본문서를 검색·열람하는 화면(FR-DOC-010).
+// 원본 문서 목록. 어떤 파일이 어느 공간에 있고 어떤 위키가 되었는지 찾아보는 화면이다.
 export default function SourceDocumentListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const [sortOrder, setSortOrder] = useState('latest')
-  const [previewDocuments] = useState(readPreviewSourceDocuments)
-  const filters = filtersFromParams(searchParams)
-
-  const { data, isLoading } = useDocuments(filters)
-  const { data: allData } = useDocuments({ page: 1, size: 100 })
-  const { data: departments = [] } = useDepartments()
-  const matchingPreviewDocuments = previewDocuments.filter((document) => {
-    if (filters.keyword && !document.originalFileName.toLowerCase().includes(filters.keyword.toLowerCase())) {
-      return false
-    }
-    if (filters.categoryId && String(document.documentCategoryId) !== String(filters.categoryId)) {
-      return false
-    }
-    if (
-      filters.departmentId &&
-      !(document.departments ?? []).some(
-        (department) => String(department.departmentId) === String(filters.departmentId),
-      )
-    ) {
-      return false
-    }
-    return true
-  })
-  // 삭제를 누른 문서는 목록에서 뺀다 (S15P11B106-248). 관리자 입장에선 이미 치운 것이고,
-  // 같은 문서를 또 삭제하려는 것도 막힌다. 걷어내기가 실패하면 상태가 failed 로 바뀌므로
-  // 다시 보인다 — 숨기는 것은 진행 중(deleting)뿐이다.
-  const documents = [...matchingPreviewDocuments, ...(data?.items ?? [])].filter(
-    (document) => document.status !== 'deleting',
+  const filters = Object.fromEntries(
+    FILTER_KEYS.map((key) => [key, searchParams.get(key)]).filter(([, value]) => value),
   )
-  const sortedDocuments = [...documents].sort((a, b) => {
-    const left = new Date(a.uploadedAt ?? 0).getTime()
-    const right = new Date(b.uploadedAt ?? 0).getTime()
-    return sortOrder === 'latest' ? right - left : left - right
-  })
-  const allDocuments = [...previewDocuments, ...(allData?.items ?? [])]
-  const selectedDepartment = departments.find(
-    (department) => String(department.departmentId) === String(filters.departmentId),
+  const sort = SORTS.some((option) => option.value === searchParams.get('sort'))
+    ? searchParams.get('sort')
+    : SORTS[0].value
+  const page = Number(searchParams.get('page') ?? '1')
+
+  const { data, isLoading } = useDocuments({ ...filters, ...SOURCE_DOCUMENTS, sort, page, size: PAGE_SIZE })
+  const { data: allData } = useDocuments({ ...SOURCE_DOCUMENTS, page: 1, size: FACET_SIZE })
+  const { data: spaces = NO_ITEMS } = useSpaces()
+
+  const all = allData?.items ?? NO_ITEMS
+  const partial = (allData?.totalCount ?? 0) > all.length
+  const facets = useMemo(
+    () => sourceFacets({ documents: all, spaces, scopeKey: filters.scopeKey, partial }),
+    [all, spaces, filters.scopeKey, partial],
   )
-  const departmentBaseDocuments = filters.departmentId
-    ? allDocuments.filter((document) =>
-        (document.departments ?? []).some(
-          (department) => String(department.departmentId) === String(filters.departmentId),
-        ),
-      )
-    : allDocuments
-  const categoryCounts = departmentBaseDocuments.reduce((counts, document) => {
-    const categoryId = document.documentCategoryId
-      ? String(document.documentCategoryId)
-      : null
-    const categoryName = document.documentCategoryName?.trim() || '미분류'
-    const key = categoryId ?? 'uncategorized'
-    const current = counts.get(key) ?? {
-      id: categoryId,
-      name: categoryName,
-      count: 0,
-    }
-    current.count += 1
-    counts.set(key, current)
-    return counts
-  }, new Map())
 
-  function updateFilters(patch) {
-    const next = { ...filters, ...patch, page: 1 }
-    const params = new URLSearchParams()
-    for (const [key, value] of Object.entries(next)) {
-      if (value && key !== 'size') params.set(key, String(value))
-    }
-    setSearchParams(params)
-  }
-
-  function goToPage(page) {
+  // 조건을 바꾸면 첫 쪽부터 다시 본다.
+  function update(patch) {
     const params = new URLSearchParams(searchParams)
-    params.set('page', String(page))
+    for (const [key, value] of Object.entries({ ...patch, page: null })) {
+      if (value) params.set(key, value)
+      else params.delete(key)
+    }
     setSearchParams(params)
   }
+
+  function goToPage(next) {
+    const params = new URLSearchParams(searchParams)
+    params.set('page', String(next))
+    setSearchParams(params)
+  }
+
+  const spaceItems = [{ id: '', name: '모든 공간', count: allData?.totalCount ?? null }, ...facets.spaces]
+  const selectSpace = (scopeKey) => update({ scopeKey, categoryId: null })
+  const selectCategory = (categoryId) => update({ categoryId: categoryId === filters.categoryId ? null : categoryId })
 
   return (
-    <section className="space-y-5">
+    <section>
       <DocumentSectionTabs />
 
-      <div className="flex min-h-[620px] flex-col items-stretch gap-4 lg:flex-row">
-        <aside className="flex w-full shrink-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 lg:w-[clamp(14rem,18%,18rem)]">
-          <div>
-            <div className="flex items-center justify-between px-2 py-1">
-              <h2 className="font-bold text-slate-800">부서</h2>
-              <span className="text-xs font-semibold text-slate-400">{departments.length}</span>
-            </div>
-
-            <DepartmentDropdown
-              selectedDepartment={selectedDepartment}
-              selectedDepartmentId={filters.departmentId}
-              departments={departments}
-              documents={allDocuments}
-              onSelect={(departmentId) =>
-                updateFilters({ departmentId: departmentId || undefined, categoryId: undefined })
-              }
+      <div className="grid gap-6 xl:grid-cols-[160px_minmax(0,1fr)]">
+        <aside className="hidden xl:block" aria-label="공간과 카테고리">
+          <FacetList title="공간" items={spaceItems} selected={filters.scopeKey ?? ''} onSelect={selectSpace} withTab />
+          {facets.categories.length > 0 && (
+            <FacetList
+              title="카테고리"
+              items={facets.categories}
+              selected={filters.categoryId}
+              onSelect={selectCategory}
+              className="mt-4"
             />
-          </div>
-
-          <div className="my-4 border-t border-slate-200" />
-
-          <div className="flex items-center justify-between px-2 py-1">
-            <h2 className="font-bold text-slate-800">카테고리</h2>
-            <span className="text-xs font-semibold text-slate-400">{categoryCounts.size + 1}</span>
-          </div>
-          <div className="mt-2 space-y-0.5">
-            <FilterItem
-              label="전체 문서"
-              count={departmentBaseDocuments.length}
-              active={!filters.categoryId}
-              onClick={() => updateFilters({ categoryId: undefined })}
-            />
-            {[...categoryCounts.values()].filter((category) => category.count > 0).map((category) => (
-              <FilterItem
-                key={category.id ?? category.name}
-                label={category.name}
-                count={category.count}
-                active={String(filters.categoryId) === String(category.id)}
-                onClick={() => updateFilters({ categoryId: category.id })}
-              />
-            ))}
-          </div>
+          )}
         </aside>
 
-        <div className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="px-5 pt-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-slate-800">전체 문서</h2>
-                  <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-600">
-                    {(data?.totalItems ?? data?.totalElements ?? data?.items?.length ?? 0) +
-                      matchingPreviewDocuments.length}건
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  AI 작업에 사용된 원본 파일입니다. 삭제하면 위키 내용까지 함께 정리됩니다.
-                </p>
-              </div>
-            </div>
-            <div className="my-4 flex items-center gap-3">
-              <SearchBar
-                placeholder="파일명으로 검색"
-                defaultValue={filters.keyword ?? ''}
-                onSearch={(keyword) => updateFilters({ keyword: keyword || undefined })}
-                className="min-w-0 flex-1"
-              />
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center gap-2.5">
+            <SearchField
+              label="파일 이름으로 찾기"
+              value={filters.keyword}
+              onSearch={(keyword) => update({ keyword })}
+            />
+            <FacetSelect
+              label="공간 고르기"
+              items={spaceItems}
+              selected={filters.scopeKey}
+              onSelect={selectSpace}
+            />
+            <FacetSelect
+              label="카테고리 고르기"
+              items={[{ id: '', name: '모든 카테고리' }, ...facets.categories]}
+              selected={filters.categoryId}
+              onSelect={(categoryId) => update({ categoryId })}
+            />
+            <div className="w-36 shrink-0">
               <Select
-                aria-label="정렬 순서"
-                value={sortOrder}
-                onChange={(event) => setSortOrder(event.target.value)}
-                options={[
-                  { value: 'latest', label: '최신순' },
-                  { value: 'oldest', label: '오래된순' },
-                ]}
-                className="w-28"
+                aria-label="정렬"
+                value={sort}
+                onChange={(event) => update({ sort: event.target.value })}
+                options={SORTS}
+                className="h-9"
               />
             </div>
+            <Link
+              to="/admin/documents"
+              className="focus-ring inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
+            >
+              <Upload className="size-4" />
+              자료 올리기
+            </Link>
           </div>
 
-          <DocumentTable
-            documents={sortedDocuments}
+          <SourceDocumentTable
+            documents={data?.items ?? NO_ITEMS}
             loading={isLoading}
-            onDetailClick={(doc) => navigate(`/admin/documents/source/${doc.documentId}`)}
-            emptyState={<EmptyState title="검색 결과가 없습니다" description="필터 조건을 변경해보세요." />}
-            variant="source"
+            emptyState={
+              Object.keys(filters).length > 0 ? (
+                <EmptyState title="조건에 맞는 문서가 없습니다" description="공간이나 카테고리, 파일 이름을 바꿔 보세요." />
+              ) : (
+                <EmptyState title="아직 문서가 없습니다" description="「자료 올리기」로 올린 문서가 여기에 모입니다." />
+              )
+            }
           />
-
-          <Pagination
-            page={filters.page}
-            totalPages={data?.totalPages ?? 0}
-            onChange={goToPage}
-            className="border-t border-slate-100 py-4"
-          />
+          <Pagination page={page} totalPages={data?.totalPages ?? 0} onChange={goToPage} className="py-4" />
         </div>
       </div>
     </section>
   )
 }
 
-function DepartmentDropdown({ selectedDepartment, selectedDepartmentId, departments, documents, onSelect }) {
-  const [open, setOpen] = useState(false)
-  const buttonRef = useRef(null)
-  const menuRef = useRef(null)
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 0 })
-
-  useEffect(() => {
-    if (!open) return
-
-    function updatePosition() {
-      const rect = buttonRef.current?.getBoundingClientRect()
-      if (!rect) return
-      setPosition({ top: rect.bottom + 6, left: rect.left, width: rect.width })
-    }
-
-    function closeOnOutside(event) {
-      if (!buttonRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setOpen(false)
-    }
-
-    updatePosition()
-    window.addEventListener('mousedown', closeOnOutside)
-    window.addEventListener('resize', updatePosition)
-    window.addEventListener('scroll', updatePosition, true)
-    return () => {
-      window.removeEventListener('mousedown', closeOnOutside)
-      window.removeEventListener('resize', updatePosition)
-      window.removeEventListener('scroll', updatePosition, true)
-    }
-  }, [open])
-
+function FacetList({ title, items, selected, onSelect, withTab = false, className }) {
   return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        className={`focus-ring mt-2 flex w-full items-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold ${
-          selectedDepartmentId
-            ? 'border-primary-300 bg-primary-50 text-primary-600'
-            : 'border-slate-200 bg-white text-slate-500'
-        }`}
-      >
-        <span className={`size-2 rounded-full ${selectedDepartmentId ? 'bg-primary-500' : 'bg-slate-300'}`} />
-        <span className="truncate">{selectedDepartment?.name ?? '전체 부서'}</span>
-        <ChevronDown className={`ml-auto size-4 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      {open &&
-        createPortal(
-          <div
-            ref={menuRef}
-            style={{ position: 'fixed', top: position.top, left: position.left, width: position.width }}
-            className="z-[80] max-h-80 space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
-          >
-            <FilterItem
-              label="전체 부서"
-              count={documents.length}
-              active={!selectedDepartmentId}
-              onClick={() => {
-                onSelect('')
-                setOpen(false)
-              }}
-            />
-            {departments.map((department) => {
-              const count = documents.filter((document) =>
-                (document.departments ?? []).some(
-                  (item) => String(item.departmentId) === String(department.departmentId),
-                ),
-              ).length
-              return (
-                <FilterItem
-                  key={department.departmentId}
-                  label={department.name}
-                  count={count}
-                  active={String(selectedDepartmentId) === String(department.departmentId)}
-                  onClick={() => {
-                    onSelect(department.departmentId)
-                    setOpen(false)
-                  }}
-                />
-              )
-            })}
-          </div>,
-          document.body,
-        )}
-    </>
+    <div className={className}>
+      <h2 className="px-2 pb-1.5 text-xs font-semibold text-slate-500">{title}</h2>
+      <ul className="space-y-px">
+        {items.map((item) => {
+          const active = item.id === selected
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-pressed={active}
+                onClick={() => onSelect(item.id)}
+                className={cn(
+                  'focus-ring flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors',
+                  active ? 'bg-primary-100 font-bold text-slate-900' : 'font-medium text-slate-700 hover:bg-slate-100',
+                )}
+              >
+                {withTab && item.id && <SpaceTab scopeKey={item.id} />}
+                <span className="min-w-0 flex-1 truncate" title={item.name}>
+                  {item.name}
+                </span>
+                {item.count != null && <span className="font-medium text-slate-600 tabular-nums">{item.count}</span>}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
-function FilterItem({ label, count, active, onClick }) {
+// 왼쪽 목록이 들어갈 자리가 없는 폭에서 대신 쓴다.
+function FacetSelect({ label, items, selected, onSelect }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`focus-ring flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm ${
-        active ? 'bg-primary-50 font-semibold text-primary-600' : 'text-slate-500 hover:bg-slate-50'
-      }`}
-    >
-      <span className={`size-2 shrink-0 rounded-full ${active ? 'bg-primary-500' : 'bg-slate-300'}`} />
-      <span className="truncate">{label}</span>
-      <span className="ml-auto text-xs">{count}</span>
-    </button>
+    <div className="min-w-32 flex-1 sm:max-w-40 xl:hidden">
+      <Select
+        aria-label={label}
+        value={selected ?? ''}
+        onChange={(event) => onSelect(event.target.value)}
+        options={items.map((item) => ({ value: item.id, label: item.name }))}
+        className="h-9"
+      />
+    </div>
   )
 }

@@ -39,7 +39,13 @@ services:
       AI_MODEL_QUALITY: "anthropic:claude-sonnet-4-6"
       SCHEDULE_EXTRACTOR_PROVIDER: "anthropic"
       SCHEDULE_EXTRACTOR_MODEL: "claude-haiku-4-5-20251001"
-      ANTHROPIC_BASE_URL: "https://gms.ssafy.io/gmsapi/api.anthropic.com"
+      # 비우면 일정 추출은 아래 ANTHROPIC_BASE_URL을 그대로 재사용한다.
+      SCHEDULE_EXTRACTOR_BASE_URL: "${SCHEDULE_EXTRACTOR_BASE_URL:-}"
+      SCHEDULE_EXTRACTOR_TIMEOUT_SECONDS: "${SCHEDULE_EXTRACTOR_TIMEOUT_SECONDS:-170}"
+      # 비우면 SDK 기본 엔드포인트(api.anthropic.com, 직접 Claude)를 쓴다.
+      # GMS 게이트웨이를 쓰려면 해당 스택 env 파일에
+      # ANTHROPIC_BASE_URL=https://gms.ssafy.io/gmsapi/api.anthropic.com 를 지정한다.
+      ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is required}"
       # LangSmith 트레이스(에이전트의 도구 호출·인자·결과·호출별 토큰). 기본은 꺼짐 —
       # 켜면 원본문서·위키 본문이 LangSmith 로 나가므로 환경 파일에서 명시적으로 켠다.
@@ -58,6 +64,7 @@ services:
       # 키가 비면(:-) 코드가 로컬 Tesseract 로 폴백하므로 배포가 죽지는 않는다.
       VISION_OCR_PROVIDER: "gemini"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_BASE_URL: "${GEMINI_BASE_URL:-}"
       # 코드 기본값(_DEFAULT_MODEL, gemini_vision_ocr.py)과 맞춘다 — 무료 티어에서
       # 실제 통과하는 모델명이 바뀌면 양쪽을 함께 갱신한다.
       GEMINI_MODEL: "gemini-flash-lite-latest"
@@ -87,7 +94,6 @@ services:
       AJT_PASSWORD_RESET_SECRET: "${AJT_PASSWORD_RESET_SECRET:?AJT_PASSWORD_RESET_SECRET is required}"
       AJT_PASSWORD_RESET_EXPIRATION: "${AJT_PASSWORD_RESET_EXPIRATION:-30m}"
       AJT_AUTH_COOKIE_SECURE: "${AJT_AUTH_COOKIE_SECURE:-true}"
-      SUPER_ADMIN_EMAIL: "${SUPER_ADMIN_EMAIL:-superadmin@ajt.com}"
       MAIL_HOST: "${MAIL_HOST:-smtp.naver.com}"
       MAIL_PORT: "${MAIL_PORT:-465}"
       MAIL_USERNAME: "${MAIL_USERNAME:-}"

@@ -1,15 +1,15 @@
 package com.ajt.backend.domain.document.api;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 public record AiJobResponse(
         String jobId,
         String status,
         List<DocumentResultResponse> documentResults,
-        LocalDateTime createdAt,
-        LocalDateTime startedAt,
-        LocalDateTime finishedAt,
+        Instant createdAt,
+        Instant startedAt,
+        Instant finishedAt,
         String failureReason
 ) {
 
@@ -30,12 +30,21 @@ public record AiJobResponse(
     public record DocumentResultResponse(
             String documentId,
             String originalFileName,
+            String changeType,
             int order,
             String status,
             String currentStage,
             String summary,
             String failureReason,
-            String failureStage
+            String failureStage,
+            List<AffectedWikiResponse> affectedWikis
+    ) {
+    }
+
+    public record AffectedWikiResponse(
+            String wikiId,
+            String title,
+            boolean deleted
     ) {
     }
 }

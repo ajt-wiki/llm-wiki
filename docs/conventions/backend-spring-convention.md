@@ -43,23 +43,28 @@ public class ScheduleService {
 
 ---
 
-## 3. 리스트 참조 컬럼
+## 3. 테이블 사이의 연결
 
-- 부서 목록·문서 목록 등 소규모 ID 참조 목록은 별도 정규화 테이블 대신 **JSON 컬럼**으로 저장한다.
-- Hibernate `@JdbcTypeCode(SqlTypes.JSON)`을 사용하고, DB 컬럼은 `JSON NOT NULL DEFAULT (JSON_ARRAY())`로 정의한다.
-- 기존 예시: `wiki_scope.department_refs`, `ai_job.document_ids`, `document.document_wiki_refs`.
+다른 테이블의 행을 가리키는 목록은 **조인 테이블과 FK**로 저장한다. 같은 연결은 한 곳에만 저장한다.
 
-```java
-@JdbcTypeCode(SqlTypes.JSON)
-@Column(name = "department_refs", nullable = false, columnDefinition = "json")
-private List<Long> departmentRefs = List.of();
-```
+JSON 컬럼에는 FK를 걸 수 없어, 가리키던 행이 지워져도 DB가 막거나 정리하지 못한다.
+양쪽 테이블에 나눠 저장하면 두 목록이 서로 어긋날 수도 있다.
 
-### 예외: 삭제를 DB가 막아야 하는 참조
-
-참조 대상이 삭제될 때 DB가 삭제 자체를 막아야 하는 관계는 JSON 컬럼 대신 **조인 테이블과 FK**를 쓴다.
-JSON 컬럼에는 FK를 걸 수 없어 참조 무결성을 애플리케이션 검사에만 의존하게 되기 때문이다.
-
-- 해당 예시: `schedule_department` (일정 공개 부서). 부서 삭제를 `ON DELETE RESTRICT`로 막는다.
+- 예시: `schedule_space` (일정을 공개한 공간), `space_member` (공간 구성원). 공간 삭제를 `ON DELETE RESTRICT`로 막고, 지울 때는 애플리케이션이 순서대로 지운다.
+- 부모 행을 지우는 동안 자식이 새로 들어오지 못하게 하려면 네이티브 `FOR UPDATE`로 잠근다. JPA의 `PESSIMISTIC_WRITE`는 PostgreSQL에서 `FOR NO KEY UPDATE`라 FK 검사를 막지 못한다(`SpaceDeletionLock`).
+- 같은 연결이 두 번 들어가지 않도록 두 FK를 묶어 `UNIQUE`를 건다.
+- 삭제할 때의 동작(`RESTRICT`, `CASCADE`)은 관계마다 정하고, 이유를 변경 SQL 파일에 적는다.
 - 조인 테이블을 쓰면 지연 로딩 N+1이 생기므로 컬렉션에 `@BatchSize`를 지정한다.
 - FK 위반은 500으로 나가므로, 계약이 요구하는 오류 코드가 있으면 삭제 전에 애플리케이션에서도 확인한다.
+
+### 예외: 다른 행을 가리키지 않는 값
+
+작업 결과나 첨부파일 정보처럼 그 행에만 속한 값의 묶음은 JSON 컬럼으로 저장한다.
+
+- 예시: `ai_job.document_results`, `inquiry.attachment_refs`.
+- Hibernate `@JdbcTypeCode(SqlTypes.JSON)`을 사용하고, DB 컬럼은 `JSONB`로 정의한다.
+
+### 아직 JSON으로 남아 있는 연결
+
+`wiki.document_refs`, `document.document_wiki_refs`, `wiki.wiki_refs`, `wiki_scope.department_refs`, `ai_job.document_ids`는 예전 규칙에 따라 JSON으로 저장되어 있다.
+한꺼번에 바꾸지 않고, 고칠 일이 생긴 연결부터 하나씩 옮긴다.

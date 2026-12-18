@@ -70,14 +70,14 @@ class AuthControllerTest {
                         .content("""
                                 {
                                   "email": "employee@ajt.com",
-                                  "password": "password123!",
+                                  "password": "Password123!",
                                   "name": "홍길동",
                                   "departmentId": "%s"
                                 }
                                 """.formatted(department.getId())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.email").value("employee@ajt.com"))
-                .andExpect(jsonPath("$.role").value("employee"))
+                .andExpect(jsonPath("$.role").value("member"))
                 .andExpect(jsonPath("$.departmentId").value(String.valueOf(department.getId())))
                 .andExpect(jsonPath("$.employeeNo").doesNotExist())
                 .andExpect(jsonPath("$.signupStatus").value("pending"))
@@ -85,10 +85,101 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 이름에 특수문자·이모지가 있으면 400을 반환한다(S15P11B106-267)")
+    void signupRejectsNameWithSpecialCharactersOrEmoji() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "password": "Password123!",
+                                  "name": "홍길동😀",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(department.getId())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 영문 이름의 단어 사이 한 칸 공백을 허용한다(S15P11B106-267)")
+    void signupAcceptsEnglishNameWithSingleSpace() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "password": "Password123!",
+                                  "name": "John Smith",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(department.getId())))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 긴 비밀번호도 64자까지 받는다")
+    void signupAcceptsLongPassword() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "password": "%s",
+                                  "name": "홍길동",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted("Aa1!".repeat(16), department.getId())))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 비밀번호가 64자를 초과하면 400을 반환한다")
+    void signupRejectsPasswordLongerThan64() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        String longPassword = "Aa1!".repeat(17); // 68자. 복잡도는 충족하나 길이 정책(최대 64자) 위반
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "password": "%s",
+                                  "name": "홍길동",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(longPassword, department.getId())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 비밀번호에 대문자가 없으면 400을 반환한다(S15P11B106-267)")
+    void signupRejectsPasswordWithoutUppercase() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "password": "password123!",
+                                  "name": "홍길동",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(department.getId())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("POST /api/v1/auth/login 요청은 accessToken을 HttpOnly 쿠키로 발급한다")
     void loginReturnsAccessTokenCookie() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        memberRepository.save(Member.approvedEmployee(
+        memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -112,8 +203,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.expiresIn").value(3600))
                 .andExpect(jsonPath("$.user.email").value("employee@ajt.com"))
                 .andExpect(jsonPath("$.user.department.name").value("개발부"))
-                // 신규: 로그인 응답 user에 isSuperAdmin(boolean)이 내려온다(사원이므로 false)
-                .andExpect(jsonPath("$.user.isSuperAdmin").value(false));
+                .andExpect(jsonPath("$.user.role").value("member"))
+                .andExpect(jsonPath("$.user.spaces").isEmpty());
     }
 
     @Test
@@ -130,7 +221,7 @@ class AuthControllerTest {
     @DisplayName("POST /api/v1/auth/logout 요청은 인증 쿠키와 CSRF 토큰이 맞으면 인증 쿠키를 만료한다")
     void logoutExpiresAccessTokenCookie() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -152,7 +243,7 @@ class AuthControllerTest {
     @DisplayName("POST /api/v1/auth/logout 요청은 CSRF 토큰이 없으면 403 오류를 반환한다")
     void logoutRejectsMissingCsrfToken() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -171,7 +262,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 현재 비밀번호가 맞으면 204로 비밀번호를 변경한다")
     void changeMyPasswordReturnsNoContent() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -209,7 +300,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 현재 비밀번호가 틀리면 400 INVALID_CURRENT_PASSWORD를 반환한다")
     void changeMyPasswordRejectsWrongCurrentPassword() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -233,7 +324,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 새 비밀번호 형식이 정책에 맞지 않으면 400을 반환한다")
     void changeMyPasswordRejectsInvalidNewPasswordFormat() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
         String csrfToken = "csrf-token";
@@ -257,7 +348,7 @@ class AuthControllerTest {
     @DisplayName("PATCH /api/v1/me/password 요청은 CSRF 토큰이 없으면 403을 반환한다")
     void changeMyPasswordRejectsMissingCsrf() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
 

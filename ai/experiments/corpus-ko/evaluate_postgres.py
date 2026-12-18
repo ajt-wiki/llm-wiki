@@ -79,7 +79,7 @@ def like_escape(value: str) -> str:
 
 
 def q_phrase(query: str):
-    """질의 전체를 한 덩어리 부분문자열로. 2026-12-07 이전 구현이 쓰던 방식이다.
+    """질의 전체를 한 덩어리 부분문자열로. PostgreSQL 이관 직후의 구현이다.
 
     MySQL 시절 `quotePhrase()` 가 boolean mode 의 phrase 로 묶던 것과 같은 의미다 —
     연속 부분문자열 일치.
@@ -97,7 +97,11 @@ def q_word_and(query: str):
 
 
 def q_word_or(query: str):
-    """어절 중 하나라도 맞으면(OR). 자연어 질의의 상한을 본다."""
+    """어절 중 하나라도 맞으면(OR). **구현이 쓰는 방식**이다.
+
+    `InternalWikiQueryService.wordLikePatterns` + `content like any (...)` 와 같은 의미다
+    (S15P11B106-261 의 어절 분리를 pg_bigm 으로 옮긴 것, 2026-12-14 병합).
+    """
     terms = words(query)
     if not terms:
         return "FALSE", []
@@ -122,7 +126,7 @@ def q_word_or_production(query: str):
 
 
 STRATEGIES = {
-    "LIKE phrase (이전 구현)": q_phrase,
+    "LIKE phrase (이관 직후)": q_phrase,
     "LIKE 어절 AND": q_word_and,
     "LIKE 어절 OR": q_word_or,
     "낱말 OR (구현)": q_word_or_production,
