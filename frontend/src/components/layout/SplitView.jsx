@@ -28,10 +28,35 @@ export default function SplitView({ list, belowBar = false, children }) {
   )
 }
 
-/** 왼쪽 목록의 한 줄. 좁은 화면에서는 목록이 길어지지 않게 안에서 민다. */
-export function SplitList({ items, selectedKey, onSelect, itemKey, render }) {
+const SCROLL = 'max-h-48 overflow-y-auto lg:max-h-none lg:overflow-visible'
+
+/**
+ * 왼쪽 목록. 좁은 화면에서는 목록이 길어지지 않게 안에서 민다.
+ * groups=[{ key, label, mark?, items }]를 주면 묶음마다 이름과 개수를 먼저 보인다(이름이 없으면 제목 없음).
+ */
+export function SplitList({ items, groups, ...rowProps }) {
+  if (!groups) return <SplitRows items={items} className={cn('space-y-px', SCROLL)} {...rowProps} />
   return (
-    <ul className="max-h-48 space-y-px overflow-y-auto lg:max-h-none lg:overflow-visible">
+    <div className={SCROLL}>
+      {groups.map((group) => (
+        <section key={group.key ?? 'all'} className="mt-3 first:mt-0">
+          {group.label && (
+            <h3 className="flex min-w-0 items-center gap-1.5 px-3 pb-1 text-xs font-semibold text-slate-500">
+              {group.mark}
+              <span className="min-w-0 truncate">{group.label}</span>
+              <span className="shrink-0 tabular-nums">{group.items.length}</span>
+            </h3>
+          )}
+          <SplitRows items={group.items} className="space-y-px" {...rowProps} />
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function SplitRows({ items, selectedKey, onSelect, itemKey, render, className }) {
+  return (
+    <ul className={className}>
       {items.map((item) => {
         const active = item[itemKey] === selectedKey
         const { title, detail } = render(item)
