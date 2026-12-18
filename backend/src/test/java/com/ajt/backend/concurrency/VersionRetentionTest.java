@@ -310,13 +310,60 @@ class VersionRetentionTest {
         cleanup.cleanUp();
         retention.change(SUPER_ADMIN, null);
 
+        // 옛 버전을 만들며 파일을 바꾼 기록은 다른 시험이 본다.
         assertThat(jdbc.queryForList("select action || ' | ' || coalesce(scope_key, '-') || ' | ' || target || ' | '"
-                + " || detail from activity_log order by activity_log_id", String.class)).containsExactly(
+                + " || detail from activity_log where action <> 'DOCUMENT_REPLACED' order by activity_log_id",
+                String.class)).containsExactly(
                 "VERSION_RETENTION_CHANGED | - | 옛 버전 보관 | 모두 보관 → 최근 1개만 남기기",
                 "DOCUMENT_RETENTION_CHANGED | ALL | 취업규칙.md | 모든 버전 보관 켬",
                 "DOCUMENT_RETENTION_CHANGED | ALL | 취업규칙.md | 모든 버전 보관 끔",
                 "DOCUMENT_VERSIONS_CLEANED | ALL | 취업규칙.md | 자동 정리: 1~2번째 버전의 파일 2개를 지움",
                 "VERSION_RETENTION_CHANGED | - | 옛 버전 보관 | 최근 1개만 남기기 → 모두 보관");
+    }
+
+    @Test
+    @DisplayName("위키에 반영된 자료를 새 파일로 바꾸거나 옛 버전으로 되돌린 일이 활동 기록에 남는다")
+    void recordsReplacementsAndRestores() throws Exception {
+        long id = processed("취업규칙 1");
+        replace(id, "취업규칙 2");
+        management.replaceFile(id, file("취업규칙_개정.md", "취업규칙 3"));
+        runNext();
+        versions.restore(id, 1);
+        runNext();
+
+        assertThat(jdbc.queryForList("select action || ' | ' || scope_key || ' | ' || target || ' | ' || detail"
+                + " from activity_log order by activity_log_id", String.class)).containsExactly(
+                "DOCUMENT_REPLACED | ALL | 취업규칙.md | 1번째 → 2번째 버전",
+                "DOCUMENT_REPLACED | ALL | 취업규칙.md | 2번째 → 3번째 버전, 새 이름: 취업규칙_개정.md",
+                "DOCUMENT_RESTORED | ALL | 취업규칙_개정.md | 1번째 버전으로 되돌림 (3번째 → 4번째 버전)");
+    }
+
+    @Test
+    @DisplayName("AI 반영이 실패해 파일이 그대로면 바꾼 기록도 남지 않는다")
+    void failedReplacementLeavesNoRecord() throws Exception {
+        long id = processed("취업규칙 1");
+        when(aiClient.transformWiki(any())).thenThrow(new IllegalStateException("AI 서버 오류"));
+
+        management.replaceFile(id, file("취업규칙.md", "취업규칙 2"));
+        worker.parse(queue.claimNext().orElseThrow());
+
+        assertThat(documents.findById(id).orElseThrow().versionNo()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from activity_log", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("따로 올린 자료를 합친 일은 합친 기록 하나만 남는다")
+    void mergeLeavesOnlyMergeRecord() throws Exception {
+        long id = processed("취업규칙 1");
+        long uploaded = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("취업규칙_최종.md", "취업규칙 2")), categoryOfAll, "ALL")).documentIds().getFirst());
+
+        versions.mergeAsNewVersion(id, uploaded, null);
+        runNext();
+
+        assertThat(documents.findById(id).orElseThrow().versionNo()).isEqualTo(2);
+        assertThat(jdbc.queryForList("select action from activity_log", String.class))
+                .containsExactly("DOCUMENT_MERGED");
     }
 
     @Test

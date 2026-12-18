@@ -15,6 +15,8 @@ export const ACTIVITY_LABELS = {
   document_approved: '자료 승인',
   document_rejected: '자료 반려',
   document_merged: '새 버전으로 합침',
+  document_replaced: '자료 교체',
+  document_restored: '옛 버전으로 되돌림',
   document_moved: '자료 옮김',
   document_deleted: '자료 삭제',
   document_retention_changed: '자료 보관 바꿈',
