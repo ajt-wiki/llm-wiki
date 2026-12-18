@@ -37,6 +37,7 @@ public class SpaceContentEraser {
     private final WikiRepository wikiRepository;
     private final WikiCategoryRepository wikiCategoryRepository;
     private final WikiFileStorage wikiFileStorage;
+    private final PublicationFileCleanup fileCleanup;
 
     public SpaceContentEraser(
             DocumentRepository documentRepository,
@@ -46,7 +47,8 @@ public class SpaceContentEraser {
             AiJobRepository aiJobRepository,
             WikiRepository wikiRepository,
             WikiCategoryRepository wikiCategoryRepository,
-            WikiFileStorage wikiFileStorage
+            WikiFileStorage wikiFileStorage,
+            PublicationFileCleanup fileCleanup
     ) {
         this.documentRepository = documentRepository;
         this.documentVersionRepository = documentVersionRepository;
@@ -56,6 +58,7 @@ public class SpaceContentEraser {
         this.wikiRepository = wikiRepository;
         this.wikiCategoryRepository = wikiCategoryRepository;
         this.wikiFileStorage = wikiFileStorage;
+        this.fileCleanup = fileCleanup;
     }
 
     /** 외래 키가 있는 자식부터 지우고 단계마다 flush 해 실제 DB 삭제 순서를 고정합니다. */
@@ -107,6 +110,8 @@ public class SpaceContentEraser {
     }
 
     private void deleteWikiFilesAfterCommit(List<String> paths) {
+        // 자료 파일처럼 커밋 전에 정리 목록에 적어, 커밋 뒤 지우지 못하거나 서버가 꺼져도 남지 않게 한다.
+        fileCleanup.retireOrFail(paths);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
@@ -114,7 +119,7 @@ public class SpaceContentEraser {
                     try {
                         wikiFileStorage.deleteWikiMarkdown(path);
                     } catch (IOException | RuntimeException exception) {
-                        log.warn("위키 파일 삭제 실패(무시하고 진행): {}", path);
+                        log.warn("위키 파일 삭제 실패(정리 작업이 나중에 다시 지운다): {}", path);
                     }
                 }
             }

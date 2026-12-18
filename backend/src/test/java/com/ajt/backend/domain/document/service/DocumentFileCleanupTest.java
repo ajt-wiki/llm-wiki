@@ -20,6 +20,7 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
@@ -94,7 +95,7 @@ class DocumentFileCleanupTest {
     @Autowired private WikiScopeRepository scopes;
     @Autowired private WikiRepository wikis;
     @Autowired private WikiCategoryRepository wikiCategories;
-    @Autowired private WikiFileStorage wikiFiles;
+    @Autowired private SpaceService spaces;
     @Autowired private TransactionTemplate transaction;
     @Autowired private JdbcTemplate jdbc;
 
@@ -103,6 +104,7 @@ class DocumentFileCleanupTest {
     @MockitoBean private AiClient aiClient;
     @MockitoSpyBean private DocumentFileStorage fileStorage;
     @MockitoSpyBean private DocumentDuplicates duplicates;
+    @MockitoSpyBean private WikiFileStorage wikiFiles;
 
     private long categoryOfAll;
 
@@ -243,6 +245,28 @@ class DocumentFileCleanupTest {
 
         assertThat(root.resolve(oldWikiPath)).doesNotExist();
         assertThat(storedFiles()).noneMatch(path -> path.endsWith(".properties"));
+    }
+
+    @Test
+    @DisplayName("공간을 지운 뒤 위키 파일 삭제가 실패해도 위키 본문과 목차를 나중에 지운다")
+    void removesDeletedSpaceWikiFilesLaterWhenDeletingFails() throws Exception {
+        scopes.save(TestSpaces.space(1L));
+        WikiCategory category = wikiCategories.save(WikiCategory.create("D1", "인사 규정", null));
+        Wiki wiki = Wiki.create("D1", category.id(), "연차 신청 안내");
+        wiki.assignStoragePath("wiki/D1/pages/leave.md");
+        wiki.changeContentHash("0".repeat(64));
+        wikiFiles.storeWikiMarkdown(wiki.wikiPath(), "# 연차 규정");
+        wikis.save(wiki);
+        wikiFiles.storeIndex("D1", "# 목차");
+        doThrow(new IOException("디스크 오류")).when(wikiFiles).deleteWikiMarkdown(anyString());
+
+        spaces.delete(SUPER_ADMIN, "D1");
+        assertThat(root.resolve("wiki/D1/pages/leave.md")).as("지금은 지우지 못했다").exists();
+
+        cleanUpAsIfAnHourPassed();
+
+        assertThat(root.resolve("wiki/D1/pages/leave.md")).doesNotExist();
+        assertThat(root.resolve("wiki/D1/index.md")).doesNotExist();
     }
 
     /**
