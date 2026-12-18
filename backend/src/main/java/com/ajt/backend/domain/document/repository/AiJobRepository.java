@@ -121,5 +121,7 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
      */
     List<AiJob> findByScopeKeyOrderByIdDesc(String scopeKey, Pageable pageable);
 
+    List<AiJob> findAllByScopeKey(String scopeKey);
+
     void deleteAllByScopeKey(String scopeKey);
 }

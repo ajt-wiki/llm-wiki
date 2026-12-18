@@ -500,7 +500,7 @@ class VersionRetentionTest {
             // 정리는 한 자료가 실패해도 넘어가므로, 교착으로 실패한 것은 로그에만 남는다.
             assertThat(output.getAll()).as("%d번째", round).doesNotContain("정리하지 못했습니다");
             assertThat(documents.count()).isZero();
-            assertThat(storedFiles()).allMatch(path -> path.endsWith(".properties"));
+            assertThat(storedFiles()).as("%d번째", round).isEmpty();
         }
     }
 
