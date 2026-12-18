@@ -190,7 +190,7 @@ def stage_result(item: dict, record: dict, trace: dict | None, gold: dict, conte
 
 
 def first_failure(item: dict, stages: dict, label: str | None, answerable_in_wiki: bool) -> str | None:
-    """처음 끊긴 단계(실패 원인). 순서: 오류 → 권한 → 위키 → 읽기(고르기도 놓쳤으면 고르기) → 추리기 → 답 → 출처.
+    """처음 끊긴 단계(실패 원인). 순서: 오류 → 권한 → 위키(틀림 아님) → 읽기(고르기도 놓쳤으면 고르기) → 추리기 → 답 → 출처.
 
     고르기를 놓쳐도 읽었으면(검색 보충) 원인이 아니다. `None` 단계(판정 불가)는 건너뛴다. 답 판정이 없으면
     (`label` None — 판정 미완·단계만 채점) 답·출처 단계는 정하지 않고 None."""
@@ -198,8 +198,8 @@ def first_failure(item: dict, stages: dict, label: str | None, answerable_in_wik
         return "오류"
     if stages.get("permission") is False:
         return "권한"
-    if item.get("answerable") and not answerable_in_wiki:
-        return "위키"
+    if item.get("answerable") and not answerable_in_wiki and label != "wrong":
+        return "위키"   # 위키에 없는 사실에 모른다고 한 정당한 거절. 값을 지어낸(틀림) 답은 아래에서 「답」이 된다
     if stages.get("read") is False:
         return "고르기" if stages.get("pick") is False else "읽기"
     if stages.get("shown") is False:
@@ -384,7 +384,6 @@ def grade(out: Path, *, model: str | None, stages_only: bool = False) -> dict:
 
 # --- 보고서(report.md) ---------------------------------------------------------------------------
 
-VALIDATION_FILE = "judge-validation.json"
 NOT_LABEL = "기준 라벨은 Claude 가 만들었고 사람 검증은 아니다."
 STAGE_NAMES = (("pick", "① 고르기"), ("read", "② 읽기"), ("shown", "③ 추리기"), ("answer", "④ 답"),
                ("cite", "⑤ 출처"), ("permission", "⑥ 권한"))
@@ -416,6 +415,11 @@ def _metrics(rows: list[dict]) -> list[tuple[str, str]]:
             ("잘못 거절한 비율", _ci(stats.item_means(open_, "_abst")))]
 
 
+def _eligible(row: dict) -> bool:
+    """깔때기·원인 비율에 드는 기록 — 날짜 넘김·정답 위치 없음·단계 기록 없음·판정 미완은 뺀다."""
+    return not (row["stale_date"] or row["gold_missing"] or row["trace_missing"] or row["judge_incomplete"])
+
+
 def _reasons(verdict: dict | None) -> str:
     if not verdict:
         return ""
@@ -435,7 +439,8 @@ def build_report(graded: dict, out: Path) -> str:
     mode = "단계만 채점(점수 없음)" if summary["mode"] == "stages-only" else "전체 채점"
     lines += [f"- 채점: {mode} · asOf {summary['asOf']} · 기록 {summary['records']}줄 · 점수 낸 기록 {summary['scored']}",
               "- 점수에서 뺀 기록(조용히 사라지지 않게 센다): "
-              + " · ".join(f"{label} {summary[key]}" for key, label in NON_SCORED), ""]
+              + " · ".join(f"{label} {summary[key]}" for key, label in NON_SCORED if key != "errors"),
+              f"- 0점으로 센 기록(점수에 들어간다): 오류 {summary['errors']}", ""]
     lines += ["## 본 지표 (문항 단위 95% 구간)", ""]
     for split in summary["splits"]:
         subset = [r for r in rows if r["split"] == split]
@@ -448,27 +453,40 @@ def build_report(graded: dict, out: Path) -> str:
             lines += ["| 지표 | 평균 [95% 구간] |", "| --- | --- |"]
             lines += [f"| {k} | {v} |" for k, v in _metrics(subset)]
             lines += [""]
-    lines += ["## 단계별 깔때기 (기록 수, 통과/실패/판정 불가)", ""]
-    for split, s in summary["splits"].items():
-        funnel = s["stages"]
-        labels = s["labels"]
+    stages_only = summary["mode"] == "stages-only"
+    lines += ["## 단계별 깔때기 (문항 단위 통과율 [95% 구간], 문항 수)", "",
+              "문항마다 시도 평균을 낸 뒤 문항끼리 묶는다. 판정 불가(없음) 기록은 그 문항에서 뺀다.", ""]
+    for split in summary["splits"]:
+        sub = [r for r in rows if r["split"] == split and _eligible(r)]
         cells = []
         for key, name in STAGE_NAMES:
             if key == "answer":
-                cells.append(f"{name} 정확 {labels.get('correct', 0)}/모름 {labels.get('unknown', 0)}"
-                             f"/틀림 {labels.get('wrong', 0)}")
+                if stages_only:
+                    cells.append(f"{name} 판정 안 함")
+                    continue
+                derived = [{**r, "_v": r["label"] == "correct"} for r in sub if r["score"] is not None]
             else:
-                f = funnel[key]
-                cells.append(f"{name} {f['pass']}/{f['fail']}/{f['none']}")
+                derived = [{**r, "_v": r["stages"][key]} for r in sub if r["stages"][key] is not None]
+            means = stats.item_means(derived, "_v")
+            cells.append(f"{name} {_ci(means)} (문항 {len(means)})")
         lines.append(f"- {split}: " + " · ".join(cells))
-    lines += ["", "## 원인별 문항 수 (처음 끊긴 단계)", ""]
-    for split, s in summary["splits"].items():
-        real = {c: n for c, n in s["causes"].items() if c != "위키"}
-        lines.append(f"- {split}: {real or '없음'}")
+    lines += ["", "## 원인별 비율 (처음 끊긴 단계; 문항 단위 비율 [95% 구간], 그 원인이 한 번이라도 난 문항 수)", ""]
+    for split in summary["splits"]:
+        sub = [r for r in rows if r["split"] == split and _eligible(r)]
+        causes = list(dict.fromkeys(r["cause"] for r in sub if r["cause"] and r["cause"] != "위키"))
+        parts = []
+        for cause in causes:
+            means = stats.item_means([{**r, "_v": r["cause"] == cause} for r in sub], "_v")
+            hit = len({r["id"] for r in sub if r["cause"] == cause})
+            parts.append(f"{cause} {_ci(means)} (문항 {hit})")
+        lines.append(f"- {split}: " + (" · ".join(parts) or "없음"))
     lines += ["", "「위키」는 실패 원인이 아니다 — 답할 수 있는 문항이지만 평가 위키에 그 사실이 없어, "
-              "모른다고 한 답(정당한 거절)이 여기 들어간다. 따로 센다.", ""]
-    for split, s in summary["splits"].items():
-        lines.append(f"- {split} 「위키」: {s['causes'].get('위키', 0)}")
+              "모른다고 한 답(정당한 거절)이 여기 들어간다. 값을 지어낸 답(틀림)은 위키가 아니라 「답」 원인이다. 따로 센다.", ""]
+    for split in summary["splits"]:
+        sub = [r for r in rows if r["split"] == split and _eligible(r)]
+        means = stats.item_means([{**r, "_v": r["cause"] == "위키"} for r in sub], "_v")
+        hit = len({r["id"] for r in sub if r["cause"] == "위키"})
+        lines.append(f"- {split} 「위키」: {_ci(means)} (문항 {hit})")
     lines += ["", "## 원인별 문항 id 와 판정 이유 (개발용만)", ""]
     dev = [r for r in rows if r["split"] == "dev" and r["cause"]]
     for cause in dict.fromkeys(r["cause"] for r in dev):
@@ -479,15 +497,12 @@ def build_report(graded: dict, out: Path) -> str:
     if not dev:
         lines.append("없음")
     lines += ["", "## 판정기", ""]
-    validation = out / VALIDATION_FILE
-    if not validation.exists():
-        validation = HERE / VALIDATION_FILE
     lines.append(f"- judge_id: {summary['judge_id'] or '(단계만 채점)'}")
-    if validation.exists():
-        lines.append(f"- 검증 수치({VALIDATION_FILE}): "
-                     + json.dumps(json.loads(validation.read_text(encoding="utf-8")), ensure_ascii=False))
+    validation = stats.judge_validation(summary["judge_id"])
+    if validation:
+        lines.append("- 검증 수치: " + " · ".join(f"{k} {v}" for k, v in validation.items()))
     else:
-        lines.append(f"- 검증 수치: 없음({VALIDATION_FILE} 없음)")
+        lines.append("- 검증 수치: 없음 또는 이 판정기의 것이 아님 — 판정기 검증 전")
     lines += ["", "## 다시 볼 것", ""]
     for split in summary["splits"]:
         sub = [r for r in rows if r["split"] == split]

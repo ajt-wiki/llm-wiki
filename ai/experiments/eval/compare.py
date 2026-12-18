@@ -52,13 +52,15 @@ def _fmt(t: tuple) -> str:
 
 def compare(base_dir: Path, new_dir: Path, split: str = "test") -> str:
     base, new = _load(base_dir), _load(new_dir)
-    check_comparable(base, new)
-    lines = [f"# 짝 비교 ({split})", "",
-             f"- 판정기 {base['summary']['judge_id']} · 문항판 {base['summary']['dataset_sha'][:12]} · "
-             f"위키 {base['summary']['wiki_hash'][:12]}", ""]
+    stages_only = base["summary"]["mode"] == "stages-only" or new["summary"]["mode"] == "stages-only"
+    if not stages_only:       # 단계만 채점한 결과는 판정기가 없으니 해시 대조보다 먼저 걸러야 이유가 맞게 나온다
+        check_comparable(base, new)
+    lines = [f"# 짝 비교 ({split})", ""]
+    if not stages_only:
+        lines += [f"- 판정기 {base['summary']['judge_id']} · 문항판 {base['summary']['dataset_sha'][:12]} · "
+                  f"위키 {base['summary']['wiki_hash'][:12]}", ""]
     incomplete = [(name, g["summary"]["judge_incomplete"]) for name, g in (("기준", base), ("새", new))
                   if g["summary"]["judge_incomplete"]]
-    stages_only = base["summary"]["mode"] == "stages-only" or new["summary"]["mode"] == "stages-only"
     if incomplete:
         lines += ["> **판정 미완** " + ", ".join(f"{n} {c}건" for n, c in incomplete)
                   + " — 채택 판정을 내지 않는다. 다시 돌려 마저 판정할 것.", ""]
@@ -71,9 +73,19 @@ def compare(base_dir: Path, new_dir: Path, split: str = "test") -> str:
     lines += [f"- 문항 {score[3]}개(두 쪽에 모두 있는 문항)",
               f"- 점수 차이(새 − 기준): {_fmt(score)}",
               f"- 틀림률 차이(새 − 기준): {_fmt(wrong)}"]
-    verdict = "판정 미완 — 채택 판정 없음" if incomplete else stats.decide(score[:3], wrong[:3])
+    validation = stats.judge_validation(base["summary"]["judge_id"])
+    if incomplete:
+        verdict = "판정 미완 — 채택 판정 없음"
+    elif validation is None:
+        verdict = "판정기 검증 전 — 결정 보류"
+    elif validation.get("status") == "검증 미달":
+        verdict = "판정기 검증 미달 — 결정 보류"
+    else:
+        verdict = stats.decide(score[:3], wrong[:3])
     lines += [f"- **판정: {verdict}**", ""]
     nb, nn = stats.noise(b_rows), stats.noise(n_rows)
+    if nb["k"] != nn["k"]:
+        lines += [f"> 경고: 두 쪽의 시도 횟수가 다르다(기준 {nb['k']}회, 새 {nn['k']}회) — 같은 횟수로 돌려야 한다(스펙 4.7).", ""]
     lines += ["## 잡음과 가를 수 있는 최소 차이", "",
               f"- 기준: 시도 {nb['k']}회 · 문항 안 분산 {nb['within']:.4f} · 문항 사이 분산 {nb['between']:.4f}",
               f"- 새: 시도 {nn['k']}회 · 문항 안 분산 {nn['within']:.4f} · 문항 사이 분산 {nn['between']:.4f}"]

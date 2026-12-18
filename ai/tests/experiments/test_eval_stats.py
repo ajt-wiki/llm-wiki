@@ -143,7 +143,17 @@ def test_기록_없는_해시도_거부한다(tmp_path):
         compare.compare(base, new)
 
 
-def test_짝_비교는_채택을_내고_compare_md_를_쓴다(tmp_path):
+def _validated(monkeypatch, tmp_path, **fields):
+    path = tmp_path / "judge-validation.json"
+    path.write_text(json.dumps({"model": "m", "judge_id": "m:abc", "n": 100, "agreement": 0.96,
+                                "wrong_recall": 0.92, "correct_as_wrong": 0.03, "status": "통과",
+                                "secret_extra": "X", **fields}), encoding="utf-8")
+    for mod in (grade.stats, compare.stats):
+        monkeypatch.setattr(mod, "VALIDATION_PATH", path)
+
+
+def test_짝_비교는_채택을_내고_compare_md_를_쓴다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
     base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
     new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4)))
     assert compare.main([str(base), str(new)]) == 0
@@ -153,13 +163,15 @@ def test_짝_비교는_채택을_내고_compare_md_를_쓴다(tmp_path):
     assert "tau2" in text and "mde" in text
 
 
-def test_틀림이_뚜렷이_늘면_기각한다(tmp_path):
+def test_틀림이_뚜렷이_늘면_기각한다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
     base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
     new = _write(tmp_path / "new", _graded(_test_rows([[-1, -1]] * 4)))
     assert "판정: 기각" in compare.compare(base, new)
 
 
-def test_판정_미완이_있으면_채택_판정을_내지_않는다(tmp_path):
+def test_판정_미완이_있으면_채택_판정을_내지_않는다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
     base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
     new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4), judge_incomplete=2))
     text = compare.compare(base, new)
@@ -204,8 +216,35 @@ def test_화면_출력에도_판정용_문항_내용이_없다(tmp_path):
 
 def test_위키_원인은_실패_원인과_따로_센다(tmp_path):
     text = grade.build_report(_graded(_report_rows()), tmp_path)
-    assert "- dev: {'답': 1}" in text                        # 원인 표에 「위키」가 없다
-    assert "- dev 「위키」: 1" in text and "실패 원인이 아니다" in text and "### 위키 (실패 아님)" in text
+    cause_line = next(l for l in text.splitlines() if l.startswith("- dev: 답"))
+    assert "위키" not in cause_line                          # 원인 표에 「위키」가 없다
+    assert "- dev 「위키」: 0.333" in text and "실패 원인이 아니다" in text and "### 위키 (실패 아님)" in text
+
+
+def test_위키에_없는_사실에_값을_지어낸_답은_위키가_아니라_답_원인이다():
+    item = {"id": "X", "answerable": True}
+    assert grade.first_failure(item, ALL_STAGES, "wrong", False) == "답"
+    assert grade.first_failure(item, ALL_STAGES, "correct", False) == "위키"
+    assert grade.first_failure(item, ALL_STAGES, None, False) == "위키"
+
+
+ALL_STAGES = {"pick": None, "read": None, "shown": None, "cite": None, "permission": True}
+
+
+def test_깔때기와_원인은_문항_단위로_묶는다(tmp_path):
+    # D1: 시도 2개 중 1개가 ② 읽기 실패(원인 읽기) → 문항 통과율 .5 · D2: 둘 다 통과 → 평균 (0.5+1)/2 = .75
+    rows = [_row("D1", 1, "dev", "unknown", cause="읽기"), _row("D1", 2, "dev", "correct"),
+            _row("D2", 1, "dev", "correct"), _row("D2", 2, "dev", "correct")]
+    rows[0]["stages"]["read"] = False
+    text = grade.build_report(_graded(rows), tmp_path)
+    assert "② 읽기 0.750 [0.260, 1.240] (문항 2)" in text         # 평균 .75, 표준편차 .3536, 반너비 1.96*.3536/√2 = .49
+    assert "읽기 0.250 [-0.240, 0.740] (문항 1)" in text          # 문항별 .5, 0 → 평균 .25 ± .49
+    assert "④ 답 0.750" in text
+
+
+def test_판정용_깔때기와_원인에도_문항_id가_없다(tmp_path):
+    text = grade.build_report(_graded(_report_rows()), tmp_path)
+    assert "ZZ-TEST" not in text and "- test: 답" in text
 
 
 def test_머리에_점수에서_뺀_기록_수와_판정_미완_경고가_있다(tmp_path):
@@ -215,8 +254,9 @@ def test_머리에_점수에서_뺀_기록_수와_판정_미완_경고가_있다
     head = text.split("## 본 지표")[0]
     assert "판정 미완 3건" in head and head.index("판정 미완 3건") < head.index("점수에서 뺀")
     for label, n in (("판정 형식 어긋남", 1), ("정답 위치 없음", 2), ("단계 기록 없음", 4),
-                     ("단계 기록 없음 중 권한 밖 출처", 1), ("날짜 넘김", 5), ("오류", 6)):
+                     ("단계 기록 없음 중 권한 밖 출처", 1), ("날짜 넘김", 5)):
         assert f"{label} {n}" in head
+    assert "0점으로 센 기록(점수에 들어간다): 오류 6" in head and "오류 6" not in head.split("0점으로")[0]
     assert "기준 라벨은 Claude 가 만들었고 사람 검증은 아니다" in text
 
 
@@ -242,10 +282,53 @@ def test_단계만_채점한_결과도_보고서가_나온다(tmp_path):
     assert "점수 지표 없음" in text and "단계만 채점" in text and "읽기" in text
 
 
-def test_판정기_검증_수치_파일이_있으면_싣는다(tmp_path):
-    (tmp_path / "judge-validation.json").write_text(json.dumps({"agreement": 0.96}), encoding="utf-8")
+def test_판정기_검증_수치는_정해진_칸만_싣고_판정기가_같을_때만이다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
     text = grade.build_report(_graded(_report_rows()), tmp_path)
-    assert '"agreement": 0.96' in text and "judge_id: m:abc" in text
+    assert "agreement 0.96" in text and "wrong_recall 0.92" in text and "secret_extra" not in text
+    _validated(monkeypatch, tmp_path, judge_id="other:1")
+    text = grade.build_report(_graded(_report_rows()), tmp_path)
+    assert "agreement" not in text and "판정기 검증 전" in text
+
+
+def test_검증_파일이_없으면_결정을_보류한다(tmp_path, monkeypatch):
+    for mod in (grade.stats, compare.stats):
+        monkeypatch.setattr(mod, "VALIDATION_PATH", tmp_path / "none.json")
+    base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4)))
+    text = compare.compare(base, new)
+    assert "판정기 검증 전 — 결정 보류" in text and "+1.000" in text     # 숫자는 그대로 나온다
+
+
+def test_판정기가_다르거나_검증_미달이면_결정을_보류한다(tmp_path, monkeypatch):
+    base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4)))
+    _validated(monkeypatch, tmp_path, judge_id="other:1")
+    assert "판정기 검증 전 — 결정 보류" in compare.compare(base, new)
+    _validated(monkeypatch, tmp_path, status="검증 미달")
+    text = compare.compare(base, new)
+    assert "판정기 검증 미달 — 결정 보류" in text and "판정: 채택" not in text
+
+
+def test_단계만_채점한_결과는_해시_대조_전에_이유를_말하고_거른다(tmp_path):
+    rows = [_row("D1", 1, "dev", None)]
+    g = _graded(rows, mode="stages-only", judge_id=None, wiki_hash=None)
+    base, new = _write(tmp_path / "b", g), _write(tmp_path / "n", g)
+    text = compare.compare(base, new, "dev")
+    assert "단계만 채점" in text and "판정:" not in text
+
+
+def test_시도_횟수가_다르면_경고한다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
+    base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_test_rows([[1, 1, 1]] * 4)))
+    assert "경고: 두 쪽의 시도 횟수가 다르다(기준 2회, 새 3회)" in compare.compare(base, new)
+
+
+def test_단계만_채점한_깔때기의_답_칸은_판정_안_함이다(tmp_path):
+    rows = [{**_row("F01", 1, "dev", None, cause="읽기"), "not_judged": True}]
+    text = grade.build_report(_graded(rows, mode="stages-only", judge_id=None), tmp_path)
+    assert "④ 답 판정 안 함" in text
 
 
 # --- 숫자 경보 ---------------------------------------------------------------------------------
