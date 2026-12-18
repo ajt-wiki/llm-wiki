@@ -340,6 +340,7 @@ export const documentHandlers = [
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
     const file = (await request.formData()).get('file')
+    const previous = { name: doc.originalFileName, versionNo: doc.versionNo ?? 1 }
     Object.assign(doc, {
       originalFileName: file.name,
       mimeType: file.type || doc.mimeType,
@@ -349,8 +350,15 @@ export const documentHandlers = [
     })
     let jobId = null
     if (isApproved(doc)) {
-      doc.versionNo = (doc.versionNo ?? 1) + 1
+      doc.versionNo = previous.versionNo + 1
       jobId = createJob(doc, { changeType: 'document_replaced' })
+      // 서버는 AI 가 위키에 반영을 마친 뒤에 남긴다. 목은 작업이 바로 끝나는 것으로 본다.
+      const renamed = previous.name === file.name ? '' : `, 새 이름: ${file.name}`
+      recordActivity('document_replaced', {
+        scopeKey: doc.scopeKey,
+        target: previous.name,
+        detail: `${previous.versionNo}번째 → ${doc.versionNo}번째 버전${renamed}`,
+      })
     } else {
       doc.approvalStatus = DOCUMENT_APPROVAL.PENDING
       doc.rejectionReason = null
