@@ -136,7 +136,8 @@ class DocumentParseWorkerTest {
             transactionService,
             new AiJobProgressRecorder(aiJobRepository, documentRepository),
             new DocumentEraser(
-                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage)
+                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage,
+                    org.mockito.Mockito.mock(PublicationFileCleanup.class))
     );
 
     @Test
