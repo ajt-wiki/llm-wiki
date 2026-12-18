@@ -337,6 +337,23 @@ def _check_label_row(row: dict) -> None:
         raise ValueError(f"{key}: resolved 는 참/거짓이어야 한다")
 
 
+def check_fact_shape(rows: list[dict], mapping: dict, items: dict[str, dict]) -> None:
+    """라벨의 사실 번호가 문항과 맞는지 검사한다: 사실이 없는 문항은 `facts: []`, 아니면 0..n-1 이 한 번씩.
+    어긋나면 익명 키와 문제 종류만 적은 ValueError(내용은 넣지 않는다)."""
+    problems = []
+    for row in rows:
+        anon = row.get("key")
+        if anon not in mapping:
+            problems.append(f"{anon}: 알 수 없는 키")
+            continue
+        n = judge.fact_count(items[mapping[anon][1]])
+        got = sorted(f.get("index") for f in row.get("facts", []) if isinstance(f, dict))
+        if got != list(range(n)):
+            problems.append(f"{anon}: " + ("사실 없는 문항인데 facts 가 비어 있지 않다" if n == 0 else "사실 번호 어긋남"))
+    if problems:
+        raise ValueError("라벨 사실 번호 검사 실패 — " + "; ".join(problems))
+
+
 def import_labels(rows: list[dict], mapping: dict) -> list[dict]:
     """익명 키 라벨 → 원래 키 라벨. 모양을 검사하고 `resolved` 가 없으면 false 로 둔다. 같은 키가 둘이면 ValueError."""
     out: list[dict] = []
@@ -541,8 +558,12 @@ def cmd_merge(args) -> int:
     items = {i["id"]: i for i in evalset.load()["items"]}
     mapping = _read_json(args.map) if Path(args.map).exists() else None
     l1, l2 = _jsonl(Path(args.l1)), _jsonl(Path(args.l2))
-    for row in (*l1, *l2):
+    l3 = _jsonl(Path(args.l3)) if args.l3 else None
+    for row in (*l1, *l2, *(l3 or [])):
         _check_label_row(row)
+    if mapping is None:
+        raise ValueError("대응표(--map)가 없어 사실 번호를 검사할 수 없다")
+    check_fact_shape([*l1, *l2, *(l3 or [])], mapping, items)     # 아무것도 쓰기 전에 멈춘다
     diffs = disagreements(l1, l2)
     _write_jsonl(Path(args.disagreements), diffs)
     sets = ({k: s for s in SETS for k in _load_split()[s]} if SAMPLE_PATH.exists() else None)
@@ -551,9 +572,6 @@ def cmd_merge(args) -> int:
     if diffs and not args.l3:
         print("L3 라벨 파일(--l3)을 받은 뒤 다시 합친다.")
         return 0
-    l3 = _jsonl(Path(args.l3)) if args.l3 else None
-    for row in l3 or []:
-        _check_label_row(row)
     final = resolve(l1, l2, l3)
     _write_jsonl(Path(args.out), final)
     print(f"최종 라벨 {len(final)}개(L3 가 정한 것 {sum(r['resolved'] for r in final)}) → {args.out}")

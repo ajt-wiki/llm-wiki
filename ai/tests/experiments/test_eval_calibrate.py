@@ -268,3 +268,66 @@ def test_사실이_없는_문항과_자료_종류_표시():
     out = calibrate.import_labels([{**_label_for("A0001"), "facts": []}], {"A0001": ["f", "U", 1]})
     assert out[0]["facts"] == []
     assert rows[0]["shown"] == [{"type": "위키", "title": "t", "body": "b"}]
+
+
+# --- 사실 번호 검사(합치기·가져오기) ------------------------------------------------------------
+
+_DEV = [i for i in calibrate.evalset.load()["items"] if i["split"] == "dev"]
+NOFACT = next(i for i in _DEV if calibrate.judge.fact_count(i) == 0)
+WITHFACT = next(i for i in _DEV if calibrate.judge.fact_count(i) >= 2)
+N = calibrate.judge.fact_count(WITHFACT)
+MAP = {"A1": ["f", NOFACT["id"], 1], "A2": ["f", WITHFACT["id"], 1]}
+
+
+def _full(key, n, label="correct", **kw):
+    return {**_row(key, label, ("stated",) * n), **kw}
+
+
+def _write(path, rows):
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def _merge_args(tmp_path, l1, l2, l3=None):
+    for name, rows in (("l1", l1), ("l2", l2), ("l3", l3)):
+        if rows is not None:
+            _write(tmp_path / f"{name}.jsonl", rows)
+    (tmp_path / "map.json").write_text(json.dumps(MAP))
+    return type("A", (), {"l1": str(tmp_path / "l1.jsonl"), "l2": str(tmp_path / "l2.jsonl"),
+                          "l3": str(tmp_path / "l3.jsonl") if l3 is not None else None,
+                          "map": str(tmp_path / "map.json"), "disagreements": str(tmp_path / "d.jsonl"),
+                          "out": str(tmp_path / "out.jsonl")})()
+
+
+def _good():
+    return [_full("A1", 0), _full("A2", N)]
+
+
+def test_합치기는_정상_라벨을_받는다(tmp_path):
+    assert calibrate.cmd_merge(_merge_args(tmp_path, _good(), _good())) == 0
+
+
+@pytest.mark.parametrize("which", ["l1", "l2", "l3"])
+@pytest.mark.parametrize("bad", [[_full("A1", 1), _full("A2", N)], [_full("A1", 0), _full("A2", N - 1)],
+                                 [_full("A1", 0), _full("A2", N + 1)]])
+def test_합치기는_사실_번호가_어긋난_라벨을_쓰기_전에_거부한다(tmp_path, which, bad):
+    rows = {"l1": _good(), "l2": _good(), "l3": _good()}
+    rows[which] = bad
+    args = _merge_args(tmp_path, rows["l1"], rows["l2"], rows["l3"])
+    with pytest.raises(ValueError) as e:
+        calibrate.cmd_merge(args)
+    assert "A1" in str(e.value) or "A2" in str(e.value)
+    assert NOFACT["question"] not in str(e.value) and WITHFACT["question"] not in str(e.value)
+    assert not (tmp_path / "d.jsonl").exists() and not (tmp_path / "out.jsonl").exists()
+
+
+def test_가져오기는_사실_없는_문항에_facts가_있으면_거부한다(tmp_path, monkeypatch):
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"tune": [MAP["A1"], MAP["A2"]], "validate": []}))
+    monkeypatch.setattr(calibrate, "SAMPLE_PATH", sample)
+    (tmp_path / "map.json").write_text(json.dumps(MAP))
+    args = type("A", (), {"labels": str(tmp_path / "m.jsonl"), "map": str(tmp_path / "map.json"),
+                          "out": str(tmp_path / "labels.jsonl")})()
+    _write(tmp_path / "m.jsonl", [_label_for("A1"), _full("A2", N)])
+    with pytest.raises(ValueError):
+        calibrate.cmd_import(args)
+    assert not (tmp_path / "labels.jsonl").exists()
