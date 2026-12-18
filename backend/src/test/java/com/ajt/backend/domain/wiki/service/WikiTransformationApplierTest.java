@@ -294,6 +294,21 @@ class WikiTransformationApplierTest {
     }
 
     @Test
+    @DisplayName("교체용 파일도 쓰기 전에 정리 대기열에 적는다 — 쓰고 적기 전에 서버가 꺼져도 남지 않는다")
+    void enqueuesPreparedReplacementFileBeforeWritingIt() throws Exception {
+        existingWiki(101L, 10L, "휴가 규정");
+
+        WikiTransformationApplier.PreparedPublication prepared = applier.prepareReplacement(SCOPE_KEY, 0L, new WikiTransformationResponse("요약", List.of(),
+                List.of(new WikiChange("update", "101", null, null, null, "# 새 본문", List.of())),
+                List.of(), List.of()));
+
+        String path = prepared.paths().values().iterator().next();
+        InOrder order = inOrder(retiredWikiFiles, wikiFileStorage);
+        order.verify(retiredWikiFiles).retire(List.of(path));
+        order.verify(wikiFileStorage).storeWikiMarkdown(path, "# 새 본문");
+    }
+
+    @Test
     @DisplayName("롤백되면 새로 만든 파일만 지우고 옛 파일은 지우지 않는다")
     void rollbackDeletesOnlyCreatedFiles() throws Exception {
         existingWiki(101L, 10L, "휴가 규정");

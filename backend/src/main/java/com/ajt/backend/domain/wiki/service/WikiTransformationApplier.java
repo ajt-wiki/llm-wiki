@@ -135,6 +135,8 @@ public class WikiTransformationApplier {
                 }
                 String path = prefix + logicalPath.substring(logicalPath.lastIndexOf('/') + 1);
                 paths.put(change, path);
+                // 쓰기 전에 정리 대기열에 적는다. 쓴 뒤 적기 전에 서버가 꺼져도 남지 않고, 대기열은 DB 가 가리키는 동안 지우지 않는다.
+                retiredWikiFiles.retire(List.of(path));
                 wikiFileStorage.storeWikiMarkdown(path, requireContent(change));
             }
             return new PreparedPublication(scopeVersion, version, Map.copyOf(paths));
