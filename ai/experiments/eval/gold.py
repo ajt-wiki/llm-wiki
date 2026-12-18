@@ -104,7 +104,8 @@ def answerable_in_wiki(item: dict, gold: dict) -> bool:
 
 
 def check(gold: dict, snapshot: dict) -> list[str]:
-    """적힌 `section` 이 그 페이지 본문에 글자 그대로 있는지(절을 자른 결과이거나 본문의 일부)."""
+    """적힌 `section` 이 그 페이지를 `sections` 로 자른 단위 하나와 똑같은지. 본문의 일부(짧은 조각)는 받지 않는다
+    — 채점기의 ③추리기 판정이 절 단위 대조라, 조각이 적히면 아무 글에나 걸린다."""
     pages = all_pages(snapshot)
     problems = []
     for item_id, facts in gold.items():
@@ -116,8 +117,8 @@ def check(gold: dict, snapshot: dict) -> list[str]:
                     problems.append(f"{item_id}/{number}: 위키 {loc.get('wikiId')!r} 가 스냅숏에 없다")
                 elif not section.strip():
                     problems.append(f"{item_id}/{number}: 절이 비었다")
-                elif section not in sections(page["content"]) and section.strip() not in page["content"]:
-                    problems.append(f"{item_id}/{number}: 위키 {loc['wikiId']} 본문에 없는 절 — {section[:30]!r}")
+                elif section not in sections(page["content"]):
+                    problems.append(f"{item_id}/{number}: 위키 {loc['wikiId']} 의 절 단위가 아니다 — {section[:30]!r}")
     return problems
 
 

@@ -140,3 +140,58 @@ def test_chat_은_split_을_꼭_적어야_한다():
         run_eval.parse_args(base)
     assert run_eval.parse_args([*base, "--split", "dev"]).split == "dev"
     assert run_eval.parse_args(["schedules", "--base-url", "https://x", "--out", "o"]).split is None
+
+
+SAME_WEEK_RETRO = {**RETRO_SPEC, "sameWeek": True}
+
+
+def test_sameWeek_일정은_실행_날의_ISO_주_일요일을_넘지_않는다():
+    """R8: S05 「이번 주 우리 팀 일정」 — 회고(dayOffset 2)가 토·일 실행이면 다음 주로 넘어간다."""
+    wed, fri, sat, sun = date(2026, 12, 16), date(2026, 12, 18), date(2026, 12, 19), date(2026, 12, 20)
+    assert run_eval.evalset.schedule_date(SAME_WEEK_RETRO, wed) == date(2026, 12, 18)
+    assert run_eval.evalset.schedule_date(SAME_WEEK_RETRO, fri) == date(2026, 12, 20)
+    assert run_eval.evalset.schedule_date(SAME_WEEK_RETRO, sat) == date(2026, 12, 20)
+    assert run_eval.evalset.schedule_date(SAME_WEEK_RETRO, sun) == date(2026, 12, 20)
+    assert run_eval.evalset.schedule_date(RETRO_SPEC, sat) == date(2026, 12, 21)   # 옵션이 없으면 그대로
+
+
+def test_sameWeek_일정_본문의_날짜도_같은_주로_묶인다():
+    body = run_eval.schedule_body(SAME_WEEK_RETRO, date(2026, 12, 19), {"dev": "D3"})
+    assert body["startAt"] == "2026-12-20T07:00:00Z"
+
+
+def test_회고_일정은_같은_주로_묶는다():
+    retro = next(s for s in run_eval.evalset.load()["fixtures"]["schedules"] if s["key"] == "retro")
+    assert retro["sameWeek"] is True
+
+
+class _FakeResponse:
+    def __init__(self, body: dict):
+        self._body = body
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._body
+
+
+class _FakeApi:
+    def __init__(self):
+        self.created = []
+
+    def request(self, method, path, json=None, **kw):
+        if method == "POST" and path == "/api/v1/schedules":
+            self.created.append(json)
+            return _FakeResponse({"scheduleId": 100 + len(self.created), "status": "approved"})
+        return _FakeResponse({})
+
+
+def test_make_schedules_는_sameWeek_날짜를_context_에_적는다(monkeypatch):
+    monkeypatch.setattr(run_eval, "_space_keys", lambda base_url, context: {"dev": "D3"})
+    context = {"users": {}, "schedules": {}}
+    run_eval.make_schedules(_FakeApi(), "https://x", context, date(2026, 12, 19))
+    assert context["asOf"] == "2026-12-19"
+    assert context["schedules"]["retro"]["date"] == "2026-12-20"
+    assert context["schedules"]["retro"]["day"] == "20"
+    assert context["schedules"]["training"]["date"] == "2026-12-26"
