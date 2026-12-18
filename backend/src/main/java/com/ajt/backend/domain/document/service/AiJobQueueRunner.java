@@ -150,7 +150,12 @@ public class AiJobQueueRunner implements DocumentParseJobLauncher, SmartLifecycl
     private void renewLeases() {
         for (AiJob job : held.values()) {
             try {
-                queue.renew(job);
+                if (!queue.renew(job)) {
+                    // 더 늘려도 소용없다. 작업자는 다음 AI 호출이나 파일 쓰기 전에 주인인지 다시 보고 멈춘다.
+                    held.remove(job.id(), job);
+                    log.warn("AI 작업의 임대를 늘리지 못했습니다. 끝났거나 다른 작업자가 이어받은 작업이라 더 늘리지 않습니다: jobId={}",
+                            job.id());
+                }
             } catch (RuntimeException exception) {
                 log.warn("AI 작업의 임대를 늘리지 못했습니다: jobId={}", job.id(), exception);
             }

@@ -90,10 +90,16 @@ public class AiJobQueue {
         return aiJobRepository.saveAndFlush(job);
     }
 
-    /** 처리 중인 작업의 임대를 늘립니다. */
-    public void renew(AiJob claimed) {
-        transaction.executeWithoutResult(status ->
+    /**
+     * 처리 중인 작업의 임대를 늘립니다.
+     *
+     * @return 늘리지 못했으면 {@code false}. 이제 내 작업이 아니다 — 임대가 끝나 정리됐거나, 다른 작업자가 이어받았거나,
+     *         이미 손을 뗐다
+     */
+    public boolean renew(AiJob claimed) {
+        Integer renewed = transaction.execute(status ->
                 aiJobRepository.renewLease(claimed.id(), claimed.attempt(), leaseEnd()));
+        return renewed != null && renewed > 0;
     }
 
     /**
