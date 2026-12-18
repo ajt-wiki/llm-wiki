@@ -149,7 +149,10 @@ public class MemberService {
                 .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
         }
-        Member member = findMember(userId);
+        // 고칠 사람도 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
+        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 최고관리자들 다음에 잠가 순서를 지킨다.
+        Member member = memberRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:
         //   "관리자는 승인된 사용자 계정을 조회·수정"). PENDING/REJECTED 계정을 여기서 ACTIVE·ADMIN으로 바꾸면
@@ -181,6 +184,8 @@ public class MemberService {
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
         }
+        // 공간에서 뺄 때처럼 바꾼 상태를 먼저 써 두고 남은 문의를 본다. 검사가 DB 를 읽어도 바뀐 값을 본다.
+        memberRepository.flush();
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
         if (member.getRole() != oldRole) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
