@@ -104,7 +104,8 @@ def load_records(run_dirs: list[Path]) -> tuple[list[dict], dict[tuple[str, str]
             records.append({"folder": run.name, "id": item_id, "trial": trial,
                             "question": rec["question"], "questionId": str(rec["questionId"]),
                             "answer": rec.get("answer") or "", "context": context,
-                            "kind": item["kind"]})
+                            "kind": item["kind"], "answerable": bool(item.get("answerable")),
+                            "answerable_in_wiki": wiki_gold.answerable_in_wiki(item, gold)})
     records.sort(key=lambda r: (r["folder"], r["id"], r["trial"]))
     return records, traces
 
@@ -211,6 +212,12 @@ def _fill(groups: dict[str, list[Key]], count: int, counts: Counter, taken: set[
     return picked
 
 
+def excluded_from_sample(record: dict) -> bool:
+    """답할 수 있는 문항인데 사실이 고정 위키에 없는 기록 — 채점기는 「모른다」를 정확으로 치지만 라벨러는 모름으로
+    달아 일부러 엇갈린다. 표본에서 뺀다."""
+    return bool(record.get("answerable")) and record.get("answerable_in_wiki") is False
+
+
 def sample(records: list[dict], prelim: dict, *, n: int = 200, min_wrong_validate: int = 40,
            seed: int = SEED) -> list[Key]:
     """표본 n 개의 키. 앞 n/2 = 조정용, 뒤 n/2 = 검증용(`split_sample`).
@@ -221,6 +228,7 @@ def sample(records: list[dict], prelim: dict, *, n: int = 200, min_wrong_validat
     """
     if n % 2:
         raise ValueError("n 은 짝수여야 한다(조정용/검증용 반반)")
+    records = [r for r in records if not excluded_from_sample(r)]
     half = n // 2
     rng = random.Random(seed)
     kind_of = {record_key(r): r.get("kind") or _kind(r["id"]) for r in records}
@@ -533,6 +541,7 @@ def cmd_prelim(args) -> int:
 def cmd_sample(args) -> int:
     records, _ = load_records(_runs(args))
     prelim = {_key(k.split("|")): v for k, v in _read_json(PRELIM_PATH).items() if v}
+    print(f"표본에서 뺀 기록(위키에 없는 사실을 묻는 문항) {sum(excluded_from_sample(r) for r in records)}개")
     keys = sample(records, prelim, n=args.n, min_wrong_validate=args.min_wrong, seed=args.seed)
     parts = split_sample(keys)
     _write_json(SAMPLE_PATH, {"seed": args.seed, **{s: [list(k) for k in parts[s]] for s in SETS}})

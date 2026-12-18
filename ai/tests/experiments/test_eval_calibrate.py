@@ -331,3 +331,14 @@ def test_가져오기는_사실_없는_문항에_facts가_있으면_거부한다
     with pytest.raises(ValueError):
         calibrate.cmd_import(args)
     assert not (tmp_path / "labels.jsonl").exists()
+
+
+def test_위키에_없는_사실을_묻는_문항은_표본에서_뺀다():
+    records = _records(100)
+    bad = [{**r, "answerable": True, "answerable_in_wiki": False} for r in records[:5]]
+    fine = [{**r, "answerable": False, "answerable_in_wiki": False} for r in records[5:10]]  # 답할 수 없는 문항은 그대로
+    rest = records[10:]
+    allrec = bad + fine + rest
+    keys = calibrate.sample(allrec, _prelim(allrec), n=200)
+    assert not {calibrate.record_key(r) for r in bad} & set(keys)
+    assert sum(calibrate.excluded_from_sample(r) for r in allrec) == 5
