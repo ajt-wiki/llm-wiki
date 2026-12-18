@@ -431,3 +431,43 @@ def test_case_documents_exist():
         assert paths or case["group"] == "edit", case["id"]
         if case["group"] == "edit":
             assert case["edit"]["wikiTitle"] and case["edit"]["instruction"]
+
+
+def _api_with(handler):
+    import httpx
+    api = _run.Api("https://x", "a@b", "pw")
+    api.client = httpx.Client(base_url="https://x", transport=httpx.MockTransport(handler))
+    return api
+
+
+def test_CSRF_쿠키가_만료돼_403_이면_다시_로그인하고_한_번_더_보낸다():
+    # 백엔드 CSRF 쿠키는 2시간 뒤 만료된다(CsrfTokenService.CSRF_MAX_AGE). 만료되면 401 이 아니라 403 이다.
+    import httpx
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/api/v1/auth/csrf":
+            return httpx.Response(200, headers={"set-cookie": "XSRF-TOKEN=t2; Path=/"})
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(200)
+        if request.headers.get("X-XSRF-TOKEN") == "t2":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(403, json={"code": "CSRF_TOKEN_INVALID"})
+
+    response = _api_with(handler).request("POST", "/api/v1/questions", json={})
+    assert response.status_code == 200
+    assert calls == [("POST", "/api/v1/questions"), ("GET", "/api/v1/auth/csrf"),
+                     ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/questions")]
+
+
+def test_CSRF_가_아닌_403_은_다시_로그인하지_않는다():
+    import httpx
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(403, json={"code": "ACCESS_DENIED"})
+
+    assert _api_with(handler).request("POST", "/api/v1/questions", json={}).status_code == 403
+    assert calls == ["/api/v1/questions"]
