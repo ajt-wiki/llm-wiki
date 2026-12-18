@@ -55,11 +55,18 @@ public class AiJobProgressRecorder {
         return true;
     }
 
-    /** 처리하던 문서의 중간 상태를 저장합니다. */
+    /**
+     * 아직 이 작업자의 작업일 때만 합니다. 작업 행을 잠근 채 하므로 그동안 다른 작업자가 이어받지 못한다.
+     *
+     * <p>읽어 낸 본문 파일처럼 이어받은 작업자도 같은 곳에 쓰는 것은 여기서 쓴다. AI 응답을 기다리는 사이 작업을
+     * 빼앗긴 작업자가 확인 없이 쓰면 이어받은 작업자가 쓰고 위키에 반영한 파일을 덮어쓴다.
+     *
+     * @throws AiJobTakenOverException 다른 작업자가 이어받았거나 정리된 작업이면 하지 않고 던진다
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void saveDocument(AiJob job, Document document) {
+    public void whileHeld(AiJob job, Runnable action) {
         lockHeld(job);
-        documentRepository.save(document);
+        action.run();
     }
 
     /**

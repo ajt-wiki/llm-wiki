@@ -265,6 +265,58 @@ class AiJobQueueConcurrencyTest {
     }
 
     @Test
+    @DisplayName("작업을 빼앗긴 작업자는 이어받은 작업자가 쓴 본문 파일을 덮어쓰지 못한다")
+    void lateWorkerCannotOverwriteParsedFile() throws Exception {
+        Document document = uploaded("규정.md");
+        waiting("ALL", document);
+        CountDownLatch slowIsParsing = new CountDownLatch(1);
+        CountDownLatch wakeSlow = new CountDownLatch(1);
+        doAnswer(invocation -> parsedWhen("# 늦은 작업자가 읽은 본문", slowIsParsing, wakeSlow))
+                .doAnswer(invocation -> parsedAs("# 이어받은 작업자가 읽은 본문"))
+                .when(aiClient).parseSource(any());
+        AiJob slow = queue.claimNext().orElseThrow();
+        Future<?> slowRun = threads.submit(() -> worker.parse(slow));
+        assertThat(slowIsParsing.await(10, TimeUnit.SECONDS)).isTrue();
+
+        letLeaseExpire(slow);
+        queue.recoverAbandoned();
+        worker.parse(queue.claimNext().orElseThrow());
+        assertThat(parsedText(document)).isEqualTo("# 이어받은 작업자가 읽은 본문");
+
+        wakeSlow.countDown();
+        assertThatThrownBy(() -> slowRun.get(20, TimeUnit.SECONDS)).hasCauseInstanceOf(AiJobTakenOverException.class);
+        assertThat(parsedText(document)).as("위키에 반영된 본문 파일").isEqualTo("# 이어받은 작업자가 읽은 본문");
+        assertThat(documents.findById(document.id()).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertThat(transformedDocuments).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("작업을 빼앗긴 작업자는 이어받은 작업자가 쓴 교체 파일의 본문을 덮어쓰지 못한다")
+    void lateWorkerCannotOverwriteReplacementParsedFile() throws Exception {
+        Document document = processed("규정.md");
+        management.replaceFile(document.id(), new MockMultipartFile(
+                "file", "규정_v2.md", "text/markdown", "바뀐 본문".getBytes(StandardCharsets.UTF_8)));
+        CountDownLatch slowIsParsing = new CountDownLatch(1);
+        CountDownLatch wakeSlow = new CountDownLatch(1);
+        doAnswer(invocation -> parsedWhen("# 늦은 작업자가 읽은 본문", slowIsParsing, wakeSlow))
+                .doAnswer(invocation -> parsedAs("# 이어받은 작업자가 읽은 본문"))
+                .when(aiClient).parseSource(any());
+        AiJob slow = queue.claimNext().orElseThrow();
+        Future<?> slowRun = threads.submit(() -> worker.parse(slow));
+        assertThat(slowIsParsing.await(10, TimeUnit.SECONDS)).isTrue();
+
+        letLeaseExpire(slow);
+        queue.recoverAbandoned();
+        worker.parse(queue.claimNext().orElseThrow());
+        assertThat(documents.findById(document.id()).orElseThrow().originalFileName()).isEqualTo("규정_v2.md");
+        assertThat(parsedText(document)).isEqualTo("# 이어받은 작업자가 읽은 본문");
+
+        wakeSlow.countDown();
+        assertThatThrownBy(() -> slowRun.get(20, TimeUnit.SECONDS)).hasCauseInstanceOf(AiJobTakenOverException.class);
+        assertThat(parsedText(document)).as("위키에 반영된 본문 파일").isEqualTo("# 이어받은 작업자가 읽은 본문");
+    }
+
+    @Test
     @DisplayName("취소한 작업을 마무리하다 임대를 잃은 작업자는, 작업이 정리된 뒤에 반영하거나 문서 상태를 바꾸지 못한다")
     void lateWorkerOfCancelledJobCannotPublishAfterRecovery() throws Exception {
         Document document = uploaded("규정.md");
@@ -495,6 +547,21 @@ class AiJobQueueConcurrencyTest {
     private WikiTransformationResponse transformed(WikiTransformationRequest request) {
         transformedDocuments.add(request.documentId());
         return new WikiTransformationResponse("반영했습니다", List.of(), List.of(), List.of(), List.of());
+    }
+
+    private static SourceParseResponse parsedAs(String markdown) {
+        return new SourceParseResponse("parse", SourceType.WIKI, "source", markdown, List.of());
+    }
+
+    private static SourceParseResponse parsedWhen(String markdown, CountDownLatch waiting, CountDownLatch go)
+            throws InterruptedException {
+        waiting.countDown();
+        assertThat(go.await(20, TimeUnit.SECONDS)).isTrue();
+        return parsedAs(markdown);
+    }
+
+    private String parsedText(Document document) throws IOException {
+        return sourceFiles.readText(documents.findById(document.id()).orElseThrow().parsedPath());
     }
 
     private static WikiTransformationResponse answerWhen(String summary, CountDownLatch waiting, CountDownLatch go)
