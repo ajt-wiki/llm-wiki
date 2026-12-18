@@ -81,7 +81,7 @@ class WikiReadQueryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].scopeKey").value("ALL"))
-                .andExpect(jsonPath("$.items[0].visibilityType").value("all"));
+                .andExpect(jsonPath("$.items[0].name").value("전체 공개"));
     }
 
     @Test
@@ -111,16 +111,21 @@ class WikiReadQueryControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/wiki-categories는 scopeKey 형식이 잘못되면 400을 반환한다")
+    @DisplayName("GET /api/v1/wiki-categories는 공간을 비우면 400, 없는 공간이면 404를 반환한다")
     void wikiCategoriesRejectsInvalidScopeKey() throws Exception {
         Department dev = departmentRepository.save(new Department("개발부"));
         Member employee = memberRepository.save(employee(dev));
 
         mockMvc.perform(get("/api/v1/wiki-categories")
-                        .param("scopeKey", "!!!")
+                        .param("scopeKey", " ")
                         .cookie(accessTokenCookie(employee)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_SCOPE_KEY"));
+        mockMvc.perform(get("/api/v1/wiki-categories")
+                        .param("scopeKey", "!!!")
+                        .cookie(accessTokenCookie(employee)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("WIKI_SCOPE_NOT_FOUND"));
     }
 
     @Test
@@ -157,7 +162,7 @@ class WikiReadQueryControllerTest {
     }
 
     private Member employee(Department department) {
-        return Member.approvedEmployee(department, "emp@ajt.com", "홍길동",
+        return Member.approvedMember(department, "emp@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001");
     }
 }

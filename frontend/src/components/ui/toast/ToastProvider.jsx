@@ -3,14 +3,13 @@ import { createPortal } from 'react-dom'
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import { ToastContext } from './ToastContext'
+import { addToast, durationOf } from './toastQueue'
 
 const TONE_STYLES = {
-  success: { icon: CheckCircle2, bar: 'bg-emerald-500', iconColor: 'text-emerald-500' },
-  error: { icon: AlertCircle, bar: 'bg-rose-500', iconColor: 'text-rose-500' },
-  info: { icon: Info, bar: 'bg-primary-500', iconColor: 'text-primary-500' },
+  success: { icon: CheckCircle2, iconColor: 'text-emerald-600' },
+  error: { icon: AlertCircle, iconColor: 'text-rose-600' },
+  info: { icon: Info, iconColor: 'text-primary-600' },
 }
-
-const DEFAULT_DURATION = 4000
 
 // 앱 전역 토스트 공급자. main.jsx에서 AuthProvider 바깥 또는 안쪽에 감싼다.
 export default function ToastProvider({ children }) {
@@ -22,9 +21,9 @@ export default function ToastProvider({ children }) {
   }, [])
 
   const toast = useCallback(
-    ({ tone = 'info', title, description, duration = DEFAULT_DURATION }) => {
+    ({ tone = 'info', title, description, duration = durationOf(tone) }) => {
       const id = ++idRef.current
-      setToasts((prev) => [...prev, { id, tone, title, description }])
+      setToasts((prev) => addToast(prev, { id, tone, title, description }))
       if (duration > 0) {
         setTimeout(() => remove(id), duration)
       }
@@ -46,32 +45,31 @@ export default function ToastProvider({ children }) {
     <ToastContext.Provider value={api}>
       {children}
       {createPortal(
-        <div className="pointer-events-none fixed right-4 top-4 z-[100] flex w-80 flex-col gap-2">
+        // 위쪽에는 찾기 칸과 단추가 있어 아래 가운데에 띄운다. 창이 떠 있을 때는 창의 저장 단추가
+        // 아래에 있으므로 위로 옮긴다.
+        <div className="pointer-events-none fixed inset-x-4 bottom-6 z-[100] flex flex-col items-center gap-2 [body:has([role=dialog]:not([inert]))_&]:top-4 [body:has([role=dialog]:not([inert]))_&]:bottom-auto">
           {toasts.map((t) => {
             const style = TONE_STYLES[t.tone] ?? TONE_STYLES.info
             const Icon = style.icon
             return (
               <div
                 key={t.id}
-                role="status"
-                className="pointer-events-auto flex overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"
+                role={t.tone === 'error' ? 'alert' : 'status'}
+                className="pointer-events-auto flex w-max max-w-full items-start gap-2.5 rounded-xl border border-slate-300 bg-white py-3 pr-2.5 pl-4 shadow-lg sm:max-w-md"
               >
-                <span className={cn('w-1 shrink-0', style.bar)} />
-                <div className="flex flex-1 items-start gap-2 px-3 py-2.5">
-                  <Icon className={cn('mt-0.5 size-4 shrink-0', style.iconColor)} />
-                  <div className="flex-1">
-                    {t.title && <p className="text-sm font-medium text-slate-800">{t.title}</p>}
-                    {t.description && <p className="text-xs text-slate-500">{t.description}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => remove(t.id)}
-                    className="focus-ring rounded p-0.5 text-slate-400 hover:text-slate-600"
-                    aria-label="닫기"
-                  >
-                    <X className="size-4" />
-                  </button>
+                <Icon className={cn('mt-0.5 size-[18px] shrink-0', style.iconColor)} />
+                <div className="min-w-0 flex-1 text-sm leading-6 break-keep">
+                  {t.title && <p className="font-semibold text-slate-900">{t.title}</p>}
+                  {t.description && <p className="text-slate-600">{t.description}</p>}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => remove(t.id)}
+                  className="focus-ring grid size-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  aria-label="알림 닫기"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
             )
           })}

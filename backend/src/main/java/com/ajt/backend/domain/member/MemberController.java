@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.member;
 
+import com.ajt.backend.domain.member.dto.SignupApprovalRequest;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
 import com.ajt.backend.domain.member.dto.SignupRejectionResponse;
 import com.ajt.backend.domain.member.dto.SignupRequestListResponse;
@@ -8,6 +9,7 @@ import com.ajt.backend.domain.member.dto.UserResponse;
 import com.ajt.backend.domain.member.dto.UserUpdateRequest;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -37,7 +39,7 @@ public class MemberController {
 
     /**
      * GET /api/v1/users
-     * 관리자가 사용자 목록을 검색하고 상태별로 확인합니다.
+     * 최고관리자와 공간 관리자가 사용자 목록을 검색합니다.
      */
     @GetMapping("/api/v1/users")
     public UserListResponse users(
@@ -47,7 +49,7 @@ public class MemberController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String signupStatus,
             @RequestParam(required = false) String role,
-            @RequestParam(required = false) Boolean managerAssignable,
+            @RequestParam(required = false) String departmentId,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String sort
     ) {
@@ -58,7 +60,7 @@ public class MemberController {
                 status,
                 signupStatus,
                 role,
-                managerAssignable,
+                departmentId,
                 keyword,
                 sort
         );
@@ -67,7 +69,6 @@ public class MemberController {
     /**
      * GET /api/v1/users/{userId}
      * 최고관리자가 사용자 상세/수정 화면에서 특정 사용자 한 명의 최신 정보를 조회합니다(S15P11B106-78).
-     * 부서관리자는 목록만 볼 수 있고 상세 조회는 최고관리자 전용이다(S15P11B106-222).
      */
     @GetMapping("/api/v1/users/{userId}")
     public UserResponse user(
@@ -80,7 +81,6 @@ public class MemberController {
     /**
      * PATCH /api/v1/users/{userId}
      * 최고관리자가 사용자 이름, 역할, 부서, 계정 상태를 필요한 항목만 수정합니다.
-     * 부서관리자는 수정할 수 없다(최고관리자 전용, S15P11B106-222).
      */
     @PatchMapping("/api/v1/users/{userId}")
     public UserResponse updateUser(
@@ -108,14 +108,16 @@ public class MemberController {
 
     /**
      * POST /api/v1/signup-requests/{userId}/approve
-     * 관리자가 가입 신청을 승인하고 사번을 발급합니다.
+     * 최고관리자가 가입 신청을 승인하고 사번을 발급하며, 고른 공간에 넣습니다.
      */
     @PostMapping("/api/v1/signup-requests/{userId}/approve")
     public SignupApprovalResponse approveSignupRequest(
             @AuthenticationPrincipal AuthenticatedMember loginMember,
-            @PathVariable Long userId
+            @PathVariable Long userId,
+            @RequestBody(required = false) SignupApprovalRequest request
     ) {
-        return memberService.approveSignupRequest(loginMember, userId);
+        return memberService.approveSignupRequest(
+                loginMember, userId, request == null ? List.of() : request.scopeKeys());
     }
 
     /**

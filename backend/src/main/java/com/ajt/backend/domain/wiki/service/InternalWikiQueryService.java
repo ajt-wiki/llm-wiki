@@ -1,12 +1,11 @@
 package com.ajt.backend.domain.wiki.service;
 
-import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.wiki.model.Wiki;
-import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository;
@@ -14,9 +13,10 @@ import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Comparator;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,7 +62,7 @@ public class InternalWikiQueryService {
                     scope.scopeVersion(),
                     String.valueOf(wiki.id()),
                     wiki.title(),
-                    wiki.wikiPath(),
+                    wiki.logicalPath(),
                     wikiFileStorage.readWikiMarkdown(wiki.wikiPath()),
                     wiki.contentHash());
         } catch (IOException exception) {
@@ -120,7 +120,9 @@ public class InternalWikiQueryService {
     public WikiIndex index(String scopeKey) {
         WikiScope scope = requireScope(scopeKey);
         try {
-            return new WikiIndex(scope.scopeVersion(), scopeKey, wikiFileStorage.readIndex(scopeKey));
+            String markdown = scope.hasVersionedIndex()
+                    ? wikiFileStorage.readWikiMarkdown(scope.indexPath()) : wikiFileStorage.readIndex(scopeKey);
+            return new WikiIndex(scope.scopeVersion(), scopeKey, markdown);
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
         }
@@ -167,7 +169,7 @@ public class InternalWikiQueryService {
         List<WikiPage> items = page.stream().map(wiki -> new WikiPage(
                 String.valueOf(wiki.id()), wiki.title(), wiki.summary(), String.valueOf(wiki.wikiCategoryId()),
                 wikiCategoryRepository.findById(wiki.wikiCategoryId()).map(category -> category.name()).orElse(null),
-                wiki.wikiPath(), wiki.contentHash(), wiki.updatedAt())).toList();
+                wiki.logicalPath(), wiki.contentHash(), wiki.updatedAt())).toList();
         String nextCursor = hasNext ? String.valueOf(page.getLast().id()) : null;
         return new WikiPages(scope.scopeVersion(), nextCursor, items);
     }

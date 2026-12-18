@@ -1,9 +1,10 @@
 package com.ajt.backend.domain.member;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
-import com.ajt.backend.domain.inquiry.InquiryRepository;
-import com.ajt.backend.domain.inquiry.InquiryStatus;
+import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
 import com.ajt.backend.domain.member.dto.SignupRejectionResponse;
 import com.ajt.backend.domain.member.dto.SignupRequestListResponse;
@@ -12,16 +13,19 @@ import com.ajt.backend.domain.member.dto.UserListResponse;
 import com.ajt.backend.domain.member.dto.UserResponse;
 import com.ajt.backend.domain.member.dto.UserSummaryResponse;
 import com.ajt.backend.domain.member.dto.UserUpdateRequest;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceService;
+import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -45,8 +49,10 @@ public class MemberService {
 
     private final MemberRepository memberRepository;
     private final DepartmentRepository departmentRepository;
-    private final InquiryRepository inquiryRepository;
-    private final SuperAdminChecker superAdminChecker;
+    private final InquiryAssigneePolicy inquiryAssigneePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final SpaceService spaceService;
+    private final ActivityLogService activityLog;
     private final Clock clock;
     // 수정(S15P11B106-72): 사번 재시도는 승인 1회(approveSignupOnce)를 트랜잭션 단위로 실행하는데, 같은 빈의
     //   @Transactional 메서드를 this로 호출하면 프록시를 거치지 않아 트랜잭션 경계가 적용되지 않는다. 프록시
@@ -56,15 +62,19 @@ public class MemberService {
     public MemberService(
             MemberRepository memberRepository,
             DepartmentRepository departmentRepository,
-            InquiryRepository inquiryRepository,
-            SuperAdminChecker superAdminChecker,
+            InquiryAssigneePolicy inquiryAssigneePolicy,
+            SpaceAccessPolicy spaceAccessPolicy,
+            SpaceService spaceService,
+            ActivityLogService activityLog,
             Clock clock,
             ObjectProvider<MemberService> selfProvider
     ) {
         this.memberRepository = memberRepository;
         this.departmentRepository = departmentRepository;
-        this.inquiryRepository = inquiryRepository;
-        this.superAdminChecker = superAdminChecker;
+        this.inquiryAssigneePolicy = inquiryAssigneePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
+        this.spaceService = spaceService;
+        this.activityLog = activityLog;
         this.clock = clock;
         this.selfProvider = selfProvider;
     }
@@ -76,12 +86,13 @@ public class MemberService {
     @Transactional(readOnly = true)
     public UserResponse findMe(AuthenticatedMember loginMember) {
         Member member = findMember(loginMember.memberId());
-        return UserResponse.from(member, superAdminChecker.isSuperAdmin(member));
+        return UserResponse.from(member, spaceService.membershipsOf(member.getId()));
     }
 
     /**
-     * MEM-01 관리자 사용자 목록 조회 요구사항입니다.
-     * 관리자만 전체 사용자를 필터와 검색어로 조회할 수 있습니다.
+     * MEM-01 사용자 목록 조회입니다.
+     * 최고관리자와, 공간에 사람을 넣어야 하는 공간 관리자가 씁니다. 누가 어느 공간에 있는지는 최고관리자에게만
+     * 보여 준다.
      */
     @Transactional(readOnly = true)
     public UserListResponse findUsers(
@@ -91,25 +102,26 @@ public class MemberService {
             String status,
             String signupStatus,
             String role,
-            Boolean managerAssignable,
+            String departmentId,
             String keyword,
             String sort
     ) {
-        // 수정(S15P11B106-104): 사용자 목록 조회는 최고관리자·부서관리자 모두 접근 가능(requireAdmin으로 완화).
-        //   가입 신청 조회/승인/거절만 최고관리자 전용(requireSuperAdmin) 유지. MVP에서는 부서관리자도 전체
-        //   승인 사용자를 조회할 수 있다(부서 스코프 제한은 후속 과제).
-        requireAdmin(loginMember);
+        SpaceAccess access = access(loginMember);
+        if (!access.managesAnySpace()) {
+            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+        }
         Pageable pageable = createPageable(page, size, sort);
-        // 수정: 부서장 여부를 역할(ADMIN)이 아니라 department.manager_id 지정으로 판단하도록 변경(FR-USR-006).
-        //       회원마다 개별 조회하면 N+1이 되므로, 부서장으로 지정된 회원 ID를 한 번에 모아 집합으로 비교한다.
-        //       수정(S15P11B106-146): managerAssignable 후보에서 최고관리자·이미 지정된 부서장을 제외하는 데도 재사용한다.
-        Set<Long> managerMemberIds = new HashSet<>(departmentRepository.findManagerMemberIds());
-        Specification<Member> specification = userSpecification(
-                status, signupStatus, role, managerAssignable, keyword,
-                superAdminChecker.superAdminEmail(), managerMemberIds);
-        Page<UserSummaryResponse> result = memberRepository.findAll(specification, pageable)
-                // 수정: from(member) → from(member, 부서장여부)로 인자 추가.
-                .map(member -> UserSummaryResponse.from(member, managerMemberIds.contains(member.getId())));
+        // 수정(S15P11B106-260): 부서별 필터(departmentId)를 지원한다. 잘못된 값은 여기서 먼저 400으로 거른다.
+        Long departmentIdValue = departmentId == null || departmentId.isBlank()
+                ? null
+                : parseId(departmentId, "부서 ID는 숫자 문자열이어야 합니다.");
+        Page<Member> members = memberRepository.findAll(
+                userSpecification(status, signupStatus, role, departmentIdValue, keyword), pageable);
+        Map<Long, List<SpaceMembershipResponse>> spaces = access.isSuperAdmin()
+                ? spaceService.membershipsOf(members.map(Member::getId).getContent())
+                : Map.of();
+        Page<UserSummaryResponse> result = members.map(member ->
+                UserSummaryResponse.from(member, spaces.getOrDefault(member.getId(), List.of())));
         return UserListResponse.from(result);
     }
 
@@ -120,11 +132,9 @@ public class MemberService {
      */
     @Transactional(readOnly = true)
     public UserResponse findUser(AuthenticatedMember loginMember, Long userId) {
-        // 수정(S15P11B106-222): 사용자 상세 조회는 최고관리자 전용으로 강화한다. 부서관리자는 목록(findUsers)만
-        //   접근할 수 있고, 상세는 최고관리자만 볼 수 있다. 부서관리자가 API를 직접 호출하면 403으로 막는다.
         requireSuperAdmin(loginMember, "사용자 상세 조회는 최고관리자만 가능합니다.");
         Member member = findMember(userId);
-        return UserResponse.from(member, superAdminChecker.isSuperAdmin(member));
+        return UserResponse.from(member, spaceService.membershipsOf(member.getId()));
     }
 
     /**
@@ -133,10 +143,12 @@ public class MemberService {
      */
     @Transactional
     public UserResponse updateUser(AuthenticatedMember loginMember, Long userId, UserUpdateRequest request) {
-        // 수정(S15P11B106-222): 사용자 수정은 최고관리자 전용으로 강화한다. 부서관리자는 목록만 볼 수 있고,
-        //   수정 API를 직접 호출하면 403으로 막는다. 진입에서 최고관리자만 통과시키므로, 예전에 부서관리자를
-        //   대상으로 두던 세부 가드(다른 관리자 수정 차단·역할/상태 변경 차단)는 더 이상 필요 없어 제거했다.
-        requireSuperAdmin(loginMember, "사용자 정보 수정은 최고관리자만 가능합니다.");
+        // 최고관리자들의 수정을 한 줄로 세운 뒤 내가 아직 최고관리자인지 본다. 잠그지 않으면 두 사람이 동시에
+        // 서로를 해제해 최고관리자가 한 명도 남지 않을 수 있다.
+        if (loginMember == null || memberRepository.lockActiveSuperAdmins().stream()
+                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
+            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
+        }
         Member member = findMember(userId);
 
         // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:
@@ -157,29 +169,28 @@ public class MemberService {
         Role role = parseRoleOrNull(request.role());
         AccountStatus accountStatus = parseAccountStatusOrNull(request.accountStatus());
 
-        // 수정(S15P11B106-78): 가드 3 — 관리자가 자기 자신을 사원으로 강등(EMPLOYEE)하거나 비활성화(INACTIVE)하면
+        // 수정(S15P11B106-78): 가드 3 — 최고관리자가 자기 역할을 해제하거나 자기 계정을 비활성화(INACTIVE)하면
         //   본인이 관리자 권한을 잃어 관리자 화면에 못 들어가는 운영 사고가 나므로 409로 거절한다. 이름·부서 등
         //   권한과 무관한 필드의 본인 수정은 허용한다.
         rejectSelfPrivilegeRemoval(loginMember, member, role, accountStatus);
-
-        // 수정(S15P11B106-71): 가드 2 — 이번 수정으로 사원 강등(ADMIN→EMPLOYEE) 또는 비활성화(ACTIVE→INACTIVE)되는데
-        //   대상이 미처리(PENDING) 문의 담당자이면, 문의가 담당자 없이 붕 뜨므로 409로 거절한다(DR-027).
-        rejectDemotionOfPendingAssignee(member, role, accountStatus);
-
-        // 수정(S15P11B106-69): 부서장 자동 해제 판단은 Member.updateByAdmin이 수행한다(FR-USR-008 v2.12).
-        //   서비스는 이 회원이 부서장으로 지정된 부서(있으면)를 조회해 넘겨주는 역할만 한다.
-        //   엔티티가 저장소에 접근하지 않으므로 담당 부서 조회는 서비스 책임이다. manager_id는 UNIQUE라
-        //   대상 부서는 최대 1건이며, 부서장이 아니면 null을 넘긴다.
-        //   ※ 부서 이동은 해제 대상이 아니다: 지정 로직(findAssignableManager)이 담당 부서 소속을 검사하지
-        //     않으므로 부서 이동은 지정 자격을 깨지 않는다(자격 판정에 소속 부서가 없음).
-        Department managedDepartment = departmentRepository.findByManager_Id(member.getId()).orElse(null);
+        Role oldRole = member.getRole();
+        AccountStatus oldStatus = member.getAccountStatus();
 
         try {
-            member.updateByAdmin(department, request.name(), role, accountStatus, managedDepartment);
+            member.updateByAdmin(department, request.name(), role, accountStatus);
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
         }
-        return UserResponse.from(member, superAdminChecker.isSuperAdmin(member));
+        inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        if (member.getRole() != oldRole) {
+            activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
+                    ActivityLogService.nameOf(member), member.getRole() == Role.SUPER_ADMIN ? "최고관리자로 지정" : "최고관리자 해제");
+        }
+        if (member.getAccountStatus() != oldStatus) {
+            activityLog.record(loginMember.memberId(), ActivityAction.USER_STATUS_CHANGED, null,
+                    ActivityLogService.nameOf(member), member.getAccountStatus() == AccountStatus.ACTIVE ? "활성화" : "비활성화");
+        }
+        return UserResponse.from(member, spaceService.membershipsOf(member.getId()));
     }
 
     /**
@@ -212,13 +223,17 @@ public class MemberService {
      * 오염된 트랜잭션을 롤백한 뒤 다음 번호로 다시 발급해 재시도한다. 이 메서드 자체는 트랜잭션이 아니며 self
      * 프록시로 호출하므로, 운영에서는 시도마다 새 트랜잭션이 열린다(자세한 전파 설명은 approveSignupOnce 참고).
      * 권한 검사는 트랜잭션 밖에서 먼저 한다.
+     *
+     * @param scopeKeys 승인하면서 넣을 공간. 비우면 전체 공개 공간만 볼 수 있다
      */
-    public SignupApprovalResponse approveSignupRequest(AuthenticatedMember loginMember, Long userId) {
+    public SignupApprovalResponse approveSignupRequest(
+            AuthenticatedMember loginMember, Long userId, List<String> scopeKeys
+    ) {
         requireSuperAdmin(loginMember);
         MemberService self = selfProvider.getObject();
         for (int attempt = 1; attempt <= MAX_EMPLOYEE_NO_ATTEMPTS; attempt++) {
             try {
-                return self.approveSignupOnce(userId);
+                return self.approveSignupOnce(loginMember.memberId(), userId, scopeKeys);
             } catch (DataIntegrityViolationException conflict) {
                 // 사번 UNIQUE 충돌: 동시 승인으로 같은 번호가 먼저 저장된 경우. 실패한 시도의 트랜잭션은 롤백됐으니
                 // 다음 시도에서 회원을 다시 읽어 새 번호(직전 저장분이 반영된 다음 값)로 재발급한다.
@@ -245,7 +260,7 @@ public class MemberService {
      * 실제 동시성 충돌이 없으므로 합류로 충분하다).
      */
     @Transactional
-    public SignupApprovalResponse approveSignupOnce(Long userId) {
+    public SignupApprovalResponse approveSignupOnce(long approverId, Long userId, List<String> scopeKeys) {
         Member member = findSignupRequest(userId);
         try {
             member.approveSignup(generateEmployeeNo());
@@ -256,6 +271,8 @@ public class MemberService {
             );
         }
         memberRepository.flush();
+        activityLog.record(approverId, ActivityAction.SIGNUP_APPROVED, null, ActivityLogService.nameOf(member), null);
+        spaceService.joinAll(approverId, member, scopeKeys);
         return SignupApprovalResponse.from(member);
     }
 
@@ -275,6 +292,8 @@ public class MemberService {
                     "승인 대기 상태의 신청만 거절할 수 있습니다."
             );
         }
+        activityLog.record(loginMember.memberId(), ActivityAction.SIGNUP_REJECTED, null,
+                ActivityLogService.nameOf(member), null);
         return SignupRejectionResponse.from(member);
     }
 
@@ -283,31 +302,25 @@ public class MemberService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     }
 
+    /** 한 사람이 승인하는 동안 다른 사람이 거절하면 먼저 처리한 쪽만 남도록 잠가서 읽습니다. */
     private Member findSignupRequest(Long memberId) {
-        return memberRepository.findById(memberId)
+        return memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SIGNUP_REQUEST_NOT_FOUND));
     }
 
-    private void requireAdmin(AuthenticatedMember loginMember) {
-        if (loginMember == null || !loginMember.isAdmin()) {
+    private SpaceAccess access(AuthenticatedMember loginMember) {
+        if (loginMember == null) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
         }
+        return spaceAccessPolicy.resolve(loginMember.memberId());
     }
 
-    // 수정(S15P11B106-104): 최고관리자 전용 작업(가입 신청 조회/승인/거절)에만 적용한다. 별도 SUPER_ADMIN role은
-    //   두지 않고, 부서관리자도 Role.ADMIN이다. 최고관리자 = "ADMIN이면서 어느 부서의 부서장으로도 지정되지 않은
-    //   사용자". 먼저 ADMIN 여부를 검사(비ADMIN·미인증은 403 ADMIN_PERMISSION_REQUIRED)하고, ADMIN이지만
-    //   부서관리자면 같은 403 코드로 거절하되 메시지로 구분한다(에러 코드·상태는 유지해 프론트/계약 충돌을 피한다).
-    //   (사용자 목록/상세/수정은 -104에서 requireAdmin으로 완화됐고, 이 게이트는 가입 신청 API에만 남는다.)
     private void requireSuperAdmin(AuthenticatedMember loginMember) {
         requireSuperAdmin(loginMember, "가입 신청 관리는 최고관리자만 사용할 수 있습니다.");
     }
 
-    // 수정(S15P11B106-222): 최고관리자 전용 게이트에 상황별 안내 메시지를 붙일 수 있게 오버로드한다. 사용자
-    //   상세·수정도 이 게이트를 재사용하되 안내 문구만 다르게 준다(에러 코드·상태 403은 동일하게 유지).
     private void requireSuperAdmin(AuthenticatedMember loginMember, String message) {
-        requireAdmin(loginMember);
-        if (!superAdminChecker.isSuperAdmin(loginMember.email(), loginMember.isAdmin())) {
+        if (!access(loginMember).isSuperAdmin()) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, message);
         }
     }
@@ -319,7 +332,7 @@ public class MemberService {
         }
     }
 
-    // 수정(S15P11B106-78): 수정 대상이 로그인한 관리자 본인이고, 이번 수정으로 자기 역할을 EMPLOYEE로 바꾸거나 계정을
+    // 수정(S15P11B106-78): 수정 대상이 로그인한 관리자 본인이고, 이번 수정으로 자기 역할을 MEMBER로 바꾸거나 계정을
     //   INACTIVE로 바꾸려 하면 409로 거절한다. 본인이 관리자 권한을 스스로 잃어 관리자 기능에 접근하지 못하는 사고를
     //   막는다. 전달되지 않은 역할·계정 상태(null)나 다른 사용자 수정은 이 검사에 걸리지 않는다.
     private void rejectSelfPrivilegeRemoval(
@@ -328,26 +341,10 @@ public class MemberService {
         if (!isSelf) {
             return;
         }
-        boolean demotesSelf = newRole == Role.EMPLOYEE;
+        boolean demotesSelf = newRole == Role.MEMBER;
         boolean deactivatesSelf = newAccountStatus == AccountStatus.INACTIVE;
         if (demotesSelf || deactivatesSelf) {
             throw new BusinessException(ErrorCode.SELF_PRIVILEGE_REMOVAL_FORBIDDEN);
-        }
-    }
-
-    // 수정(S15P11B106-71): 이번 수정으로 사원으로 강등(ADMIN→EMPLOYEE)되거나 비활성화(ACTIVE→INACTIVE)되는 경우에만,
-    //   대상이 미처리(PENDING) 문의 담당자인지 확인해 하나라도 있으면 409로 거절한다(DR-027). 전달되지 않은 역할·계정
-    //   상태(null)는 변경이 아니므로 검사 대상이 아니며, 이미 EMPLOYEE·INACTIVE인 값을 그대로 두는 경우도 '전이'가
-    //   아니라 통과한다(강등·비활성화는 담당자 자격을 잃게 만드는 '변화'일 때만 문제가 된다).
-    private void rejectDemotionOfPendingAssignee(Member member, Role newRole, AccountStatus newAccountStatus) {
-        boolean demotedToEmployee = newRole == Role.EMPLOYEE && member.getRole() != Role.EMPLOYEE;
-        boolean deactivated = newAccountStatus == AccountStatus.INACTIVE
-                && member.getAccountStatus() != AccountStatus.INACTIVE;
-        if (!demotedToEmployee && !deactivated) {
-            return;
-        }
-        if (inquiryRepository.existsByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING)) {
-            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
         }
     }
 
@@ -387,10 +384,8 @@ public class MemberService {
             String status,
             String signupStatus,
             String role,
-            Boolean managerAssignable,
-            String keyword,
-            String superAdminEmail,
-            Set<Long> alreadyAssignedManagerIds
+            Long departmentId,
+            String keyword
     ) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -403,20 +398,9 @@ public class MemberService {
             if (role != null && !role.isBlank()) {
                 predicates.add(criteriaBuilder.equal(root.get("role"), parseRole(role)));
             }
-            if (Boolean.TRUE.equals(managerAssignable)) {
-                predicates.add(criteriaBuilder.equal(root.get("role"), Role.ADMIN));
-                predicates.add(criteriaBuilder.equal(root.get("signupStatus"), SignupStatus.APPROVED));
-                predicates.add(criteriaBuilder.equal(root.get("accountStatus"), AccountStatus.ACTIVE));
-                // 수정(S15P11B106-146): 최고관리자(설정 이메일)는 부서 관리자 후보에서 제외한다.
-                if (superAdminEmail != null && !superAdminEmail.isBlank()) {
-                    predicates.add(criteriaBuilder.notEqual(
-                            criteriaBuilder.lower(root.get("email")),
-                            superAdminEmail.toLowerCase(Locale.ROOT)));
-                }
-                // 이미 다른 부서의 부서장으로 지정된 관리자도 후보에서 제외한다(중복 지정 방지).
-                if (alreadyAssignedManagerIds != null && !alreadyAssignedManagerIds.isEmpty()) {
-                    predicates.add(criteriaBuilder.not(root.get("id").in(alreadyAssignedManagerIds)));
-                }
+            // 수정(S15P11B106-260): 부서별 필터. Member.department는 NOT NULL이라 id 비교로 안전하다.
+            if (departmentId != null) {
+                predicates.add(criteriaBuilder.equal(root.get("department").get("id"), departmentId));
             }
             // 직원 현황 검색: 이름·이메일 + 소속 부서명(department.name)까지 OR 검색한다(S15P11B106-146).
             addKeywordPredicate(keyword, root, true, criteriaBuilder, predicates);

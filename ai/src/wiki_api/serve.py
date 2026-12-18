@@ -212,7 +212,11 @@ def configure_langsmith(settings: ServerSettings) -> None:
         logging.getLogger(__name__).warning(
             "%s 를 무시한다 — LangChain 트레이서와 함께 쓰면 실행이 시작 전에 실패한다. "
             "에이전트 환경의 프로젝트 이름을 LANGSMITH_PROJECT 로 준다.", ", ".join(dropped))
-    if not settings.langsmith_tracing:
+    # 관측은 명시적으로 활성화하고, 자격과 프로젝트까지 모두 있어야 한다.
+    # 불완전한 설정으로 SDK가 외부 기본값을 추측하거나 기동 뒤에 실패하지 않게 한다.
+    if not (settings.langsmith_tracing
+            and settings.langsmith_api_key
+            and settings.langsmith_project):
         return
     os.environ.setdefault("LANGSMITH_TRACING", "true")
     if settings.langsmith_api_key:

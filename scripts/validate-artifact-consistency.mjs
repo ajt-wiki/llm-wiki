@@ -375,7 +375,10 @@ expect(
 // 59 는 S15P11B106-101 의 `POST /api/v1/ai-jobs/{jobId}/start` 신설분이다.
 // 60 은 S15P11B106-192 의 `GET /api/v1/ai-jobs` 신설분이다.
 // 61 은 S15P11B106-231 의 `GET /api/v1/wikis/{wikiId}/file`(Wiki 파일 다운로드) 신설분이다.
-expect(publicRequests.length === 61, `공개 API 수가 61개가 아님: ${publicRequests.length}`);
+// 62 는 S15P11B106-276 의 `POST /api/v1/ai-jobs`(작업 생성·시작) 신설분이다.
+// 67 은 문서 버전 목록·다운로드·되돌리기·합치기와 비슷한 문서 찾기 신설분이다.
+// 77 은 공간·구성원 7개, 자료 승인·반려 2개, 활동 기록 1개 신설분이다.
+expect(publicRequests.length === 77, `공개 API 수가 77개가 아님: ${publicRequests.length}`);
 // Spring → FastAPI 6개 + Wiki 조회 API 8개 + 일정 조회 API 2개. 뒤의 10개는 FastAPI 가
 // Spring Boot 를 호출하는 반대 방향이라 같은 내부 컬렉션에 있지만 baseVariable 이
 // backendBaseUrl 이다.
@@ -427,17 +430,33 @@ const collectionVariable = (collection, key) =>
 // 그대로지만 새 엔드포인트 추가라 minor 다(S15P11B106-231).
 // 1.13.1 은 Wiki 관리자 대화 메시지 응답에 wikiId·wikiTitle 을 더한 것이다 — 에이전트 메시지가
 // 실제로 어느 Wiki를 바꿨는지 보여주기 위해서다(S15P11B106-243). 필드 추가라 patch 다.
-// 1.13.2 는 내부 Wiki 검색을 구절 일치에서 낱말 OR 로 바꾼 것이다 — 요청·응답 모양은 같고
-// 더 많이 찾게만 되는 하위 호환 변경이라 patch 다. 구절 일치는 에이전트의 여러 낱말 질의를
-// 0건으로 만들어 검색 반복으로 턴 한도에 걸리게 했다(ai/experiments/INDEX.md).
-const expectedContractVersion = "1.13.2";
+// 1.13.2 는 직원 목록에 선택 departmentId 필터를 더한 하위 호환 변경이라 patch 다
+// (S15P11B106-260).
+// 1.14.0 은 wiki-edits 요청에 adminInstructionDocumentId를 필수화했다. 기존 호출이 더는
+// 유효하지 않은 호환되지 않는 변경이므로 minor 다.
+// 1.15.0 은 업로드 흐름 개편이다(S15P11B106-276). 셋 다 호환되지 않는 변경이라 minor 다.
+//   - `POST /documents` 응답에서 jobId 가 사라지고, documentCategoryId·visibilityType 이
+//     필수에서 선택으로 바뀐다. 작업 생성은 신설 `POST /api/v1/ai-jobs` 가 맡는다.
+//   - `GET /documents` 에 classified 필터를 더한다(선택).
+//   - AI 작업·업로드·재시도 응답의 시각이 시간대 표기 없는 값에서 UTC 표기("...Z")로 바뀐다.
+// 1.15.1 은 로그인·내 정보 응답에 managedDepartmentId 를 더한 것이다(S15P11B106-289).
+// 필드 추가라 patch 다.
+// 1.15.2 는 Wiki 목록 항목과 상세의 relatedWikis 에 pageKey 를 더한 것이다 — 본문 내부 링크
+// `pages/{pageKey}.md` 를 화면이 wikiId 로 되돌리기 위해서다(S15P11B106-300). 필드 추가라 patch 다.
+// 1.15.3 은 문의 목록 조회에 선택 keyword 검색(제목·요청자 이름)을 더한 것이다.
+// 선택 파라미터 추가라 기존 호출이 그대로 유효하므로 patch 다.
+// 1.15.4 는 AI 작업 문서 결과에 실제로 생성하거나 변경한 Wiki 목록을 더한 것이다.
+// 공개 응답 필드 추가라 patch 다. 내부 AI 계약은 바뀌지 않는다.
+// 1.15.5 는 작업 유형과 Wiki 하드 삭제 스냅샷을 공개 응답에 더한 patch 다.
+const expectedPublicContractVersion = "2.0.0";
+const expectedInternalContractVersion = "1.15.3";
 expect(
-  collectionVariable(publicCollection, "contractVersion") === expectedContractVersion,
-  `공개 API 계약 버전이 ${expectedContractVersion}이 아님`,
+  collectionVariable(publicCollection, "contractVersion") === expectedPublicContractVersion,
+  `공개 API 계약 버전이 ${expectedPublicContractVersion}이 아님`,
 );
 expect(
-  collectionVariable(internalCollection, "contractVersion") === expectedContractVersion,
-  `내부 API 계약 버전이 ${expectedContractVersion}이 아님`,
+  collectionVariable(internalCollection, "contractVersion") === expectedInternalContractVersion,
+  `내부 API 계약 버전이 ${expectedInternalContractVersion}이 아님`,
 );
 
 const p0PublicEndpoints = [

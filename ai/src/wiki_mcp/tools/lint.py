@@ -166,7 +166,7 @@ LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
 
 async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, scope_id: str,
-                   links_repaired: bool = False) -> Verdict:
+                   links_repaired: bool = False, editing: bool = True) -> Verdict:
     """이 이슈가 반영을 막나(`block`), 서버가 고치거나 표시하나(`server`), 참고뿐인가(`info`).
 
     검사 보고서(`LintHandler.run`)와 반영 게이트(`wiki_api/session.py.assert_lint_clean`)가
@@ -177,6 +177,8 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
     는 실행 전부터 있던 각주를 가리는 데 쓴다 (`footnotes.is_legacy_footnote`).
     `links_repaired` 는 게이트가 링크 수정을 마친 뒤의 판정이다 — 그때 남은 작업 층의 깨진
     링크는 서버가 고치지 못한 것이므로 막는다.
+    `editing` 이 거짓이면(작업 층이 없는 개발 도구 세션) 기존 각주를 가리지 않는다 — 거기서는
+    라이브가 곧 현재라 모든 각주가 「원래 있던 것」이 되어 미해결 인용이 전부 사라진다.
 
       * `error` 가 아니면 참고다. `uncited-source` 도 참고다 (FR-DOC-012 — 정당한 무변경
         재투입이 있다)
@@ -194,7 +196,7 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
         if issue.code in LIVE_ONLY_BLOCKING_CODES and issue.link_target in work_addresses:
             return "block"
         return "info"
-    if issue.code == "unresolved-citation" and \
+    if issue.code == "unresolved-citation" and editing and \
             await is_legacy_footnote(fs, scope_id, issue.address, issue.footnote):
         return "info"
     # 라벨이 없으면 표시를 붙일 줄을 모른다 — 그때는 막는다.
@@ -203,6 +205,12 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
     if issue.code == "dangling-link" and issue.link_target and not links_repaired:
         return "server"
     return "block"
+
+# 표 구분선(`|---|:--:|`). 데이터 행을 셀 때 빼야 한다.
+_TABLE_RULE_RE = re.compile(r"^[\s|:-]+$")
+# 표 앞에서 각주를 찾아볼 범위. 표를 소개하는 문장은 바로 위 문단에 있다 — 그보다 멀리
+# 보면 페이지 어딘가의 무관한 각주를 근거로 착각한다.
+_TABLE_LEAD_IN_LINES = 3
 
 # Below this a "location" is too short to check without false positives.
 _MIN_LOCATION_CHARS = 2
@@ -450,7 +458,7 @@ class LintHandler:
         work = await self._work_addresses()
         return self._report(
             [(issue, await classify(issue, work_addresses=work, fs=self.fs,
-                                    scope_id=self.scope_id))
+                                    scope_id=self.scope_id, editing=self._editing))
              for issue in issues],
             checked)
 
@@ -548,9 +556,43 @@ class LintHandler:
         issues += await self._lint_citations(address, content)
         issues += await self._lint_stale_citations(address, content)
         issues += await self._lint_unsupported_claims(address, content)
+        issues += self._lint_uncited_tables(address, content)
         issues += self._lint_links(address, content, wiki_docs)
         if include_graph and address != INDEX_ADDRESS:
             issues += await self._lint_orphan(doc, len(wiki_docs))
+        return issues
+
+    # 이보다 작은 표는 알리지 않는다. 한두 행짜리 표까지 걸면 소음만 늘고, 그런 표는 대개
+    # 앞 문단의 각주가 이미 덮는다.
+    _TABLE_ROWS_WORTH_A_CITATION = 5
+
+    def _lint_uncited_tables(self, address: str, content: str) -> list[LintIssue]:
+        """표에 근거가 하나도 없으면 알린다.
+
+        `_lint_citations` 는 **있는 각주가 원문과 맞는지**만 본다. 그래서 사실이 가장 밀집된
+        곳(표)에 각주가 0개여도 통과했다 — 실측(하네스 13장)에서 26행·17행짜리 표가 각주 0으로
+        `error 0건` 을 받았다. 근거 기반 생성(NFR-AI-002)이 표에서 비어 있던 것이다.
+
+        **`warn` 이다.** `error` 로 하면 에이전트가 표 행마다 각주를 맞추려 돌다 턴 상한에
+        걸린다 — 인용문 리터럴 일치를 `error` 로 강제했을 때 실제로 그랬다(2026-08-02 job 21:
+        error 0인 채로 40턴·$2.76 소진). `guide` 는 「표를 소개하는 문장에 각주 하나」를
+        요구하므로, 그 하나가 있으면 이 검사는 조용하다.
+        """
+        issues: list[LintIssue] = []
+        for lead_in, block in _table_blocks(content):
+            data_rows = [row for row in block
+                         if not _TABLE_RULE_RE.match(row.strip())]
+            # 첫 행은 헤더다
+            if len(data_rows) - 1 < self._TABLE_ROWS_WORTH_A_CITATION:
+                continue
+            window = "\n".join(lead_in) + "\n" + "\n".join(block)
+            if _FOOTNOTE_ANY_RE.search(window):
+                continue
+            issues.append(LintIssue(
+                "warn", "table-without-citation", address,
+                f"표({len(data_rows) - 1}행)에 근거 각주가 없다 — 표를 소개하는 문장에 "
+                f"각주 하나를 달아 어느 절에서 온 표인지 밝힌다",
+            ))
         return issues
 
     def _lint_frontmatter(self, address: str, meta: dict) -> list[LintIssue]:
@@ -610,7 +652,15 @@ class LintHandler:
 
     async def _lint_citations(self, address: str, content: str) -> list[LintIssue]:
         """Every footnote resolves to a source, a location in it, and — when the
-        footnote quotes the source — to that exact text."""
+        footnote quotes the source — to that exact text.
+
+        **원본문서를 못 찾은 각주는 그게 이번 작업 전부터 있던 것인지 가른다.** 하이드레이션은
+        위키 페이지 전부를 올리지만 원본문서는 이번 요청의 것만 올리므로, 다른 문서를 인용하는
+        기존 각주는 세션 안에서 구조적으로 풀리지 않는다 — 에이전트는 원본문서를 만들 수 없어
+        고칠 수단이 없다. `error` 로 내면 「error 0까지 끝내지 않는다」는 지시와 맞물려 확정적
+        루프가 된다 (실측: `services/footnotes.py` docstring). 판정은 반영 게이트와 같은
+        `tools/footnotes.is_legacy_footnote` 이고, 기존 각주는 「참고」에 한 줄로 모은다.
+        """
         issues: list[LintIssue] = []
         legacy = 0
         for footnote, raw in _FOOTNOTE_DEF_RE.findall(content):
@@ -620,7 +670,10 @@ class LintHandler:
                 # 라이브에 그대로 있던 각주는 원문이 지금 없을 뿐 처음엔 검증된 것이다. 오류로
                 # 보이면 에이전트가 이번 문서로 다시 가리켜 출처를 거짓으로 만든다 — 게이트가
                 # 같은 함수로 통과시키는 것과 같은 규칙이다 (`tools/footnotes.py`).
-                if await is_legacy_footnote(self.fs, self.scope_id, address, footnote):
+                # 편집 세션에서만 가린다 — 작업 층이 없는 개발 도구 세션은 라이브가 곧 현재라
+                # 모든 각주가 「원래 있던 것」이 되어 사람이 읽는 진단이 비어 버린다.
+                if self._editing and \
+                        await is_legacy_footnote(self.fs, self.scope_id, address, footnote):
                     legacy += 1
                     continue
                 issues.append(LintIssue(
@@ -661,7 +714,7 @@ class LintHandler:
                 issues.append(LintIssue(
                     "warn", "citation-quote-not-found", address,
                     f"각주 `^{footnote}`: 인용문 \"{parsed['quote'][:40]}\"이 "
-                    f"`{parsed['name']}` 원문에 없다",
+                    f"`{parsed['name']}` 원문에 없다", footnote=footnote,
                 ))
         if legacy:
             issues.append(LintIssue(
@@ -826,8 +879,13 @@ class LintHandler:
             return []
         if await self.fs.get_backlinks(self.scope_id, doc["address"]):
             return []
+        # 「목차에서 닿을 수 없다」로 판정하던 것을 바꿨다. 목차는 이제 하이드레이션되지 않고
+        # (S15P11B106-280 이후 Spring 이 DB 로 그린다) 항상 공간 전체를 담으므로 목차 도달성은
+        # 늘 참이다. 남는 질문은 「다른 페이지가 나를 링크하나」이고, 그것은 여전히 중요하다 —
+        # 본문 링크가 「관련 위키」 관계의 유일한 입력원이다 (`guide.py`).
         return [LintIssue("warn", "orphan-page", doc["address"],
-                          "들어오는 링크도 인용도 없다")]
+                          "다른 페이지 중 아무도 이 페이지를 링크하지 않는다 — "
+                          "관련 페이지가 있으면 본문에서 링크한다")]
 
     # ----- graph-wide -------------------------------------------------------
 
@@ -965,6 +1023,28 @@ class LintHandler:
 
     def _sort_key(self, value: str) -> tuple[int, str]:
         return (0, f"{int(value):08d}") if value.isdigit() else (1, value)
+
+
+def _table_blocks(content: str) -> list[tuple[list[str], list[str]]]:
+    """마크다운 표마다 `(앞 몇 줄, 표 줄들)`.
+
+    앞 몇 줄을 함께 돌려주는 이유는 표를 소개하는 문장에 각주가 붙기 때문이다 — `guide` 가
+    요구하는 모양이 그것이고, 표 안만 보면 그 각주를 놓친다.
+    """
+    lines = content.splitlines()
+    blocks: list[tuple[list[str], list[str]]] = []
+    index = 0
+    while index < len(lines):
+        if not lines[index].lstrip().startswith("|"):
+            index += 1
+            continue
+        start = index
+        while index < len(lines) and lines[index].lstrip().startswith("|"):
+            index += 1
+        lead_in = [line for line in lines[max(0, start - _TABLE_LEAD_IN_LINES):start]
+                   if line.strip()]
+        blocks.append((lead_in, lines[start:index]))
+    return blocks
 
 
 def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:

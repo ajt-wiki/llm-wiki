@@ -1,10 +1,17 @@
 import { http, HttpResponse } from 'msw'
+import { ALL_SCOPE_KEY, DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import {
-  departmentsByIds,
-  buildScopeKey,
   documents,
   documentCategories,
   aiJobs,
+  canManageSpace,
+  canReadSpace,
+  currentUser,
+  isSuperAdmin,
+  findSpace,
+  findWikiById,
+  recordActivity,
+  session,
   findUserById,
   findDocumentById,
   findDocumentCategoryById,
@@ -13,6 +20,7 @@ import {
   issueCategoryId,
 } from '../db'
 import { createSamplePdfBlob } from '../fixtures/samplePdf'
+import { forbidden, mockError } from '../errors'
 
 // 미리보기 렌더러를 목 모드에서도 실제로 돌려 보기 위한 파일 본문.
 // txt·md·csv·pdf 는 실제로 파싱 가능한 바이트를 내려준다.
@@ -48,12 +56,60 @@ function mockFileBlob(doc) {
   return new Blob(['mock file content'], { type: doc.mimeType })
 }
 
-function errorBody(status, code, message, path, fieldErrors = []) {
-  return { timestamp: new Date().toISOString(), status, error: code, code, message, path, fieldErrors }
+const isApproved = (doc) => doc.approvalStatus === DOCUMENT_APPROVAL.APPROVED
+const isClassified = (doc) => Boolean(doc.documentCategoryId)
+
+// 공간을 정하지 않은 자료는 올린 사람만, 승인 전 자료는 올린 사람과 공간 관리자만 본다.
+function canRead(doc) {
+  if (doc.uploaderId === session.userId) return true
+  if (!isClassified(doc)) return false
+  return isApproved(doc) ? canReadSpace(doc.scopeKey) : canManageSpace(doc.scopeKey)
+}
+
+// 승인 전까지는 올린 사람도 바꾸고 거둘 수 있다. 승인된 뒤에는 공간 관리자만 고친다.
+const canChange = (doc) =>
+  (doc.uploaderId === session.userId && !isApproved(doc)) || (isClassified(doc) && canManageSpace(doc.scopeKey))
+
+const notFound = () => mockError(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.')
+
+// 볼 수 있는 문서만 찾는다. 못 보는 문서는 없는 문서와 같은 답을 받는다.
+function findReadable(documentId) {
+  const doc = findDocumentById(documentId)
+  return doc && canRead(doc) ? doc : null
+}
+
+function createJob(doc, { changeType = 'document_added' } = {}) {
+  const jobId = issueJobId()
+  aiJobs.push({
+    jobId,
+    scopeKey: doc.scopeKey,
+    requesterId: session.userId,
+    documentIds: [doc.documentId],
+    status: 'processing',
+    documentResults: [
+      {
+        documentId: doc.documentId,
+        originalFileName: doc.originalFileName,
+        changeType,
+        order: 1,
+        status: doc.status,
+        currentStage: null,
+        summary: null,
+        failureReason: null,
+        affectedWikis: [],
+      },
+    ],
+    createdAt: new Date().toISOString(),
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    failureReason: null,
+  })
+  return jobId
 }
 
 function toListItem(doc) {
   const category = findDocumentCategoryById(doc.documentCategoryId)
+  const uploader = findUserById(doc.uploaderId)
   return {
     documentId: doc.documentId,
     originalFileName: doc.originalFileName,
@@ -62,102 +118,103 @@ function toListItem(doc) {
     documentCategoryId: doc.documentCategoryId,
     documentCategoryName: category?.name ?? null,
     scopeKey: doc.scopeKey,
-    visibilityType: doc.visibilityType,
-    departments: departmentsByIds(doc.departmentIds),
+    spaceName: findSpace(doc.scopeKey)?.name ?? null,
     status: doc.status,
+    approvalStatus: doc.approvalStatus,
+    rejectionReason: doc.rejectionReason ?? null,
     failureReason: doc.failureReason,
-    uploadedBy: (() => {
-      const uploader = findUserById(doc.uploaderId)
-      return uploader ? { userId: uploader.userId, name: uploader.name } : null
-    })(),
+    wikiCount: doc.documentWikiRefs.length,
+    relatedWikis: relatedWikisOf(doc),
+    versionNo: doc.versionNo ?? 1,
+    uploadedBy: uploader ? { userId: uploader.userId, name: uploader.name } : null,
     uploadedAt: doc.uploadedAt,
+    updatedAt: doc.updatedAt ?? doc.uploadedAt,
   }
 }
 
+const relatedWikisOf = (doc) =>
+  doc.documentWikiRefs
+    .map(findWikiById)
+    .filter(Boolean)
+    .map(({ wikiId, title }) => ({ wikiId, title }))
+
 function toDetail(doc) {
-  // Wiki 도메인 목은 features/wiki 프롬프트(3/3)에서 채운다. 지금은 문서-Wiki 연결 개수만 흉내낸다.
-  const relatedWikis = doc.documentWikiRefs.map((wikiId) => ({ wikiId, title: `Wiki ${wikiId}` }))
+  const reviewer = findUserById(doc.reviewerId)
   return {
     ...toListItem(doc),
-    relatedWikis,
+    contentHash: contentHashOf(doc),
+    reviewedBy: reviewer ? { userId: reviewer.userId, name: reviewer.name } : null,
+    reviewedAt: doc.reviewedAt ?? null,
     downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
   }
+}
+
+const retention = {
+  keepCount: null,
+  minimumAgeDays: 30,
+  stored: { count: 214, bytes: 1288490189 },
+  updatedByName: null,
+  updatedAt: null,
+}
+
+// 실제로는 파일의 SHA-256이다. 목에서는 파일을 바꿀 때마다 달라지기만 하면 된다.
+const contentHashOf = (doc) => `mock-${doc.documentId}-${doc.fileRevision ?? 0}`
+
+// 버전·날짜 표시를 뺀 이름. 서버의 비교보다 훨씬 단순하다.
+const baseNameOf = (doc) =>
+  doc.originalFileName.replace(/\.[^.]+$/, '').replace(/[_\s-]*(v?\d+|개정|최종|수정)+/g, '')
+
+function review(doc, approvalStatus, rejectionReason = null) {
+  Object.assign(doc, {
+    approvalStatus,
+    rejectionReason,
+    reviewerId: session.userId,
+    reviewedAt: new Date().toISOString(),
+  })
 }
 
 // 걷어내기가 한 번 실패한 문서. 두 번째 삭제 요청은 성공시켜 재시도 흐름을 볼 수 있게 한다.
 const deleteFailedOnce = new Set()
 
 export const documentHandlers = [
-  // POST /documents — 업로드 묶음을 하나의 ai_job으로 생성
+  // POST /documents — 관리하는 공간이면 바로 승인, 아니면 승인 대기. AI 작업은 만들지 않는다.
   http.post('/api/v1/documents', async ({ request }) => {
     const form = await request.formData()
     const files = form.getAll('files')
     const documentCategoryId = form.get('documentCategoryId')
-    const visibilityType = form.get('visibilityType')
-    const departmentIds = String(form.get('departmentIds') ?? '')
-      .split(',')
-      .filter(Boolean)
-
-    if (files.length === 0 || !documentCategoryId || !visibilityType) {
-      return HttpResponse.json(
-        errorBody(400, 'INVALID_DOCUMENT_UPLOAD', '파일 형식, 개수 또는 용량 제한을 확인해주세요.', '/api/v1/documents'),
-        { status: 400 },
-      )
+    const scopeKey = form.get('scopeKey')
+    if (files.length === 0 || Boolean(documentCategoryId) !== Boolean(scopeKey)) {
+      return mockError(400, 'INVALID_DOCUMENT_UPLOAD', '파일 형식, 개수 또는 용량 제한을 확인해주세요.')
     }
+    if (scopeKey && !canReadSpace(scopeKey)) return forbidden()
 
-    const scopeKey = visibilityType === 'all' ? 'ALL' : buildScopeKey(departmentIds)
+    const approvalStatus =
+      scopeKey && canManageSpace(scopeKey) ? DOCUMENT_APPROVAL.APPROVED : DOCUMENT_APPROVAL.PENDING
     const createdAt = new Date().toISOString()
-    const newDocs = files.map((file, index) => {
+    const documentIds = files.map((file) => {
       const documentId = issueDocumentId()
-      const doc = {
+      documents.push({
         documentId,
         originalFileName: file.name ?? `문서-${documentId}`,
         mimeType: file.type || 'application/octet-stream',
         fileSize: file.size ?? 0,
         documentCategoryId,
-        scopeKey,
-        visibilityType,
-        departmentIds,
+        scopeKey: scopeKey ?? ALL_SCOPE_KEY,
         status: 'uploaded',
+        approvalStatus,
         failureReason: null,
         documentWikiRefs: [],
-        uploaderId: '2',
+        uploaderId: session.userId,
         uploadedAt: createdAt,
-        _order: index + 1,
-      }
-      documents.push(doc)
-      return doc
+      })
+      return documentId
     })
-
-    const jobId = issueJobId()
-    aiJobs.push({
-      jobId,
-      scopeKey,
-      requesterId: '2',
-      documentIds: newDocs.map((d) => d.documentId),
-      status: 'waiting',
-      documentResults: newDocs.map((d) => ({
-        documentId: d.documentId,
-        originalFileName: d.originalFileName,
-        order: d._order,
-        status: 'uploaded',
-        currentStage: null,
-        summary: null,
-        failureReason: null,
-      })),
-      createdAt,
-      startedAt: null,
-      finishedAt: null,
-      failureReason: null,
-    })
-
     return HttpResponse.json(
-      { jobId, documentIds: newDocs.map((d) => d.documentId), scopeKey, status: 'waiting', createdAt },
+      { documentIds, scopeKey: scopeKey ?? ALL_SCOPE_KEY, status: 'uploaded', approvalStatus, createdAt },
       { status: 202 },
     )
   }),
 
-  // GET /documents — TODO(BE): 실제 페이지네이션·필터 응답 확인 후 조정
   http.get('/api/v1/documents', ({ request }) => {
     const url = new URL(request.url)
     const page = Number(url.searchParams.get('page') ?? '1')
@@ -167,15 +224,25 @@ export const documentHandlers = [
     const status = url.searchParams.get('status')
     const keyword = url.searchParams.get('keyword')
     const fileType = url.searchParams.get('fileType')
-    const departmentId = url.searchParams.get('departmentId')
+    const approvalStatus = url.searchParams.get('approvalStatus')
+    const uploaderId = url.searchParams.get('uploaderId')
+    const classified = url.searchParams.get('classified')
+    const [sortKey, direction] = (url.searchParams.get('sort') ?? 'createdAt,desc').split(',')
 
-    let filtered = documents
+    let filtered = documents.filter(canRead)
     if (scopeKey) filtered = filtered.filter((d) => d.scopeKey === scopeKey)
     if (categoryId) filtered = filtered.filter((d) => d.documentCategoryId === categoryId)
     if (status) filtered = filtered.filter((d) => d.status === status)
     if (fileType) filtered = filtered.filter((d) => d.originalFileName.toLowerCase().endsWith(`.${fileType}`))
-    if (departmentId) filtered = filtered.filter((d) => d.departmentIds.includes(departmentId))
+    if (approvalStatus) filtered = filtered.filter((d) => isClassified(d) && d.approvalStatus === approvalStatus)
+    if (uploaderId) filtered = filtered.filter((d) => d.uploaderId === uploaderId)
+    if (classified) filtered = filtered.filter((d) => isClassified(d) === (classified === 'true'))
     if (keyword) filtered = filtered.filter((d) => d.originalFileName.includes(keyword))
+    const sortValue = (doc) =>
+      sortKey === 'originalFileName'
+        ? doc.originalFileName
+        : (sortKey === 'updatedAt' && doc.updatedAt) || doc.uploadedAt
+    filtered.sort((left, right) => sortValue(left).localeCompare(sortValue(right), 'ko') * (direction === 'asc' ? 1 : -1))
 
     const totalCount = filtered.length
     const totalPages = Math.max(1, Math.ceil(totalCount / size))
@@ -185,61 +252,77 @@ export const documentHandlers = [
   }),
 
   http.get('/api/v1/documents/:documentId', ({ params }) => {
-    const doc = findDocumentById(params.documentId)
-    if (!doc) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}`),
-        { status: 404 },
-      )
-    }
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
     return HttpResponse.json(toDetail(doc))
   }),
 
-  // PATCH /documents/:documentId — 공개 범위·카테고리 변경. 202 + 재처리 jobId
+  // PATCH /documents/:documentId — 공간·카테고리 지정과 이동. 승인된 자료를 옮기면 재처리 jobId를 준다.
   http.patch('/api/v1/documents/:documentId', async ({ request, params }) => {
-    const doc = findDocumentById(params.documentId)
-    if (!doc) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}`),
-        { status: 404 },
-      )
-    }
-    const body = await request.json()
-    if (body.documentCategoryId) doc.documentCategoryId = body.documentCategoryId
-    if (body.visibilityType) doc.visibilityType = body.visibilityType
-    if (body.departmentIds) {
-      doc.departmentIds = body.departmentIds
-      doc.scopeKey = doc.visibilityType === 'all' ? 'ALL' : buildScopeKey(body.departmentIds)
-    }
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    const { documentCategoryId, scopeKey } = await request.json()
+    const first = !isClassified(doc)
+    if (!first && !canManageSpace(doc.scopeKey)) return forbidden()
+    if (!canReadSpace(scopeKey)) return forbidden()
+    const moved = !first && doc.scopeKey !== scopeKey
+    if (moved && !canManageSpace(scopeKey)) return forbidden()
 
-    const jobId = issueJobId()
-    aiJobs.push({
-      jobId,
-      scopeKey: doc.scopeKey,
-      requesterId: '2',
-      documentIds: [doc.documentId],
-      status: 'waiting',
-      documentResults: [
-        { documentId: doc.documentId, originalFileName: doc.originalFileName, order: 1, status: doc.status, currentStage: null, summary: null, failureReason: null },
-      ],
-      createdAt: new Date().toISOString(),
-      startedAt: null,
-      finishedAt: null,
-      failureReason: null,
-    })
-
+    Object.assign(doc, { documentCategoryId, scopeKey })
+    if (first && canManageSpace(scopeKey)) doc.approvalStatus = DOCUMENT_APPROVAL.APPROVED
+    if (moved) recordActivity('document_moved', { scopeKey, target: doc.originalFileName })
+    const jobId = moved && isApproved(doc) ? createJob(doc, { changeType: 'document_moved' }) : null
     return HttpResponse.json({ jobId, ...toDetail(doc) }, { status: 202 })
+  }),
+
+  // POST /documents/:documentId/approve — 본 파일의 contentHash가 지금 파일과 같아야 한다.
+  http.post('/api/v1/documents/:documentId/approve', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
+    if (doc.approvalStatus !== DOCUMENT_APPROVAL.PENDING) {
+      return mockError(409, 'INVALID_DOCUMENT_STATUS', '승인을 기다리는 자료가 아닙니다.')
+    }
+    const { contentHash } = await request.json()
+    if (contentHash !== contentHashOf(doc)) {
+      return mockError(409, 'DOCUMENT_CHANGED', '확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요.')
+    }
+    review(doc, DOCUMENT_APPROVAL.APPROVED)
+    recordActivity('document_approved', { scopeKey: doc.scopeKey, target: doc.originalFileName })
+    return HttpResponse.json(
+      {
+        documentId: doc.documentId,
+        approvalStatus: doc.approvalStatus,
+        rejectionReason: null,
+        jobId: createJob(doc),
+      },
+      { status: 202 },
+    )
+  }),
+
+  http.post('/api/v1/documents/:documentId/reject', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
+    const { reason } = await request.json()
+    review(doc, DOCUMENT_APPROVAL.REJECTED, reason)
+    recordActivity('document_rejected', {
+      scopeKey: doc.scopeKey,
+      target: doc.originalFileName,
+      detail: reason,
+    })
+    return HttpResponse.json({
+      documentId: doc.documentId,
+      approvalStatus: doc.approvalStatus,
+      rejectionReason: reason,
+      jobId: null,
+    })
   }),
 
   // GET /documents/:documentId/file — 목 파일 blob
   http.get('/api/v1/documents/:documentId/file', ({ params }) => {
-    const doc = findDocumentById(params.documentId)
-    if (!doc) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}/file`),
-        { status: 404 },
-      )
-    }
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
     const blob = mockFileBlob(doc)
     return new HttpResponse(blob, {
       headers: {
@@ -251,44 +334,149 @@ export const documentHandlers = [
     })
   }),
 
-  // PUT /documents/:documentId/file — 파일 교체. 202 + 재처리 jobId
-  http.put('/api/v1/documents/:documentId/file', ({ params }) => {
-    const doc = findDocumentById(params.documentId)
-    if (!doc) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}/file`),
-        { status: 404 },
-      )
-    }
-    doc.status = 'uploaded'
-    const jobId = issueJobId()
-    aiJobs.push({
-      jobId,
-      scopeKey: doc.scopeKey,
-      requesterId: '2',
-      documentIds: [doc.documentId],
-      status: 'waiting',
-      documentResults: [
-        { documentId: doc.documentId, order: 1, status: 'uploaded', currentStage: null, summary: null, failureReason: null },
-      ],
-      createdAt: new Date().toISOString(),
-      startedAt: null,
-      finishedAt: null,
-      failureReason: null,
+  // PUT /documents/:documentId/file — 파일 교체. 승인 전이면 파일만 바뀌고 AI 작업은 없다(jobId: null).
+  http.put('/api/v1/documents/:documentId/file', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canChange(doc)) return forbidden()
+    const file = (await request.formData()).get('file')
+    Object.assign(doc, {
+      originalFileName: file.name,
+      mimeType: file.type || doc.mimeType,
+      fileSize: file.size,
+      fileRevision: (doc.fileRevision ?? 0) + 1,
+      status: 'uploaded',
     })
+    let jobId = null
+    if (isApproved(doc)) {
+      doc.versionNo = (doc.versionNo ?? 1) + 1
+      jobId = createJob(doc, { changeType: 'document_replaced' })
+    } else {
+      doc.approvalStatus = DOCUMENT_APPROVAL.PENDING
+      doc.rejectionReason = null
+    }
+    return HttpResponse.json({ jobId, documentId: doc.documentId, status: doc.status }, { status: 202 })
+  }),
+
+  // GET /documents/:documentId/versions — 목에는 지난 버전이 없어 지금 버전만 내려준다.
+  http.get('/api/v1/documents/:documentId/versions', ({ params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    const { uploadedBy } = toDetail(doc)
+    return HttpResponse.json({
+      keepAllVersions: Boolean(doc.keepAllVersions),
+      keepCount: retention.keepCount,
+      items: [{
+        versionNo: doc.versionNo ?? 1,
+        current: true,
+        originalFileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+        fileSize: doc.fileSize,
+        uploadedBy,
+        uploadedAt: doc.uploadedAt,
+        fileRemoved: false,
+        downloadUrl: `/api/v1/documents/${doc.documentId}/file`,
+      }],
+    })
+  }),
+
+  http.put('/api/v1/documents/:documentId/version-retention', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
+    const { keepAll } = await request.json()
+    doc.keepAllVersions = keepAll
+    recordActivity('document_retention_changed', {
+      scopeKey: doc.scopeKey,
+      target: doc.originalFileName,
+      detail: keepAll ? '모든 버전 보관 켬' : '모든 버전 보관 끔',
+    })
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // 옛 버전 보관 설정. 목에는 옛 파일이 없어 개수와 용량은 지어낸 값이다.
+  http.get('/api/v1/version-retention', () => (isSuperAdmin(currentUser()) ? HttpResponse.json(retention) : forbidden())),
+  http.get('/api/v1/version-retention/preview', ({ request }) => {
+    if (!isSuperAdmin(currentUser())) return forbidden()
+    const keepCount = Number(new URL(request.url).searchParams.get('keepCount'))
+    const count = Math.max(0, 47 - keepCount)
+    return HttpResponse.json({ count, bytes: count * 6 * 1024 * 1024 })
+  }),
+  http.put('/api/v1/version-retention', async ({ request }) => {
+    if (!isSuperAdmin(currentUser())) return forbidden()
+    const { keepCount } = await request.json()
+    if (keepCount !== null && !(keepCount >= 1 && keepCount <= 100)) {
+      return mockError(400, 'INVALID_REQUEST', '남길 개수는 1개에서 100개까지 정할 수 있습니다.')
+    }
+    Object.assign(retention, { keepCount, updatedByName: currentUser().name, updatedAt: new Date().toISOString() })
+    recordActivity('version_retention_changed', {
+      target: '옛 버전 보관',
+      detail: keepCount === null ? '모두 보관' : `최근 ${keepCount}개만 남기기`,
+    })
+    return HttpResponse.json(retention)
+  }),
+
+  // GET /documents/:documentId/similar — 같은 공간에서 이름이 같아 보이는 자료.
+  http.get('/api/v1/documents/:documentId/similar', ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    const scopeKey = new URL(request.url).searchParams.get('scopeKey')
+    const items = documents
+      .filter(
+        (other) =>
+          other !== doc && other.scopeKey === scopeKey && canRead(other) && baseNameOf(other) === baseNameOf(doc),
+      )
+      .map((other) => ({
+        documentId: other.documentId,
+        originalFileName: other.originalFileName,
+        match: 'same_name',
+        versionNo: other.versionNo ?? 1,
+        status: other.status,
+        approvalStatus: other.approvalStatus,
+        updatedAt: other.uploadedAt,
+        relatedWikis: relatedWikisOf(other),
+      }))
+    return HttpResponse.json({ items })
+  }),
+
+  // POST /documents/:documentId/versions — 올린 자료를 이 문서의 새 버전으로 만든다. 올린 자료는 사라진다.
+  http.post('/api/v1/documents/:documentId/versions', async ({ request, params }) => {
+    const doc = findReadable(params.documentId)
+    const { uploadedDocumentId, contentHash } = await request.json()
+    const uploaded = findReadable(uploadedDocumentId)
+    if (!doc || !uploaded) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
+    if (!isApproved(uploaded) && uploaded.uploaderId !== session.userId && contentHash !== contentHashOf(uploaded)) {
+      return mockError(409, 'DOCUMENT_CHANGED', '확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요.')
+    }
+    recordActivity('document_merged', {
+      scopeKey: doc.scopeKey,
+      target: doc.originalFileName,
+      detail: `${findUserById(uploaded.uploaderId)?.name} 님이 올린 '${uploaded.originalFileName}' 을(를) 새 버전으로 합침`,
+    })
+    Object.assign(doc, {
+      originalFileName: uploaded.originalFileName,
+      mimeType: uploaded.mimeType,
+      fileSize: uploaded.fileSize,
+      fileRevision: (doc.fileRevision ?? 0) + 1,
+      versionNo: (doc.versionNo ?? 1) + 1,
+      uploaderId: uploaded.uploaderId,
+      status: 'uploaded',
+    })
+    documents.splice(documents.indexOf(uploaded), 1)
+    const jobId = createJob(doc, { changeType: 'document_replaced' })
     return HttpResponse.json({ jobId, documentId: doc.documentId, status: doc.status }, { status: 202 })
   }),
 
   // DELETE /documents/:documentId — 202 + 재처리 jobId (204 아님, postman 계약 기준)
   http.delete('/api/v1/documents/:documentId', ({ params }) => {
-    const index = documents.findIndex((d) => d.documentId === params.documentId)
-    if (index === -1) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}`),
-        { status: 404 },
-      )
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canChange(doc)) return forbidden()
+    const index = documents.indexOf(doc)
+    if (doc.uploaderId !== session.userId || isApproved(doc)) {
+      recordActivity('document_deleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
     }
-    const doc = documents[index]
     const now = new Date().toISOString()
 
     // 걷어낼 근거가 없으면(Wiki에 반영된 적 없음) 즉시 지운다.
@@ -318,7 +506,7 @@ export const documentHandlers = [
     aiJobs.push({
       jobId,
       scopeKey: doc.scopeKey,
-      requesterId: '2',
+      requesterId: session.userId,
       documentIds: [doc.documentId],
       status: fails ? 'failed' : 'completed',
       documentResults: [{
@@ -344,54 +532,34 @@ export const documentHandlers = [
 
   // POST /documents/:documentId/retry — failed/cancelled만 허용
   http.post('/api/v1/documents/:documentId/retry', ({ params }) => {
-    const doc = findDocumentById(params.documentId)
-    if (!doc) {
-      return HttpResponse.json(
-        errorBody(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.', `/api/v1/documents/${params.documentId}/retry`),
-        { status: 404 },
-      )
-    }
+    const doc = findReadable(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return forbidden()
     if (doc.status !== 'failed' && doc.status !== 'cancelled') {
-      return HttpResponse.json(
-        errorBody(409, 'DOCUMENT_NOT_RETRYABLE', 'failed 또는 cancelled 상태만 재처리할 수 있습니다.', `/api/v1/documents/${params.documentId}/retry`),
-        { status: 409 },
-      )
+      return mockError(409, 'DOCUMENT_NOT_RETRYABLE', 'failed 또는 cancelled 상태만 재처리할 수 있습니다.')
     }
     doc.status = 'parsing'
     doc.failureReason = null
-    const jobId = issueJobId()
-    aiJobs.push({
-      jobId,
-      scopeKey: doc.scopeKey,
-      requesterId: '2',
-      documentIds: [doc.documentId],
-      status: 'waiting',
-      documentResults: [
-        { documentId: doc.documentId, order: 1, status: 'parsing', currentStage: 'parsing', summary: null, failureReason: null },
-      ],
-      createdAt: new Date().toISOString(),
-      startedAt: null,
-      finishedAt: null,
-      failureReason: null,
-    })
-    return HttpResponse.json({ jobId, documentId: doc.documentId, status: doc.status }, { status: 202 })
+    return HttpResponse.json({ jobId: createJob(doc), documentId: doc.documentId, status: doc.status }, { status: 202 })
   }),
 
   // ── 원본문서 카테고리 ──────────────────────────────────────────
-  http.get('/api/v1/document-categories', () => {
-    // 화면 검증용 목에서는 공개 부서 조합과 관계없이 모든 카테고리를 제공한다.
-    // 실제 서비스에서는 백엔드의 scopeKey 정책에 따른 응답을 그대로 사용한다.
-    return HttpResponse.json({ items: documentCategories })
+  http.get('/api/v1/document-categories', ({ request }) => {
+    const scopeKey = new URL(request.url).searchParams.get('scopeKey')
+    // 공간을 정하지 않으면 볼 수 있는 모든 공간의 카테고리를 준다.
+    if (!scopeKey) {
+      return HttpResponse.json({ items: documentCategories.filter((item) => canReadSpace(item.scopeKey)) })
+    }
+    if (!canReadSpace(scopeKey)) return forbidden()
+    return HttpResponse.json({ items: documentCategories.filter((item) => item.scopeKey === scopeKey) })
   }),
 
   http.post('/api/v1/document-categories', async ({ request }) => {
     const body = await request.json()
+    if (!canManageSpace(body.scopeKey)) return forbidden()
     const duplicate = documentCategories.some((c) => c.scopeKey === body.scopeKey && c.name === body.name)
     if (duplicate) {
-      return HttpResponse.json(
-        errorBody(409, 'DUPLICATE_CATEGORY_NAME', '같은 공간에 동일한 이름의 카테고리가 있습니다.', '/api/v1/document-categories'),
-        { status: 409 },
-      )
+      return mockError(409, 'DUPLICATE_CATEGORY_NAME', '같은 공간에 동일한 이름의 카테고리가 있습니다.')
     }
     const category = {
       documentCategoryId: issueCategoryId(),
@@ -405,12 +573,8 @@ export const documentHandlers = [
 
   http.patch('/api/v1/document-categories/:categoryId', async ({ request, params }) => {
     const category = findDocumentCategoryById(params.categoryId)
-    if (!category) {
-      return HttpResponse.json(
-        errorBody(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.', `/api/v1/document-categories/${params.categoryId}`),
-        { status: 404 },
-      )
-    }
+    if (!category) return mockError(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.')
+    if (!canManageSpace(category.scopeKey)) return forbidden()
     const body = await request.json()
     if (body.name !== undefined) category.name = body.name
     if (body.description !== undefined) category.description = body.description
@@ -420,17 +584,11 @@ export const documentHandlers = [
   http.delete('/api/v1/document-categories/:categoryId', ({ params }) => {
     const index = documentCategories.findIndex((c) => c.documentCategoryId === params.categoryId)
     if (index === -1) {
-      return HttpResponse.json(
-        errorBody(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.', `/api/v1/document-categories/${params.categoryId}`),
-        { status: 404 },
-      )
+      return mockError(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.')
     }
     const inUse = documents.some((d) => d.documentCategoryId === params.categoryId)
     if (inUse) {
-      return HttpResponse.json(
-        errorBody(409, 'CATEGORY_IN_USE', '문서에서 사용 중인 카테고리입니다.', `/api/v1/document-categories/${params.categoryId}`),
-        { status: 409 },
-      )
+      return mockError(409, 'CATEGORY_IN_USE', '문서에서 사용 중인 카테고리입니다.')
     }
     documentCategories.splice(index, 1)
     return new HttpResponse(null, { status: 204 })

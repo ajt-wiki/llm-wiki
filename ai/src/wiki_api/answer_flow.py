@@ -198,6 +198,24 @@ def _search_words(candidate: str, question: str) -> str:
     return question.strip()
 
 
+def structured(model, schema):
+    """구조화 응답 모델. Anthropic 모델은 도구 호출 강제 대신 네이티브 JSON 스키마로 묶는다.
+
+    langchain-anthropic 의 기본(`function_calling`)은 `tool_choice` 로 스키마 이름의 도구 호출을
+    강제한다. Sonnet 5.5 는 그 요청을 400 으로 거절한다(`tool_choice: type "tool" and "any" are
+    not supported`) — 편집기 쪽은 develop 0cc35bb 가 같은 이유로 `ToolStrategy` 를 걷어냈다.
+    OpenAI 호환(로컬 Ollama 포함)은 기본이 이미 `json_schema` 라 그대로 둔다. 가짜 모델은
+    `method` 인자를 받지 않으므로 Anthropic 일 때만 넘긴다.
+    """
+    try:
+        from langchain_anthropic import ChatAnthropic
+    except ImportError:  # pragma: no cover — 런타임 의존성이다
+        ChatAnthropic = ()
+    if isinstance(model, ChatAnthropic):
+        return model.with_structured_output(schema, method="json_schema")
+    return model.with_structured_output(schema)
+
+
 def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger: ReadLedger, *,
                        plan_system: str, answer_system: str,
                        index_ids: dict[str, set[str]], material_budget: int = 0,
@@ -210,7 +228,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
 
     응답 스키마는 고를 수 있는 값으로 좁힌다 — 고르기는 이 요청의 목차로(`plan_schema`), 답은 보여
     준 자료로(`draft_schema`, 그래서 답할 때마다 만든다)."""
-    planner = plan_model.with_structured_output(plan_schema(index_ids))
+    planner = structured(plan_model, plan_schema(index_ids))
     today = today or date.today()
 
     async def plan(state: FlowState) -> dict:
@@ -281,7 +299,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         focus = " ".join([state["question"], state["plan"].searchQuery if state.get("plan") else "",
                           draft.searchQuery if draft else ""])
         shown = focus_materials(state.get("materials") or [], focus, budget_chars=material_budget)
-        answerer = answer_model.with_structured_output(draft_schema(shown))
+        answerer = structured(answer_model, draft_schema(shown))
         draft = await answerer.ainvoke([
             SystemMessage(answer_system),
             HumanMessage(materials_message(shown, state["question"]))])

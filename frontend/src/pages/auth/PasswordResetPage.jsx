@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { CheckCircle2, AlertTriangle } from 'lucide-react'
 import { confirmPasswordReset } from '@/api/auth'
 import { passwordResetConfirmSchema } from '@/shared/validation/auth'
+import { PASSWORD_HINT } from '@/shared/validation/common'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
 import { Button, Input } from '@/components/ui'
 
@@ -38,13 +38,10 @@ export default function PasswordResetPage() {
   // 인증번호 확인 없이 직접 진입한 경우(새로고침 등으로 state 유실 포함).
   if (!email || !code) {
     return (
-      <div className="text-center">
-        <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-amber-50">
-          <AlertTriangle className="size-8 text-amber-500" />
-        </div>
-        <h1 className="text-xl font-bold text-slate-800">인증이 필요해요</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          인증번호 확인을 먼저 진행해 주세요. 처음부터 다시 요청할 수 있습니다.
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">인증번호를 먼저 확인해 주세요</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          비밀번호 찾기에서 인증번호를 다시 받을 수 있습니다.
         </p>
         <Button className="mt-6" fullWidth onClick={() => navigate('/password/find')}>
           비밀번호 찾기로 이동
@@ -55,12 +52,9 @@ export default function PasswordResetPage() {
 
   if (done) {
     return (
-      <div className="text-center">
-        <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-emerald-50">
-          <CheckCircle2 className="size-8 text-emerald-500" />
-        </div>
-        <h1 className="text-xl font-bold text-slate-800">비밀번호를 변경했어요</h1>
-        <p className="mt-2 text-sm text-slate-500">새 비밀번호로 다시 로그인해 주세요.</p>
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">비밀번호를 바꿨습니다</h1>
+        <p className="mt-2 text-sm text-slate-600">새 비밀번호로 다시 로그인해 주세요.</p>
         <Button className="mt-6" fullWidth onClick={() => navigate('/login')}>
           로그인하기
         </Button>
@@ -71,8 +65,8 @@ export default function PasswordResetPage() {
   return (
     <div>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-800">새 비밀번호 설정</h1>
-        <p className="mt-1 text-sm text-slate-500">안전한 새 비밀번호를 입력해 주세요.</p>
+        <h1 className="text-2xl font-bold text-slate-900">새 비밀번호 설정</h1>
+        <p className="mt-1 text-sm text-slate-600">안전한 새 비밀번호를 입력해 주세요.</p>
       </header>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -80,7 +74,7 @@ export default function PasswordResetPage() {
           label="새 비밀번호"
           type="password"
           autoComplete="new-password"
-          hint="8자 이상, 영문·숫자·특수문자 포함"
+          hint={PASSWORD_HINT}
           error={errors.newPassword?.message}
           {...register('newPassword')}
         />
@@ -93,7 +87,7 @@ export default function PasswordResetPage() {
         />
 
         {errors.root && (
-          <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+          <p className="text-sm font-semibold text-rose-700">
             {errors.root.message}
           </p>
         )}

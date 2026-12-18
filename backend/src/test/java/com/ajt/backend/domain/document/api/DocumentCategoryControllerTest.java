@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.api;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -17,6 +18,9 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AccessTokenService;
 import com.ajt.backend.global.auth.AuthCookieService;
 import com.ajt.backend.global.auth.CsrfTokenService;
@@ -33,8 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=create-drop",
-        "ajt.local-data.enabled=false",
-        "ajt.super-admin.email=admin@ajt.com"
+        "ajt.local-data.enabled=false"
 })
 @AutoConfigureMockMvc
 @Transactional
@@ -48,6 +51,7 @@ class DocumentCategoryControllerTest {
     private final MemberRepository memberRepository;
     private final DocumentCategoryRepository documentCategoryRepository;
     private final WikiScopeRepository wikiScopeRepository;
+    private final SpaceMemberRepository spaceMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final AccessTokenService accessTokenService;
 
@@ -58,6 +62,7 @@ class DocumentCategoryControllerTest {
             MemberRepository memberRepository,
             DocumentCategoryRepository documentCategoryRepository,
             WikiScopeRepository wikiScopeRepository,
+            SpaceMemberRepository spaceMemberRepository,
             PasswordEncoder passwordEncoder,
             AccessTokenService accessTokenService
     ) {
@@ -66,6 +71,7 @@ class DocumentCategoryControllerTest {
         this.memberRepository = memberRepository;
         this.documentCategoryRepository = documentCategoryRepository;
         this.wikiScopeRepository = wikiScopeRepository;
+        this.spaceMemberRepository = spaceMemberRepository;
         this.passwordEncoder = passwordEncoder;
         this.accessTokenService = accessTokenService;
     }
@@ -84,6 +90,24 @@ class DocumentCategoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(2)))
                 .andExpect(jsonPath("$.items[0].name").value("공통"));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/document-categories는 scopeKey 없이 요청하면 볼 수 있는 공간의 카테고리만 반환한다")
+    void findAllCategoriesWithoutScopeKey() throws Exception {
+        wikiScopeRepository.save(WikiScope.all());
+        String joined = wikiScopeRepository.save(WikiScope.create("개발")).scopeKey();
+        String hidden = wikiScopeRepository.save(WikiScope.create("인사 평가")).scopeKey();
+        documentCategoryRepository.save(DocumentCategory.create("ALL", "공통", null));
+        documentCategoryRepository.save(DocumentCategory.create(joined, "개발", null));
+        documentCategoryRepository.save(DocumentCategory.create(hidden, "평가", null));
+        Member admin = memberRepository.save(approvedAdmin(departmentRepository.save(new Department("본사"))));
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(joined, admin.getId(), SpaceRole.MEMBER));
+
+        mockMvc.perform(get("/api/v1/document-categories")
+                        .cookie(accessTokenCookie(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].scopeKey", containsInAnyOrder("ALL", joined)));
     }
 
     @Test
@@ -121,7 +145,7 @@ class DocumentCategoryControllerTest {
     @DisplayName("POST /api/v1/document-categories는 일반 사용자를 403으로 거절한다")
     void createCategoryRejectsEmployee() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member employee = memberRepository.save(approvedEmployee(department));
+        Member employee = memberRepository.save(approvedMember(department));
 
         mockMvc.perform(post("/api/v1/document-categories")
                         .cookie(accessTokenCookie(employee))
@@ -135,7 +159,7 @@ class DocumentCategoryControllerTest {
                                 }
                                 """))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ADMIN_PERMISSION_REQUIRED"));
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test
@@ -190,12 +214,12 @@ class DocumentCategoryControllerTest {
                 "관리자",
                 passwordEncoder.encode("password123!"),
                 "AJT-2026-9001",
-                Role.ADMIN
+                Role.SUPER_ADMIN
         );
     }
 
-    private Member approvedEmployee(Department department) {
-        return Member.approvedEmployee(
+    private Member approvedMember(Department department) {
+        return Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",

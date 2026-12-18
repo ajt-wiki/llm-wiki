@@ -1,20 +1,20 @@
 package com.ajt.backend.domain.document.api;
 
 import com.ajt.backend.domain.document.service.DocumentFileDownload;
-import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
+import com.ajt.backend.domain.document.service.DocumentUploadService;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,14 +42,12 @@ public class DocumentUploadController {
     public DocumentUploadResponse upload(
             @RequestParam(name = "files", required = false) List<MultipartFile> files,
             @RequestParam(name = "documentCategoryId", required = false) Long documentCategoryId,
-            @RequestParam(name = "visibilityType", required = false) String visibilityType,
-            @RequestParam(name = "departmentIds", required = false) List<Long> departmentIds
+            @RequestParam(name = "scopeKey", required = false) String scopeKey
     ) {
         DocumentUploadRequest request = DocumentUploadRequest.of(
                 files,
                 documentCategoryId,
-                visibilityType,
-                departmentIds == null ? List.of() : departmentIds
+                scopeKey
         );
         return documentUploadService.upload(request);
     }
@@ -64,13 +62,17 @@ public class DocumentUploadController {
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "fileType", required = false) String fileType,
-            @RequestParam(name = "departmentId", required = false) Long departmentId,
             @RequestParam(name = "uploadedFrom", required = false) String uploadedFrom,
             @RequestParam(name = "uploadedTo", required = false) String uploadedTo,
+            // 분류 완료 여부(S15P11B106-276). true면 카테고리가 지정된 문서만, false면 확정 전 문서만.
+            @RequestParam(name = "classified", required = false) Boolean classified,
+            @RequestParam(name = "approvalStatus", required = false) String approvalStatus,
+            @RequestParam(name = "uploaderId", required = false) Long uploaderId,
             @RequestParam(name = "sort", required = false) String sort
     ) {
         return documentManagementService.findDocuments(
-                page, size, scopeKey, categoryId, status, keyword, fileType, departmentId, uploadedFrom, uploadedTo, sort);
+                page, size, scopeKey, categoryId, status, keyword, fileType,
+                uploadedFrom, uploadedTo, classified, approvalStatus, uploaderId, sort);
     }
 
     @GetMapping("/api/v1/documents/{documentId}")
@@ -81,7 +83,10 @@ public class DocumentUploadController {
     // 작업(DOC-06): 원본문서 파일 다운로드. 권한 검사는 서비스가 하고, 여기선 파일명·타입 헤더만 구성한다.
     @GetMapping("/api/v1/documents/{documentId}/file")
     public ResponseEntity<Resource> downloadFile(@PathVariable long documentId) {
-        DocumentFileDownload download = documentManagementService.downloadFile(documentId);
+        return toResponse(documentManagementService.downloadFile(documentId));
+    }
+
+    static ResponseEntity<Resource> toResponse(DocumentFileDownload download) {
         MediaType mediaType;
         try {
             mediaType = MediaType.parseMediaType(download.contentType());

@@ -74,9 +74,9 @@ class WikiSearchChunkPgBigmTest {
         jdbc.execute("delete from wiki_category");
         jdbc.execute("delete from wiki_scope");
         jdbc.execute("""
-                insert into wiki_scope (scope_key, visibility_type, index_path) values
-                    ('ALL', 'ALL', '/ALL/index.md'),
-                    ('D1', 'DEPARTMENT', '/D1/index.md')
+                insert into wiki_scope (scope_key, name, index_path) values
+                    ('ALL', '전체 공개', '/ALL/index.md'),
+                    ('D1', '개발', '/D1/index.md')
                 """);
         jdbc.execute("""
                 insert into wiki_category (wiki_category_id, scope_key, name) values
@@ -152,6 +152,13 @@ class WikiSearchChunkPgBigmTest {
     @DisplayName("빈 질의는 아무것도 돌려주지 않는다")
     void blankQueryFindsNothing() {
         assertThat(search("ALL", "   ", 10)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("어절이 하나도 없으면(빈 패턴) 아무것도 내지 않는다")
+    void returnsNothingForNoWords() {
+        // 질의가 기호뿐이면 서비스가 빈 문자열을 넘긴다. 전체 일치로 새면 안 된다.
+        assertThat(repository.searchByScopeKey("ALL", "", "%%", 10)).isEmpty();
     }
 
     @Test

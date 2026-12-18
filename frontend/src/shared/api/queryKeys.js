@@ -21,6 +21,17 @@ export const qk = {
     signupList: ['signup-departments'],
   },
 
+  spaces: {
+    all: ['spaces'],
+    list: ['spaces', 'list'],
+    members: (scopeKey) => ['spaces', 'members', scopeKey],
+  },
+
+  activityLogs: {
+    all: ['activity-logs'],
+    list: (filters) => ['activity-logs', 'list', filters ?? {}],
+  },
+
   schedules: {
     all: ['schedules'],
     list: (range) => ['schedules', 'list', range ?? {}],
@@ -31,7 +42,16 @@ export const qk = {
     all: ['documents'],
     list: (filters) => ['documents', 'list', filters ?? {}],
     detail: (documentId) => ['documents', 'detail', String(documentId)],
-    file: (documentId) => ['documents', 'file', String(documentId)],
+    // 파일을 바꿔도 문서 ID는 같다. 내용 해시까지 넣어야 바꾸기 전 파일을 다시 보여 주지 않는다.
+    file: (documentId, contentHash) => ['documents', 'file', String(documentId), contentHash ?? null],
+    versions: (documentId) => ['documents', 'versions', String(documentId)],
+    similar: (documentId, scopeKey) => ['documents', 'similar', String(documentId), scopeKey ?? null],
+  },
+
+  versionRetention: {
+    all: ['version-retention'],
+    current: ['version-retention', 'current'],
+    preview: (keepCount) => ['version-retention', 'preview', keepCount ?? null],
   },
 
   documentCategories: {
@@ -48,7 +68,12 @@ export const qk = {
   wikis: {
     all: ['wikis'],
     spaces: ['wiki-spaces'],
+    // spaces·categories 는 `wikis` 접두 밖에 있다. AI 작업이 끝난 뒤 트리까지 한 번에
+    // 무효화하려면 이 접두 키가 따로 필요하다.
+    categoriesAll: ['wiki-categories'],
     categories: (scopeKey) => ['wiki-categories', scopeKey],
+    // 필터별로 캐시가 갈리므로, 목록 전체를 무효화할 때는 접두 키(listAll)를 쓴다.
+    listAll: ['wikis', 'list'],
     list: (filters) => ['wikis', 'list', filters ?? {}],
     detail: (wikiId) => ['wikis', 'detail', String(wikiId)],
     chat: (wikiId) => ['wikis', 'detail', String(wikiId), 'chat'],
@@ -64,5 +89,9 @@ export const qk = {
   questions: {
     all: ['questions'],
     history: (filters) => ['questions', 'history', filters ?? {}],
+  },
+
+  answers: {
+    detail: (question) => ['answers', question],
   },
 }

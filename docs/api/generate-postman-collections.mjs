@@ -3,7 +3,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildSavedExamples,
-  contractVersion,
+  internalContractVersion,
+  publicContractVersion,
 } from "./postman-contract-examples.mjs";
 
 const outputDir = dirname(fileURLToPath(import.meta.url));
@@ -183,14 +184,14 @@ const publicFolders = [
           "가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.",
           "초기 범위에서는 refreshToken을 발급하지 않습니다.",
           "JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.",
-          "`role=admin`은 관리자 페이지 접근 가능 여부입니다. 부서관리자도 `role=admin`이라 관리자 페이지·직원 관리 메뉴에 접근할 수 있습니다.",
-          "`isSuperAdmin`은 가입 승인/거절 등 최고관리자 전용 작업 가능 여부입니다. 가입 승인 메뉴/버튼은 `isSuperAdmin=true`일 때만 노출합니다.",
+          "`role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.",
+          "`spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.",
         ],
         response: [
           "`Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)",
           "`expiresIn`: 토큰 만료까지 남은 초",
-          "`user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태와 최고관리자 여부(`isSuperAdmin`)",
-          "`user.isSuperAdmin`: `true`=최고관리자, `false`=부서관리자 또는 일반 사원. 직원 목록 조회는 `role=admin`이면 가능하지만, 직원 상세 조회·수정과 가입 승인/거절은 `isSuperAdmin=true`만 가능합니다(S15P11B106-222).",
+          "`user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태",
+          "`user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)",
         ],
         errors: [
           "`400 Bad Request`: 이메일 또는 비밀번호 형식 오류",
@@ -258,7 +259,7 @@ const publicFolders = [
         policy: [
           "회원가입 이메일 인증은 수행하지 않습니다.",
           "사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.",
-          "신규 신청은 역할 `employee`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.",
+          "신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.",
           "`rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.",
           "`pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.",
         ],
@@ -387,12 +388,12 @@ const publicFolders = [
           "사용자는 이 화면에서 이름·이메일·부서 정보를 직접 수정할 수 없습니다.",
           "비밀번호 변경은 별도 `PATCH /api/v1/me/password` API로 수행할 수 있습니다.",
           "이메일 재설정 절차도 별도로 유지합니다.",
-          "프론트는 새로고침 후 이 응답으로 메뉴를 복원합니다. `role=admin`이면 관리자 페이지·직원 관리 메뉴에 접근하고, 가입 승인/거절 메뉴·대기 count 조회는 `isSuperAdmin=true`일 때만 노출·호출합니다.",
+          "프론트는 새로고침 후 이 응답으로 메뉴를 복원합니다. 기준은 로그인 응답과 같습니다.",
         ],
         response: [
           "`userId`, `email`, `name`, `employeeNo`, `role`",
           "`department`: 소속 부서 ID와 이름",
-          "`isSuperAdmin`: 최고관리자 전용 작업 가능 여부. 직원 목록 조회는 `role=admin`이면 가능하고, 직원 상세 조회·수정과 가입 승인/거절은 `isSuperAdmin=true`만 가능(S15P11B106-222)",
+          "`spaces`: 들어가 있는 공간과 그 안의 역할",
           "`signupStatus`, `accountStatus`, `createdAt`, `updatedAt`",
         ],
         errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
@@ -412,12 +413,12 @@ const publicFolders = [
         usage: "마이페이지 비밀번호 변경 화면에서 사용합니다.",
         requestBody: [
           "`currentPassword`: 현재 비밀번호",
-          "`newPassword`: 새 비밀번호(8자 이상 100자 이하)",
+          "`newPassword`: 새 비밀번호(8자 이상 64자 이하)",
         ],
         policy: [
           "인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.",
           "현재 비밀번호가 일치해야 변경합니다.",
-          "새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 100자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.",
+          "새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.",
           "관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.",
         ],
         response: ["성공 시 본문 없이 `204 No Content`를 반환합니다."],
@@ -437,8 +438,8 @@ const publicFolders = [
         { key: "size", value: "20", disabled: true },
         { key: "status", value: "active", disabled: true },
         { key: "signupStatus", value: "approved", disabled: true },
-        { key: "role", value: "admin", disabled: true },
-        { key: "managerAssignable", value: "true", disabled: true },
+        { key: "role", value: "super_admin", disabled: true },
+        { key: "departmentId", value: "1", disabled: true },
         { key: "keyword", value: "홍길동", disabled: true },
         { key: "sort", value: "createdAt,desc", disabled: true },
       ],
@@ -450,14 +451,14 @@ const publicFolders = [
           "`size`: 페이지 크기, 기본값 20, 최대 100",
           "`status`: `active` 또는 `inactive`",
           "`signupStatus`: `pending`, `approved` 또는 `rejected`",
-          "`role`: `employee` 또는 `admin`",
-          "`managerAssignable`: 부서 관리자 지정 가능 사용자만 조회할지 여부",
+          "`role`: `member` 또는 `super_admin`",
+          "`departmentId`: 특정 부서 소속 사용자만 조회(부서 ID 문자열)",
           "`keyword`: 이름 또는 이메일 검색어",
           "`sort`: 정렬필드와 방향",
         ],
-        policy: ["관리자(최고관리자·부서관리자)는 사용자 목록을 조회할 수 있습니다. 단, 사용자 상세 조회와 수정은 최고관리자만 가능하며 부서관리자는 목록 조회만 할 수 있습니다(S15P11B106-222)."],
+        policy: ["최고관리자와, 공간을 하나 이상 관리하는 사람이 조회할 수 있습니다. 공간 관리자는 자기 공간에 넣을 사람을 고를 때 씁니다.", "`spaces`는 최고관리자에게만 채워 줍니다. 공간 관리자에게는 빈 배열입니다."],
         response: [
-          "`items`: 사용자 ID, 이메일, 이름, 역할, 부서, 가입 상태, 계정 상태와 부서 관리자 지정 여부",
+          "`items`: 사용자 ID, 이메일, 이름, 역할, 부서, 가입 상태, 계정 상태와 들어가 있는 공간(`spaces`)",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -476,16 +477,15 @@ const publicFolders = [
         usage: "사용자 관리 상세·수정 화면에서 대상 사용자를 불러올 때 사용합니다.",
         pathParams: ["`userId`: 조회할 사용자 ID"],
         policy: [
-          "사용자 단건 상세 조회는 최고관리자만 가능합니다(S15P11B106-222). 부서관리자는 목록만 조회할 수 있으며, 상세 조회 API를 직접 호출하면 403(`ADMIN_PERMISSION_REQUIRED`)으로 거절합니다.",
+          "최고관리자만 조회할 수 있습니다. 공간 관리자는 목록만 조회합니다.",
           "`PATCH /api/v1/users/{userId}` 수정 화면과 짝이 되는 조회 API입니다.",
         ],
         response: [
           "대상 사용자 전체 정보(수정 API 응답과 동일한 `UserResponse`).",
-          "`isSuperAdmin`: 대상 사용자의 최고관리자 여부(boolean).",
         ],
         errors: [
           "`401 Unauthorized`: accessToken이 유효하지 않음",
-          "`403 Forbidden`: 최고관리자 권한 없음(부서관리자·사원 포함)",
+          "`403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)",
           "`404 Not Found`: 존재하지 않는 사용자",
         ],
       }),
@@ -497,7 +497,7 @@ const publicFolders = [
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({
         name: "홍길동",
-        role: "employee",
+        role: "member",
         departmentId: "2",
         accountStatus: "active",
       }),
@@ -507,25 +507,26 @@ const publicFolders = [
         pathParams: ["`userId`: 수정할 사용자 ID"],
         requestBody: [
           "`name`: 변경할 이름",
-          "`role`: `admin` 또는 `employee`",
+          "`role`: `member` 또는 `super_admin`",
           "`departmentId`: 변경할 부서 ID",
           "`accountStatus`: `active` 또는 `inactive`",
         ],
         policy: [
-          "사용자 수정은 최고관리자만 가능합니다(S15P11B106-222). 부서관리자는 목록만 조회할 수 있으며, 수정 API를 직접 호출하면 403(`ADMIN_PERMISSION_REQUIRED`)으로 거절합니다.",
+          "최고관리자만 수정할 수 있습니다. 최고관리자는 여러 명일 수 있습니다.",
           "전달하지 않은 필드는 변경하지 않습니다.",
           "사용자는 삭제하지 않고 비활성화합니다.",
-          "처리되지 않은 문의가 남은 담당자의 비활성화 또는 employee 전환은 허용하지 않습니다.",
-          "최고관리자는 자기 자신을 employee로 강등하거나 비활성화할 수 없습니다.",
-          "최고관리자는 부서관리자를 employee로 강등하거나 비활성화할 수 있습니다.",
+          "답변하지 않은 문의가 남은 담당자를 비활성화하거나, 문의를 받을 수 없는 역할로 바꿀 수 없습니다.",
+          "자기 자신을 최고관리자에서 해제하거나 비활성화할 수 없습니다. 두 최고관리자가 동시에 서로를 해제해도 한쪽만 되므로 최고관리자는 항상 한 명 이상 남습니다.",
+          "부서는 소속 정보일 뿐이라 바꿔도 볼 수 있는 자료가 달라지지 않습니다. 볼 수 있는 자료는 공간 구성원 API로 바꿉니다.",
+          "역할과 계정 상태를 바꾼 사람과 내용은 활동 기록에 남습니다.",
           "사용자 비밀번호는 이 API에서 변경하지 않고 이메일 재설정으로만 변경합니다.",
         ],
-        response: ["수정된 사용자 전체 정보(`isSuperAdmin` 포함)."],
+        response: ["수정된 사용자 전체 정보(`spaces` 포함)."],
         errors: [
           "`400 Bad Request`: 필드값 또는 부서가 유효하지 않음",
-          "`403 Forbidden`: 최고관리자 권한 없음(부서관리자·사원 포함, `ADMIN_PERMISSION_REQUIRED`)",
+          "`403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)",
           "`404 Not Found`: 존재하지 않는 사용자",
-          "`409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 강등/비활성화·미처리 문의 담당자 강등 등)",
+          "`409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화, 답변하지 않은 문의가 남은 담당자 등)",
         ],
       }),
     }),
@@ -549,7 +550,7 @@ const publicFolders = [
           "`keyword`: 이름 또는 이메일 검색어",
         ],
         policy: [
-          "최고관리자만 조회할 수 있습니다(부서관리자는 `role=admin`이지만 접근 불가).",
+          "최고관리자만 조회할 수 있습니다.",
           "거부된 신청도 삭제하지 않고 목록에 보존합니다.",
         ],
         response: [
@@ -568,12 +569,15 @@ const publicFolders = [
       name: "가입 신청 승인",
       method: "POST",
       path: "/api/v1/signup-requests/:userId/approve",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ scopeKeys: ["S4f1c2a"] }),
       description: docs({
-        summary: "관리자가 승인 대기 중인 가입 신청을 승인합니다.",
+        summary: "최고관리자가 승인 대기 중인 가입 신청을 승인합니다.",
         usage: "가입 승인 관리 화면의 승인 동작에서 사용합니다.",
         pathParams: ["`userId`: 승인할 가입 신청 사용자 ID"],
+        requestBody: ["`scopeKeys`(선택): 승인하면서 구성원으로 넣을 공간. 비우면 전체 공개 공간만 봅니다."],
         policy: [
-          "최고관리자만 승인할 수 있습니다(부서관리자는 `role=admin`이지만 접근 불가).",
+          "최고관리자만 승인할 수 있습니다.",
           "`pending` 상태에서만 승인할 수 있습니다.",
           "승인 시 시스템이 중복되지 않는 사번을 생성합니다.",
           "승인하면 가입 상태를 `approved`, 계정 상태를 `active`로 변경합니다.",
@@ -598,7 +602,7 @@ const publicFolders = [
         usage: "가입 승인 관리 화면의 거부 동작에서 사용합니다.",
         pathParams: ["`userId`: 거부할 가입 신청 사용자 ID"],
         policy: [
-          "최고관리자만 거부할 수 있습니다(부서관리자는 `role=admin`이지만 접근 불가).",
+          "최고관리자만 거부할 수 있습니다.",
           "`pending` 상태에서만 거부할 수 있습니다.",
           "거부하면 가입 상태를 `rejected`, 계정 상태를 `inactive`로 변경하고 사용자 행을 보존합니다.",
         ],
@@ -615,15 +619,15 @@ const publicFolders = [
     }),
   ]),
 
-  folder("부서", "회원과 공개 범위에서 사용하는 부서 관리 API", [
+  folder("부서", "회원의 소속 정보로만 쓰는 부서 API. 볼 수 있는 자료와는 관계없다", [
     request({
       name: "부서 목록 조회",
       method: "GET",
       path: "/api/v1/departments",
       description: docs({
         summary: "사용 가능한 전체 부서 목록을 조회합니다.",
-        usage: "로그인 후 사용자 관리와 문서·일정 공개 범위 선택에서 사용합니다.",
-        response: ["`items`: 부서 ID, 이름과 지정 관리자 정보. 관리자가 없으면 `manager`는 null"],
+        usage: "사용자 관리에서 소속 부서를 고를 때 사용합니다.",
+        response: ["`items`: 부서 ID와 이름"],
         errors: ["`401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"],
       }),
     }),
@@ -632,18 +636,12 @@ const publicFolders = [
       method: "POST",
       path: "/api/v1/departments",
       headers: [{ key: "Content-Type", value: "application/json" }],
-      body: rawJson({ name: "개발부", managerId: null }),
+      body: rawJson({ name: "개발부" }),
       description: docs({
-        summary: "관리자가 새 부서를 생성합니다.",
+        summary: "최고관리자가 새 부서를 생성합니다.",
         usage: "부서 관리 화면에서 사용합니다.",
-        requestBody: [
-          "`name`: 부서 이름",
-          "`managerId`: 지정할 관리자 ID. 미지정이면 null",
-        ],
-        policy: [
-          "관리자는 `approved`·`active` 상태의 `admin`이며 다른 부서를 담당하지 않아야 합니다.",
-        ],
-        response: ["`departmentId`: 생성된 부서 ID", "`name`: 부서 이름", "`manager`: 지정 관리자 또는 null"],
+        requestBody: ["`name`: 부서 이름"],
+        response: ["`departmentId`: 생성된 부서 ID", "`name`: 부서 이름"],
         errors: [
           "`400 Bad Request`: 이름이 비어 있거나 길이 제한 위반",
           "`403 Forbidden`: 관리자 권한 없음",
@@ -656,25 +654,18 @@ const publicFolders = [
       method: "PATCH",
       path: "/api/v1/departments/:departmentId",
       headers: [{ key: "Content-Type", value: "application/json" }],
-      body: rawJson({ name: "플랫폼개발부", managerId: "7" }),
+      body: rawJson({ name: "플랫폼개발부" }),
       description: docs({
-        summary: "관리자가 부서 이름과 부서 관리자를 수정합니다.",
+        summary: "최고관리자가 부서 이름을 바꿉니다.",
         usage: "부서 관리 화면에서 사용합니다.",
         pathParams: ["`departmentId`: 수정할 부서 ID"],
-        requestBody: [
-          "`name`: 변경할 부서 이름",
-          "`managerId`: 지정할 관리자 ID. 관리자를 해제하려면 null",
-        ],
-        policy: [
-          "부서 관리자는 이 API와 부서 관리 화면에서만 지정하거나 해제합니다.",
-          "관리자는 `approved`·`active` 상태의 `admin`이며 다른 부서를 담당하지 않아야 합니다.",
-        ],
-        response: ["수정된 부서 ID, 이름과 지정 관리자 정보"],
+        requestBody: ["`name`: 변경할 부서 이름"],
+        response: ["수정된 부서 ID와 이름"],
         errors: [
           "`400 Bad Request`: 부서 이름 형식 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 부서",
-          "`409 Conflict`: 중복 부서 이름 또는 이미 다른 부서를 담당하는 관리자",
+          "`409 Conflict`: 중복 부서 이름",
         ],
       }),
     }),
@@ -683,7 +674,7 @@ const publicFolders = [
       method: "DELETE",
       path: "/api/v1/departments/:departmentId",
       description: docs({
-        summary: "관리자가 사용하지 않는 부서를 하드 삭제합니다.",
+        summary: "최고관리자가 사용하지 않는 부서를 하드 삭제합니다.",
         usage: "부서 관리 화면에서 사용합니다.",
         pathParams: ["`departmentId`: 삭제할 부서 ID"],
         policy: ["직원이 1명이라도 소속되어 있거나 다른 업무 데이터에서 참조 중인 부서는 삭제할 수 없습니다."],
@@ -697,20 +688,251 @@ const publicFolders = [
     }),
   ]),
 
+  folder("공간", "자료를 함께 보는 사람들의 묶음과 그 구성원을 관리하는 API", [
+    request({
+      name: "공간 목록 조회",
+      method: "GET",
+      path: "/api/v1/spaces",
+      description: docs({
+        summary: "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.",
+        usage: "공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.",
+        policy: [
+          "최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.",
+        ],
+        response: [
+          "`items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`",
+        ],
+        errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
+      }),
+    }),
+    request({
+      name: "공간 생성",
+      method: "POST",
+      path: "/api/v1/spaces",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ name: "신제품 준비" }),
+      description: docs({
+        summary: "최고관리자가 공간을 만듭니다. 만든 사람이 첫 관리자가 됩니다.",
+        usage: "공간 관리 화면에서 사용합니다.",
+        requestBody: ["`name`: 공간 이름(50자 이하)"],
+        response: ["`201 Created`", "생성된 공간"],
+        errors: [
+          "`400 Bad Request`: 이름이 비어 있거나 50자를 넘음",
+          "`403 Forbidden`: 최고관리자가 아님",
+          "`409 Conflict`: 같은 이름의 공간이 있음(`SPACE_NAME_DUPLICATED`)",
+        ],
+      }),
+    }),
+    request({
+      name: "공간 이름 변경",
+      method: "PATCH",
+      path: "/api/v1/spaces/:scopeKey",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ name: "신제품 출시" }),
+      description: docs({
+        summary: "최고관리자가 공간 이름을 바꿉니다.",
+        usage: "공간 관리 화면에서 사용합니다.",
+        pathParams: ["`scopeKey`: 공간 키. 이름을 바꿔도 달라지지 않습니다"],
+        requestBody: ["`name`: 새 이름(50자 이하)"],
+        response: ["수정된 공간"],
+        errors: [
+          "`403 Forbidden`: 최고관리자가 아님",
+          "`404 Not Found`: 존재하지 않는 공간",
+          "`409 Conflict`: 같은 이름의 공간이 있음(`SPACE_NAME_DUPLICATED`), 또는 전체 공개 공간임(`SPACE_PROTECTED`)",
+        ],
+      }),
+    }),
+    request({
+      name: "공간 삭제",
+      method: "DELETE",
+      path: "/api/v1/spaces/:scopeKey",
+      description: docs({
+        summary: "최고관리자가 공간과 그 안의 자료·Wiki·일정을 지웁니다.",
+        usage: "공간 관리 화면에서 사용합니다.",
+        pathParams: ["`scopeKey`: 지울 공간 키"],
+        policy: [
+          "되돌릴 수 없습니다. 여러 공간에 걸친 일정은 남은 공간에서 계속 보입니다.",
+          "지우는 동안 들어온 업로드·승인은 먼저 시작한 쪽만 됩니다.",
+        ],
+        response: ["`204 No Content`"],
+        errors: [
+          "`403 Forbidden`: 최고관리자가 아님",
+          "`404 Not Found`: 존재하지 않는 공간",
+          "`409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨",
+        ],
+      }),
+    }),
+    request({
+      name: "공간 구성원 목록 조회",
+      method: "GET",
+      path: "/api/v1/spaces/:scopeKey/members",
+      description: docs({
+        summary: "공간에 들어가 있는 사람과 역할을 조회합니다.",
+        usage: "공간 구성원 관리 화면에서 사용합니다.",
+        pathParams: ["`scopeKey`: 공간 키"],
+        policy: ["그 공간에 들어가 있는 사람과 최고관리자가 조회합니다."],
+        response: ["`items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`"],
+        errors: [
+          "`404 Not Found`: 없거나 들어가 있지 않은 공간",
+          "`409 Conflict`: 전체 공개 공간은 구성원을 따로 두지 않음(`SPACE_PROTECTED`)",
+        ],
+      }),
+    }),
+    request({
+      name: "공간 구성원 추가 또는 역할 변경",
+      method: "PUT",
+      path: "/api/v1/spaces/:scopeKey/members/:userId",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ role: "member" }),
+      description: docs({
+        summary: "사람을 공간에 넣거나 역할을 바꿉니다.",
+        usage: "공간 구성원 관리 화면에서 사용합니다.",
+        pathParams: ["`scopeKey`: 공간 키", "`userId`: 대상 사용자 ID"],
+        requestBody: ["`role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)"],
+        policy: [
+          "공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.",
+          "최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.",
+          "이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.",
+        ],
+        response: ["추가되거나 바뀐 구성원"],
+        errors: [
+          "`400 Bad Request`: 허용되지 않은 역할",
+          "`403 Forbidden`: 권한 없음",
+          "`404 Not Found`: 없거나 들어가 있지 않은 공간",
+          "`409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+        ],
+      }),
+    }),
+    request({
+      name: "공간 구성원 제외",
+      method: "DELETE",
+      path: "/api/v1/spaces/:scopeKey/members/:userId",
+      description: docs({
+        summary: "사람을 공간에서 뺍니다. 자기 자신이면 공간에서 나갑니다.",
+        usage: "공간 구성원 관리 화면에서 사용합니다.",
+        pathParams: ["`scopeKey`: 공간 키", "`userId`: 대상 사용자 ID"],
+        policy: ["뺀 순간부터 그 공간의 자료·Wiki·일정을 볼 수 없습니다. 그 사람이 올린 자료는 남습니다."],
+        response: ["`204 No Content`"],
+        errors: [
+          "`403 Forbidden`: 권한 없음",
+          "`404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자",
+          "`409 Conflict`: 답변하지 않은 문의가 남은 담당자",
+        ],
+      }),
+    }),
+  ]),
+
+  folder("옛 버전 보관", "옛 버전의 파일을 몇 개까지 남길지 정하는 API", [
+    request({
+      name: "보관 설정 조회",
+      method: "GET",
+      path: "/api/v1/version-retention",
+      description: docs({
+        summary: "자료마다 남길 옛 버전의 개수와 지금 쌓인 용량을 조회합니다.",
+        usage: "최고관리자의 저장 공간 화면에서 사용합니다.",
+        policy: ["개수와 용량만 보여 줍니다. 어느 자료의 것인지는 알 수 없습니다."],
+        response: [
+          "`keepCount`: 남길 개수. null이면 모두 보관",
+          "`minimumAgeDays`: 개수를 넘어도 바뀐 지 이만큼 지나지 않은 파일은 남깁니다",
+          "`stored`: 지금 쌓인 옛 파일의 개수(count)와 용량(bytes)",
+          "`updatedByName`, `updatedAt`: 마지막으로 정한 사람과 시각. 정한 적이 없으면 null",
+        ],
+        errors: ["`403 Forbidden`: 최고관리자가 아님"],
+      }),
+    }),
+    request({
+      name: "보관 설정 미리보기",
+      method: "GET",
+      path: "/api/v1/version-retention/preview",
+      query: [{ key: "keepCount", value: "10", description: "남길 개수" }],
+      description: docs({
+        summary: "이 개수로 정하면 지울 파일의 개수와 용량을 계산합니다. 아무것도 바꾸지 않습니다.",
+        usage: "저장하기 전에 얼마나 지워지는지 보여 줄 때 사용합니다.",
+        queryParams: ["`keepCount`: 1~100"],
+        policy: ["실제로 지울 때와 같은 조건으로 계산합니다."],
+        response: ["`count`: 지울 파일 수", "`bytes`: 줄어드는 용량"],
+        errors: [
+          "`400 Bad Request`: 개수가 1~100이 아님",
+          "`403 Forbidden`: 최고관리자가 아님",
+        ],
+      }),
+    }),
+    request({
+      name: "보관 설정 바꾸기",
+      method: "PUT",
+      path: "/api/v1/version-retention",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ keepCount: 10 }),
+      description: docs({
+        summary: "자료마다 남길 옛 버전의 개수를 정합니다.",
+        usage: "최고관리자의 저장 공간 화면에서 사용합니다.",
+        requestBody: ["`keepCount`: 1~100. null이면 모두 보관"],
+        policy: [
+          "바로 지우지 않습니다. 하루에 한 번 도는 정리가 지웁니다.",
+          "옛 버전 중 최근 것부터 세어 개수를 넘고, 바뀐 지 30일이 지났고, 「모든 버전 보관」이 꺼진 자료의 파일만 지웁니다. 버전 기록은 남습니다.",
+          "정리가 돌고 있을 때 모두 보관으로 바꾸면, 응답을 받은 뒤로는 더 지우지 않습니다.",
+          "바꾼 일은 활동 기록에 남습니다.",
+        ],
+        response: ["바뀐 설정. 조회 응답과 같습니다"],
+        errors: [
+          "`400 Bad Request`: 개수가 1~100이 아님",
+          "`403 Forbidden`: 최고관리자가 아님",
+        ],
+      }),
+    }),
+  ]),
+
+  folder("활동 기록", "권한 변경·승인·삭제를 누가 했는지 보는 API", [
+    request({
+      name: "활동 기록 조회",
+      method: "GET",
+      path: "/api/v1/activity-logs",
+      query: [
+        { key: "page", value: "1", disabled: true },
+        { key: "size", value: "20", disabled: true },
+        { key: "scopeKey", value: "S4f1c2a", disabled: true },
+      ],
+      description: docs({
+        summary: "권한 변경, 자료 승인·반려·합치기·이동·삭제 기록을 최신순으로 조회합니다.",
+        usage: "활동 기록 화면에서 사용합니다.",
+        queryParams: [
+          "`page`, `size`: 페이지네이션. size는 최대 100",
+          "`scopeKey`: 한 공간의 기록만 조회. 볼 수 없는 공간이면 빈 목록입니다",
+        ],
+        policy: [
+          "공간 관리자는 관리하는 공간의 기록을 봅니다.",
+          "최고관리자는 모든 공간의 권한 변경 기록을 보되, 자료 이름이 나오는 기록은 자기가 관리하는 공간의 것만 봅니다.",
+          "기록은 바꾼 일과 같은 트랜잭션에서 저장하므로 일만 되고 기록이 빠지지 않습니다.",
+        ],
+        response: [
+          "`items`: `activityId`, `action`, 한 사람 `actorName`, `scopeKey`, `spaceName`, 대상 `target`, 덧붙인 내용 `detail`, `createdAt`. 이름은 그때의 이름입니다",
+          "`page`, `size`, `totalCount`",
+        ],
+        errors: [
+          "`400 Bad Request`: 페이지 값 오류",
+          "`403 Forbidden`: 관리하는 공간이 없음",
+        ],
+      }),
+    }),
+  ]),
+
   folder("문서 카테고리", "관리자가 scopeKey별로 관리하는 원본문서 카테고리 API", [
     request({
       name: "문서 카테고리 목록 조회",
       method: "GET",
       path: "/api/v1/document-categories",
-      query: [{ key: "scopeKey", value: "D1-D2" }],
+      query: [{ key: "scopeKey", value: "S4f1c2a", disabled: true }],
       description: docs({
-        summary: "Wiki 공간에 속한 원본문서 카테고리 목록을 조회합니다.",
-        usage: "원본문서 업로드와 카테고리 관리 화면에서 사용합니다.",
-        queryParams: ["`scopeKey`: 카테고리를 조회할 Wiki 공간 키"],
+        summary: "원본문서 카테고리 목록을 조회합니다.",
+        usage: "원본문서 업로드(scopeKey 지정)와 카테고리 관리 화면(scopeKey 생략)에서 사용합니다.",
+        queryParams: [
+          "`scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 관리하는 모든 공간의 카테고리를 반환한다.",
+        ],
         response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey"],
         errors: [
           "`400 Bad Request`: scopeKey 형식 오류",
-          "`404 Not Found`: 존재하지 않거나 접근할 수 없는 Wiki 공간",
+          "`403 Forbidden`: scopeKey 없이 조회하는 것은 공간을 관리하는 사람만 가능",
+          "`404 Not Found`: (scopeKey 지정 시) 존재하지 않거나 접근할 수 없는 Wiki 공간",
         ],
       }),
     }),
@@ -720,9 +942,9 @@ const publicFolders = [
       path: "/api/v1/document-categories",
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({
-        scopeKey: "D1-D2",
+        scopeKey: "S4f1c2a",
         name: "사내 규정",
-        description: "개발부와 인사부 공통 규정",
+        description: "회사 공통 규정",
       }),
       description: docs({
         summary: "관리자가 특정 Wiki 공간의 원본문서 카테고리를 생성합니다.",
@@ -732,9 +954,7 @@ const publicFolders = [
           "`name`: 카테고리 이름",
           "`description`: 카테고리 설명",
         ],
-        policy: [
-          "해당 scopeKey가 없으면 부서 조합을 검증한 뒤 빈 Wiki 공간과 index.md를 함께 생성합니다.",
-        ],
+        policy: ["그 공간의 관리자만 만들 수 있습니다. 공간을 만들면 `일반` 카테고리가 함께 생깁니다."],
         response: ["생성된 카테고리 ID, scopeKey, 이름과 설명"],
         errors: [
           "`400 Bad Request`: 입력값 또는 scopeKey 오류",
@@ -802,42 +1022,42 @@ const publicFolders = [
         {
           key: "documentCategoryId",
           value: "{{categoryId}}",
-          description: "관리자가 지정한 문서 카테고리 ID",
+          description: "선택. 확정 전 업로드는 보내지 않는다",
         },
         {
-          key: "visibilityType",
-          value: "department",
-          description: "all 또는 department",
-        },
-        {
-          key: "departmentIds",
-          value: "1,2",
-          description: "department일 때 공개 부서 ID 목록",
+          key: "scopeKey",
+          value: "S4f1c2a",
+          description: "선택. 올릴 공간. documentCategoryId와 함께 보낸다",
         },
       ]),
       description: docs({
         summary: "Wiki 생성에 사용할 원본문서를 업로드합니다.",
-        usage: "관리자 Wiki 원본문서 업로드 화면에서 사용합니다.",
+        usage: "자료 올리기 화면에서 사용합니다.",
         requestBody: [
           "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB",
-          "`documentCategoryId`: 관리자가 선택한 카테고리 ID",
-          "`visibilityType`: `all` 또는 `department`",
-          "`departmentIds`: 부서 공개일 때 선택한 부서 ID 목록",
+          "`documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.",
+          "`scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.",
         ],
         policy: [
-          "부서 ID는 중복 제거 후 정렬해 `D1-D2` 형태의 scopeKey를 만듭니다.",
-          "같은 업로드 묶음은 AI 작업 하나로 만들고 문서별로 직렬 처리합니다.",
+          "공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).",
+          "승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.",
+          "카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.",
+          "둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.",
+          "둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.",
+          "업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.",
         ],
         response: [
           "`202 Accepted`",
-          "`jobId`: AI 작업 ID",
           "`documentIds`: 생성된 문서 ID 목록",
-          "`scopeKey`, `status`, `createdAt`",
+          "`scopeKey`: 문서가 놓인 공간",
+          "`approvalStatus`: `approved` 또는 `pending`",
+          "`status`: 업로드된 문서 상태(`uploaded`), `createdAt`",
         ],
         errors: [
-          "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 또는 부서 오류",
+          "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우",
           "`401 Unauthorized`: accessToken이 유효하지 않음",
-          "`403 Forbidden`: 관리자 권한 없음",
+          "`404 Not Found`: 없거나 들어가 있지 않은 공간",
+          "`409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
         ],
       }),
     }),
@@ -848,14 +1068,16 @@ const publicFolders = [
       query: [
         { key: "page", value: "1", disabled: true },
         { key: "size", value: "20", disabled: true },
-        { key: "scopeKey", value: "D1-D2", disabled: true },
+        { key: "scopeKey", value: "S4f1c2a", disabled: true },
         { key: "categoryId", value: "{{categoryId}}", disabled: true },
         { key: "status", value: "completed", disabled: true },
         { key: "keyword", value: "규정", disabled: true },
         { key: "fileType", value: "pdf", disabled: true },
-        { key: "departmentId", value: "1", disabled: true },
+        { key: "approvalStatus", value: "pending", disabled: true },
+        { key: "uploaderId", value: "1", disabled: true },
         { key: "uploadedFrom", value: "2026-07-01", disabled: true },
         { key: "uploadedTo", value: "2026-07-31", disabled: true },
+        { key: "classified", value: "false", disabled: true },
       ],
       description: docs({
         summary: "사용자가 접근 가능한 Wiki 원본문서 목록을 조회합니다.",
@@ -865,14 +1087,16 @@ const publicFolders = [
           "`scopeKey`: Wiki 공간 필터",
           "`categoryId`: 문서 카테고리 필터",
           "`status`: 문서 처리 상태 필터",
+          "`classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다.",
           "`keyword`: 파일명 또는 문서 검색어",
           "`fileType`: txt, md, pdf 또는 docx",
-          "`departmentId`: 해당 부서를 포함하는 scopeKey 필터",
+          "`approvalStatus`: `pending`, `approved` 또는 `rejected`. 공간 관리자의 승인 대기 목록이 `pending`으로 조회합니다",
+          "`uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 새 버전의 파일을 올린 문서도 포함합니다. 볼 수 있는 문서 안에서만 좁혀집니다",
           "`uploadedFrom`, `uploadedTo`: 업로드 기간",
         ],
-        policy: ["권한이 없는 문서는 목록에 포함하지 않습니다."],
+        policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다."],
         response: [
-          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공개 유형(visibilityType: all/department), 공개 부서 목록(departments[].departmentId·name), 상태, 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt)",
+          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt)",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -890,7 +1114,9 @@ const publicFolders = [
         usage: "원본문서 상세 화면에서 사용합니다.",
         pathParams: ["`documentId`: 조회할 문서 ID"],
         response: [
-          "문서 메타데이터(mimeType·fileSize·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공개 범위(visibilityType·departments)와 처리 상태",
+          "문서 메타데이터(mimeType·fileSize·versionNo·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공간(scopeKey·spaceName)과 처리 상태",
+          "`approvalStatus`, `rejectionReason`, `reviewedBy`, `reviewedAt`: 승인 상태와 처리한 관리자",
+          "`contentHash`: 파일 내용의 SHA-256. 승인 요청에 그대로 보내 확인한 파일이 맞는지 가립니다",
           "`relatedWikis`: 반영 완료된 연결 Wiki 목록",
           "`downloadUrl`: 권한 검증이 적용된 다운로드 URL",
         ],
@@ -907,32 +1133,33 @@ const publicFolders = [
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({
         documentCategoryId: "4",
-        visibilityType: "department",
-        departmentIds: ["1", "3"],
+        scopeKey: "S4f1c2a",
       }),
       description: docs({
-        summary: "관리자가 문서 카테고리 또는 공개 범위를 수정합니다.",
+        summary: "문서 카테고리 또는 공간을 바꿉니다.",
         usage: "원본문서 상세 관리 화면에서 사용합니다.",
         pathParams: ["`documentId`: 수정할 문서 ID"],
         requestBody: [
           "`documentCategoryId`: 새 카테고리 ID",
-          "`visibilityType`: `all` 또는 `department`",
-          "`departmentIds`: 부서 공개일 때 새 부서 목록",
+          "`scopeKey`: 문서를 둘 공간",
         ],
         policy: [
-          "공개 범위가 바뀌면 새 scopeKey 카테고리를 지정해야 합니다.",
-          "기존 범위와 새 범위 Wiki를 각각 최신 문서 기준으로 재처리합니다.",
+          "공간이 바뀌면 새 공간의 카테고리를 지정해야 합니다.",
+          "승인된 문서는 지금 공간과 옮길 공간을 모두 관리하는 사람이 옮깁니다. 승인 전에는 올린 사람도 들어가 있는 공간으로 옮길 수 있고, 옮긴 공간의 승인을 다시 기다립니다.",
+          "기존 공간과 새 공간의 Wiki를 각각 최신 문서 기준으로 재처리합니다.",
+          "아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).",
         ],
         response: [
           "`202 Accepted`와 새 scope 재처리 `jobId`",
-          "`reprocessJobs`: 공개 범위가 바뀐 경우 이전·새 scope별 재처리 job 목록",
+          "`jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.",
+          "`reprocessJobs`: 공간이 바뀐 경우 이전·새 공간별 재처리 job 목록",
           "수정된 문서 정보",
         ],
         errors: [
-          "`400 Bad Request`: 카테고리와 공개 범위 조합 오류",
+          "`400 Bad Request`: 카테고리와 공간 조합 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중인 문서",
+          "`409 Conflict`: 처리 중인 문서이거나, 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`)",
         ],
       }),
     }),
@@ -945,7 +1172,7 @@ const publicFolders = [
         usage: "원본문서 상세 화면의 다운로드 동작에서 사용합니다.",
         pathParams: ["`documentId`: 다운로드할 문서 ID"],
         policy: [
-          "백엔드가 사용자 역할과 scopeKey 접근 권한을 검사합니다.",
+          "문서를 볼 수 있는 사람만 받습니다. 승인 전 문서는 올린 사람과 공간 관리자입니다.",
           "로컬 저장소의 실제 경로는 응답에 노출하지 않습니다.",
         ],
         response: ["원본 파일 스트림과 원본 파일명"],
@@ -972,15 +1199,191 @@ const publicFolders = [
         pathParams: ["`documentId`: 파일을 교체할 문서 ID"],
         requestBody: ["`file`: 새 원본문서 파일"],
         policy: [
-          "기존 파일은 새 처리 결과가 정상 반영될 때까지만 임시 유지합니다.",
+          "새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.",
+          "반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.",
           "교체 후 해당 scopeKey의 최신 Wiki 기준으로 재처리합니다.",
+          "승인 전 문서는 AI 작업 없이 바로 파일을 바꾸고 다시 승인을 기다립니다(`jobId`는 null). 올린 사람도 바꿀 수 있습니다.",
         ],
         response: ["`202 Accepted`", "`jobId`, `documentId`, `status`"],
         errors: [
           "`400 Bad Request`: 파일 형식 또는 용량 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중인 문서",
+          "`409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 원본문서 승인",
+      method: "POST",
+      path: "/api/v1/documents/:documentId/approve",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ contentHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }),
+      description: docs({
+        summary: "공간 관리자가 구성원이 올린 문서를 승인하고 Wiki 반영을 시작합니다.",
+        usage: "승인 대기 화면에서 사용합니다.",
+        pathParams: ["`documentId`: 승인할 문서 ID"],
+        requestBody: ["`contentHash`: 문서 상세에서 받은 값. 관리자가 확인한 파일이 무엇인지 나타냅니다"],
+        policy: [
+          "그 공간의 관리자만 승인합니다. 전체 공개 공간은 최고관리자가 승인합니다.",
+          "확인하는 사이 올린 사람이 파일을 바꿨으면 승인하지 않고 `DOCUMENT_CHANGED`를 돌려줍니다. 새 파일을 다시 확인해야 합니다.",
+          "승인하면 같은 트랜잭션에서 AI 작업이 만들어집니다.",
+        ],
+        response: ["`202 Accepted`", "`documentId`, `approvalStatus`(`approved`), `rejectionReason`(null), `jobId`"],
+        errors: [
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 없거나 볼 수 없는 문서",
+          "`409 Conflict`: 확인한 파일과 지금 파일이 다름(`DOCUMENT_CHANGED`), 또는 이미 승인·반려됨(`INVALID_DOCUMENT_STATUS`)",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 원본문서 반려",
+      method: "POST",
+      path: "/api/v1/documents/:documentId/reject",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ reason: "올해 개정된 파일로 바꿔 주세요." }),
+      description: docs({
+        summary: "공간 관리자가 구성원이 올린 문서를 이유와 함께 돌려보냅니다.",
+        usage: "승인 대기 화면에서 사용합니다.",
+        pathParams: ["`documentId`: 반려할 문서 ID"],
+        requestBody: ["`reason`: 반려 이유(500자 이하). 올린 사람에게 보입니다"],
+        policy: ["올린 사람이 파일·카테고리·공간을 고치면 이유가 지워지고 다시 승인을 기다립니다."],
+        response: ["`documentId`, `approvalStatus`(`rejected`), `rejectionReason`, `jobId`(null)"],
+        errors: [
+          "`400 Bad Request`: 이유가 비어 있거나 500자를 넘음",
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 없거나 볼 수 없는 문서",
+          "`409 Conflict`: 승인을 기다리는 문서가 아님",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 원본문서 버전 목록",
+      method: "GET",
+      path: "/api/v1/documents/:documentId/versions",
+      description: docs({
+        summary: "문서의 현재 버전과 지난 버전을 최신순으로 조회합니다.",
+        usage: "원본문서 상세 화면의 버전 기록에서 사용합니다.",
+        pathParams: ["`documentId`: 조회할 문서 ID"],
+        response: [
+          "`keepAllVersions`: 보관 설정과 관계없이 옛 버전을 모두 남기는 문서인지",
+          "`keepCount`: 회사 보관 설정의 남길 개수. null이면 모두 보관",
+          "`items`: 버전 번호(versionNo), 현재 버전인지(current), 파일명, MIME 타입, 파일 크기, 올린 사람(uploadedBy), 올린 시각(uploadedAt), 파일을 정리했는지(fileRemoved), `downloadUrl`(정리했으면 null)",
+        ],
+        errors: [
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`404 Not Found`: 문서가 없거나 접근 권한이 없음",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 원본문서 지난 버전 다운로드",
+      method: "GET",
+      path: "/api/v1/documents/:documentId/versions/:versionNo/file",
+      description: docs({
+        summary: "지난 버전의 원본 파일을 다운로드합니다.",
+        usage: "원본문서 상세 화면의 버전 기록에서 사용합니다.",
+        pathParams: ["`documentId`: 문서 ID", "`versionNo`: 지난 버전 번호"],
+        policy: ["현재 버전은 `GET /api/v1/documents/{documentId}/file`로 받습니다."],
+        response: ["그 버전의 파일 스트림과 파일명"],
+        errors: [
+          "`404 Not Found`: 문서나 버전이 없거나 접근 권한이 없음",
+          "`410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 원본문서 지난 버전으로 되돌리기",
+      method: "POST",
+      path: "/api/v1/documents/:documentId/versions/:versionNo/restore",
+      description: docs({
+        summary: "지난 버전의 파일을 새 버전으로 다시 올립니다.",
+        usage: "원본문서 상세 관리 화면에서 사용합니다.",
+        pathParams: ["`documentId`: 문서 ID", "`versionNo`: 되돌릴 버전 번호"],
+        policy: [
+          "기록을 지우지 않습니다. 3번째 버전에서 1번째로 되돌리면 4번째 버전이 생깁니다.",
+          "파일 교체와 같은 작업이 만들어지고, 반영되면 Wiki도 그 내용으로 맞춰집니다.",
+        ],
+        response: ["`202 Accepted`", "`jobId`, `documentId`, `status`"],
+        errors: [
+          "`403 Forbidden`: 관리자 권한 없음",
+          "`404 Not Found`: 문서나 버전이 없음",
+          "`410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)",
+          "`409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+        ],
+      }),
+    }),
+    request({
+      name: "모든 버전 보관 켜고 끄기",
+      method: "PUT",
+      path: "/api/v1/documents/:documentId/version-retention",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ keepAll: true }),
+      description: docs({
+        summary: "보관 설정과 관계없이 이 문서의 옛 버전을 모두 남길지 정합니다.",
+        usage: "원본문서 상세 화면의 버전 기록에서 사용합니다.",
+        pathParams: ["`documentId`: 문서 ID"],
+        requestBody: ["`keepAll`: 모두 남기면 true"],
+        policy: ["이미 정리한 파일은 켜도 돌아오지 않습니다.", "바꾼 일은 활동 기록에 남습니다."],
+        response: ["`204 No Content`"],
+        errors: [
+          "`400 Bad Request`: keepAll이 없음",
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 문서가 없거나 접근 권한이 없음",
+        ],
+      }),
+    }),
+    request({
+      name: "비슷한 원본문서 찾기",
+      method: "GET",
+      path: "/api/v1/documents/:documentId/similar",
+      query: [
+        {
+          key: "scopeKey",
+          value: "ALL",
+          description: "찾아볼 공간. 비우면 문서가 지금 있는 공간",
+        },
+      ],
+      description: docs({
+        summary: "같은 자료의 다른 버전으로 보이는 문서를 찾습니다.",
+        usage: "자료를 올릴 때와 승인할 때 새 버전으로 합칠지 묻는 데 사용합니다.",
+        pathParams: ["`documentId`: 기준이 되는 문서 ID"],
+        policy: [
+          "파일명에서 `최종`·`v2`·`(1)`·날짜 같은 버전 표시를 빼고 비교한 짐작입니다. 서버가 자동으로 합치지 않습니다.",
+          "분류가 끝났고 내가 볼 수 있는 문서만 최대 5건, 가까운 순서로 반환합니다.",
+        ],
+        response: [
+          "`items`: 문서 ID, 파일명, `match`(`same_file` 내용이 같음 / `same_name` 버전 표시만 다름 / `similar_name` 이름이 비슷함), versionNo, 상태, 승인 상태, 수정 시각, 이 문서로 만든 Wiki(relatedWikis)",
+        ],
+        errors: ["`404 Not Found`: 문서나 공간이 없거나 접근 권한이 없음"],
+      }),
+    }),
+    request({
+      name: "올린 문서를 기존 문서의 새 버전으로 합치기",
+      method: "POST",
+      path: "/api/v1/documents/:documentId/versions",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ uploadedDocumentId: "16", contentHash: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }),
+      description: docs({
+        summary: "따로 올린 문서를 기존 문서의 새 버전으로 만들고, 올린 문서는 없앱니다.",
+        usage: "비슷한 원본문서 안내에서 「새 버전으로」를 고를 때 사용합니다.",
+        pathParams: ["`documentId`: 남길 기존 문서 ID"],
+        requestBody: [
+          "`uploadedDocumentId`: 합쳐져 사라질 문서 ID",
+          "`contentHash`: 다른 사람이 올린 승인 전 문서를 합칠 때 필수. 화면에서 본 문서 상세의 값",
+        ],
+        policy: [
+          "아직 Wiki에 반영하지 않은 문서만 승인된 문서에 합칠 수 있습니다. 구성원이 올린 문서를 합치는 것은 승인을 겸합니다.",
+          "누가 올린 문서를 합쳤는지 활동 기록에 남습니다.",
+          "파일 교체와 같은 작업이 만들어집니다. 작업이 실패하면 기존 문서에서 재처리할 수 있습니다.",
+        ],
+        response: ["`202 Accepted`", "`jobId`, `documentId`(남는 문서), `status`"],
+        errors: [
+          "`400 Bad Request`: 같은 문서를 지정함",
+          "`403 Forbidden`: 관리자 권한 없음",
+          "`404 Not Found`: 존재하지 않는 문서",
+          "`409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`)",
         ],
       }),
     }),
@@ -999,14 +1402,15 @@ const publicFolders = [
           "삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 즉시 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).",
           "삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.",
           "프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.",
-          "삭제 복구와 과거 버전 조회는 제공하지 않습니다.",
+          "지난 버전의 파일도 함께 지웁니다. 삭제 복구는 제공하지 않습니다.",
+          "승인 전 문서는 올린 사람도 지울 수 있습니다.",
         ],
         response: [
           "`202 Accepted`",
           "`deleted`: **이 응답 시점에** 실제로 지워졌는지. 걷어낼 내용이 없어 즉시 지운 경우만 `true`",
           "`reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부",
           "`jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.",
-          "`scopeKey`: 삭제 대상 문서의 공개 범위 키",
+          "`scopeKey`: 삭제 대상 문서의 공간 키",
           "`status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 즉시 지웠으면 `skipped`",
         ],
         errors: [
@@ -1038,6 +1442,34 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "AI 작업 생성 및 시작",
+      method: "POST",
+      path: "/api/v1/ai-jobs",
+      body: rawJson({ documentIds: ["15", "16"] }),
+      description: docs({
+        summary: "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.",
+        usage: "관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.",
+        requestBody: ["`documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록"],
+        policy: [
+          "업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.",
+          "작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.",
+          "카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.",
+          "관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.",
+        ],
+        response: [
+          "`202 Accepted`",
+          "`jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`",
+        ],
+        errors: [
+          "`400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`403 Forbidden`: 관리자 권한 없음",
+          "`404 Not Found`: 없거나 볼 수 없는 문서",
+          "`409 Conflict`: 승인되지 않았거나, 이미 처리 중이거나 처리가 끝난 문서",
+        ],
+      }),
+    }),
+    request({
       name: "AI 작업 이력 목록 조회",
       method: "GET",
       path: "/api/v1/ai-jobs",
@@ -1057,6 +1489,8 @@ const publicFolders = [
         response: [
           "`items`: 단건 조회와 같은 구조. `jobId`, `status`, `documentResults`, `createdAt`, `startedAt`, `finishedAt`, `failureReason`",
           "`documentResults[].summary`: 그 회차에 이 문서로 무엇이 바뀌었는지에 대한 AI 작업 요약",
+          "`documentResults[].changeType`: `document_added`, `document_replaced`, `document_removed`. 필드가 없던 과거 작업은 `document_added`",
+          "`documentResults[].affectedWikis`: 그 작업 회차에서 실제로 생성·변경·삭제한 Wiki 목록. 각 항목은 `wikiId`, 당시 제목 `title`, 하드 삭제 여부 `deleted`를 담고 영향 Wiki가 없으면 빈 배열",
           "`documentResults[].failureStage`: 실제로 어디서 실패했는지. 실패하지 않았거나 단계를 알 수 없으면 `null`",
           "`documentResults[].originalFileName`: 그때 그 파일 이름의 스냅샷. 문서를 하드 삭제해도 이력에 남는다(DR-021·DR-024와 같은 방식). 이 필드가 생기기 전 작업은 `null`",
           "`page`, `size`, `totalCount`, `totalPages`",
@@ -1078,7 +1512,8 @@ const publicFolders = [
         pathParams: ["`jobId`: 조회할 AI 작업 ID"],
         response: [
           "`status`: `waiting`, `processing`, `completed`, `failed`, `cancelled`",
-          "`documentResults`: 문서별 순서, 파일명 스냅샷, 상태, 현재 단계, 요약과 실패 사유·실패 단계",
+          "`documentResults`: 문서별 순서, 파일명 스냅샷, 작업 유형 `changeType`, 상태, 현재 단계, 요약과 실패 사유·실패 단계. 과거 결과에 `changeType`이 없으면 `document_added`",
+          "`documentResults[].affectedWikis`: 그 작업 회차에서 실제로 생성·변경·삭제한 Wiki 목록. `deleted=true`면 하드 삭제된 페이지의 ID·제목 스냅샷이며, 아니면 상세 화면으로 연결할 수 있다",
           "`documentResults[].currentStage`는 문서 상태에서 역산한 진행 위치라 실패 지점이 아니다. 어디서 실패했는지는 `failureStage`가 알려준다",
           "`createdAt`, `startedAt`, `finishedAt`, `failureReason`",
         ],
@@ -1093,19 +1528,19 @@ const publicFolders = [
       method: "POST",
       path: "/api/v1/ai-jobs/:jobId/start",
       description: docs({
-        summary: "업로드로 만들어진 대기 작업의 파싱·Wiki 변환을 시작합니다.",
+        summary: "대기 중인 작업을 바로 확인하도록 작업자를 깨웁니다.",
         usage: "관리자 AI 작업 대기 화면의 시작 동작에서 사용합니다.",
         pathParams: ["`jobId`: 시작할 AI 작업 ID"],
         policy: [
-          "업로드는 작업을 waiting으로만 만들고, 이 API를 호출해야 처리가 시작됩니다.",
-          "관리자가 대기 화면에서 문서별 공개 범위를 확정한 뒤 호출합니다.",
-          "waiting 상태의 작업만 시작할 수 있어 같은 작업을 중복으로 시작할 수 없습니다.",
+          "작업은 만들어지는 순간 대기열에 들어가며, 이 API를 부르지 않아도 작업자가 순서대로 처리합니다.",
+          "같은 공간의 작업은 한 번에 하나만 처리하므로 앞선 작업이 있으면 waiting으로 남습니다.",
+          "이미 처리 중인 작업에 다시 불러도 두 번 처리하지 않습니다.",
         ],
-        response: ["`202 Accepted`", "`jobId`, `status`: `processing`"],
+        response: ["`202 Accepted`", "`jobId`, `status`: 지금 상태인 `waiting` 또는 `processing`"],
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 작업",
-          "`409 Conflict`: 이미 시작되었거나 종료된 작업",
+          "`409 Conflict`: 이미 종료된 작업",
         ],
       }),
     }),
@@ -1141,7 +1576,7 @@ const publicFolders = [
         summary: "사용자가 접근 가능한 독립 Wiki 공간 목록을 조회합니다.",
         usage: "Wiki 공간 선택과 사이드바에서 사용합니다.",
         response: [
-          "`items`: scopeKey, 공개 유형, 부서 목록, 표시 이름과 Wiki 수",
+          "`items`: `scopeKey`, 공간 이름 `name`, 고칠 수 있는지 `canManage`, `wikiCount`",
         ],
         errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
       }),
@@ -1150,7 +1585,7 @@ const publicFolders = [
       name: "Wiki 카테고리 목록 조회",
       method: "GET",
       path: "/api/v1/wiki-categories",
-      query: [{ key: "scopeKey", value: "D1-D2" }],
+      query: [{ key: "scopeKey", value: "S4f1c2a" }],
       description: docs({
         summary: "AI가 관리하는 Wiki 카테고리를 scopeKey별로 조회합니다.",
         usage: "Wiki 목록의 카테고리 필터와 관리자 조회 화면에서 사용합니다.",
@@ -1168,7 +1603,7 @@ const publicFolders = [
       method: "GET",
       path: "/api/v1/wikis",
       query: [
-        { key: "scopeKey", value: "D1-D2", disabled: true },
+        { key: "scopeKey", value: "S4f1c2a", disabled: true },
         { key: "wikiCategoryId", value: "1", disabled: true },
         { key: "keyword", value: "연차", disabled: true },
         { key: "page", value: "1", disabled: true },
@@ -1186,6 +1621,7 @@ const publicFolders = [
         policy: ["권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다."],
         response: [
           "`items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각",
+          "`items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다",
           "페이지 정보",
         ],
         errors: [
@@ -1205,7 +1641,7 @@ const publicFolders = [
         response: [
           "Wiki ID, 제목, Markdown 본문, 카테고리와 scopeKey",
           "`evidenceDocuments`: 연결 원본문서 목록",
-          "`relatedWikis`: 연관 Wiki 목록",
+          "`relatedWikis`: 연관 Wiki 목록 (wikiId·pageKey·title. pageKey 는 본문 내부 링크를 wikiId 로 되돌리는 키)",
         ],
         errors: [
           "`401 Unauthorized`: accessToken이 유효하지 않음",
@@ -1237,7 +1673,7 @@ const publicFolders = [
         summary: "관리자와 AI 에이전트가 Wiki에 관해 나눈 대화를 조회합니다.",
         usage: "Wiki 상세 화면의 관리자 수정 대화 영역에서 사용합니다.",
         pathParams: ["`wikiId`: 대화를 조회할 Wiki ID"],
-        policy: ["관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 scopeKey(부서) 전체의 대화를 시간순으로 묶어서 돌려줍니다 — 같은 부서 안에서 다른 Wiki로 이동해도 대화가 이어집니다."],
+        policy: ["그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 시간순으로 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다."],
         response: [
           "`items`: messageId, senderType, content, createdAt, wikiId, wikiTitle",
           "`wikiId`·`wikiTitle`: 해당 메시지가 관계된 Wiki. 관리자 메시지는 보낸 시점에 보고 있던 Wiki, 에이전트 메시지는 그 지시로 실제 변경된 Wiki입니다(여러 Wiki가 바뀌었으면 첫 번째만). Wiki가 하드 삭제되었으면 wikiId는 null입니다.",
@@ -1260,7 +1696,7 @@ const publicFolders = [
         pathParams: ["`wikiId`: 수정할 Wiki ID"],
         requestBody: ["`content`: 자연어 수정 요청"],
         policy: [
-          "AI는 해당 Wiki, 연결 문서와 같은 scopeKey(부서)의 기존 검수 대화 전체를 사용합니다.",
+          "AI는 해당 Wiki, 연결 문서와 같은 공간의 기존 검수 대화 전체를 사용합니다.",
           "같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.",
           "백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.",
         ],
@@ -1347,7 +1783,7 @@ const publicFolders = [
     }),
   ]),
 
-  folder("일정", "일정 문서 추출, 초안 승인과 전체·부서·개인 일정 API", [
+  folder("일정", "일정 문서 추출, 초안 승인과 전체·공간·개인 일정 API", [
     request({
       name: "일정 원본문서 업로드",
       method: "POST",
@@ -1360,13 +1796,13 @@ const publicFolders = [
         },
         {
           key: "visibilityType",
-          value: "department",
-          description: "all 또는 department",
+          value: "space",
+          description: "all 또는 space",
         },
         {
-          key: "departmentIds",
-          value: "1,2",
-          description: "department일 때 공개 부서 ID 목록",
+          key: "scopeKeys",
+          value: "S4f1c2a",
+          description: "space일 때 보여 줄 공간 목록",
         },
       ]),
       description: docs({
@@ -1374,8 +1810,8 @@ const publicFolders = [
         usage: "관리자 일정 문서 업로드 화면에서 사용합니다.",
         requestBody: [
           "`file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB",
-          "`visibilityType`: `all` 또는 `department`",
-          "`departmentIds`: 부서 공개일 때 공개 부서 목록",
+          "`visibilityType`: `all` 또는 `space`",
+          "`scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다",
         ],
         policy: [
           "일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.",
@@ -1401,8 +1837,8 @@ const publicFolders = [
         { key: "startDate", value: "2026-08-01" },
         { key: "endDate", value: "2026-08-31" },
         { key: "status", value: "approved", disabled: true },
-        { key: "visibilityType", value: "department", disabled: true },
-        { key: "departmentId", value: "1", disabled: true },
+        { key: "visibilityType", value: "space", disabled: true },
+        { key: "scopeKey", value: "S4f1c2a", disabled: true },
       ],
       description: docs({
         summary: "기간과 공개 범위에 맞는 일정 목록을 조회합니다.",
@@ -1411,14 +1847,14 @@ const publicFolders = [
         queryParams: [
           "`startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.",
           "`status`: 관리자의 `draft` 또는 `approved` 필터",
-          "`visibilityType`: `all`, `department`, `personal`",
-          "`departmentId`: 부서 일정 필터",
+          "`visibilityType`: `all`, `space`, `personal`",
+          "`scopeKey`: 한 공간의 일정만 조회",
         ],
         policy: [
-          "사원에게는 승인된 전체·소속 부서 일정과 본인 개인 일정만 반환합니다.",
-          "관리자는 `status=draft`로 승인 대기 초안 일정을 조회할 수 있습니다.",
+          "승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.",
+          "공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.",
           "`status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.",
-          "사원에게 draft 일정은 노출되지 않습니다.",
+          "구성원에게 draft 일정은 노출되지 않습니다.",
         ],
         response: [
           "`items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치",
@@ -1441,23 +1877,22 @@ const publicFolders = [
         targetText: "본인",
         location: "본사",
         visibilityType: "personal",
-        departmentIds: [],
+        scopeKeys: [],
         startAt: "2026-08-03T01:00:00Z",
         endAt: "2026-08-03T03:00:00Z",
       }),
       description: docs({
-        summary: "관리자가 전체·부서 일정을, 사원이 개인 일정을 직접 생성합니다.",
+        summary: "공간 관리자가 공간 일정을, 최고관리자가 전체 일정을, 누구나 개인 일정을 직접 생성합니다.",
         usage: "일정 직접 등록 화면에서 사용합니다.",
         requestBody: [
           "`title`, `content`, `targetText`, `location`",
-          "`visibilityType`: `all`, `department`, `personal`",
-          "`departmentIds`: 부서 일정일 때 부서 목록",
+          "`visibilityType`: `all`, `space`, `personal`",
+          "`scopeKeys`: 공간 일정일 때 보여 줄 공간 목록",
           "`startAt`, `endAt`: RFC 3339 UTC",
         ],
         policy: [
           "관리자 수동 일정과 사용자 개인 일정은 생성 즉시 approved입니다.",
-          "사원은 personal 일정만 생성할 수 있습니다.",
-          "사원 화면은 공개 범위 선택을 노출하지 않고 `visibilityType: personal`을 전송합니다.",
+          "공간 일정은 고른 공간을 모두 관리해야 만들 수 있습니다.",
           "일정에는 첨부파일을 등록하지 않습니다.",
         ],
         response: ["`201 Created`", "생성된 일정 전체 정보"],
@@ -1476,7 +1911,7 @@ const publicFolders = [
         usage: "일정 상세와 draft 검수 화면에서 사용합니다.",
         pathParams: ["`scheduleId`: 조회할 일정 ID"],
         policy: [
-          "사원 응답에는 원본문서·파싱 파일·파일 경로·sourceGroupKey를 포함하지 않습니다.",
+          "일정을 관리하지 않는 사람의 응답에는 원본문서·파싱 파일·파일 경로·sourceGroupKey를 포함하지 않습니다.",
           "관리자 응답에서 문서 추출 일정은 sourceDocument를 제공하고 수동·개인 일정은 null로 반환합니다.",
         ],
         response: [
@@ -1500,8 +1935,8 @@ const publicFolders = [
         content: "수정된 회의 내용",
         targetText: "개발팀",
         location: "4층 회의실",
-        visibilityType: "department",
-        departmentIds: ["1", "2"],
+        visibilityType: "space",
+        scopeKeys: ["S4f1c2a"],
         startAt: "2026-08-03T02:00:00Z",
         endAt: "2026-08-03T04:00:00Z",
         expectedUpdatedAt: "2026-07-27T09:00:00Z",
@@ -1512,12 +1947,12 @@ const publicFolders = [
         pathParams: ["`scheduleId`: 수정할 일정 ID"],
         requestBody: [
           "`title`, `content`, `targetText`, `location`",
-          "`visibilityType`, `departmentIds`, `startAt`, `endAt`",
+          "`visibilityType`, `scopeKeys`, `startAt`, `endAt`",
           "`expectedUpdatedAt`(선택): 마지막으로 조회한 일정의 `updatedAt`을 그대로 보냅니다. 값이 현재와 다르면 409로 거절합니다(오래된 화면의 덮어쓰기 방지). 프론트는 조회 응답의 `updatedAt`을 그대로 실어 보내고, 409가 오면 최신 일정을 재조회합니다.",
         ],
         policy: [
           "전달하지 않은 필드는 유지합니다.",
-          "사원은 본인 개인 일정만 수정할 수 있습니다.",
+          "개인 일정은 본인이, 공간 일정은 그 공간을 모두 관리하는 사람이, 전체 일정은 최고관리자가 수정합니다.",
           "동시 수정 시 먼저 저장한 요청이 이깁니다. 나중 요청이 오래된 `expectedUpdatedAt`으로 덮어쓰려 하면 409로 거절합니다(수정 화면 진입부터 락을 잡지 않는 낙관적 방식).",
         ],
         response: [
@@ -1609,7 +2044,7 @@ const publicFolders = [
         usage: "문의 작성 화면의 담당자 선택 영역에서 사용합니다.",
         queryParams: ["`keyword`: 관리자 이름 검색어"],
         policy: [
-          "부서 관리자 지정 여부와 관계없이 `approved`·`active` 상태의 모든 `admin`을 반환합니다.",
+          "문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.",
           "담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.",
         ],
         response: [
@@ -1642,7 +2077,7 @@ const publicFolders = [
         },
       ]),
       description: docs({
-        summary: "사원이 모든 승인·활성 관리자 중 담당자 1명을 선택해 문의를 등록합니다.",
+        summary: "담당자 1명을 골라 문의를 등록합니다.",
         usage: "문의 작성 화면에서 사용합니다.",
         requestBody: [
           "`assigneeId`: 담당자 회원 ID",
@@ -1652,7 +2087,7 @@ const publicFolders = [
           "`attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB",
         ],
         policy: [
-          "담당자는 부서 관리자 지정 여부와 관계없이 `approved`·`active` 상태의 `admin`이어야 합니다.",
+          "담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.",
           "등록 후 담당자를 변경할 수 없습니다.",
           "문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.",
         ],
@@ -1679,9 +2114,11 @@ const publicFolders = [
         { key: "status", value: "pending", disabled: true },
         { key: "priority", value: "high", disabled: true },
         { key: "memberId", value: "1", disabled: true },
+        { key: "assigneeId", value: "1", disabled: true },
         { key: "createdFrom", value: "2026-07-01", disabled: true },
         { key: "createdTo", value: "2026-07-31", disabled: true },
         { key: "sort", value: "createdAt,desc", disabled: true },
+        { key: "keyword", value: "연차", disabled: true },
       ],
       description: docs({
         summary: "사용자가 조회할 수 있는 문의 목록을 조회합니다.",
@@ -1691,12 +2128,13 @@ const publicFolders = [
           "`status`: 답변 대기 또는 답변 완료",
           "`priority`: high, normal 또는 low",
           "`memberId`: 등록자 ID 필터",
+          "`assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다",
           "`createdFrom`, `createdTo`: 등록 기간",
           "`sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`",
+          "`keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다",
         ],
         policy: [
-          "사원은 본인 문의만 조회합니다.",
-          "관리자는 본인이 담당자로 지정된 문의만 조회합니다.",
+          "본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.",
         ],
         response: [
           "`items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각",
@@ -1877,7 +2315,7 @@ const internalFolders = [
       body: rawJson({
         jobId: "42",
         documentId: "15",
-        scopeKey: "D1-D2",
+        scopeKey: "S4f1c2a",
         changeType: "document_replaced",
         parsedMarkdown: "# 취업 규칙\n본문...",
         removedParsedMarkdown: "# 기존 취업 규칙\n이전 본문...",
@@ -1936,10 +2374,11 @@ const internalFolders = [
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({
         wikiId: "100",
-        scopeKey: "D1-D2",
+        scopeKey: "S4f1c2a",
         instruction: "중복된 휴가 규정을 하나로 정리해줘.",
         wikiCapability: "{{wikiCapability}}",
         scopeVersion: 47,
+        adminInstructionDocumentId: "817",
         chatHistory: [],
       }),
       description: docs({
@@ -1952,6 +2391,7 @@ const internalFolders = [
           "`chatHistory`: 해당 Wiki 관리자 대화",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 수정 대상 본문을 전혀 읽지 못한 채 수정하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
+          "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다. **필수 문자열입니다.**",
         ],
         policy: [
           "관련 없는 로그와 다른 scopeKey 자료는 전달하지 않습니다.",
@@ -2031,7 +2471,7 @@ const internalFolders = [
         ],
         wikiIndexes: [
           {
-            scopeKey: "D1-D2",
+            scopeKey: "S4f1c2a",
             indexMarkdown: "# 사내 규정\n- [휴가 규정](pages/101.md)",
             wikiCapability: "{{wikiCapability}}",
           },
@@ -2080,7 +2520,7 @@ const internalFolders = [
         method: "GET",
         path: "/internal/v1/wiki-search",
         query: [
-          { key: "scopeKey", value: "D1-D2", description: "조회 범위" },
+          { key: "scopeKey", value: "S4f1c2a", description: "조회 범위" },
           { key: "query", value: "연차 이월", description: "검색어" },
           { key: "limit", value: "10", description: "결과 개수. 기본 10, 최대 50" },
         ],
@@ -2120,7 +2560,7 @@ const internalFolders = [
         method: "GET",
         path: "/internal/v1/wiki-pages",
         query: [
-          { key: "scopeKey", value: "D1-D2", description: "조회 범위" },
+          { key: "scopeKey", value: "S4f1c2a", description: "조회 범위" },
           { key: "limit", value: "200", description: "페이지 크기. 기본 200, 최대 500" },
           { key: "cursor", value: "", description: "이전 응답의 nextCursor. 첫 호출은 생략", disabled: true },
         ],
@@ -2160,7 +2600,7 @@ const internalFolders = [
         name: "Wiki 본문",
         method: "GET",
         path: "/internal/v1/wikis/:wikiId/content",
-        query: [{ key: "scopeKey", value: "D1-D2", description: "조회 범위" }],
+        query: [{ key: "scopeKey", value: "S4f1c2a", description: "조회 범위" }],
         headers: [wikiCapabilityHeader],
         description: docs({
           summary: "Wiki 1건의 Markdown 원문을 조회합니다.",
@@ -2190,7 +2630,7 @@ const internalFolders = [
         name: "Wiki 관계",
         method: "GET",
         path: "/internal/v1/wikis/:wikiId/relations",
-        query: [{ key: "scopeKey", value: "D1-D2", description: "조회 범위" }],
+        query: [{ key: "scopeKey", value: "S4f1c2a", description: "조회 범위" }],
         headers: [wikiCapabilityHeader],
         description: docs({
           summary: "Wiki 1건의 인용·링크 관계를 조회합니다.",
@@ -2285,7 +2725,7 @@ const internalFolders = [
         name: "원본문서 파싱본",
         method: "GET",
         path: "/internal/v1/documents/:documentId/parsed",
-        query: [{ key: "scopeKey", value: "D1-D2", description: "조회 범위" }],
+        query: [{ key: "scopeKey", value: "S4f1c2a", description: "조회 범위" }],
         headers: [wikiCapabilityHeader],
         description: docs({
           summary: "원본문서의 파싱 Markdown을 조회합니다.",
@@ -2497,11 +2937,9 @@ let publicCollectionEvent = [];
   // 부서 생성/수정: 시드의 "개발부" 대신 매 실행 고유 이름 → 생성 성공 → departmentId 캡처
   setJsonField(findReq(deptFolder, "부서 생성"), {
     name: "QA임시부서_{{$timestamp}}",
-    managerId: null,
   });
   setJsonField(findReq(deptFolder, "부서 수정"), {
     name: "QA임시부서_수정_{{$timestamp}}",
-    managerId: null,
   });
   // 문서 카테고리 생성: 존재가 확실한 ALL 스코프 + 고유 이름
   setJsonField(findReq(catFolder, "문서 카테고리 생성"), {
@@ -2512,8 +2950,7 @@ let publicCollectionEvent = [];
   // 문서 메타수정: 업로드한 ALL 스코프 문서에 맞춰 정합한 값으로
   setJsonField(findReq(docFolder, "Wiki 원본문서 메타데이터 수정"), {
     documentCategoryId: "{{allCategoryId}}",
-    visibilityType: "all",
-    departmentIds: [],
+    scopeKey: "ALL",
   });
   // 일정 수정: 사원이 자기 개인 일정을 유효하게 수정 + 캡처한 updatedAt으로 409 회피
   setJsonField(findReq(schFolder, "일정 수정"), {
@@ -2522,7 +2959,7 @@ let publicCollectionEvent = [];
     targetText: "본인",
     location: "자택",
     visibilityType: "personal",
-    departmentIds: [],
+    scopeKeys: [],
     startAt: "2026-08-03T02:00:00Z",
     endAt: "2026-08-03T04:00:00Z",
     expectedUpdatedAt: "{{scheduleUpdatedAt}}",
@@ -2531,7 +2968,7 @@ let publicCollectionEvent = [];
   // ---- 4/7: 동적 ID 캡처 + 고정 ID 경로를 동적 변수로 ----
   cap(findReq(userFolder, "사용자 목록 조회"), [
     "const j = pm.response.json();",
-    "const emp = (j.items || []).find(u => u.role === 'employee' && u.signupStatus === 'approved');",
+    "const emp = (j.items || []).find(u => u.role === 'member' && u.signupStatus === 'approved');",
     "if (emp) pm.environment.set('userId', String(emp.userId));",
   ]);
   cap(findReq(userFolder, "가입 신청 목록 조회"), [
@@ -2548,7 +2985,7 @@ let publicCollectionEvent = [];
     "if (j && (j.departmentId || j.id)) pm.environment.set('departmentId', String(j.departmentId || j.id));",
   ]);
 
-  // 계약 예시의 scopeKey=D1-D2는 시드에 없는 스코프라 404가 난다. 존재가 확실한 ALL로 조회해
+  // 계약 예시의 scopeKey는 시드에 없는 스코프라 404가 난다. 존재가 확실한 ALL로 조회해
   // 실제 카테고리를 캡처(문서 업로드가 all 스코프이므로 ALL 카테고리가 필요).
   setUrl(findReq(catFolder, "문서 카테고리 목록 조회"), "/api/v1/document-categories", [
     { key: "scopeKey", value: "ALL" },
@@ -2568,8 +3005,7 @@ let publicCollectionEvent = [];
 
   const docUpload = findReq(docFolder, "Wiki 원본문서 업로드");
   setFormValue(docUpload, "documentCategoryId", "{{allCategoryId}}");
-  setFormValue(docUpload, "visibilityType", "all");
-  setFormValue(docUpload, "departmentIds", "");
+  setFormValue(docUpload, "scopeKey", "ALL");
   setFormFile(docUpload, "files", "testfiles/sample-wiki.md");
   cap(docUpload, [
     "const j = pm.response.json();",
@@ -2586,7 +3022,8 @@ let publicCollectionEvent = [];
   ]);
 
   const schSource = findReq(schFolder, "일정 원본문서 업로드");
-  setFormValue(schSource, "departmentIds", "1");
+  setFormValue(schSource, "visibilityType", "all");
+  setFormValue(schSource, "scopeKeys", "");
   setFormFile(schSource, "file", "testfiles/sample-schedule.csv");
   cap(findReq(schFolder, "수동 또는 개인 일정 생성"), [
     "const j = pm.response.json();",
@@ -2728,7 +3165,7 @@ let publicCollectionEvent = [];
     "일정 원본문서 조회": "super",
     "일정 draft 승인": "super",
     "일정 삭제 또는 draft 거부": "employee",
-    // 문의: 등록·조회는 사원, 답변은 부서관리자
+    // 문의: 등록·조회는 사원, 답변은 담당자
     "문의 담당자 후보 조회": "employee",
     "문의 등록": "employee",
     "문의 목록 조회": "employee",
@@ -2804,6 +3241,11 @@ let publicCollectionEvent = [];
     "Wiki 원본문서 메타데이터 수정": [200, 202],
     "Wiki 원본문서 다운로드": [200],
     "Wiki 원본문서 파일 교체": [200, 202],
+    "Wiki 원본문서 버전 목록": [200],
+    "Wiki 원본문서 지난 버전 다운로드": [200, 404],
+    "Wiki 원본문서 지난 버전으로 되돌리기": [202, 404, 409],
+    "비슷한 원본문서 찾기": [200],
+    "올린 문서를 기존 문서의 새 버전으로 합치기": [202, 404, 409],
     "AI 작업 상태 조회": [200],
     "AI 작업 시작": [202, 409],
     "AI 작업 중단": [200, 202, 409],
@@ -2849,14 +3291,14 @@ const publicCollection = {
   info: {
     name: "AJT Backend Public API",
     description:
-      `Frontend → Spring Boot 공개 API입니다. 개발 계약 v${contractVersion}이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.`,
+      `Frontend → Spring Boot 공개 API입니다. 개발 계약 v${publicContractVersion}이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.`,
     schema: collectionSchema,
   },
   auth: cookieAuth,
   event: publicCollectionEvent,
   variable: [
     { key: "backendBaseUrl", value: "http://localhost:8080", type: "string" },
-    { key: "contractVersion", value: contractVersion, type: "string" },
+    { key: "contractVersion", value: publicContractVersion, type: "string" },
     { key: "userId", value: "1", type: "string" },
     { key: "departmentId", value: "1", type: "string" },
     { key: "categoryId", value: "1", type: "string" },
@@ -2881,13 +3323,13 @@ const internalCollection = {
   info: {
     name: "AJT FastAPI Internal API",
     description:
-      `Spring Boot → FastAPI 내부 API입니다. 개발 계약 v${contractVersion}이며 Frontend는 직접 호출하지 않습니다.`,
+      `Spring Boot → FastAPI 내부 API입니다. 개발 계약 v${internalContractVersion}이며 Frontend는 직접 호출하지 않습니다.`,
     schema: collectionSchema,
   },
   auth: internalApiKeyAuth,
   variable: [
     { key: "aiBaseUrl", value: "http://localhost:8000", type: "string" },
-    { key: "contractVersion", value: contractVersion, type: "string" },
+    { key: "contractVersion", value: internalContractVersion, type: "string" },
     { key: "internalApiKey", value: "local-dev-key", type: "string" },
     { key: "jobId", value: "1", type: "string" },
     { key: "documentId", value: "1", type: "string" },

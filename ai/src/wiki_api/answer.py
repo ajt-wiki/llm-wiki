@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from .answer_flow import FlowState, build_answer_graph
 from .answer_guide import ABSTAIN_ANSWER, answer_system, plan_system
-from .answer_tools import ChatQueryClient, ReadLedger, index_wiki_ids
+from .answer_tools import ChatQueryClient, ReadLedger, index_wiki_ids, resolve_index_links
 from .errors import InternalError
 from .schemas import AnswerRequest, AnswerResponse, AnswerSource
 
@@ -93,6 +93,13 @@ def build_response(state: FlowState, ledger: ReadLedger) -> AnswerResponse:
                for w in dict.fromkeys(wikis)]
     sources += [AnswerSource(type="schedule", scheduleId=s, title=ledger.title_of_schedule(s))
                 for s in dict.fromkeys(schedules)]
+    if not sources:
+        # 출처 0건이 실제로 있었는데 원인(신고 누락인지, 보여 준 것이 없는지)을 좁힐 기록이
+        # 없었다 (2026-08-09 실측). 판정에 쓴 값만 남긴다 — 질문·답변 본문은 개인정보라 넣지 않는다.
+        logger.warning("출처 0건 — 보여 준 위키 %s · 일정 %s · 신고 위키 %s · 일정 %s · coverage=%s",
+                       [wiki_id for wiki_id, _ in ledger.wikis],
+                       [sid for sid, _ in ledger.schedules],
+                       draft.usedWikiIds, draft.usedScheduleIds, draft.coverage)
     return AnswerResponse(answer=answer, sources=sources, questionType=draft.questionType)
 
 
@@ -124,23 +131,29 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
     # 사용자 감각과 맞춰야 한다. 모델은 오늘을 모른다.
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
 
+    plan_model = _model_of(runtime, "fast", timeout_seconds)
+    answer_model = _model_of(runtime, "quality", timeout_seconds)
     ledger = ReadLedger()
     client = ChatQueryClient(backend_base_url, api_key=api_key,
                              question_id=payload.questionId, capabilities=capabilities)
-    try:
+
+    async def run() -> FlowState:
+        # 목차 링크를 wikiId 꼴로 바꾼다 — Spring 목차는 페이지 경로로 링크한다(S15P11B106-280).
+        # 전체 상한 안에 든다.
+        resolved = await asyncio.to_thread(resolve_index_links, client, indexes)
         graph = build_answer_graph(
-            _model_of(runtime, "fast", timeout_seconds), _model_of(runtime, "quality", timeout_seconds),
-            client, ledger,
-            plan_system=plan_system(history, indexes, today=today),
+            plan_model, answer_model, client, ledger,
+            plan_system=plan_system(history, resolved, today=today),
             answer_system=answer_system(history, today=today),
-            index_ids=index_wiki_ids(indexes), material_budget=material_budget_chars,
+            index_ids=index_wiki_ids(resolved), material_budget=material_budget_chars,
             today=today)
+        return await graph.ainvoke({"question": payload.question},
+                                   {"run_name": "chat-answer",
+                                    "metadata": {"requestId": request_id}})
+
+    try:
         try:
-            state = await asyncio.wait_for(
-                graph.ainvoke({"question": payload.question},
-                              {"run_name": "chat-answer",
-                               "metadata": {"requestId": request_id}}),
-                timeout=timeout_seconds)
+            state = await asyncio.wait_for(run(), timeout=timeout_seconds)
         except TimeoutError as timed_out:
             raise InternalError(TIMEOUT_CODE, "제한 시간 안에 답변을 만들지 못했습니다.",
                                 status=500) from timed_out

@@ -1,13 +1,15 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * 재처리 작업이 문서별로 FastAPI에 보낼 {@code changeType}과, 걷어내기에 필요한 옛 파싱 본문입니다.
  *
- * <p>{@code ai_job}·{@code document} 테이블에 컬럼을 더하지 않고 작업 실행 시점에만 쓰는 값이라
- * 인메모리로 전달합니다. (ERD 변경 금지 원칙)
+ * <p>작업을 만들 때 {@code ai_job} 행에 함께 저장하고({@link #recordTo}), 작업자가 집어 갈 때 그 행에서
+ * 다시 읽습니다({@link #of}). 메모리로 넘기면 서버가 꺼질 때 무엇을 하려던 작업인지 사라집니다.
  *
  * <p>계획에 없는 문서는 {@link WikiDocumentChangeType#DOCUMENT_ADDED}로 처리합니다. 업로드와
  * 재시도는 계획 없이 실행되어 기존 동작이 그대로 유지됩니다.
@@ -59,6 +61,25 @@ public record DocumentReprocessPlan(
                 Map.of(documentId, WikiDocumentChangeType.DOCUMENT_REPLACED),
                 Map.of(documentId, removedParsedMarkdown)
         );
+    }
+
+    /** 작업 행에 적힌 계획을 읽습니다. 옛 본문은 문서가 하나뿐인 작업에만 있습니다. */
+    static DocumentReprocessPlan of(AiJob job) {
+        Map<Long, WikiDocumentChangeType> changeTypes = new LinkedHashMap<>();
+        job.documentChangeTypes().forEach((documentId, changeType) ->
+                changeTypes.put(Long.valueOf(documentId), WikiDocumentChangeType.fromValue(changeType)));
+        Map<Long, String> removedMarkdowns = job.removedMarkdown() == null
+                ? Map.of()
+                : Map.of(job.documentIds().getFirst(), job.removedMarkdown());
+        return new DocumentReprocessPlan(changeTypes, removedMarkdowns);
+    }
+
+    /** 이 계획을 작업 행에 적습니다. */
+    void recordTo(AiJob job) {
+        Map<String, String> stored = new LinkedHashMap<>();
+        changeTypes.forEach((documentId, changeType) ->
+                stored.put(String.valueOf(documentId), changeType.value()));
+        job.recordPlan(stored, removedParsedMarkdowns.values().stream().findFirst().orElse(null));
     }
 
     public WikiDocumentChangeType changeTypeOf(long documentId) {

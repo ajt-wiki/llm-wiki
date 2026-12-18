@@ -14,31 +14,35 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AiJobCancelService {
 
-    private final CurrentMemberProvider currentMemberProvider;
+    private final AiJobAccessPolicy accessPolicy;
     private final AiJobRepository aiJobRepository;
     private final DocumentRepository documentRepository;
 
-    public AiJobCancelService(CurrentMemberProvider currentMemberProvider,
+    public AiJobCancelService(AiJobAccessPolicy accessPolicy,
                               AiJobRepository aiJobRepository,
                               DocumentRepository documentRepository) {
-        this.currentMemberProvider = currentMemberProvider;
+        this.accessPolicy = accessPolicy;
         this.aiJobRepository = aiJobRepository;
         this.documentRepository = documentRepository;
     }
 
     @Transactional
     public AiJobCancelResponse cancel(long jobId) {
-        if (!currentMemberProvider.currentMember().isAdmin()) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
-        AiJob job = aiJobRepository.findById(jobId)
+        accessPolicy.requireAnyManager();
+        AiJob job = aiJobRepository.findByIdForUpdate(jobId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
+        accessPolicy.requireManageable(job);
         if (job.status() != AiJobStatus.WAITING && job.status() != AiJobStatus.PROCESSING) {
             throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
         }
-        documentRepository.findAllById(job.documentIds()).stream()
-                .filter(document -> document.status() == DocumentStatus.UPLOADED)
-                .forEach(document -> document.cancel());
+        if (job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst())) {
+            documentRepository.findByIdForUpdate(job.documentIds().getFirst())
+                    .ifPresent(document -> document.cancelReplacement());
+        } else {
+            documentRepository.findAllById(job.documentIds()).stream()
+                    .filter(document -> document.status() == DocumentStatus.UPLOADED)
+                    .forEach(document -> document.cancel());
+        }
         job.cancel();
         return new AiJobCancelResponse(String.valueOf(job.id()), "cancelled");
     }

@@ -6,6 +6,8 @@ import static org.mockito.BDDMockito.given;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
@@ -15,10 +17,12 @@ import com.ajt.backend.domain.question.dto.QuestionAskSourceResponse;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AnswerGenerationResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
-import com.ajt.backend.global.error.BusinessException;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +38,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * lazy 컬렉션이 그냥 채워지고, 바로 이 결함을 통과시킨다 — 실제 요청은 {@code ask()} 가
  * 트랜잭션 밖에서 도는데(AI HTTP 호출을 25초까지 품기 때문) `open-in-view: false` 라 세션이 없다.
  *
- * <p>결함: 부서 공개 일정이 출처에 끼면 {@code Schedule.departments} 를 채울 세션이 없어
+ * <p>결함: 공간 공개 일정이 출처에 끼면 공개 공간 목록을 채울 세션이 없어
  * {@code LazyInitializationException} 이 나고, AI 가 200 을 준 요청에 사용자에게 500 이 나갔다.
  */
 @SpringBootTest(properties = {
@@ -55,6 +59,8 @@ class QuestionAskSourceAuthorizationIntegrationTest {
     private final QuestionAskService questionAskService;
     private final MemberRepository memberRepository;
     private final DepartmentRepository departmentRepository;
+    private final WikiScopeRepository spaceRepository;
+    private final SpaceMemberRepository spaceMemberRepository;
     private final ScheduleRepository scheduleRepository;
 
     @Autowired
@@ -62,50 +68,41 @@ class QuestionAskSourceAuthorizationIntegrationTest {
             QuestionAskService questionAskService,
             MemberRepository memberRepository,
             DepartmentRepository departmentRepository,
+            WikiScopeRepository spaceRepository,
+            SpaceMemberRepository spaceMemberRepository,
             ScheduleRepository scheduleRepository
     ) {
         this.questionAskService = questionAskService;
         this.memberRepository = memberRepository;
         this.departmentRepository = departmentRepository;
+        this.spaceRepository = spaceRepository;
+        this.spaceMemberRepository = spaceMemberRepository;
         this.scheduleRepository = scheduleRepository;
     }
 
     @Test
-    @DisplayName("부서 공개 일정이 출처면 200으로 돌아오고 그 일정이 출처에 남는다")
-    void departmentScheduleSourceSurvivesOutsideATransaction() {
-        Department devTeam = departmentRepository.save(new Department("개발부"));
-        Member asker = memberRepository.save(Member.approvedEmployee(
-                devTeam, "employee-171@ajt.com", "사원", "encoded", "E1710"));
-        Schedule sprint = departmentSchedule("개발부 스프린트 회의", devTeam.getId(), asker.getId());
-
-        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
-                "개발부 스프린트 회의는 8월 3일입니다.",
-                List.of(new AnswerGenerationResponse.Source(
-                        "schedule", null, String.valueOf(sprint.id()), "개발부 스프린트 회의")),
-                "schedule"));
+    @DisplayName("공간 공개 일정이 출처면 200으로 돌아오고 그 일정이 출처에 남는다")
+    void spaceScheduleSourceSurvivesOutsideATransaction() {
+        Member asker = member("employee-171@ajt.com", "E1710");
+        String space = space("개발", asker);
+        Schedule sprint = spaceSchedule("스프린트 회의", space, asker.getId());
+        givenAnswerFrom(sprint);
 
         QuestionAskResponse response = questionAskService.ask(
-                employee(asker), new QuestionAskRequest(null, "개발부 스프린트 회의 언제예요?"));
+                employee(asker), new QuestionAskRequest(null, "스프린트 회의 언제예요?"));
 
-        assertThat(response.answer()).isEqualTo("개발부 스프린트 회의는 8월 3일입니다.");
+        assertThat(response.answer()).isEqualTo("스프린트 회의는 8월 3일입니다.");
         assertThat(response.sources()).extracting(QuestionAskSourceResponse::title)
-                .containsExactly("개발부 스프린트 회의");
+                .containsExactly("스프린트 회의");
     }
 
     @Test
-    @DisplayName("부서 밖 사용자에게는 그 일정이 출처에서 빠진다 — 권한 판정이 그대로 동작한다")
-    void departmentScheduleIsDroppedForAnOutsider() {
-        Department devTeam = departmentRepository.save(new Department("개발부2"));
-        Department hrTeam = departmentRepository.save(new Department("인사부2"));
-        Member outsider = memberRepository.save(Member.approvedEmployee(
-                hrTeam, "outsider-171@ajt.com", "타부서 사원", "encoded", "E1711"));
-        Schedule sprint = departmentSchedule("개발부 스프린트 회의2", devTeam.getId(), outsider.getId());
-
-        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
-                "일정을 안내합니다.",
-                List.of(new AnswerGenerationResponse.Source(
-                        "schedule", null, String.valueOf(sprint.id()), "개발부 스프린트 회의2")),
-                "schedule"));
+    @DisplayName("그 공간에 들어가 있지 않은 사람에게는 일정이 출처에서 빠진다 — 자기가 만든 일정이어도 같다")
+    void spaceScheduleIsDroppedForAnOutsider() {
+        Member insider = member("insider-171@ajt.com", "E1712");
+        Member outsider = member("outsider-171@ajt.com", "E1711");
+        Schedule sprint = spaceSchedule("스프린트 회의", space("개발2", insider), outsider.getId());
+        givenAnswerFrom(sprint);
 
         QuestionAskResponse response = questionAskService.ask(
                 employee(outsider), new QuestionAskRequest(null, "스프린트 회의 언제예요?"));
@@ -114,20 +111,39 @@ class QuestionAskSourceAuthorizationIntegrationTest {
         assertThat(response.sources()).isEmpty();
     }
 
+    private void givenAnswerFrom(Schedule schedule) {
+        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
+                "스프린트 회의는 8월 3일입니다.",
+                List.of(new AnswerGenerationResponse.Source(
+                        "schedule", null, String.valueOf(schedule.id()), schedule.title())),
+                "schedule"));
+    }
+
+    private Member member(String email, String employeeNo) {
+        Department department = departmentRepository.save(new Department("부서-" + employeeNo));
+        return memberRepository.save(Member.approvedMember(department, email, "사원", "encoded", employeeNo));
+    }
+
+    private String space(String name, Member member) {
+        String scopeKey = spaceRepository.save(WikiScope.create(name)).scopeKey();
+        spaceMemberRepository.save(SpaceMember.of(scopeKey, member.getId(), SpaceRole.MEMBER));
+        return scopeKey;
+    }
+
     /**
-     * 부서 공개 일정을 저장합니다. 저장 트랜잭션이 끝나면 {@code departments} 는 detached 가 되고,
+     * 공간 공개 일정을 저장합니다. 저장 트랜잭션이 끝나면 공개 공간 목록은 detached 가 되고,
      * 그 상태를 읽는 것이 이 테스트의 핵심이다.
      */
-    private Schedule departmentSchedule(String title, long departmentId, long authorId) {
+    private Schedule spaceSchedule(String title, String scopeKey, long authorId) {
         Schedule schedule = Schedule.create(
                 authorId, title, "스프린트 계획 논의", "개발부", "회의실",
-                ScheduleVisibility.DEPARTMENT,
+                ScheduleVisibility.SPACE,
                 Instant.parse("2026-08-03T01:00:00Z"), Instant.parse("2026-08-03T03:00:00Z"));
-        schedule.replaceDepartments(List.of(departmentId));
+        schedule.publishTo(List.of(scopeKey));
         return scheduleRepository.save(schedule);
     }
 
     private AuthenticatedMember employee(Member member) {
-        return new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE);
+        return new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER);
     }
 }

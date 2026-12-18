@@ -5,6 +5,11 @@
 빈 `summary` 가 됐다 — Spring 은 항목마다 `wikiRef`·`order`·`title`·`summary` 를 요구한다
 (`RestClientAiClient.java:253-312`). 이제 서버가 보이는 페이지 전부로 목차를 만들고
 에이전트는 목차를 고칠 수 없다.
+
+**2026-12-18 develop 병합 뒤.** 목차 파일의 모양은 Spring 이 DB 로 그린다(S15P11B106-280).
+`indexEntries` 는 목차가 아니라 **이번 작업이 손댄 페이지의 요약 제안**이고, Spring 은
+받은 항목만 갱신한다(`changes.py::index_entries_from_pages`). 그래서 손대지 않은 페이지와
+`description` 이 없는 페이지는 보내지 않는다.
 """
 
 from fastapi.testclient import TestClient
@@ -50,18 +55,19 @@ class FirstUploadRuntime(FakeRuntime):
         return RunResult(text="만들었다", tool_calls={"guide": 1, "read": 1, "create": 2})
 
 
-def test_a_first_upload_into_an_empty_scope_gives_every_entry_a_title_and_summary():
+def test_a_first_upload_sends_summaries_only_for_pages_with_a_description():
+    """`description` 이 없는 페이지(회의록 양식)는 건너뛴다 — 빈 요약을 보내면 Spring 이
+    응답 전체를 버리거나 기존 요약을 지운다."""
     response = _post(_client(FirstUploadRuntime(),
                                  make_gateway([], index_markdown=EMPTY_INDEX_MD)))
 
     assert response.status_code == 200, response.json()
     body = response.json()
     temp_ids = {c["title"]: c["tempWikiId"] for c in body["wikiChanges"]}
+    assert set(temp_ids) == {"정례 회의", "회의록 양식"}
     assert body["indexEntries"] == [
         {"wikiRef": temp_ids["정례 회의"], "order": 1, "title": "정례 회의",
          "summary": "주간 회의 운영 기준"},
-        {"wikiRef": temp_ids["회의록 양식"], "order": 2, "title": "회의록 양식",
-         "summary": "기록 항목"},
     ]
 
 
@@ -79,37 +85,22 @@ class EditOneAndCreateRuntime(FakeRuntime):
                                                       "create": 1})
 
 
-def test_existing_order_is_kept_and_an_unread_page_keeps_its_index_summary():
-    """안 읽은 기존 페이지(102)는 본문이 비어 있다 — 요약은 기존 목차에서 온다."""
+def test_only_pages_this_job_touched_are_sent_and_an_unread_page_is_left_alone():
+    """안 읽은 기존 페이지(102)는 보내지 않는다 — Spring 은 받은 항목만 갱신하므로 그 요약은
+    DB 에 그대로 남는다. 고친 페이지(101)와 새 페이지만 요약을 싣는다."""
     index = ("# 목차\n\n- [취업규칙 요약](pages/102.md) — 목차에 적힌 근로시간 요약\n"
              "- [커뮤니케이션 가이드](pages/101.md) — 비동기 우선 소통\n")
     response = _post(_client(EditOneAndCreateRuntime(),
                                  make_gateway([LIVE_PAGE, LEGACY_PAGE], index_markdown=index)))
 
     assert response.status_code == 200, response.json()
-    assert response.json()["indexEntries"] == [
-        {"wikiRef": "102", "order": 1, "title": "취업규칙 요약",
-         "summary": "목차에 적힌 근로시간 요약"},
-        {"wikiRef": "101", "order": 2, "title": "커뮤니케이션 가이드",
-         "summary": "비동기 우선 소통"},
-        {"wikiRef": "wiki-temp-1", "order": 3, "title": "정례 회의",
-         "summary": "주간 회의 운영 기준"},
-    ]
-
-
-def test_an_unread_page_missing_from_the_index_keeps_its_catalog_summary():
-    """예전 목차 버그로 Spring 목차에서 빠진 기존 페이지(102)가 다시 실린다. 요약은 조회 API
-    목록의 `summary`(Spring `wiki.summary`)다 — 「제목 관련 내용.」으로 덮지 않는다."""
-    index = "# 목차\n\n- [커뮤니케이션 가이드](pages/101.md) — 비동기 우선 소통\n"
-    response = _post(_client(EditOneAndCreateRuntime(),
-                             make_gateway([LIVE_PAGE, LEGACY_PAGE], index_markdown=index)))
-
-    assert response.status_code == 200, response.json()
-    assert [(e["wikiRef"], e["order"], e["summary"]) for e in response.json()["indexEntries"]] == [
-        ("101", 1, "비동기 우선 소통"),
-        ("102", 2, "근로시간과 휴게"),
-        ("wiki-temp-1", 3, "주간 회의 운영 기준"),
-    ]
+    entries = response.json()["indexEntries"]
+    assert [e["order"] for e in entries] == list(range(1, len(entries) + 1))
+    assert {e["wikiRef"] for e in entries} == {"101", "wiki-temp-1"}
+    assert next(e for e in entries if e["wikiRef"] == "wiki-temp-1") == {
+        "wikiRef": "wiki-temp-1", "order": entries.index(
+            next(e for e in entries if e["wikiRef"] == "wiki-temp-1")) + 1,
+        "title": "정례 회의", "summary": "주간 회의 운영 기준"}
 
 
 class RemovePageRuntime(FakeRuntime):
@@ -138,6 +129,5 @@ def test_removing_a_page_the_live_index_links_to_passes_the_gate():
     assert response.status_code == 200, response.json()
     body = response.json()
     assert [(c["action"], c["wikiId"]) for c in body["wikiChanges"]] == [("delete", "101")]
-    assert body["indexEntries"] == [
-        {"wikiRef": "102", "order": 1, "title": "취업규칙 요약", "summary": "근로시간과 휴게"},
-    ]
+    # 지운 페이지는 Spring 이 목차에서 뺀다. 손댄 페이지가 없으므로 요약 제안도 없다.
+    assert body["indexEntries"] == []

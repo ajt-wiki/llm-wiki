@@ -80,11 +80,12 @@ async def test_editor_tools_have_no_guide(tmp_path):
     run = await _run(tmp_path, model)
 
     assert run.error is None, run.error
-    # 구조 응답(`ToolStrategy`)이 스키마 이름의 도구를 하나 더 붙인다.
+    # 구조 응답 프로필이 없는 모델에서는 스키마 이름의 도구가 하나 더 붙는다.
+    # 압축이 버린 대화 이력을 되읽는 도구(develop S15P11B106-289)도 함께 묶인다.
     bound = set(model.bound[0]) - {"AgentReport"}
     assert "guide" not in bound
     assert "guide" not in IN_PROCESS_TOOLS
-    assert bound == set(IN_PROCESS_TOOLS)
+    assert bound == set(IN_PROCESS_TOOLS) | {"read_conversation_history"}
 
 
 async def test_middleware_stack_keeps_its_order_with_prompt_caching_innermost(
@@ -93,7 +94,6 @@ async def test_middleware_stack_keeps_its_order_with_prompt_caching_innermost(
     from deepagents.middleware.summarization import SummarizationMiddleware
     from langchain.agents.middleware import (ModelCallLimitMiddleware,
                                              ModelRetryMiddleware)
-    from langchain.agents.structured_output import ToolStrategy
     from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 
     real = langchain.agents.create_agent
@@ -118,8 +118,9 @@ async def test_middleware_stack_keeps_its_order_with_prompt_caching_innermost(
     assert limit.run_limit == MAX_TURNS and limit.exit_behavior == "error"
     assert budget.max_turns == MAX_TURNS
     assert cache.unsupported_model_behavior == "ignore"
-    assert isinstance(seen["response_format"], ToolStrategy)
-    assert seen["response_format"].schema is AgentReport
+    # 스키마를 그대로 넘겨 모델 프로필이 방식을 고르게 한다 — `ToolStrategy` 로 도구 호출을
+    # 강제하면 Sonnet 5.5 가 거부한다 (develop 0cc35bb).
+    assert seen["response_format"] is AgentReport
     assert seen["system_prompt"] == GUIDE_TEXT
 
 

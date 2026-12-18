@@ -2,23 +2,29 @@ package com.ajt.backend.domain.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.ajt.backend.domain.auth.dto.AuthMessageResponse;
 import com.ajt.backend.domain.auth.dto.ChangePasswordRequest;
 import com.ajt.backend.domain.auth.dto.LoginRequest;
 import com.ajt.backend.domain.auth.dto.LoginResult;
-import com.ajt.backend.domain.auth.dto.AuthMessageResponse;
-import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.domain.auth.dto.PasswordResetConfirmRequest;
 import com.ajt.backend.domain.auth.dto.PasswordResetVerifyRequest;
 import com.ajt.backend.domain.auth.dto.SignupRequest;
 import com.ajt.backend.domain.auth.dto.SignupResponse;
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.AccountStatus;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.member.SignupStatus;
+import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
+import com.ajt.backend.domain.space.SpaceRole;
+import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.auth.PasswordResetCodeStore;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
@@ -38,6 +44,8 @@ class AuthServiceTest {
     private final AuthService authService;
     private final DepartmentRepository departmentRepository;
     private final MemberRepository memberRepository;
+    private final WikiScopeRepository spaceRepository;
+    private final SpaceMemberRepository spaceMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetCodeStore passwordResetCodeStore;
 
@@ -47,12 +55,16 @@ class AuthServiceTest {
             AuthService authService,
             DepartmentRepository departmentRepository,
             MemberRepository memberRepository,
+            WikiScopeRepository spaceRepository,
+            SpaceMemberRepository spaceMemberRepository,
             PasswordEncoder passwordEncoder,
             PasswordResetCodeStore passwordResetCodeStore
     ) {
         this.authService = authService;
         this.departmentRepository = departmentRepository;
         this.memberRepository = memberRepository;
+        this.spaceRepository = spaceRepository;
+        this.spaceMemberRepository = spaceMemberRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordResetCodeStore = passwordResetCodeStore;
     }
@@ -121,7 +133,7 @@ class AuthServiceTest {
     @DisplayName("승인 완료 및 활성 상태 회원이 로그인하면 쿠키 발급용 accessToken과 회원 정보를 받는다")
     void loginReturnsTokenResultForApprovedActiveMember() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",
@@ -134,53 +146,38 @@ class AuthServiceTest {
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.expiresIn()).isEqualTo(3600);
         assertThat(response.user().userId()).isEqualTo(String.valueOf(member.getId()));
-        assertThat(response.user().role()).isEqualTo("employee");
-        // 기존 응답 필드가 그대로 유지되는지 + 신규 필드 기본값 확인(사원은 최고관리자 아님)
+        assertThat(response.user().role()).isEqualTo("member");
         assertThat(response.user().email()).isEqualTo("employee@ajt.com");
-        assertThat(response.user().isSuperAdmin()).isFalse();
+        assertThat(response.user().spaces()).isEmpty();
     }
 
     @Test
-    @DisplayName("최고관리자(설정 이메일 계정) 로그인 응답은 부서 소속이 있어도 isSuperAdmin=true(S15P11B106-146)")
-    void loginReturnsSuperAdminTrueForConfiguredEmail() {
-        // 소속 부서가 있어도 설정 이메일(ajt.super-admin.email 기본값 superadmin@ajt.com)이면 최고관리자다.
-        Department department = departmentRepository.save(new Department("최고관리자"));
-        memberRepository.save(Member.approved(
-                department, "superadmin@ajt.com", "최고관리자",
-                passwordEncoder.encode("password123!"), "AJT-2026-9001", Role.ADMIN));
+    @DisplayName("로그인 응답은 시스템 역할과 들어가 있는 공간을 함께 알려 준다")
+    void loginReturnsRoleAndSpaces() {
+        Department department = departmentRepository.save(new Department("본사"));
+        Member admin = memberRepository.save(Member.approved(
+                department, "admin@ajt.com", "최고관리자",
+                passwordEncoder.encode("password123!"), "AJT-2026-9001", Role.SUPER_ADMIN));
+        WikiScope space = spaceRepository.save(WikiScope.create("신제품 출시"));
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(space.scopeKey(), admin.getId(), SpaceRole.MEMBER));
 
-        LoginResult response = authService.login(new LoginRequest("superadmin@ajt.com", "password123!"));
+        LoginResult response = authService.login(new LoginRequest("admin@ajt.com", "password123!"));
 
-        assertThat(response.user().role()).isEqualTo("admin");
-        assertThat(response.user().isSuperAdmin()).isTrue();
-    }
-
-    @Test
-    @DisplayName("설정 이메일이 아닌 일반 관리자(부서장 포함) 로그인 응답은 isSuperAdmin=false(S15P11B106-146)")
-    void loginReturnsSuperAdminFalseForOrdinaryAdmin() {
-        Department department = departmentRepository.save(new Department("개발부"));
-        Member manager = memberRepository.save(Member.approved(
-                department, "manager@ajt.com", "부서장",
-                passwordEncoder.encode("password123!"), "AJT-2026-9002", Role.ADMIN));
-        department.assignManager(manager);
-        departmentRepository.save(department);
-
-        LoginResult response = authService.login(new LoginRequest("manager@ajt.com", "password123!"));
-
-        assertThat(response.user().role()).isEqualTo("admin");
-        assertThat(response.user().isSuperAdmin()).isFalse();
+        assertThat(response.user().role()).isEqualTo("super_admin");
+        assertThat(response.user().spaces()).extracting("name", "role")
+                .containsExactly(tuple("신제품 출시", "member"));
     }
 
     @Test
     @DisplayName("현재 비밀번호가 맞으면 새 비밀번호로 변경되고 새 비밀번호로 인코딩되어 저장된다")
     void changeMyPasswordSucceedsWithCorrectCurrentPassword() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
 
         authService.changeMyPassword(
-                new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE),
+                new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER),
                 new ChangePasswordRequest("password123!", "newPassword123!"));
 
         assertThat(passwordEncoder.matches("newPassword123!", member.getPasswordHash())).isTrue();
@@ -191,12 +188,12 @@ class AuthServiceTest {
     @DisplayName("현재 비밀번호가 틀리면 비밀번호를 변경하지 않고 400으로 거절한다")
     void changeMyPasswordRejectsWrongCurrentPassword() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
 
         assertThatThrownBy(() -> authService.changeMyPassword(
-                new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE),
+                new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER),
                 new ChangePasswordRequest("wrongPassword!", "newPassword123!")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
@@ -208,12 +205,12 @@ class AuthServiceTest {
     @DisplayName("새 비밀번호가 현재 비밀번호와 같으면 400으로 거절한다")
     void changeMyPasswordRejectsSameAsCurrent() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department, "employee@ajt.com", "홍길동",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
 
         assertThatThrownBy(() -> authService.changeMyPassword(
-                new AuthenticatedMember(member.getId(), member.getEmail(), Role.EMPLOYEE),
+                new AuthenticatedMember(member.getId(), member.getEmail(), Role.MEMBER),
                 new ChangePasswordRequest("password123!", "password123!")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
@@ -224,15 +221,15 @@ class AuthServiceTest {
     @DisplayName("비밀번호 변경은 인증 주체 본인 계정에만 적용되고 다른 회원 계정은 바뀌지 않는다")
     void changeMyPasswordAppliesOnlyToAuthenticatedMember() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member me = memberRepository.save(Member.approvedEmployee(
+        Member me = memberRepository.save(Member.approvedMember(
                 department, "me@ajt.com", "본인",
                 passwordEncoder.encode("password123!"), "AJT-2026-0001"));
-        Member other = memberRepository.save(Member.approvedEmployee(
+        Member other = memberRepository.save(Member.approvedMember(
                 department, "other@ajt.com", "타인",
                 passwordEncoder.encode("password123!"), "AJT-2026-0002"));
 
         authService.changeMyPassword(
-                new AuthenticatedMember(me.getId(), me.getEmail(), Role.EMPLOYEE),
+                new AuthenticatedMember(me.getId(), me.getEmail(), Role.MEMBER),
                 new ChangePasswordRequest("password123!", "newPassword123!"));
 
         assertThat(passwordEncoder.matches("newPassword123!", me.getPasswordHash())).isTrue();
@@ -261,7 +258,7 @@ class AuthServiceTest {
     @DisplayName("유효한 인증번호로 비밀번호를 변경하면 인증번호는 다시 사용할 수 없다")
     void resetPasswordChangesPasswordAndConsumesCode() {
         Department department = departmentRepository.save(new Department("개발부"));
-        Member member = memberRepository.save(Member.approvedEmployee(
+        Member member = memberRepository.save(Member.approvedMember(
                 department,
                 "employee@ajt.com",
                 "홍길동",

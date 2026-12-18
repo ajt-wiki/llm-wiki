@@ -14,9 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
@@ -28,7 +26,11 @@ import com.ajt.backend.domain.question.dto.QuestionAskResponse;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
-import com.ajt.backend.domain.schedule.service.ScheduleVisibilityPolicy;
+import com.ajt.backend.domain.schedule.service.ScheduleAccessPolicy;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceRole;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
@@ -46,6 +48,7 @@ import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +68,7 @@ class QuestionAskServiceTest {
     private final QuestionAnswerTransactionService answerTransactionService =
             mock(QuestionAnswerTransactionService.class);
     private final WikiCapabilityService capabilityService = mock(WikiCapabilityService.class);
+    private final SpaceAccessPolicy spaceAccessPolicy = mock(SpaceAccessPolicy.class);
     private final QuestionAskService service = new QuestionAskService(
             aiClient,
             memberRepository,
@@ -75,8 +79,9 @@ class QuestionAskServiceTest {
             documentRepository,
             questionRepository,
             answerTransactionService,
-            new ScheduleVisibilityPolicy(),
-            capabilityService
+            new ScheduleAccessPolicy(),
+            capabilityService,
+            spaceAccessPolicy
     );
 
     @Test
@@ -90,6 +95,23 @@ class QuestionAskServiceTest {
 
         verify(aiClient, times(1)).generateAnswer(any());
         verifyNoMoreInteractions(aiClient);
+    }
+
+    @Test
+    @DisplayName("최고관리자가 물어도 들어가 있는 공간만 근거로 쓴다")
+    void superAdminAsksOnlyWithJoinedSpaces() throws Exception {
+        givenMemberCanSee("ALL", "D1");
+        given(spaceAccessPolicy.resolve(10L))
+                .willReturn(SpaceAccess.of(true, Map.of("D1", SpaceRole.MEMBER)));
+        given(aiClient.generateAnswer(any())).willReturn(anyAnswer());
+        givenSaveAnswerEchoes();
+
+        service.ask(employee(), new QuestionAskRequest(null, "개발부 규정이 뭐야?"));
+
+        assertThat(capturedRequest().wikiIndexes())
+                .extracting(AnswerGenerationRequest.WikiIndex::scopeKey)
+                .containsExactlyInAnyOrder("ALL", "D1");
+        verify(wikiScopeRepository, never()).findAll();
     }
 
     @Test
@@ -212,14 +234,14 @@ class QuestionAskServiceTest {
     @DisplayName("볼 수 없는 일정을 출처로 신고해도 인정하지 않는다")
     void dropsScheduleSourceTheAskerCannotSee() throws Exception {
         givenMemberCanSee("ALL");
-        Schedule otherDept = schedule(33L, "타부서 일정", ScheduleVisibility.DEPARTMENT, true, 99L, List.of(3L));
+        Schedule otherSpace = schedule(33L, "다른 공간 일정", ScheduleVisibility.SPACE, true, 99L, List.of("D3"));
         Schedule mine = schedule(31L, "전사 일정", ScheduleVisibility.ALL, true, 99L, List.of());
-        given(scheduleRepository.findAllByIdWithDepartments(List.of(31L, 33L))).willReturn(List.of(mine, otherDept));
+        given(scheduleRepository.findAllByIdWithSpaces(List.of(31L, 33L))).willReturn(List.of(mine, otherSpace));
         given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
                 "일정입니다.",
                 List.of(
                         new AnswerGenerationResponse.Source("schedule", null, "31", "전사 일정"),
-                        new AnswerGenerationResponse.Source("schedule", null, "33", "타부서 일정")),
+                        new AnswerGenerationResponse.Source("schedule", null, "33", "다른 공간 일정")),
                 "schedule"));
         givenSaveAnswerEchoes();
 
@@ -235,7 +257,7 @@ class QuestionAskServiceTest {
     void dropsDraftScheduleSource() throws Exception {
         givenMemberCanSee("ALL");
         Schedule draft = schedule(32L, "초안 일정", ScheduleVisibility.ALL, false, 99L, List.of());
-        given(scheduleRepository.findAllByIdWithDepartments(List.of(32L))).willReturn(List.of(draft));
+        given(scheduleRepository.findAllByIdWithSpaces(List.of(32L))).willReturn(List.of(draft));
         given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
                 "일정입니다.",
                 List.of(new AnswerGenerationResponse.Source("schedule", null, "32", "초안 일정")),
@@ -334,7 +356,7 @@ class QuestionAskServiceTest {
     @Test
     @DisplayName("다른 사용자의 대화 ID로는 질문할 수 없다")
     void rejectsOtherMembersConversation() throws Exception {
-        Member member = member(10L, 1L);
+        Member member = member(10L);
         given(memberRepository.findById(10L)).willReturn(Optional.of(member));
         given(questionRepository.existsByMember_IdAndConversationKey(10L, "chat-남의것")).willReturn(false);
 
@@ -359,29 +381,23 @@ class QuestionAskServiceTest {
 
     // ===== 헬퍼 =====
 
-    /** 전사(ALL)와 주어진 부서 공간을 볼 수 있는 사원이 질문한 상태를 만든다. */
+    /** 주어진 공간에 들어가 있는 사람이 질문한 상태를 만든다. */
     private void givenMemberCanSee(String... scopeKeys) throws Exception {
-        Member member = member(10L, 1L);
+        Member member = member(10L);
         AiQuestion question = question(500L, member, "질문");
         given(memberRepository.findById(10L)).willReturn(Optional.of(member));
         given(answerTransactionService.saveQuestion(any(), anyString(), anyString())).willReturn(question);
         given(questionRepository.findByMember_IdAndConversationKeyOrderByCreatedAtAsc(anyLong(), anyString()))
                 .willReturn(List.of());
 
-        List<WikiScope> departmentScopes = new java.util.ArrayList<>();
+        given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.memberOf(scopeKeys));
         for (String scopeKey : scopeKeys) {
             given(wikiFileStorage.readIndex(scopeKey)).willReturn("# " + scopeKey);
             WikiScope scope = mock(WikiScope.class);
             given(scope.scopeKey()).willReturn(scopeKey);
             given(scope.scopeVersion()).willReturn(47L);
             given(wikiScopeRepository.findById(scopeKey)).willReturn(Optional.of(scope));
-            if (!"ALL".equals(scopeKey)) {
-                given(scope.departmentRefs()).willReturn(List.of(1L));
-                departmentScopes.add(scope);
-            }
         }
-        given(wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT))
-                .willReturn(List.copyOf(departmentScopes));
         given(capabilityService.issue(anyString(), anyLong(), any())).willReturn("cap");
     }
 
@@ -418,7 +434,7 @@ class QuestionAskServiceTest {
     }
 
     private AuthenticatedMember employee() {
-        return new AuthenticatedMember(10L, "user@ajt.com", Role.EMPLOYEE);
+        return new AuthenticatedMember(10L, "user@ajt.com", Role.MEMBER);
     }
 
     /** 계약이 정한 이름을 실은 500 실패입니다. 재시도 판단이 이 이름으로 갈린다. */
@@ -444,14 +460,9 @@ class QuestionAskServiceTest {
         );
     }
 
-    private Member member(long id, Long departmentId) {
+    private Member member(long id) {
         Member member = mock(Member.class);
         given(member.getId()).willReturn(id);
-        if (departmentId != null) {
-            Department department = mock(Department.class);
-            given(department.getId()).willReturn(departmentId);
-            given(member.getDepartment()).willReturn(department);
-        }
         return member;
     }
 
@@ -475,7 +486,7 @@ class QuestionAskServiceTest {
             ScheduleVisibility visibility,
             boolean approved,
             long authorId,
-            List<Long> departmentIds
+            List<String> scopeKeys
     ) {
         Schedule schedule = mock(Schedule.class);
         given(schedule.id()).willReturn(id);
@@ -485,7 +496,7 @@ class QuestionAskServiceTest {
                 ? com.ajt.backend.domain.schedule.model.ScheduleStatus.APPROVED
                 : com.ajt.backend.domain.schedule.model.ScheduleStatus.DRAFT);
         given(schedule.authorId()).willReturn(authorId);
-        given(schedule.departmentIds()).willReturn(departmentIds);
+        given(schedule.scopeKeys()).willReturn(scopeKeys);
         return schedule;
     }
 

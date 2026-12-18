@@ -1,56 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { X } from 'lucide-react'
-import { EmptyState } from '@/components/ui'
+import { PanelLeft, X } from 'lucide-react'
+import { Button, EmptyState } from '@/components/ui'
+import { useDialog } from '@/components/ui/useDialog'
+import { useDocumentTitle } from '@/shared/lib/documentTitle'
 import { useAuth } from '@/hooks/useAuth'
-import { qk } from '@/shared/api/queryKeys'
-import { fetchDepartments } from '@/api/departments'
 import WikiNavSidebar from '../components/WikiNavSidebar'
 import WikiDetail from '../components/WikiDetail'
 import WikiAgentChat from '../components/WikiAgentChat'
-import WikiArticleBar from '../components/WikiArticleBar'
-import WikiEvidenceSections from '../components/WikiEvidenceSections'
 import ColumnResizer from '../components/ColumnResizer'
 import { CHAT, TREE, clampWidth, loadWidth, saveWidth } from '../panelWidths'
 import { useWiki } from '../queries'
-import { canUseWikiAgentChat } from '../agentChatAccess'
 
-// Figma 6R(관리자)·S2(사원) — Wiki 화면.
+// 위키 화면. 왼쪽에 위키 목록, 가운데에 본문, 오른쪽에 AI로 고치기(그 공간의 관리자에게만).
 //
-// **열 배치의 근거.** 예전에는 전역 사이드바(240) + 문서 트리(176) + 본문 + 목차·근거(288)
-// 네 열이었다. 내비게이션이 두 겹인 데다 1280px 화면에서 본문에 300px(30자)밖에 남지 않아
-// 표가 찌그러졌다(실측). 그리고 이 화면의 주 기능인 AI 문서 편집이 우측 열의 **탭 하나 뒤에**
-// 숨어 있어서, 그 탭을 켜면 목차·근거가 사라지는 — 서로 자리를 다투는 구조였다.
+// 세 열을 카드로 띄우지 않고 세로선으로만 나눈다 — 읽는 화면에서 상자와 여백이 본문보다
+// 먼저 눈에 들어오면 안 된다. 세로선을 끌면 폭이 바뀐다(ColumnResizer 가 선 위에 겹쳐 있다).
 //
-// 지금은 역할별로 자리를 나눈다:
-//   - 전역 사이드바는 이 화면에서 56px 로 접힌다 (AppShell). 위키에 들어온 사람에게 모듈
-//     전환기를 240px 펼쳐 둘 값이 낮다. 개념을 섞은 게 아니라 폭만 줄인 것이다.
-//   - 우측 열은 **AI 문서 편집 전용**이다. 탭 전환이 없고 항상 보인다.
-//   - 목차는 본문 위 sticky 바의 팝오버(WikiArticleBar), 출처 원본·관련 위키는 본문 끝
-//     섹션(WikiEvidenceSections). 어느 폭에서도 접히지 않는다.
-// 1280px 기준으로 본문에 약 550px 이 남는다 — 예전의 1.8배다.
-//
-// **좁아질 때 접히는 순서는 주 기능이 가장 늦다.**
-//   1280px~     문서 트리 · 본문 · AI 편집 세 열
-//   1024~1279   문서 트리 · 본문, AI 편집은 서랍
-//   ~1023       본문만, 문서 트리와 AI 편집 둘 다 서랍
-// 어느 폭에서 어떤 버튼이 뜨는지는 CSS(`lg:hidden`·`xl:hidden`)가 정한다.
-
-// 열 사이 여백. 이 여백이 곧 폭 조절 손잡이(ColumnResizer)라서 컨테이너에 `gap` 을 주지
-// 않는다 — 손잡이 옆에 또 간격이 붙으면 여백이 두 배로 벌어진다.
-const RESIZER = 12
+// **좁아질 때 접히는 순서는 자주 쓰는 것이 가장 늦다.**
+//   1120px~     목록 · 본문 · AI로 고치기 세 열
+//   780~1119    목록 · 본문, AI로 고치기는 서랍
+//   ~779        본문만, 목록과 AI로 고치기 둘 다 서랍
+// 창 폭이 아니라 **이 화면에 남은 폭**으로 정한다(`@container`). 왼쪽 메뉴를 펴고 접을 때마다
+// 본문에 남는 폭이 달라지기 때문이다.
 
 // 좁은 화면용 서랍. 화면을 덮되 바깥이나 Esc 로 닫힌다.
 function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', children }) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  const panelRef = useDialog({ open, onClose })
 
   if (!open) return null
 
@@ -63,13 +39,16 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
         className="absolute inset-0 bg-slate-900/30"
       />
       <div
+        ref={panelRef}
         role="dialog"
+        aria-modal="true"
         aria-label={title}
-        className={`absolute inset-y-0 flex flex-col gap-3 bg-[#eef4ff] p-3 shadow-xl ${width} ${
+        tabIndex={-1}
+        className={`absolute inset-y-0 flex flex-col bg-ground pt-3 shadow-xl outline-none ${width} ${
           side === 'left' ? 'left-0' : 'right-0'
         }`}
       >
-        <div className="flex shrink-0 items-center justify-between px-1">
+        <div className="flex shrink-0 items-center justify-between px-4">
           <span className="text-sm font-bold text-slate-800">{title}</span>
           <button
             type="button"
@@ -80,7 +59,7 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
             <X className="size-4" />
           </button>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
     </div>
   )
@@ -89,24 +68,11 @@ function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', chi
 export default function WikiPage() {
   const { wikiId } = useParams()
   const navigate = useNavigate()
-  const { user, isSuperAdmin } = useAuth()
+  const { canManageSpace } = useAuth()
 
-  // AI 수정 대화 패널 노출 판정(S15P11B106-229 후속).
-  // 조회는 넓지만 수정 대화는 관리 권한이라, role=admin이 아니라 최고관리자 여부 + 담당 부서 단일 scope로 판단한다.
+  // 보는 것은 들어가 있으면 되지만, AI로 고치는 것은 그 공간의 관리자만 한다.
   const { data: wiki } = useWiki(wikiId)
-  const departmentsQuery = useQuery({ queryKey: qk.departments.list, queryFn: fetchDepartments })
-  // 로그인 사용자가 manager로 지정된 부서(= 관리 가능한 담당 부서). 없으면 null.
-  const managedDepartment =
-    (user?.userId &&
-      (departmentsQuery.data ?? []).find(
-        (department) => department.manager && String(department.manager.userId) === String(user.userId),
-      )) ||
-    null
-  const canManageChat = canUseWikiAgentChat({
-    isSuperAdmin,
-    managedDepartmentId: managedDepartment?.departmentId ?? null,
-    scopeKey: wiki?.scopeKey,
-  })
+  const canManageChat = Boolean(wiki) && canManageSpace(wiki.scopeKey)
 
   const [treeOpen, setTreeOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
@@ -125,7 +91,7 @@ export default function WikiPage() {
     const row = rowRef.current
     if (!row) return undefined
     const other = otherRef.current?.offsetWidth ?? 0
-    return row.clientWidth - other - (other > 0 ? RESIZER : 0) - RESIZER
+    return row.clientWidth - other
   }, [])
 
   const resizeTree = useCallback(
@@ -166,15 +132,20 @@ export default function WikiPage() {
 
   const tree = <WikiNavSidebar selectedWikiId={wikiId} onSelectWiki={selectWiki} />
   const chat = wikiId && canManageChat ? <WikiAgentChat wikiId={wikiId} /> : null
+  useDocumentTitle(wiki?.title ?? '위키')
 
   return (
-    <div ref={rowRef} className="flex h-full min-h-0 items-stretch pt-3">
-      {/* 문서 트리: 1024px 이상에서 열로 선다 */}
-      <div ref={treeRef} className="hidden shrink-0 lg:flex" style={{ width: treeWidth }}>
+    <div className="@container h-full">
+      <div ref={rowRef} className="flex h-full min-h-0 items-stretch">
+      <div
+        ref={treeRef}
+        className="hidden shrink-0 border-r border-slate-200 @min-[780px]:flex"
+        style={{ width: treeWidth }}
+      >
         {tree}
       </div>
       <ColumnResizer
-        label="문서 목록 폭"
+        label="위키 목록 폭"
         value={treeWidth}
         min={TREE.min}
         max={TREE.max}
@@ -184,37 +155,30 @@ export default function WikiPage() {
           resizeTree(TREE.default)
           saveWidth(TREE, TREE.default)
         }}
-        className="hidden lg:flex"
+        className="z-10 -mx-1.5 hidden @min-[780px]:flex"
       />
 
-      <section className="thin-scroll min-w-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-white px-5 pb-6 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_rgba(15,23,42,0.05)] sm:px-6">
-        {wikiId ? (
-          <>
-            <WikiArticleBar
-              wikiId={wikiId}
-              onOpenTree={() => setTreeOpen(true)}
-              treeButtonClassName="lg:hidden"
-              onOpenChat={chat ? () => setChatOpen(true) : undefined}
-              chatButtonClassName="xl:hidden"
-            />
-            <WikiDetail wikiId={wikiId} />
-            <WikiEvidenceSections wikiId={wikiId} />
-          </>
-        ) : (
-          <div className="flex h-full items-center justify-center">
+      <section className="thin-scroll relative min-w-0 flex-1 overflow-y-auto bg-white">
+        <div className="mx-auto max-w-[880px] px-5 pt-6 pb-12 sm:px-11 sm:pt-[30px]">
+          <Button variant="outline" size="sm" onClick={() => setTreeOpen(true)} className="mb-4 @min-[780px]:hidden">
+            <PanelLeft className="size-4" />
+            위키 목록
+          </Button>
+          {wikiId ? (
+            <WikiDetail key={wikiId} wikiId={wikiId} onEdit={canManageChat ? () => setChatOpen(true) : undefined} />
+          ) : (
             <EmptyState
-              title="위키를 선택하세요"
-              description="문서 목록에서 위키를 선택하면 내용을 볼 수 있습니다."
+              title="아직 볼 위키가 없습니다"
+              description="이 공간에 자료를 올리면 AI가 위키로 정리합니다."
             />
-          </div>
-        )}
+          )}
+        </div>
       </section>
 
-      {/* AI 문서 편집: 1280px 이상에서 열로 선다 */}
       {chat && (
         <>
           <ColumnResizer
-            label="AI 문서 편집 폭"
+            label="AI로 고치기 폭"
             value={chatWidth}
             min={CHAT.min}
             max={CHAT.max}
@@ -225,25 +189,32 @@ export default function WikiPage() {
               resizeChat(CHAT.default)
               saveWidth(CHAT, CHAT.default)
             }}
-            className="hidden xl:flex"
+            className="z-10 -mx-1.5 hidden @min-[1120px]:flex"
           />
-          <div ref={chatRef} className="hidden shrink-0 xl:flex" style={{ width: chatWidth }}>
+          <div
+            ref={chatRef}
+            className="hidden shrink-0 border-l border-slate-200 @min-[1120px]:flex"
+            style={{ width: chatWidth }}
+          >
             {chat}
           </div>
         </>
       )}
 
-      <Drawer open={treeOpen} onClose={() => setTreeOpen(false)} side="left" title="문서 목록">
+      </div>
+
+      {/* 서랍은 화면 전체를 덮어야 하므로 열들을 담은 상자 바깥에 둔다. */}
+      <Drawer open={treeOpen} onClose={() => setTreeOpen(false)} side="left" title="위키 목록">
         {tree}
       </Drawer>
       <Drawer
         open={chatOpen}
         onClose={() => setChatOpen(false)}
         side="right"
-        title="AI 문서 편집"
+        title="AI로 고치기"
         width="w-[min(26rem,92vw)]"
       >
-        {chat}
+        {chat && <WikiAgentChat wikiId={wikiId} titled={false} />}
       </Drawer>
     </div>
   )

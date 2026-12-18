@@ -1,22 +1,25 @@
 package com.ajt.backend.domain.wiki.service;
 
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
-import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
-import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.CategoryChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.IndexEntry;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.RelationChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,7 +27,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,6 +46,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Component
 public class WikiTransformationApplier {
+
+    private static final Logger log = LoggerFactory.getLogger(WikiTransformationApplier.class);
 
     private static final String ACTION_CREATE = "create";
     private static final String ACTION_UPDATE = "update";
@@ -73,15 +82,90 @@ public class WikiTransformationApplier {
      * 변환 결과를 반영하고 생성·수정된 Wiki ID를 반환합니다. 반환값은 문서의 document_wiki_refs가 됩니다.
      */
     public List<Long> apply(String scopeKey, long documentId, WikiTransformationResponse response) {
+        return applyResponse(scopeKey, documentId, null, response);
+    }
+
+    /**
+     * AI 가 읽은 시점의 공간 버전과 같을 때만 반영합니다.
+     *
+     * @throws WikiScopeChangedException 그 사이 같은 공간의 위키가 바뀐 경우. 아무것도 반영하지 않는다
+     */
+    public List<Long> apply(
+            String scopeKey, long documentId, long expectedScopeVersion, WikiTransformationResponse response
+    ) {
+        return applyResponse(scopeKey, documentId, expectedScopeVersion, response);
+    }
+
+    private List<Long> applyResponse(
+            String scopeKey, Long documentId, Long expectedScopeVersion, WikiTransformationResponse response
+    ) {
         return apply(
                 scopeKey,
                 documentId,
+                expectedScopeVersion,
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
-                response.indexEntries()
+                response.indexEntries(), null, null
         );
     }
+
+    public PreparedPublication prepareReplacement(String scopeKey, long scopeVersion, WikiTransformationResponse response) {
+        String version = UUID.randomUUID().toString();
+        String prefix = "wiki/" + scopeKey + "/pages/.versions/" + version + "/";
+        Map<WikiChange, String> paths = new LinkedHashMap<>();
+        try {
+            for (WikiChange change : nullSafe(response.wikiChanges())) {
+                String action = action(change.action());
+                String logicalPath;
+                if (ACTION_CREATE.equals(action)) {
+                    logicalPath = requireCreateWikiPath(change);
+                    String address = wikiAddress(scopeKey, logicalPath);
+                    if (!address.matches("pages/[^/\\\\]+\\.md") || address.contains("..")) {
+                        throw new IllegalArgumentException("새 Wiki 페이지 주소가 유효하지 않습니다: " + address);
+                    }
+                } else if (ACTION_UPDATE.equals(action) && isPresent(change.contentMarkdown())) {
+                    logicalPath = findWiki(scopeKey, change.wikiId()).logicalPath();
+                } else {
+                    continue;
+                }
+                String path = prefix + logicalPath.substring(logicalPath.lastIndexOf('/') + 1);
+                paths.put(change, path);
+                wikiFileStorage.storeWikiMarkdown(path, requireContent(change));
+            }
+            return new PreparedPublication(scopeVersion, version, Map.copyOf(paths));
+        } catch (IOException exception) {
+            discardPreparedPaths(paths.values());
+            throw new UncheckedIOException(exception);
+        } catch (RuntimeException exception) {
+            discardPreparedPaths(paths.values());
+            throw exception;
+        }
+    }
+
+    public void discardPreparedReplacement(PreparedPublication publication) {
+        discardPreparedPaths(publication.paths().values());
+    }
+
+    private void discardPreparedPaths(Iterable<String> paths) {
+        for (String path : paths) {
+            try {
+                wikiFileStorage.deleteWikiMarkdown(path);
+            } catch (IOException exception) {
+                log.warn("공개되지 않은 Wiki 파일을 정리하지 못했습니다: {}", path, exception);
+            }
+        }
+    }
+
+    public List<Long> applyPreparedReplacement(
+            String scopeKey, long documentId, WikiTransformationResponse response,
+            PreparedPublication publication, Set<String> retiredFiles
+    ) {
+        return apply(scopeKey, documentId, publication.scopeVersion(), response.categoryChanges(),
+                response.wikiChanges(), response.relationChanges(), response.indexEntries(), publication, retiredFiles);
+    }
+
+    public record PreparedPublication(long scopeVersion, String version, Map<WikiChange, String> paths) {}
 
     /**
      * 원본문서가 이 범위에서 빠진 결과를 반영합니다. (FR-DOC-008 범위 변경, DR-014 삭제)
@@ -99,17 +183,21 @@ public class WikiTransformationApplier {
             long documentId,
             WikiTransformationResponse response
     ) {
+        return applyRemovedDocument(scopeKey, documentId, null, response);
+    }
+
+    /** AI 가 읽은 시점의 공간 버전과 같을 때만 걷어내기를 반영합니다. */
+    public RemovedDocumentResult applyRemovedDocument(
+            String scopeKey,
+            long documentId,
+            Long expectedScopeVersion,
+            WikiTransformationResponse response
+    ) {
+        requireScopeVersion(lockScope(scopeKey), expectedScopeVersion);
         long referencingWikiCount = wikiRepository.findAllByScopeKey(scopeKey).stream()
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
                 .count();
-        List<Long> affectedWikiIds = apply(
-                scopeKey,
-                null,
-                response.categoryChanges(),
-                response.wikiChanges(),
-                response.relationChanges(),
-                response.indexEntries()
-        );
+        List<Long> affectedWikiIds = applyResponse(scopeKey, null, expectedScopeVersion, response);
         for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
             if (wiki.documentRefs().contains(documentId)) {
                 wiki.removeDocumentRef(documentId);
@@ -132,6 +220,171 @@ public class WikiTransformationApplier {
     }
 
     /**
+     * 근거가 삭제 문서 하나뿐인 Wiki를 AI 호출 <b>전에</b> 결정적으로 삭제합니다.
+     *
+     * <p>"근거가 전부 사라진 페이지의 삭제"는 판단이 필요 없는 기계적 규칙인데 에이전트에게
+     * 맡겨져 있었다. 지울 페이지를 다른 페이지가 링크하면 지시 규칙(목록 밖 수정 금지 vs
+     * dangling-link 정리)이 충돌해, 에이전트가 같은 read 를 반복하다 호출 상한에서 죽었다
+     * (2026-08-07 LangSmith 실측 — 같은 페이지 전문 read 53연속, 토큰 339만 소진).
+     *
+     * <p>삭제 절차는 {@code ACTION_DELETE} 반영과 같다(파일·검색 색인·행·관계 참조). 추가로
+     * 남은 Wiki 본문에서 삭제된 페이지로 향하는 마크다운 링크를 <b>평문화</b>한다 — 링크
+     * 표기만 걷어내고 텍스트는 남긴다. 그 문장의 사실은 다른 근거가 받치고 있고, 데드락의
+     * 원인이던 dangling-link 를 여기서 원천 제거해야 남은 수술을 에이전트에게 맡길 수 있다.
+     */
+    public PruneResult pruneFullyDependentWikis(String scopeKey, long documentId, String originalFileName) {
+        WikiScope scope = lockScope(scopeKey);
+        List<Wiki> scopeWikis = wikiRepository.findAllByScopeKey(scopeKey);
+        List<Wiki> fullyDependent = scopeWikis.stream()
+                .filter(wiki -> !wiki.documentRefs().isEmpty())
+                .filter(wiki -> wiki.documentRefs().stream().allMatch(ref -> ref == documentId))
+                .toList();
+        // 혼합 참조 생존자 중 본문에 인용이 없는 것 — refs 는 메타데이터라 본문과 어긋날 수
+        // 있고(중복 업로드 오염 등), 어긋난 참조를 남기면 걷어내기 가드(S15P11B106-225)가
+        // 「참조는 있는데 변경 0건」오탐을 낸다(2026-08-07 문서 44 실측). 전부의존 판정은
+        // 건드리지 않는다 — 그쪽 의미(근거가 이 문서뿐이면 삭제)는 refs 가 정본이다.
+        List<Wiki> staleRefWikis = scopeWikis.stream()
+                .filter(wiki -> !fullyDependent.contains(wiki))
+                .filter(wiki -> wiki.documentRefs().contains(documentId))
+                .filter(wiki -> !bodyCitesDocument(wiki, originalFileName))
+                .toList();
+        int remainingReferencingWikis = (int) scopeWikis.stream()
+                .filter(wiki -> wiki.documentRefs().contains(documentId))
+                .count() - fullyDependent.size() - staleRefWikis.size();
+        // 참조 정리는 DB 만 바꾼다 — 파일 변이 없이 먼저 처리한다. 근거 목록이 바뀌므로
+        // 스냅샷 일관성(DR-030)을 위해 버전은 올린다.
+        for (Wiki wiki : staleRefWikis) {
+            wiki.removeDocumentRef(documentId);
+        }
+        if (fullyDependent.isEmpty()) {
+            if (!staleRefWikis.isEmpty()) {
+                scope.incrementScopeVersion();
+            }
+            return new PruneResult(List.of(), 0, staleRefWikis.size(), remainingReferencingWikis);
+        }
+
+        WikiFileMutation fileMutation = beginFileMutation();
+        try {
+            Set<Long> deletedWikiIds = new LinkedHashSet<>();
+            Set<String> deletedPageFiles = new LinkedHashSet<>();
+            List<PrunedWiki> deletedWikis = new ArrayList<>();
+            for (Wiki wiki : fullyDependent) {
+                // delete() 후에는 행을 다시 조회할 수 없으니 이력에 필요한 ID·제목을 먼저 잡아 둔다.
+                deletedWikis.add(new PrunedWiki(wiki.id(), wiki.title()));
+                deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                wikiSearchIndexer.deleteByWikiId(wiki.id());
+                wikiRepository.delete(wiki);
+                deletedWikiIds.add(wiki.id());
+                deletedPageFiles.add(wiki.pageKey() + ".md");
+            }
+            removeDanglingWikiRefs(scopeKey, deletedWikiIds);
+            int flattenedLinkPages = flattenLinksToDeletedPages(scopeKey, deletedPageFiles, fileMutation);
+            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), null, null);
+            scope.incrementScopeVersion();
+            completeFileMutationAfterTransaction(fileMutation, false);
+            return new PruneResult(deletedWikis, flattenedLinkPages,
+                    staleRefWikis.size(), remainingReferencingWikis);
+        } catch (RuntimeException exception) {
+            rollbackFileMutation(fileMutation, exception);
+            throw exception;
+        }
+    }
+
+    /**
+     * 본문이 이 문서를 각주로 인용하는지 봅니다. 각주는 원본 파일명으로 문서를 가리키므로
+     * 파일명 포함 여부가 판정이다. NFC 로 정규화한다 — macOS 업로드 파일명은 NFD 로 와서
+     * 정규화 없이는 같은 이름을 다른 글자로 본다(S15P11B106-278 과 같은 함정).
+     * 파일명을 모르면(문서 행 소실) 보수적으로 인용 있음으로 취급한다.
+     */
+    private boolean bodyCitesDocument(Wiki wiki, String originalFileName) {
+        if (originalFileName == null || originalFileName.isBlank()) {
+            return true;
+        }
+        String fileName = Normalizer.normalize(originalFileName, Normalizer.Form.NFC);
+        String markdown = Normalizer.normalize(readWikiMarkdown(wiki), Normalizer.Form.NFC);
+        return markdown.contains(fileName);
+    }
+
+    private static void requireScopeVersion(WikiScope scope, Long expectedScopeVersion) {
+        if (expectedScopeVersion != null && scope.scopeVersion() != expectedScopeVersion) {
+            throw new WikiScopeChangedException();
+        }
+    }
+
+    private WikiScope lockScope(String scopeKey) {
+        return wikiScopeRepository.findByIdForUpdate(scopeKey)
+                .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey));
+    }
+
+    /**
+     * 남은 Wiki 본문에서 삭제된 페이지로 향하는 링크를 평문화합니다: {@code [텍스트](pages/키.md)} → 텍스트.
+     */
+    private int flattenLinksToDeletedPages(
+            String scopeKey,
+            Set<String> deletedPageFiles,
+            WikiFileMutation fileMutation
+    ) {
+        Pattern deletedPageLink = deletedPageLinkPattern(deletedPageFiles);
+        int flattenedLinkPages = 0;
+        for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
+            String markdown = readWikiMarkdown(wiki);
+            String flattened = deletedPageLink.matcher(markdown).replaceAll("$1");
+            if (!flattened.equals(markdown)) {
+                storeContent(fileMutation, wiki.wikiPath(), flattened);
+                wikiSearchIndexer.replace(wiki, flattened);
+                flattenedLinkPages++;
+            }
+        }
+        return flattenedLinkPages;
+    }
+
+    private static Pattern deletedPageLinkPattern(Set<String> deletedPageFiles) {
+        String fileNames = deletedPageFiles.stream()
+                .map(Pattern::quote)
+                .collect(Collectors.joining("|"));
+        // 상대 경로 접두(../, wiki/ALL/ 등)를 허용한다 — 화면·에이전트 양쪽 링크 표기와 같은 규칙.
+        return Pattern.compile("\\[([^\\]]*)\\]\\((?:[^()\\s]*?/)?pages/(?:" + fileNames + ")\\)");
+    }
+
+    private String readWikiMarkdown(Wiki wiki) {
+        try {
+            return wikiFileStorage.readWikiMarkdown(wiki.wikiPath());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    /**
+     * 결정적 프리패스 결과입니다.
+     *
+     * @param deletedWikis              지운 Wiki ID·제목 스냅샷 — 삭제 이력과 관리자 요약에 싣는다
+     * @param flattenedLinkPages        삭제된 페이지로 향하는 링크를 평문화한 Wiki 수
+     * @param detachedStaleRefWikis     본문 인용이 없어 참조만 정리한 Wiki 수(S15P11B106-312)
+     * @param remainingReferencingWikis 프리패스 뒤에도 본문으로 이 문서를 인용하는 Wiki 수.
+     *                                  0이면 걷어낼 것이 없으므로 AI 를 부를 필요가 없다
+     */
+    public record PruneResult(
+            List<PrunedWiki> deletedWikis,
+            int flattenedLinkPages,
+            int detachedStaleRefWikis,
+            int remainingReferencingWikis
+    ) {
+
+        public PruneResult {
+            deletedWikis = List.copyOf(deletedWikis);
+        }
+
+        /** 기존 관리자 요약 문구가 제목만 필요로 할 때 쓰는 파생값입니다. */
+        public List<String> deletedWikiTitles() {
+            return deletedWikis.stream().map(PrunedWiki::title).toList();
+        }
+    }
+
+    /** Wiki 행이 사라지기 전에 잡아 두는 삭제 이력 스냅샷입니다. */
+    public record PrunedWiki(long wikiId, String title) {
+    }
+
+    /**
      * 관리자 대화로 지시한 Wiki 수정 결과를 반영합니다.
      *
      * <p>변경 목록 구조는 변환 응답과 같아 같은 반영 로직을 씁니다.
@@ -141,24 +394,29 @@ public class WikiTransformationApplier {
         return apply(
                 scopeKey,
                 null,
+                null,
                 response.categoryChanges(),
                 response.wikiChanges(),
                 response.relationChanges(),
-                response.indexEntries()
+                response.indexEntries(), null, null
         );
     }
 
     private List<Long> apply(
             String scopeKey,
             Long originDocumentId,
+            Long expectedScopeVersion,
             List<CategoryChange> categoryChanges,
             List<WikiChange> wikiChanges,
             List<RelationChange> relationChanges,
-            List<IndexEntry> indexEntries
+            List<IndexEntry> indexEntries,
+            PreparedPublication publication,
+            Set<String> retiredFiles
     ) {
+        WikiScope scope = lockScope(scopeKey);
+        requireScopeVersion(scope, expectedScopeVersion);
         WikiFileMutation fileMutation = beginFileMutation();
         try {
-            WikiIndex previousIndex = WikiIndex.parse(readIndex(scopeKey));
             Map<String, Long> categoryIdsByRef = applyCategoryChanges(scopeKey, categoryChanges);
             Set<String> allowedWikiAddresses = allowedWikiAddresses(scopeKey, nullSafe(wikiChanges));
             WikiChangeResult wikiResult = applyWikiChanges(
@@ -167,35 +425,26 @@ public class WikiTransformationApplier {
                     nullSafe(wikiChanges),
                     categoryIdsByRef,
                     allowedWikiAddresses,
-                    fileMutation
+                    fileMutation, publication, retiredFiles
             );
-            applyRelationChanges(scopeKey, nullSafe(relationChanges), wikiResult.wikiIdsByRef());
-            writeIndex(scopeKey, nullSafe(indexEntries), wikiResult, previousIndex, fileMutation);
-            incrementScopeVersionIfChanged(scopeKey, categoryChanges, wikiChanges, relationChanges, indexEntries);
-            completeFileMutationAfterTransaction(fileMutation);
+            applyRelationChanges(
+                    scopeKey,
+                    nullSafe(relationChanges),
+                    wikiResult.wikiIdsByRef(),
+                    wikiResult.deletedWikiIds()
+            );
+            applySummaries(scopeKey, nullSafe(indexEntries), wikiResult.wikiIdsByRef());
+            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), publication, retiredFiles);
+            if (publication != null || !nullSafe(categoryChanges).isEmpty() || !nullSafe(wikiChanges).isEmpty()
+                    || !nullSafe(relationChanges).isEmpty() || !nullSafe(indexEntries).isEmpty()) {
+                scope.incrementScopeVersion();
+            }
+            completeFileMutationAfterTransaction(fileMutation, publication != null);
             return List.copyOf(wikiResult.affectedWikiIds());
         } catch (RuntimeException exception) {
             rollbackFileMutation(fileMutation, exception);
             throw exception;
         }
-    }
-
-    private void incrementScopeVersionIfChanged(
-            String scopeKey,
-            List<CategoryChange> categoryChanges,
-            List<WikiChange> wikiChanges,
-            List<RelationChange> relationChanges,
-            List<IndexEntry> indexEntries
-    ) {
-        if (nullSafe(categoryChanges).isEmpty()
-                && nullSafe(wikiChanges).isEmpty()
-                && nullSafe(relationChanges).isEmpty()
-                && nullSafe(indexEntries).isEmpty()) {
-            return;
-        }
-        wikiScopeRepository.findById(scopeKey)
-                .orElseThrow(() -> new IllegalStateException("Wiki 공간을 찾을 수 없습니다: " + scopeKey))
-                .incrementScopeVersion();
     }
 
     private Map<String, Long> applyCategoryChanges(String scopeKey, List<CategoryChange> changes) {
@@ -234,7 +483,9 @@ public class WikiTransformationApplier {
             List<WikiChange> changes,
             Map<String, Long> categoryIdsByRef,
             Set<String> allowedWikiAddresses,
-            WikiFileMutation fileMutation
+            WikiFileMutation fileMutation,
+            PreparedPublication publication,
+            Set<String> retiredFiles
     ) {
         Map<String, Long> wikiIdsByRef = new LinkedHashMap<>();
         Set<Long> affectedWikiIds = new LinkedHashSet<>();
@@ -246,10 +497,10 @@ public class WikiTransformationApplier {
                     long categoryId = resolveCategoryId(scopeKey, change.wikiCategoryRef(), categoryIdsByRef);
                     Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, change.title()));
                     created.assignStoragePath(requireCreateWikiPath(change));
-                    created.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    created.addDocumentRefs(evidenceDocumentIds(publication == null ? originDocumentId : null, change.evidence()));
                     String contentMarkdown = requireContent(change);
                     validateWikiLinks(contentMarkdown, allowedWikiAddresses);
-                    storeContent(fileMutation, created.wikiPath(), contentMarkdown);
+                    applyContent(fileMutation, created, change, contentMarkdown, publication);
                     wikiSearchIndexer.replace(created, contentMarkdown);
                     wikiRepository.save(created);
                     if (change.tempWikiId() != null && !change.tempWikiId().isBlank()) {
@@ -267,15 +518,27 @@ public class WikiTransformationApplier {
                     }
                     if (isPresent(change.contentMarkdown())) {
                         validateWikiLinks(change.contentMarkdown(), allowedWikiAddresses);
-                        storeContent(fileMutation, wiki.wikiPath(), change.contentMarkdown());
+                        if (publication != null) {
+                            retiredFiles.add(wiki.wikiPath());
+                        }
+                        applyContent(fileMutation, wiki, change, change.contentMarkdown(), publication);
                         wikiSearchIndexer.replace(wiki, change.contentMarkdown());
                     }
-                    wiki.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    if (publication == null) {
+                        wiki.addDocumentRefs(evidenceDocumentIds(originDocumentId, change.evidence()));
+                    } else if (isPresent(change.contentMarkdown())) {
+                        wiki.removeDocumentRef(originDocumentId);
+                        wiki.addDocumentRefs(evidenceDocumentIds(null, change.evidence()));
+                    }
                     affectedWikiIds.add(wiki.id());
                 }
                 case ACTION_DELETE -> {
                     Wiki wiki = findWiki(scopeKey, change.wikiId());
-                    deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                    if (publication == null) {
+                        deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                    } else {
+                        retiredFiles.add(wiki.wikiPath());
+                    }
                     wikiSearchIndexer.deleteByWikiId(wiki.id());
                     wikiRepository.delete(wiki);
                     deletedWikiIds.add(wiki.id());
@@ -288,6 +551,20 @@ public class WikiTransformationApplier {
         }
         removeDanglingWikiRefs(scopeKey, deletedWikiIds);
         return new WikiChangeResult(wikiIdsByRef, affectedWikiIds, deletedWikiIds);
+    }
+
+    private void applyContent(
+            WikiFileMutation fileMutation, Wiki wiki, WikiChange change, String markdown, PreparedPublication publication
+    ) {
+        if (publication == null) {
+            storeContent(fileMutation, wiki.wikiPath(), markdown);
+        } else {
+            String path = java.util.Objects.requireNonNull(publication.paths().get(change));
+            if (!wikiFileStorage.isReadable(path)) {
+                throw new IllegalStateException("준비한 Wiki 파일을 읽을 수 없습니다.");
+            }
+            wiki.assignStoragePath(path);
+        }
     }
 
     /**
@@ -303,18 +580,33 @@ public class WikiTransformationApplier {
         }
     }
 
+    /**
+     * Wiki 사이 관계 변경을 반영합니다.
+     *
+     * <p>같은 응답에서 삭제된 Wiki를 가리키는 관계는 건너뜁니다. AI는 지우는 페이지의 나가는 링크도
+     * {@code remove} 관계로 함께 실어 보내는데, 그 시점에 원본 Wiki는 이미 사라져 찾을 수 없다.
+     * 이것을 오류로 보면 문서 삭제 걷어내기가 통째로 실패해 문서를 영영 지울 수 없다
+     * (「같은 Wiki 공간에서 찾을 수 없는 Wiki입니다」로 실패, S15P11B106-195 후속).
+     * 삭제된 Wiki를 가리키던 참조는 {@link #removeDanglingWikiRefs}가 이미 정리했으므로 할 일도 없다.
+     * 삭제되지 않은 Wiki를 가리키는 잘못된 참조는 여전히 오류로 남긴다 — 다른 공간 침범을 막는 검증이다.
+     */
     private void applyRelationChanges(
             String scopeKey,
             List<RelationChange> changes,
-            Map<String, Long> wikiIdsByRef
+            Map<String, Long> wikiIdsByRef,
+            Set<Long> deletedWikiIds
     ) {
         for (RelationChange change : changes) {
-            Wiki source = findWiki(scopeKey, resolveWikiRef(change.sourceWikiRef(), wikiIdsByRef));
+            long sourceWikiId = resolveWikiRef(change.sourceWikiRef(), wikiIdsByRef);
             long targetWikiId = resolveWikiRef(change.targetWikiRef(), wikiIdsByRef);
-            requireWikiInScope(scopeKey, targetWikiId);
+            if (deletedWikiIds.contains(sourceWikiId) || deletedWikiIds.contains(targetWikiId)) {
+                continue;
+            }
+            Wiki source = findWiki(scopeKey, sourceWikiId);
+            Wiki target = findWiki(scopeKey, targetWikiId);
             switch (action(change.action())) {
-                case ACTION_ADD -> source.addWikiRef(targetWikiId);
-                case ACTION_REMOVE -> source.removeWikiRef(targetWikiId);
+                case ACTION_ADD -> linkWikis(source, target);
+                case ACTION_REMOVE -> unlinkWikis(source, target);
                 default -> throw new IllegalArgumentException(
                         "지원하지 않는 Wiki 관계 동작입니다: " + change.action()
                 );
@@ -322,60 +614,76 @@ public class WikiTransformationApplier {
         }
     }
 
-    private void writeIndex(
-            String scopeKey,
-            List<IndexEntry> indexEntries,
-            WikiChangeResult wikiResult,
-            WikiIndex previousIndex,
-            WikiFileMutation fileMutation
-    ) {
-        List<WikiIndex.Entry> entries = indexEntries.isEmpty()
-                ? survivingPreviousEntries(scopeKey, previousIndex, wikiResult.deletedWikiIds())
-                : resolvedEntries(scopeKey, indexEntries, wikiResult.wikiIdsByRef());
-        storeIndex(fileMutation, scopeKey, WikiIndex.render(entries));
+    /**
+     * Wiki-Wiki 관계는 무방향입니다 (FR-WIKI-010). 양쪽 JSON 을 함께 바꿔야 하므로
+     * (DR-003) 호출자가 짝을 기억하지 않도록 여기서 묶습니다.
+     *
+     * <p>앞 판본은 {@code source.addWikiRef(target)} 만 불렀습니다. 한쪽만 저장되어
+     * 반대쪽 상세 화면에서 관계가 보이지 않았고, 두 페이지가 서로 링크한 경우에만
+     * 정상처럼 보여 간헐적 결함으로 나타났습니다.
+     */
+    private void linkWikis(Wiki source, Wiki target) {
+        source.addWikiRef(target.id());
+        target.addWikiRef(source.id());
+    }
+
+    private void unlinkWikis(Wiki source, Wiki target) {
+        source.removeWikiRef(target.id());
+        target.removeWikiRef(source.id());
     }
 
     /**
-     * AI가 목차를 돌려주지 않은 경우입니다. 기존 목차를 유지하되 삭제된 Wiki 항목만 걷어냅니다.
+     * AI 가 준 항목은 목차의 모양이 아니라 <b>요약의 제안</b>이다. 목차 파일 자체는
+     * DB 로 그린다({@link #liveEntries}) — AI 가 언급하지 않은 Wiki 가 빠지거나, AI 가 항목을
+     * 주지 않은 요청에서 옛 목차의 죽은 항목이 남는 것이 이 파일이 깨지는 두 경로였다.
      */
-    private List<WikiIndex.Entry> survivingPreviousEntries(
-            String scopeKey,
-            WikiIndex previousIndex,
-            Set<Long> deletedWikiIds
-    ) {
-        Set<Long> existingWikiIds = wikiIdsInScope(scopeKey);
-        return previousIndex.entries()
-                .stream()
-                .filter(entry -> !deletedWikiIds.contains(entry.wikiId()))
-                .filter(entry -> existingWikiIds.contains(entry.wikiId()))
-                .toList();
-    }
-
-    private List<WikiIndex.Entry> resolvedEntries(
-            String scopeKey,
-            List<IndexEntry> indexEntries,
-            Map<String, Long> wikiIdsByRef
-    ) {
+    private void applySummaries(
+            String scopeKey, List<IndexEntry> indexEntries, Map<String, Long> wikiIdsByRef) {
         Map<Long, Wiki> wikisById = new LinkedHashMap<>();
         for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
             wikisById.put(wiki.id(), wiki);
         }
-        List<WikiIndex.OrderedEntry> ordered = new ArrayList<>();
         for (IndexEntry indexEntry : indexEntries) {
             long wikiId = resolveWikiRef(indexEntry.wikiRef(), wikiIdsByRef);
             Wiki wiki = wikisById.get(wikiId);
+            // 같은 응답에서 삭제됐거나 다른 공간의 Wiki를 가리키는 항목은 무시한다.
             if (wiki == null) {
-                // 같은 응답에서 삭제됐거나 다른 공간의 Wiki를 가리키는 항목은 목차에 싣지 않는다.
                 continue;
             }
             wiki.changeSummary(indexEntry.summary());
-            String title = isPresent(indexEntry.title()) ? indexEntry.title() : wiki.title();
-            ordered.add(new WikiIndex.OrderedEntry(
-                    indexEntry.order(),
-                    new WikiIndex.Entry(wikiId, title, indexEntry.summary())
-            ));
         }
-        return WikiIndex.sortedByOrder(ordered);
+    }
+
+    /**
+     * 목차는 그 공간의 <b>살아 있는 Wiki 전체</b>다. 정렬은 카테고리명 → 제목(사전순) —
+     * 목차 파일은 사용자에게 보이지 않으므로 편집 의도를 담을 필요가 없고, 순서가 요청마다
+     * 흔들리지 않는 것이 더 중요하다.
+     */
+    private List<WikiIndex.Entry> liveEntries(String scopeKey) {
+        Map<Long, String> categoryNames = new LinkedHashMap<>();
+        wikiCategoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey)
+                .forEach(category -> categoryNames.put(category.id(), category.name()));
+        return wikiRepository.findAllByScopeKey(scopeKey).stream()
+                .sorted(Comparator
+                        .comparing((Wiki wiki) ->
+                                categoryNames.getOrDefault(wiki.wikiCategoryId(), ""))
+                        .thenComparing(Wiki::title))
+                .map(wiki -> new WikiIndex.Entry(
+                        indexLinkTarget(scopeKey, wiki.logicalPath()), wiki.title(), wiki.summary()))
+                .toList();
+    }
+
+    /**
+     * 저장 경로에서 목차 링크 주소를 만든다: {@code wiki/{scopeKey}/pages/x.md} → {@code pages/x.md}.
+     *
+     * <p><b>{@code wikiId} 로 만들지 않는다.</b> AI 하이드레이션이 같은 {@code wiki_path} 로
+     * 페이지 주소를 만들기 때문에(그쪽 {@code address_from_wiki_path}), 여기서 다른 출처를 쓰면
+     * 두 이름이 갈린다. 갈린 이름을 메우는 변환이 실패한 항목은 {@code dangling-link} 로 그
+     * 공간의 문서 처리를 영구히 막았다.
+     */
+    private static String indexLinkTarget(String scopeKey, String wikiPath) {
+        String prefix = "wiki/" + scopeKey + "/";
+        return wikiPath.startsWith(prefix) ? wikiPath.substring(prefix.length()) : wikiPath;
     }
 
     private long resolveCategoryId(String scopeKey, String categoryRef, Map<String, Long> categoryIdsByRef) {
@@ -412,10 +720,6 @@ public class WikiTransformationApplier {
                 ));
     }
 
-    private void requireWikiInScope(String scopeKey, long wikiId) {
-        findWiki(scopeKey, wikiId);
-    }
-
     private WikiCategory findCategory(String scopeKey, String categoryId) {
         long id = parseId(categoryId, "categoryId");
         return wikiCategoryRepository.findById(id)
@@ -423,13 +727,6 @@ public class WikiTransformationApplier {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "같은 Wiki 공간에서 찾을 수 없는 카테고리입니다: " + categoryId
                 ));
-    }
-
-    private Set<Long> wikiIdsInScope(String scopeKey) {
-        return wikiRepository.findAllByScopeKey(scopeKey)
-                .stream()
-                .map(Wiki::id)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /**
@@ -466,7 +763,7 @@ public class WikiTransformationApplier {
 
     private Set<String> allowedWikiAddresses(String scopeKey, List<WikiChange> changes) {
         Set<String> addresses = wikiRepository.findAllByScopeKey(scopeKey).stream()
-                .map(Wiki::wikiPath)
+                .map(Wiki::logicalPath)
                 .map(path -> wikiAddress(scopeKey, path))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         for (WikiChange change : changes) {
@@ -517,23 +814,27 @@ public class WikiTransformationApplier {
         }
     }
 
-    private String readIndex(String scopeKey) {
+    private void storeIndex(
+            WikiFileMutation fileMutation, WikiScope scope, String indexMarkdown,
+            PreparedPublication publication, Set<String> retiredFiles
+    ) {
         try {
-            return wikiFileStorage.readIndex(scopeKey);
+            if (publication != null) {
+                retiredFiles.add(scope.indexPath());
+                String path = "wiki/" + scope.scopeKey() + "/.versions/" + publication.version() + "/index.md";
+                fileMutation.storeWikiMarkdown(path, indexMarkdown);
+                scope.changeIndexPath(path);
+            } else if (scope.hasVersionedIndex()) {
+                fileMutation.storeWikiMarkdown(scope.indexPath(), indexMarkdown);
+            } else {
+                fileMutation.storeIndex(scope.scopeKey(), indexMarkdown);
+            }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
     }
 
-    private void storeIndex(WikiFileMutation fileMutation, String scopeKey, String indexMarkdown) {
-        try {
-            fileMutation.storeIndex(scopeKey, indexMarkdown);
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void completeFileMutationAfterTransaction(WikiFileMutation fileMutation) {
+    private void completeFileMutationAfterTransaction(WikiFileMutation fileMutation, boolean keepOnUnknown) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             fileMutation.discardBackup();
             return;
@@ -541,7 +842,7 @@ public class WikiTransformationApplier {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) {
+                if (status == STATUS_COMMITTED || (keepOnUnknown && status == STATUS_UNKNOWN)) {
                     fileMutation.discardBackup();
                     return;
                 }

@@ -19,9 +19,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import SOURCES_PREFIX, VaultError
-from .local import INDEX_ADDRESS, PAGES_PREFIX, LocalVaultFS
+from .local import PAGES_PREFIX, LocalVaultFS
 from .query_client import QueryNotFound, ScopeChangedError, WikiQueryClient
-from .spring import SpringVaultFS, address_from_wiki_path, rewrite_index_links
+from .spring import SpringVaultFS, address_from_wiki_path
 
 # 작업층 검색 결과 상한. 설계 §7.1 은 "work 결과는 자르지 않는다" 였는데 D8(출력 토큰
 # 과다)과 충돌해 문서 자신이 "상한을 둔다" 로 결론했다.
@@ -53,10 +53,20 @@ class _Catalog:
         # 하이드레이션이 받은 카테고리. 본문 지연 적재가 이걸 다시 넘겨야 한다 —
         # 안 넘기면 프론트매터에 category 가 없는 페이지에서 NULL 로 덮인다.
         self.category_by_address: dict[str, str | None] = {}
-        # 목록 조회가 준 제목·설명(`summary`). 지시문의 페이지 목록이 읽는다
-        # (`page_catalog`) — 본문을 당기기 전에도 어떤 페이지가 있는지 보여야 한다.
+        # 목록 조회가 준 제목. 지시문의 페이지 목록이 읽는다 (`page_catalog`) — 본문을
+        # 당기기 전에도 어떤 페이지가 있는지 보여야 한다. 설명은 아래 `summary_by_address`
+        # 를 같이 쓴다.
         self.title_by_address: dict[str, str | None] = {}
-        self.description_by_address: dict[str, str | None] = {}
+        # 페이지별 한 줄 요약. 조회 API 가 목록 응답에 이미 실어 주는데
+        # (`InternalWikiQueryService.WikiPage.summary`) 예전에는 버렸다. 그러면 `search`
+        # 의 목록이 주소와 제목뿐이라, 에이전트가 「출장 식비가 어느 페이지에 있나」를
+        # 제목만 보고 추측해야 한다 — 실측(2026-08-05, job 33)에서 그 추측을 `search` 35회로
+        # 했고 대부분 0건이었다. 본문을 당기지 않고 답할 수 있는 유일한 필드다.
+        #
+        # 행(`documents.metadata`)이 아니라 카탈로그에 두는 이유: 페이지 행의 metadata 는
+        # 본문 frontmatter 가 정본이고(`spring.py::_insert_live`), 본문 지연 적재가 그것을
+        # 덮어쓴다. 그때 요약이 조용히 사라진다.
+        self.summary_by_address: dict[str, str | None] = {}
         # 본문을 당긴 주소. 조회 절약이 아니라 **재귀 차단**이 본래 역할이다 —
         # 이유는 `_ensure_body` 의 가드 주석에 있다. 걷어내지 않는다.
         self.hydrated_bodies: set[str] = set()
@@ -139,7 +149,7 @@ class FederatedVaultFS(SpringVaultFS):
         entries = [{"address": address,
                     "title": catalog.title_by_address.get(address),
                     "category": catalog.category_by_address.get(address),
-                    "description": catalog.description_by_address.get(address)}
+                    "description": catalog.summary_by_address.get(address)}
                    for address in catalog.wiki_id_by_address]
         return sorted(entries, key=lambda e: (e["category"] or "", e["title"] or "",
                                               e["address"]))
@@ -195,7 +205,7 @@ class FederatedVaultFS(SpringVaultFS):
             catalog.address_by_wiki_id[wiki_id] = address
             catalog.category_by_address[address] = page.get("categoryName")
             catalog.title_by_address[address] = page.get("title")
-            catalog.description_by_address[address] = page.get("summary")
+            catalog.summary_by_address[address] = page.get("summary")
             # 본문은 빈 문자열이다. 메타데이터만 있어도 browse·목록·주소 해석이 된다.
             await self._insert_live(
                 scope_id, address, "", wiki_id=wiki_id,
@@ -203,20 +213,9 @@ class FederatedVaultFS(SpringVaultFS):
         # 범위 관계 1회. 페이지 루프 뒤에 둔다 — 뒤집으려면 wikiId↔주소 표가 먼저
         # 다 있어야 한다.
         await self._invert_scope_relations()
-        # 목차는 백엔드 `WikiIndex` 가 항상 wikiId 로 링크하지만, 페이지는 위에서 pageKey
-        # 주소로 깔았다. 목차 링크를 페이지 주소로 맞춰야 한 vault 안이 한 이름으로 통일돼
-        # 에이전트가 목차를 다시 써도 lint dangling-link 가 나지 않는다.
-        index_markdown = rewrite_index_links(
-            await self._client.index_markdown(), self._catalog.address_by_wiki_id)
-        await self._insert_live(scope_id, INDEX_ADDRESS, index_markdown,
-                               title="위키 목차", category="목차")
-        # 목차의 링크만 여기서 그래프에 넣는다. 하이드레이션 시점에 본문이 있는 문서가
-        # 목차뿐이고, 페이지 본문의 링크는 그 페이지를 당길 때 `_ensure_body` 가 넣는다.
-        # 예전에는 `_sync_page_references` 가 전체를 훑어 이것이 딸려 왔다 — 그것을
-        # 걷어냈으므로 (S15P11B106-151) 명시해야 목차 링크가 사라지지 않는다.
-        from wiki_mcp.tools.references import sync_references
-
-        await sync_references(self, scope_id, INDEX_ADDRESS, index_markdown)
+        # 목차는 올리지 않는다. Spring 이 DB 로 그리므로(S15P11B106-280) 에이전트가 손댈
+        # 것이 없고, 올리면 그것을 고치려 들다 dangling-link 로 잡이 죽는다. 공간에 무엇이
+        # 있는지는 `search(mode="list")` 가 카테고리별로 더 낫게 보여준다.
         # 하이드레이션은 한 순간의 스냅샷이다 — t0 에는 아무것도 stale 일 수 없다
         # (`spring.py:100-104` 와 같은 이유). 지금은 여기서 참조 그래프를 만들지
         # 않지만, 라이브 행을 넣는 경로가 stale 을 켜는 일이 생기면 이 한 줄이 막는다.
@@ -254,6 +253,24 @@ class FederatedVaultFS(SpringVaultFS):
                  in enumerate(catalog.wiki_id_by_address)}
         for addresses in catalog.wikis_by_document.values():
             addresses.sort(key=lambda a: order.get(a, len(order)))
+
+    async def list_documents(self, scope_id: str, with_content: bool = False) -> list[dict]:
+        """부모 목록에 하이드레이션이 받은 한 줄 요약을 붙인다.
+
+        **본문을 당기지 않는다.** 요약은 목록 응답에 이미 실려 온 값이라 조회가 늘지 않는다.
+        이것이 없으면 `search(mode="list")` 가 주소와 제목만 주고, 에이전트는 어느 페이지가
+        무엇을 다루는지 알아내려고 검색을 반복한다 (`_Catalog.summary_by_address` 주석).
+
+        작업 층에 새로 쓴 페이지에는 요약이 없다 — 그건 아직 조회 API 가 모르는 페이지다.
+        그때는 키가 없고 호출자가 빈 값으로 읽는다.
+        """
+        docs = await super().list_documents(scope_id, with_content)
+        summaries = self._catalog.summary_by_address
+        for doc in docs:
+            summary = summaries.get(doc.get("address"))
+            if summary:
+                doc["summary"] = summary
+        return docs
 
     async def _ensure_body(self, scope_id: str, address: str) -> None:
         """이 주소의 본문을 아직 안 당겼으면 당겨 채운다."""

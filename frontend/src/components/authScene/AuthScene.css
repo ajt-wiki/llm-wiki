@@ -1,0 +1,182 @@
+/* 로그인 화면 그림의 움직임. 모양은 이 폴더의 컴포넌트에 있고 여기에는 시간만 있다.
+   한 장면: 파일이 놓인다(0초) → 종이가 올라온다(1.3초) → 파일이 하나씩 자리로 간다(2.8~6.6초)
+   → 다 된 모습을 읽는다 → 종이가 내려간다(11.4초) → 다음 장면(12.6초).
+   첫 모습과 마지막에 내려가는 모습만 적어 두어, 움직임이 없으면 다 된 모습이 바로 보인다. */
+@media (prefers-reduced-motion: no-preference) {
+  .scene {
+    --leave-scene: 11400ms;
+    animation: scene-clock 12600ms linear;
+  }
+
+  .scene * {
+    /* 파일 하나가 떠나는 때와 자리에 닿는 때 */
+    --leave: calc(2800ms + var(--i, 0) * 850ms);
+    --land: calc(var(--leave) + 1250ms + var(--later, 0ms));
+  }
+
+  .scene-paused,
+  .scene-paused * {
+    animation-play-state: paused !important;
+  }
+
+  .scene-heading {
+    animation: scene-fade-out 700ms ease-in var(--leave-scene) forwards;
+  }
+
+  .scene-again .scene-heading {
+    animation:
+      scene-heading-in 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+      scene-fade-out 700ms ease-in var(--leave-scene) forwards;
+  }
+
+  .scene-stage {
+    animation: scene-drop 1200ms cubic-bezier(0.5, 0, 0.75, 0.3) var(--leave-scene) forwards;
+  }
+
+  .scene-paper {
+    animation: scene-rise 1700ms cubic-bezier(0.4, 0.2, 0.1, 1) 1300ms backwards;
+  }
+
+  /* 옆으로 가는 빠르기와 아래로 가는 빠르기를 다르게 두어 곧은 줄이 아니라 완만한 곡선으로 옮겨 간다. */
+  .scene-file {
+    animation:
+      scene-across 1700ms cubic-bezier(0.3, 0, 0.2, 1) var(--leave) backwards,
+      scene-down 1700ms cubic-bezier(0.45, 0, 0.15, 1) var(--leave) backwards,
+      scene-lift 1700ms ease-in var(--leave) backwards,
+      scene-place 700ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 160ms) backwards;
+  }
+
+  /* 달력에 닿으면서 작아지고 사라지는 파일 */
+  .scene-file.scene-melt {
+    animation:
+      scene-across 1700ms cubic-bezier(0.3, 0, 0.2, 1) var(--leave) backwards,
+      scene-down 1700ms cubic-bezier(0.45, 0, 0.15, 1) var(--leave) backwards,
+      scene-melt 600ms ease-in-out calc(var(--land) - 250ms) both,
+      scene-place 700ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--i) * 160ms) backwards;
+    box-shadow:
+      0 1px 2px rgb(28 47 85 / 0.1),
+      0 10px 24px -8px rgb(28 47 85 / 0.22);
+  }
+
+  .scene-until-land {
+    animation: scene-shown 400ms ease-out var(--land) backwards;
+  }
+
+  .scene-after-land {
+    animation: scene-hidden 400ms ease-out var(--land) backwards;
+  }
+
+  .scene-write {
+    mask-image: linear-gradient(90deg, #000 50%, transparent 54%);
+    mask-size: 220% 100%;
+    mask-position: 0 0;
+    animation: scene-write 1100ms cubic-bezier(0.4, 0, 0.3, 1) var(--land) backwards;
+  }
+
+  .scene-ink {
+    border-radius: 3px;
+    animation: scene-ink 2200ms ease-in var(--land) backwards;
+  }
+}
+
+/* 아무것도 바꾸지 않고 장면의 길이만 잰다. */
+@keyframes scene-clock {
+  to {
+    visibility: visible;
+  }
+}
+
+@keyframes scene-place {
+  from {
+    opacity: 0;
+    scale: 1.06;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes scene-rise {
+  from {
+    translate: 0 80vh;
+  }
+}
+
+@keyframes scene-drop {
+  to {
+    translate: 0 90vh;
+  }
+}
+
+@keyframes scene-heading-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes scene-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes scene-across {
+  from {
+    transform: translateX(var(--x));
+  }
+}
+
+@keyframes scene-down {
+  from {
+    translate: 0 var(--y);
+    rotate: var(--tilt);
+  }
+}
+
+@keyframes scene-lift {
+  from,
+  60% {
+    border-color: transparent;
+    box-shadow:
+      0 1px 2px rgb(28 47 85 / 0.1),
+      0 10px 24px -8px rgb(28 47 85 / 0.22);
+  }
+}
+
+@keyframes scene-melt {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+@keyframes scene-shown {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes scene-hidden {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scene-write {
+  from {
+    mask-position: 100% 0;
+  }
+}
+
+@keyframes scene-ink {
+  from,
+  40% {
+    background-color: var(--color-evidence);
+  }
+}

@@ -1,7 +1,9 @@
 package com.ajt.backend.domain.member.dto;
 
 import com.ajt.backend.domain.member.Member;
+import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * /me, 사용자 수정 응답에서 쓰는 회원 상세 정보입니다.
@@ -16,13 +18,12 @@ public record UserResponse(
         UserDepartmentResponse department,
         String signupStatus,
         String accountStatus,
-        // 수정(S15P11B106-83): 최고관리자 여부. true면 사용자 관리·가입 승인/거절 권한이 있다.
-        //   role=admin만으로는 부서관리자와 구분되지 않으므로 프론트는 이 값으로 권한을 판단한다.
-        boolean isSuperAdmin,
+        // 들어가 있는 공간과 그 안의 역할. 화면이 무엇을 볼 수 있고 고칠 수 있는지 이 값으로 정한다.
+        List<SpaceMembershipResponse> spaces,
         Instant createdAt,
         Instant updatedAt
 ) {
-    public static UserResponse from(Member member, boolean isSuperAdmin) {
+    public static UserResponse from(Member member, List<SpaceMembershipResponse> spaces) {
         return new UserResponse(
                 String.valueOf(member.getId()),
                 member.getEmail(),
@@ -32,7 +33,7 @@ public record UserResponse(
                 UserDepartmentResponse.from(member.getDepartment()),
                 member.getSignupStatus().apiValue(),
                 member.getAccountStatus().apiValue(),
-                isSuperAdmin,
+                spaces,
                 member.getCreatedAt(),
                 member.getUpdatedAt()
         );

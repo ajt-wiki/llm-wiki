@@ -1,10 +1,16 @@
 import { useEffect } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Button, Badge, Spinner } from '@/components/ui'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Button, Spinner } from '@/components/ui'
 import { RotateCcw } from 'lucide-react'
+import StateText from '@/components/ui/StateText'
+import SectionBar, { BackLink } from '@/components/layout/SectionBar'
+import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { failureText } from '../failureText'
 import { useAiJob, useRetryDocument } from '../queries'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import { DOC_STATUS_TONE, DOC_STATUS_LABEL } from '../status'
+import { affectedWikisFor, resultFile } from '../aiJobResultPresentation'
+import { AffectedWikiTitle } from '../components/AffectedWikiDisplay'
 import SummaryMarkdown from '../components/SummaryMarkdown'
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
@@ -50,75 +56,65 @@ export default function AiJobSummaryPage() {
   const cancelled = results.filter((r) => r.status === 'cancelled').length
 
   return (
-    <section className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">AI 작업 요약</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          완료 {completed}
-          {failed > 0 && ` · 실패 ${failed}`}
-          {cancelled > 0 && ` · 취소 ${cancelled}`} / 전체 {results.length}건
+    <section>
+      <SectionBar>
+        <BackLink to="/admin/documents/summaries">요약 목록</BackLink>
+      </SectionBar>
+      <div className="max-w-3xl">
+        <h2 className="text-xl font-bold tracking-tight text-slate-900">
+          {results.length}개 중 {completed}개를 위키에 반영했습니다
+        </h2>
+        <p className="mt-1 text-sm text-slate-600">
+          {dayTimeLabel(job.createdAt)}에 시작한 작업
+          {failed > 0 && <span className="ml-3 font-semibold text-rose-700">실패 {failed}개</span>}
+          {cancelled > 0 && <span className="ml-3">취소 {cancelled}개</span>}
         </p>
-      </div>
 
-      <ul className="space-y-3">
-        {results.map((r) => {
-          const doc = docById[r.documentId]
-          return (
-            <li key={r.documentId} className="rounded-xl border border-slate-200 p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-800">
-                    <span className="mr-2 text-slate-400">{r.order}.</span>
-                    {doc?.originalFileName ?? `문서 ${r.documentId}`}
+        <ul className="mt-5 divide-y divide-slate-200 border-t border-slate-200">
+          {results.map((r) => {
+            const doc = docById[r.documentId]
+            const wikis = affectedWikisFor(r, doc)
+            return (
+              <li key={r.documentId} className="py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <h3 className="min-w-0 text-[0.9375rem] font-bold break-words text-slate-900">
+                    {resultFile(r, doc).originalFileName}
+                  </h3>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <StateText tone={DOC_STATUS_TONE[r.status]}>{DOC_STATUS_LABEL[r.status] ?? r.status}</StateText>
+                    {RETRYABLE.has(r.status) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={retryMutation.isPending && retryMutation.variables === r.documentId}
+                        onClick={() => handleRetry(r.documentId)}
+                      >
+                        <RotateCcw className="size-4" /> 다시 읽기
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {/* 요약은 표·목록이 섞인 마크다운이다. 원문 그대로 두면 표 기호가 그대로 보인다. */}
+                {r.summary && (
+                  <div className="mt-2">
+                    <SummaryMarkdown markdown={r.summary} />
+                  </div>
+                )}
+                {r.status === 'failed' && r.failureReason && (
+                  <p className="mt-2 text-sm leading-6 text-rose-700">{failureText(r.failureReason)}</p>
+                )}
+                {wikis.length > 0 && (
+                  <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                    <span className="text-slate-600">바뀐 위키</span>
+                    {wikis.map((wiki) => (
+                      <AffectedWikiTitle key={wiki.wikiId} wiki={wiki} />
+                    ))}
                   </p>
-                  {/* 요약은 표·목록이 섞인 마크다운이다. 원문 그대로 두면 표 기호가 그대로 보인다. */}
-                  {r.summary && <div className="mt-1"><SummaryMarkdown markdown={r.summary} /></div>}
-                  {r.status === 'failed' && r.failureReason && (
-                    <p className="mt-1 text-sm text-rose-600">실패 사유: {r.failureReason}</p>
-                  )}
-
-                  {/* 이 문서를 근거로 생성·수정된 Wiki (있을 때만). Wiki 상세 라우트는 브랜치 8에서 확정된다. */}
-                  {doc?.relatedWikis?.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {doc.relatedWikis.map((w) => (
-                        <Link
-                          key={w.wikiId}
-                          to={`/wiki/${w.wikiId}`}
-                          className="text-sm text-primary-600 underline-offset-2 hover:underline"
-                        >
-                          {w.title}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge tone={DOC_STATUS_TONE[r.status] ?? 'neutral'}>
-                    {DOC_STATUS_LABEL[r.status] ?? r.status}
-                  </Badge>
-                  {RETRYABLE.has(r.status) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      loading={retryMutation.isPending && retryMutation.variables === r.documentId}
-                      onClick={() => handleRetry(r.documentId)}
-                    >
-                      <RotateCcw className="size-4" />
-                      재처리
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-
-      <div className="flex justify-end">
-        <Link to="/admin/documents">
-          <Button variant="ghost">문서 관리로 돌아가기</Button>
-        </Link>
+                )}
+              </li>
+            )
+          })}
+        </ul>
       </div>
     </section>
   )

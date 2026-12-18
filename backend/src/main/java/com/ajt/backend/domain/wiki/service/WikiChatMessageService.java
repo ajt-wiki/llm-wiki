@@ -7,33 +7,37 @@ import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageListResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.api.WikiDetailResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
-import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.model.WikiChatMessage;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
-import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.time.Duration;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 관리자가 Wiki 상세 화면에서 AI 에이전트에게 수정을 지시하는 흐름입니다.
@@ -43,7 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>수정(S15P11B106-176): <b>본문을 밀어 보내지 않는다.</b> 수정 대상 Wiki 본문과 근거 원본문서를
  * 싣던 것을 걷어냈다 — 에이전트가 Wiki 조회 API로 직접 읽는다. 이 서비스가 보내는 것은 대상 ID·지시·
- * 대화 이력과 <b>조회 권한</b>(허가값·범위 버전)뿐이다.
+ * 대화 이력, <b>조회 권한</b>(허가값·범위 버전), 관리자 지시 원본문서 ID뿐이다.
  */
 @Service
 public class WikiChatMessageService {
@@ -52,6 +56,7 @@ public class WikiChatMessageService {
             List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING);
 
     private final CurrentMemberProvider currentMemberProvider;
+    private final AdminInstructionDocumentService adminInstructionDocumentService;
     private final WikiRepository wikiRepository;
     private final WikiCategoryRepository wikiCategoryRepository;
     private final WikiChatMessageRepository wikiChatMessageRepository;
@@ -62,10 +67,12 @@ public class WikiChatMessageService {
     private final WikiTransformationApplier applier;
     private final WikiScopeRepository wikiScopeRepository;
     private final WikiCapabilityService wikiCapabilityService;
-    private final DepartmentScopePolicy departmentScopePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final TransactionTemplate transaction;
 
     public WikiChatMessageService(
             CurrentMemberProvider currentMemberProvider,
+            AdminInstructionDocumentService adminInstructionDocumentService,
             WikiRepository wikiRepository,
             WikiCategoryRepository wikiCategoryRepository,
             WikiChatMessageRepository wikiChatMessageRepository,
@@ -76,9 +83,11 @@ public class WikiChatMessageService {
             WikiTransformationApplier applier,
             WikiScopeRepository wikiScopeRepository,
             WikiCapabilityService wikiCapabilityService,
-            DepartmentScopePolicy departmentScopePolicy
+            SpaceAccessPolicy spaceAccessPolicy,
+            PlatformTransactionManager transactionManager
     ) {
         this.currentMemberProvider = currentMemberProvider;
+        this.adminInstructionDocumentService = adminInstructionDocumentService;
         this.wikiRepository = wikiRepository;
         this.wikiCategoryRepository = wikiCategoryRepository;
         this.wikiChatMessageRepository = wikiChatMessageRepository;
@@ -89,14 +98,15 @@ public class WikiChatMessageService {
         this.applier = applier;
         this.wikiScopeRepository = wikiScopeRepository;
         this.wikiCapabilityService = wikiCapabilityService;
-        this.departmentScopePolicy = departmentScopePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
     public WikiChatMessageListResponse getChatMessages(long wikiId) {
-        CurrentMember currentMember = requireAdmin();
+        CurrentMember currentMember = currentMemberProvider.currentMember();
         Wiki wiki = findWiki(wikiId);
-        requireWikiScope(currentMember, wiki);
+        requireManageable(currentMember, wiki);
         return new WikiChatMessageListResponse(
                 chatHistoryForScope(wiki.scopeKey())
                         .stream()
@@ -105,19 +115,59 @@ public class WikiChatMessageService {
         );
     }
 
-    @Transactional
+    /**
+     * 지시를 AI 에 보내고 결과를 반영합니다.
+     *
+     * <p>AI 응답은 몇 분씩 걸린다. 그동안 트랜잭션을 열어 두면 DB 연결을 하나씩 붙잡아, 기다리는
+     * 사람이 연결 수만큼만 있어도 서비스 전체가 멈춘다. 그래서 준비와 반영만 짧은 트랜잭션으로 하고,
+     * 그 사이에 위키가 바뀌지 않았는지는 공간 버전으로 확인한다.
+     */
     public WikiChatReplyResponse sendChatMessage(long wikiId, String content) {
-        CurrentMember currentMember = requireAdmin();
+        CurrentMember currentMember = currentMemberProvider.currentMember();
+        EditDraft draft = transaction.execute(status -> prepareEdit(currentMember, wikiId, content));
+        // 자기 트랜잭션을 따로 여는 작업이라 준비 트랜잭션 안에서 부르면 연결을 두 개 쓴다.
+        long adminInstructionDocumentId = adminInstructionDocumentService.create(
+                wikiId, currentMember.memberId(), draft.instruction());
+        WikiEditResponse response = requestEdit(draft, adminInstructionDocumentId);
+        return transaction.execute(status ->
+                publishEdit(currentMember, draft, adminInstructionDocumentId, response));
+    }
+
+    private EditDraft prepareEdit(CurrentMember currentMember, long wikiId, String content) {
         Wiki wiki = findWiki(wikiId);
-        requireWikiScope(currentMember, wiki);
+        requireManageable(currentMember, wiki);
         String instruction = requireContent(content);
         requireNoUnfinishedJob(wiki.scopeKey());
+        long scopeVersion = wikiScopeRepository.findById(wiki.scopeKey())
+                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND))
+                .scopeVersion();
+        return new EditDraft(wiki.id(), wiki.scopeKey(), wiki.wikiPath(), scopeVersion, instruction,
+                chatHistory(chatHistoryForScope(wiki.scopeKey())));
+    }
 
-        List<WikiChatMessage> history = chatHistoryForScope(wiki.scopeKey());
-        WikiEditResponse response = requestEdit(wiki, instruction, history);
+    private WikiChatReplyResponse publishEdit(
+            CurrentMember currentMember,
+            EditDraft draft,
+            long adminInstructionDocumentId,
+            WikiEditResponse response
+    ) {
+        Wiki wiki = lockUnchangedWiki(draft);
+        // AI 가 답하는 몇 분 사이에 공간 관리자에서 빠졌을 수 있다.
+        requireManageable(currentMember, wiki);
+        requireAdminInstructionEvidence(response, adminInstructionDocumentId);
+        // 지시 원본은 이미 별도 트랜잭션에서 연결됐다. 현재 연결을 유지하며 반영한다.
+        wiki.addDocumentRefs(List.of(adminInstructionDocumentId));
+        // 지시가 아무 변경으로도 이어지지 않으면(거부·무변경) 하이드레이션용으로 선제 연결한
+        // 지시 문서를 근거에서 회수한다. 본문 변경은 requireAdminInstructionEvidence 가 인용을
+        // 보장하고, 관계·카테고리 변경은 지시가 이행된 것이라 변경 이력으로서 연결을 남긴다.
+        // (S15P11B106-303)
+        if (repliedWithoutAnyChange(response)) {
+            wiki.removeDocumentRef(adminInstructionDocumentId);
+            documentRepository.findById(adminInstructionDocumentId).ifPresent(Document::clearWikiRefs);
+        }
 
         WikiChatMessage adminMessage = wikiChatMessageRepository.save(
-                WikiChatMessage.fromAdmin(wiki, currentMember.memberId(), instruction)
+                WikiChatMessage.fromAdmin(wiki, currentMember.memberId(), draft.instruction())
         );
         // 수정 반영으로 제목이 바뀔 수 있으므로 에이전트 메시지는 반영 뒤에 만든다.
         List<Long> affectedWikiIds = applier.apply(wiki.scopeKey(), response);
@@ -165,30 +215,38 @@ public class WikiChatMessageService {
         return wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(wikiIdsInScope);
     }
 
-    /**
-     * 부서관리자 스코프 가드입니다(S15P11B106-199).
-     * 부서관리자는 담당 부서 scope의 Wiki만 조회·수정 요청할 수 있고, 담당 밖(전체·타부서) Wiki는 존재를 숨겨
-     * WIKI_NOT_FOUND로 처리한다. 최고관리자는 제한이 없다.
-     */
-    private void requireWikiScope(CurrentMember currentMember, Wiki wiki) {
-        if (!departmentScopePolicy.resolve(currentMember.memberId()).canAccessScopeKey(wiki.scopeKey())) {
-            throw new BusinessException(ErrorCode.WIKI_NOT_FOUND);
+    /** 공간 관리자만 위키를 고칩니다. 볼 수도 없는 위키는 있는지조차 알리지 않습니다. */
+    private void requireManageable(CurrentMember currentMember, Wiki wiki) {
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
+        if (!access.canManage(wiki.scopeKey())) {
+            throw new BusinessException(
+                    access.canRead(wiki.scopeKey()) ? ErrorCode.FORBIDDEN : ErrorCode.WIKI_NOT_FOUND);
         }
     }
 
-    private WikiEditResponse requestEdit(Wiki wiki, String instruction, List<WikiChatMessage> history) {
-        long scopeVersion = wikiScopeRepository.findById(wiki.scopeKey())
-                .orElseThrow(() -> new BusinessException(ErrorCode.WIKI_NOT_FOUND))
-                .scopeVersion();
-        String capability = wikiCapabilityService.issue(wiki.scopeKey(), scopeVersion, Duration.ofMinutes(30));
+    /** AI 를 부르기 전에 읽어 둔 값입니다. 트랜잭션 밖에서 쓰므로 엔티티를 담지 않는다. */
+    private record EditDraft(
+            long wikiId,
+            String scopeKey,
+            String wikiPath,
+            long scopeVersion,
+            String instruction,
+            List<WikiEditRequest.ChatMessage> history
+    ) {
+    }
+
+    private WikiEditResponse requestEdit(EditDraft draft, long adminInstructionDocumentId) {
+        String capability = wikiCapabilityService.issue(
+                draft.scopeKey(), draft.scopeVersion(), Duration.ofMinutes(30));
         try {
             return aiClient.editWiki(new WikiEditRequest(
-                    String.valueOf(wiki.id()),
-                    wiki.scopeKey(),
-                    instruction,
-                    chatHistory(history),
+                    String.valueOf(draft.wikiId()),
+                    draft.scopeKey(),
+                    draft.instruction(),
+                    draft.history(),
                     capability,
-                    scopeVersion
+                    draft.scopeVersion(),
+                    String.valueOf(adminInstructionDocumentId)
             ));
         } catch (AiClientException exception) {
             // AI 서버 미가동/연결 실패·타임아웃은 일시적 이용 불가 → 503. AI가 응답한 처리 실패는 기존 500 유지.
@@ -201,6 +259,31 @@ public class WikiChatMessageService {
         }
     }
 
+    /** 공간 행을 잠그고, AI 가 읽은 뒤로 위키가 그대로인지 확인한 다음 최신 위키를 돌려줍니다. */
+    private Wiki lockUnchangedWiki(EditDraft draft) {
+        long version = wikiScopeRepository.findCurrentVersionForUpdate(draft.scopeKey()).orElse(-1L);
+        Wiki wiki = wikiRepository.findById(draft.wikiId()).orElse(null);
+        if (version != draft.scopeVersion() || wiki == null || !Objects.equals(draft.wikiPath(), wiki.wikiPath())) {
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Wiki가 변경되었습니다. 다시 시도해주세요.");
+        }
+        return wiki;
+    }
+
+    private static boolean repliedWithoutAnyChange(WikiEditResponse response) {
+        return response.wikiChanges().isEmpty()
+                && response.categoryChanges().isEmpty()
+                && response.relationChanges().isEmpty();
+    }
+
+    private void requireAdminInstructionEvidence(WikiEditResponse response, long documentId) {
+        String requiredId = String.valueOf(documentId);
+        boolean missing = response.wikiChanges().stream().anyMatch(change ->
+                change.evidence().stream().noneMatch(evidence -> requiredId.equals(evidence.documentId())));
+        if (missing) {
+            throw new BusinessException(ErrorCode.WIKI_EDIT_FAILED);
+        }
+    }
+
     private List<WikiEditRequest.ChatMessage> chatHistory(List<WikiChatMessage> history) {
         return history.stream()
                 .map(message -> new WikiEditRequest.ChatMessage(
@@ -210,6 +293,9 @@ public class WikiChatMessageService {
                 .toList();
     }
 
+    // TODO(팀 협업): 아래 Wiki 상세 조립 로직은 WikiQueryService.toDetail과 사실상 동일하다
+    //  (공용 컴포넌트 추출 여부는 WikiQueryService 쪽 TODO 를 따른다).
+    //  무방향 판정이 두 곳에 있다 — 위 TODO 의 추출 대상.
     private WikiDetailResponse toDetail(Wiki wiki) {
         return new WikiDetailResponse(
                 String.valueOf(wiki.id()),
@@ -218,7 +304,7 @@ public class WikiChatMessageService {
                 category(wiki.wikiCategoryId()),
                 wiki.scopeKey(),
                 evidenceDocumentSummaries(wiki.documentRefs()),
-                relatedWikis(wiki.scopeKey(), wiki.wikiRefs()),
+                relatedWikis(wiki.scopeKey(), wiki.id(), wiki.wikiRefs()),
                 wiki.updatedAt()
         );
     }
@@ -249,29 +335,45 @@ public class WikiChatMessageService {
                 .toList();
     }
 
-    private List<WikiDetailResponse.RelatedWiki> relatedWikis(String scopeKey, List<Long> wikiRefs) {
-        if (wikiRefs.isEmpty()) {
-            return List.of();
+    /**
+     * 관련 Wiki 는 무방향입니다 (FR-WIKI-010). 내 목록에 있는 것과 <b>나를 가리키는 것</b>을
+     * 합쳐 돌려줍니다.
+     *
+     * <p>저장이 양쪽 JSON 을 함께 바꾸므로(DR-003) 원칙적으로는 내 목록만 읽어도 충분합니다.
+     * 역방향까지 읽는 이유는 두 가지입니다 — 반영 경로가 source 에만 쓰던 기간에 쌓인 반쪽
+     * 관계가 보정 전에도 화면에 맞게 보여야 하고, 이후 어떤 경로로 반쪽이 생겨도 화면은
+     * 옳아야 합니다. {@code InternalWikiQueryService#relations} 가 이미 같은 방식입니다.
+     *
+     * <p>순서는 내 목록의 저장 순서 → 나를 가리키는 쪽 id 순이며, 요청마다 달라지면 안 됩니다.
+     */
+    private List<WikiDetailResponse.RelatedWiki> relatedWikis(
+            String scopeKey, long wikiId, List<Long> wikiRefs) {
+        List<Wiki> inScope = wikiRepository.findAllByScopeKey(scopeKey);
+        Map<Long, Wiki> inScopeById = new LinkedHashMap<>();
+        inScope.forEach(candidate -> inScopeById.put(candidate.id(), candidate));
+
+        // 내 목록은 저장된 순서를 지킨다. 화면 순서가 요청마다 흔들리지 않아야 한다.
+        Map<Long, Wiki> relatedById = new LinkedHashMap<>();
+        for (Long refId : wikiRefs) {
+            Wiki related = inScopeById.get(refId);
+            if (related != null) {
+                relatedById.put(refId, related);
+            }
         }
-        Map<Long, Wiki> wikisById = new LinkedHashMap<>();
-        wikiRepository.findAllByScopeKeyAndIdIn(scopeKey, wikiRefs)
-                .forEach(related -> wikisById.put(related.id(), related));
-        return wikiRefs.stream()
-                .map(wikisById::get)
-                .filter(related -> related != null)
+        // 나를 가리키는 쪽은 저장된 순서가 없으므로 id 순으로 고정한다.
+        inScope.stream()
+                .filter(candidate -> candidate.id() != wikiId)
+                .filter(candidate -> candidate.wikiRefs().contains(wikiId))
+                .sorted(Comparator.comparing(Wiki::id))
+                .forEach(candidate -> relatedById.putIfAbsent(candidate.id(), candidate));
+
+        return relatedById.values().stream()
                 .map(related -> new WikiDetailResponse.RelatedWiki(
                         String.valueOf(related.id()),
+                        related.pageKey(),
                         related.title()
                 ))
                 .toList();
-    }
-
-    private CurrentMember requireAdmin() {
-        CurrentMember currentMember = currentMemberProvider.currentMember();
-        if (!currentMember.isAdmin()) {
-            throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED);
-        }
-        return currentMember;
     }
 
     private Wiki findWiki(long wikiId) {

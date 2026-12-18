@@ -2,9 +2,9 @@ package com.ajt.backend.global.config;
 
 import static org.springframework.security.config.Customizer.withDefaults;
 
+import com.ajt.backend.global.ai.capability.InternalApiKeyFilter;
 import com.ajt.backend.global.auth.AccessTokenAuthenticationFilter;
 import com.ajt.backend.global.auth.CsrfProtectionFilter;
-import com.ajt.backend.global.ai.capability.InternalApiKeyFilter;
 import com.ajt.backend.global.error.RestAccessDeniedHandler;
 import com.ajt.backend.global.error.RestAuthenticationEntryPoint;
 import org.springframework.context.annotation.Bean;

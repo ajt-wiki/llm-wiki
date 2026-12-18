@@ -14,15 +14,14 @@ import static org.mockito.Mockito.verify;
 
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
-import com.ajt.backend.domain.document.service.CurrentMemberRole;
-import com.ajt.backend.domain.member.DepartmentScopePolicy;
-import com.ajt.backend.domain.member.ScopeAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.api.WikiChatMessageListResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
@@ -32,19 +31,21 @@ import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.AiClientException;
 import com.ajt.backend.global.ai.client.AiClientFailureType;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
-import com.ajt.backend.global.ai.capability.WikiCapabilityService;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import com.ajt.backend.global.error.FieldErrorResponse;
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,8 +56,11 @@ import org.mockito.ArgumentCaptor;
 class WikiChatMessageServiceTest {
 
     private static final String SCOPE_KEY = "ALL";
+    private static final long ADMIN_ID = 10L;
 
     private final CurrentMemberProvider currentMemberProvider = mock(CurrentMemberProvider.class);
+    private final AdminInstructionDocumentService adminInstructionDocumentService =
+            mock(AdminInstructionDocumentService.class);
     private final WikiRepository wikiRepository = mock(WikiRepository.class);
     private final WikiCategoryRepository wikiCategoryRepository = mock(WikiCategoryRepository.class);
     private final WikiChatMessageRepository wikiChatMessageRepository = mock(WikiChatMessageRepository.class);
@@ -67,9 +71,10 @@ class WikiChatMessageServiceTest {
     private final WikiTransformationApplier applier = mock(WikiTransformationApplier.class);
     private final WikiScopeRepository wikiScopeRepository = mock(WikiScopeRepository.class);
     private final WikiCapabilityService wikiCapabilityService = mock(WikiCapabilityService.class);
-    private final DepartmentScopePolicy departmentScopePolicy = superAdminScopePolicy();
+    private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
     private final WikiChatMessageService service = new WikiChatMessageService(
             currentMemberProvider,
+            adminInstructionDocumentService,
             wikiRepository,
             wikiCategoryRepository,
             wikiChatMessageRepository,
@@ -80,13 +85,14 @@ class WikiChatMessageServiceTest {
             applier,
             wikiScopeRepository,
             wikiCapabilityService,
-            departmentScopePolicy
+            spaceAccessPolicy,
+            mock(org.springframework.transaction.PlatformTransactionManager.class)
     );
 
     // 기존 테스트의 관리자는 전체 접근(최고관리자)으로 취급해 기존 동작을 유지한다(S15P11B106-199).
-    private static DepartmentScopePolicy superAdminScopePolicy() {
-        DepartmentScopePolicy policy = mock(DepartmentScopePolicy.class);
-        given(policy.resolve(anyLong())).willReturn(ScopeAccess.superAdmin());
+    private static SpaceAccessPolicy superAdminScopePolicy() {
+        SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
+        given(policy.resolve(anyLong())).willReturn(TestSpaces.superAdmin());
         return policy;
     }
 
@@ -94,7 +100,9 @@ class WikiChatMessageServiceTest {
 
     @BeforeEach
     void setUp() {
+        given(adminInstructionDocumentService.create(anyLong(), anyLong(), anyString())).willReturn(817L);
         given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(WikiScope.all()));
+        given(wikiScopeRepository.findCurrentVersionForUpdate(SCOPE_KEY)).willReturn(Optional.of(0L));
         given(wikiCapabilityService.issue(eq(SCOPE_KEY), eq(0L), any(Duration.class))).willReturn("capability");
         given(wikiChatMessageRepository.save(any(WikiChatMessage.class))).willAnswer(invocation -> {
             WikiChatMessage message = invocation.getArgument(0);
@@ -112,17 +120,19 @@ class WikiChatMessageServiceTest {
         adminLoggedIn();
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
-        given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
+        given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki, related));
         given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
                 .willReturn(List.of(existingAgentMessage(wiki, "이전 응답입니다.")));
-        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document(15L, "취업규칙.pdf")));
+        given(documentRepository.findAllById(List.of(15L, 817L))).willReturn(List.of(
+                document(15L, "취업규칙.pdf"),
+                document(817L, "관리자지시-20260805-1600-w101.md")
+        ));
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
         given(wikiCategoryRepository.findById(9L)).willReturn(Optional.of(category(9L, "휴가 및 근태")));
-        given(wikiRepository.findAllByScopeKeyAndIdIn(SCOPE_KEY, List.of(108L))).willReturn(List.of(related));
         given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
                 "중복된 연차 항목을 정리했습니다.",
                 List.of(),
-                List.of(),
+                List.of(updateChange("817")),
                 List.of(),
                 List.of()
         ));
@@ -139,11 +149,18 @@ class WikiChatMessageServiceTest {
         assertThat(response.updatedWiki().category().wikiCategoryId()).isEqualTo("9");
         assertThat(response.updatedWiki().category().name()).isEqualTo("휴가 및 근태");
         assertThat(response.updatedWiki().scopeKey()).isEqualTo(SCOPE_KEY);
-        assertThat(response.updatedWiki().evidenceDocuments()).singleElement().satisfies(document -> {
-            assertThat(document.documentId()).isEqualTo("15");
-            assertThat(document.originalFileName()).isEqualTo("취업규칙.pdf");
-            assertThat(document.downloadUrl()).isEqualTo("/api/v1/documents/15/file");
-        });
+        assertThat(response.updatedWiki().evidenceDocuments()).satisfiesExactly(
+                document -> {
+                    assertThat(document.documentId()).isEqualTo("15");
+                    assertThat(document.originalFileName()).isEqualTo("취업규칙.pdf");
+                    assertThat(document.downloadUrl()).isEqualTo("/api/v1/documents/15/file");
+                },
+                document -> {
+                    assertThat(document.documentId()).isEqualTo("817");
+                    assertThat(document.originalFileName()).isEqualTo("관리자지시-20260805-1600-w101.md");
+                    assertThat(document.downloadUrl()).isEqualTo("/api/v1/documents/817/file");
+                }
+        );
         assertThat(response.updatedWiki().relatedWikis()).singleElement().satisfies(relatedWiki -> {
             assertThat(relatedWiki.wikiId()).isEqualTo("108");
             assertThat(relatedWiki.title()).isEqualTo("근태 관리");
@@ -185,7 +202,7 @@ class WikiChatMessageServiceTest {
     }
 
     @Test
-    @DisplayName("FastAPI 요청에 기존 대화와 조회 권한만 계약대로 담는다")
+    @DisplayName("FastAPI 요청에 기존 대화, 조회 권한, 관리자 지시 문서 ID를 계약대로 담는다")
     void buildsEditRequest() throws Exception {
         Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(15L), List.of());
         adminLoggedIn();
@@ -201,6 +218,7 @@ class WikiChatMessageServiceTest {
 
         service.sendChatMessage(101L, "중복 규정을 정리해줘.");
 
+        verify(adminInstructionDocumentService).create(101L, ADMIN_ID, "중복 규정을 정리해줘.");
         ArgumentCaptor<WikiEditRequest> captor = ArgumentCaptor.forClass(WikiEditRequest.class);
         verify(aiClient).editWiki(captor.capture());
         WikiEditRequest request = captor.getValue();
@@ -209,6 +227,7 @@ class WikiChatMessageServiceTest {
         assertThat(request.instruction()).isEqualTo("중복 규정을 정리해줘.");
         assertThat(request.wikiCapability()).isEqualTo("capability");
         assertThat(request.scopeVersion()).isZero();
+        assertThat(request.adminInstructionDocumentId()).isEqualTo("817");
         assertThat(request.chatHistory()).singleElement().satisfies(message -> {
             assertThat(message.senderType()).isEqualTo("agent");
             assertThat(message.content()).isEqualTo("이전 응답입니다.");
@@ -265,19 +284,24 @@ class WikiChatMessageServiceTest {
     }
 
     @Test
-    @DisplayName("관리자가 아니면 전송도 조회도 할 수 없다")
-    void rejectsNonAdmin() {
-        given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(20L, CurrentMemberRole.EMPLOYEE));
+    @DisplayName("공간 구성원은 위키 채팅을 쓸 수 없고, 들어가 있지 않은 사람에게는 위키가 없는 것으로 보인다")
+    void onlySpaceManagerUsesChat() throws Exception {
+        Wiki wiki = Wiki.create("D1", 9L, "휴가 규정");
+        assign(wiki, "id", 101L);
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
 
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
         assertThatThrownBy(() -> service.getChatMessages(101L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.ADMIN_PERMISSION_REQUIRED);
+                .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
+
+        given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D2"));
+        assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
+        assertThatThrownBy(() -> service.getChatMessages(101L))
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
     }
 
     @Test
@@ -300,6 +324,33 @@ class WikiChatMessageServiceTest {
         ));
 
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
+        verify(adminInstructionDocumentService).create(101L, ADMIN_ID, "정리해줘.");
+        verify(wikiChatMessageRepository, never()).save(any(WikiChatMessage.class));
+        verify(applier, never()).apply(anyString(), any(WikiEditResponse.class));
+    }
+
+    @Test
+    @DisplayName("관리자 지시 문서를 근거로 인용하지 않은 Wiki 변경은 반영하거나 저장하지 않는다")
+    void rejectsWikiChangeWithoutAdminInstructionEvidence() throws Exception {
+        Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(), List.of());
+        adminLoggedIn();
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
+        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
+                .willReturn(List.of());
+        given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
+                "정리했습니다.",
+                List.of(),
+                List.of(updateChange("15")),
+                List.of(),
+                List.of()
+        ));
+
+        assertThatThrownBy(() -> service.sendChatMessage(101L, "중복 규정을 정리해줘."))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
@@ -379,7 +430,91 @@ class WikiChatMessageServiceTest {
 
     private void adminLoggedIn() {
         given(currentMemberProvider.currentMember())
-                .willReturn(new CurrentMember(10L, CurrentMemberRole.ADMIN));
+                .willReturn(new CurrentMember(ADMIN_ID));
+    }
+
+    @Test
+    @DisplayName("지시가 아무 변경으로도 이어지지 않으면 선제 연결한 지시 문서를 근거에서 회수한다(S15P11B106-303)")
+    void withdrawsInstructionEvidenceWhenNothingChanged() throws Exception {
+        // 실사용 재현(2026-08-06): "나 똥마려워" 지시를 에이전트가 거부했는데, 하이드레이션용으로
+        // 선제 연결된 지시 문서(58)가 위키 11 의 근거 문서 목록·관계 그래프에 그대로 남았다.
+        Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(15L), List.of());
+        adminLoggedIn();
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
+        given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
+        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
+                .willReturn(List.of());
+        given(documentRepository.findAllById(List.of(15L)))
+                .willReturn(List.of(document(15L, "취업규칙.pdf")));
+        given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
+        given(wikiCategoryRepository.findById(9L)).willReturn(Optional.of(category(9L, "휴가 및 근태")));
+        // create()(REQUIRES_NEW) 가 커밋해 둔 상태를 흉내 낸다 — 역참조가 대화 위키를 가리킨다.
+        Document instructionDocument = document(817L, "관리자지시-20260806-2210-w101.md");
+        instructionDocument.completeProcessing(List.of(101L));
+        given(documentRepository.findById(817L)).willReturn(Optional.of(instructionDocument));
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
+                "요청하신 내용은 위키 수정과 관련이 없어 반영하지 않았습니다.",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of()
+        ));
+
+        WikiChatReplyResponse response = service.sendChatMessage(101L, "나 똥마려워");
+
+        // 위키의 근거 목록과 응답의 근거 문서에 지시 문서가 없어야 한다.
+        assertThat(wiki.documentRefs()).containsExactly(15L);
+        assertThat(response.updatedWiki().evidenceDocuments())
+                .extracting(doc -> doc.documentId())
+                .containsExactly("15");
+        // 문서 상세의 「연결 Wiki」도 사실과 맞아야 한다 — 아무것도 반영하지 않았다.
+        assertThat(instructionDocument.documentWikiRefs()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("변경이 반영됐으면 지시 문서 연결을 회수하지 않는다(S15P11B106-303)")
+    void keepsInstructionEvidenceWhenChangesApplied() throws Exception {
+        Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(15L), List.of());
+        adminLoggedIn();
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
+        given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
+        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
+                .willReturn(List.of());
+        given(documentRepository.findAllById(List.of(15L, 817L))).willReturn(List.of(
+                document(15L, "취업규칙.pdf"),
+                document(817L, "관리자지시-20260806-2210-w101.md")
+        ));
+        given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
+        given(wikiCategoryRepository.findById(9L)).willReturn(Optional.of(category(9L, "휴가 및 근태")));
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
+                "중복된 연차 항목을 정리했습니다.",
+                List.of(),
+                List.of(updateChange("817")),
+                List.of(),
+                List.of()
+        ));
+
+        WikiChatReplyResponse response = service.sendChatMessage(101L, "중복된 휴가 규정을 하나로 정리해줘.");
+
+        assertThat(wiki.documentRefs()).containsExactly(15L, 817L);
+        assertThat(response.updatedWiki().evidenceDocuments())
+                .extracting(doc -> doc.documentId())
+                .containsExactly("15", "817");
+    }
+
+    private WikiChange updateChange(String documentId) {
+        return new WikiChange(
+                "update",
+                "101",
+                null,
+                "9",
+                "wiki/ALL/pages/101.md",
+                "휴가 규정",
+                "# 휴가 규정\n정리된 본문",
+                List.of(new Evidence(documentId, "[^1]", "관리자 지시", "중복 규정을 정리해줘."))
+        );
     }
 
     private WikiChatMessage existingAgentMessage(Wiki wiki, String content) throws Exception {

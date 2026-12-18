@@ -1,5 +1,6 @@
 package com.ajt.backend.global.ai.client;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Objects;
 
 /**
@@ -22,8 +23,17 @@ public record WikiTransformationRequest(
          */
         String wikiCapability,
         /** 요청 시작 시점의 범위 버전. 작업 중 같은 범위가 바뀌면 AI가 이 값으로 알아채고 중단한다. */
-        Long scopeVersion
+        Long scopeVersion,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String replacementFileName
 ) {
+    public WikiTransformationRequest(
+            String jobId, String documentId, String scopeKey, WikiDocumentChangeType changeType,
+            String parsedMarkdown, String removedParsedMarkdown, String wikiCapability, Long scopeVersion
+    ) {
+        this(jobId, documentId, scopeKey, changeType, parsedMarkdown, removedParsedMarkdown, wikiCapability,
+                scopeVersion, null);
+    }
+
     public WikiTransformationRequest {
         jobId = requireNotBlank(jobId, "jobId");
         documentId = requireNotBlank(documentId, "documentId");

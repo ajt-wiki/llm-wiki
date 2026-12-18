@@ -118,11 +118,15 @@ SPRING_DATASOURCE_PASSWORD=<openssl rand -hex 24>
 POSTGRES_PASSWORD=<SPRING_DATASOURCE_PASSWORD와 동일>
 AI_INTERNAL_API_KEY=<openssl rand -base64 48>
 ANTHROPIC_API_KEY=<SSAFY GMS에서 발급한 API 키>
+# SSAFY 운영 배포에서는 직접 Anthropic API가 아닌 GMS 게이트웨이를 사용한다.
+ANTHROPIC_BASE_URL=https://gms.ssafy.io/gmsapi/api.anthropic.com
 ```
 
-`AI_BASE_URL`, `AI_RUNTIME`, `SCHEDULE_EXTRACTOR_PROVIDER`, `ANTHROPIC_BASE_URL`은
-`docker-compose.yml`이 각각 내부 서비스 주소, `deepagents`, `anthropic`, SSAFY GMS 주소로
-고정한다. 운영 환경파일에서 Ollama 주소나 프로바이더를 지정하지 않는다.
+`AI_BASE_URL`, `AI_RUNTIME`, `SCHEDULE_EXTRACTOR_PROVIDER`와
+`SCHEDULE_EXTRACTOR_MODEL`은 `docker-compose.yml`이 각각 내부 서비스 주소,
+`deepagents`, `anthropic`, Haiku 모델로 고정한다. `ANTHROPIC_BASE_URL`은 compose가
+운영 환경파일 값 그대로 AI 컨테이너에 전달하므로 SSAFY 운영 배포에서는 위 GMS 주소를 반드시
+지정한다. 운영 환경파일에서 Ollama 주소나 프로바이더를 지정하지 않는다.
 
 검사할 때 값 자체를 출력하지 않는다.
 
@@ -130,7 +134,7 @@ ANTHROPIC_API_KEY=<SSAFY GMS에서 발급한 API 키>
 sudo stat -c '%U %G %a %n' /var/lib/jenkins/ajt-secrets/prod.env
 sudo -u jenkins test -r /var/lib/jenkins/ajt-secrets/prod.env
 
-for key in AI_INTERNAL_API_KEY ANTHROPIC_API_KEY; do
+for key in AI_INTERNAL_API_KEY ANTHROPIC_API_KEY ANTHROPIC_BASE_URL; do
   sudo -u jenkins grep -qE "^${key}=.+" /var/lib/jenkins/ajt-secrets/prod.env \
     && echo "${key}=SET" \
     || echo "${key}=MISSING"
@@ -408,12 +412,12 @@ sudo -u jenkins env \
   DEPLOY_ENV_FILE=/var/lib/jenkins/ajt-secrets/prod.env \
   DEPLOY_STATE_DIR=/var/lib/jenkins/ajt-deploy/prod \
   COMPOSE_PROJECT_NAME=ajt-prod \
-  bash scripts/bootstrap-admin.sh
+  bash scripts/bootstrap-admin.sh <최고관리자-이메일>
 ```
 
 출력된 초기 비밀번호는 안전한 전달 수단에 즉시 저장한다. Git, Wiki, Jenkins 로그, 공동 채팅에는 남기지 않는다.
 
-최고관리자는 `ADMIN`, `APPROVED`, `ACTIVE`이고 어떤 부서의 `manager_id`에도 지정되지 않으므로 서비스의 최고관리자 판정과 일치한다.
+최고관리자는 `role`이 `SUPER_ADMIN`인 회원이다. 이후의 최고관리자는 화면에서 지정한다.
 
 ## 9. 기존 더미 환경 제거
 
@@ -572,8 +576,7 @@ curl --insecure --fail --show-error \
   https://127.0.0.1:8090/api/v1/health
 ```
 
-최고관리자 이메일은 실행 중인 백엔드의 `SUPER_ADMIN_EMAIL`을 기준으로 사용한다. 이메일 인수를 별도로
-전달하지 않아야 설정 불일치가 발생하지 않는다.
+최고관리자로 쓸 이메일을 인수로 전달한다.
 
 ```bash
 cd /home/ubuntu/S15P11B106
@@ -582,12 +585,12 @@ sudo -u jenkins env \
   DEPLOY_ENV_FILE=/var/lib/jenkins/ajt-secrets/develop.env \
   DEPLOY_STATE_DIR=/var/lib/jenkins/ajt-deploy/develop \
   COMPOSE_PROJECT_NAME=ajt-develop \
-  bash scripts/bootstrap-admin.sh
+  bash scripts/bootstrap-admin.sh <최고관리자-이메일>
 ```
 
 출력된 초기 비밀번호는 다시 조회할 수 없다. 안전한 전달 수단에 즉시 보관하고 공동 채팅이나 Git에 남기지 않는다.
 
-마지막으로 회원·부서 수와 최고관리자 연결 상태를 검증한다.
+마지막으로 회원·부서 수와 최고관리자 역할을 검증한다.
 
 ```bash
 docker exec ajt-develop-postgres-1 sh -c '
@@ -599,7 +602,7 @@ SELECT COUNT(*) AS document_category_count FROM document_category;
 SELECT COUNT(*) AS document_count FROM document;
 SELECT COUNT(*) AS wiki_count FROM wiki;
 SELECT COUNT(*) AS ai_job_count FROM ai_job;
-SELECT name, manager_id
+SELECT name
 FROM department
 ORDER BY name;
 SELECT
@@ -607,11 +610,10 @@ SELECT
   m.role,
   m.signup_status,
   m.account_status,
-  d.name AS department_name,
-  d.manager_id
+  d.name AS department_name
 FROM member m
 JOIN department d ON d.department_id = m.department_id;
-SELECT scope_key, visibility_type, department_refs, index_path, scope_version
+SELECT scope_key, name, index_path, scope_version
 FROM wiki_scope;
 SELECT
   scope_key AS category_scope_key,
@@ -633,18 +635,16 @@ document_count=0
 wiki_count=0
 ai_job_count=0
 departments=전체,최고관리자
-role=ADMIN
+role=SUPER_ADMIN
 signup_status=APPROVED
 account_status=ACTIVE
 department_name=최고관리자
-manager_id=NULL
 scope_key=ALL
-visibility_type=ALL
-department_refs=[]
+name=전체 공개
 index_path=wiki/ALL/index.md
 scope_version=0
 category_scope_key=ALL
 category_name=일반
 ```
 
-브라우저 로그인 후 `/api/v1/auth/me` 응답의 `isSuperAdmin`이 `true`인지 확인한다.
+브라우저 로그인 후 `/api/v1/auth/me` 응답의 `role`이 `super_admin`인지 확인한다.

@@ -1,18 +1,17 @@
 package com.ajt.backend.domain.question;
 
-import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.model.WikiScopeVisibilityType;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.question.dto.QuestionAskRequest;
 import com.ajt.backend.domain.question.dto.QuestionAskResponse;
-import com.ajt.backend.domain.question.dto.QuestionAskSourceResponse;
 import com.ajt.backend.domain.question.dto.QuestionEvidenceDocumentResponse;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
-import com.ajt.backend.domain.schedule.service.ScheduleVisibilityPolicy;
+import com.ajt.backend.domain.schedule.service.ScheduleAccessPolicy;
+import com.ajt.backend.domain.space.SpaceAccess;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
@@ -38,7 +37,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 챗봇 질문 오케스트레이션입니다. (FR-QNA, POST /api/v1/questions)
@@ -77,8 +75,9 @@ public class QuestionAskService {
     private final DocumentRepository documentRepository;
     private final AiQuestionRepository questionRepository;
     private final QuestionAnswerTransactionService answerTransactionService;
-    private final ScheduleVisibilityPolicy scheduleVisibilityPolicy;
+    private final ScheduleAccessPolicy scheduleAccessPolicy;
     private final WikiCapabilityService wikiCapabilityService;
+    private final SpaceAccessPolicy spaceAccessPolicy;
 
     public QuestionAskService(
             AiClient aiClient,
@@ -90,8 +89,9 @@ public class QuestionAskService {
             DocumentRepository documentRepository,
             AiQuestionRepository questionRepository,
             QuestionAnswerTransactionService answerTransactionService,
-            ScheduleVisibilityPolicy scheduleVisibilityPolicy,
-            WikiCapabilityService wikiCapabilityService
+            ScheduleAccessPolicy scheduleAccessPolicy,
+            WikiCapabilityService wikiCapabilityService,
+            SpaceAccessPolicy spaceAccessPolicy
     ) {
         this.aiClient = aiClient;
         this.memberRepository = memberRepository;
@@ -102,8 +102,9 @@ public class QuestionAskService {
         this.documentRepository = documentRepository;
         this.questionRepository = questionRepository;
         this.answerTransactionService = answerTransactionService;
-        this.scheduleVisibilityPolicy = scheduleVisibilityPolicy;
+        this.scheduleAccessPolicy = scheduleAccessPolicy;
         this.wikiCapabilityService = wikiCapabilityService;
+        this.spaceAccessPolicy = spaceAccessPolicy;
     }
 
     public QuestionAskResponse ask(AuthenticatedMember loginMember, QuestionAskRequest request) {
@@ -117,7 +118,7 @@ public class QuestionAskService {
 
         List<AnswerGenerationRequest.ConversationMessage> history =
                 conversationHistory(member.getId(), conversationKey, aiQuestion.getId());
-        Set<String> accessibleScopeKeys = accessibleScopeKeys(member);
+        SpaceAccess access = spaceAccessPolicy.resolve(member.getId());
 
         try {
             AnswerGenerationResponse answer = generateWithOneRetry(new AnswerGenerationRequest(
@@ -125,14 +126,14 @@ public class QuestionAskService {
                     conversationKey,
                     question,
                     history,
-                    wikiIndexes(accessibleScopeKeys)
+                    wikiIndexes(access.readableScopeKeys())
             ));
 
             return answerTransactionService.saveAnswer(
                     aiQuestion.getId(),
                     conversationKey,
                     answer,
-                    authorizedSources(answer, member, accessibleScopeKeys),
+                    authorizedSources(answer, member.getId(), access),
                     this::evidenceDocuments
             );
         } catch (AiClientException exception) {
@@ -219,40 +220,24 @@ public class QuestionAskService {
         return List.copyOf(messages.subList(from, messages.size()));
     }
 
-    /** 사원이 접근 가능한 공개범위: 전체 공개(ALL) + 소속 부서를 포함하는 부서 공개 범위. */
-    private Set<String> accessibleScopeKeys(Member member) {
-        Set<String> scopeKeys = new HashSet<>();
-        scopeKeys.add("ALL");
-        Long departmentId = member.getDepartment() == null ? null : member.getDepartment().getId();
-        if (departmentId != null) {
-            wikiScopeRepository.findByVisibilityType(WikiScopeVisibilityType.DEPARTMENT).stream()
-                    .filter(scope -> scope.departmentRefs().contains(departmentId))
-                    .map(WikiScope::scopeKey)
-                    .forEach(scopeKeys::add);
-        }
-        return scopeKeys;
-    }
-
     /**
      * 범위별 목차와 그 범위 조회 허가값입니다.
      *
-     * <p>수정(S15P11B106-169): 챗봇은 범위가 여러 개다(전사 + 소속 부서). 그래서 이미 있는 발급
+     * <p>수정(S15P11B106-169): 챗봇은 범위가 여러 개다(전체 공개 + 들어가 있는 공간). 그래서 이미 있는 발급
      * 함수를 <b>범위 수만큼</b> 부른다. 허가값을 같은 행에 담아 목차와 본문 권한이 어긋나지 않게
      * 한다.
      */
     private List<AnswerGenerationRequest.WikiIndex> wikiIndexes(Set<String> scopeKeys) {
         List<AnswerGenerationRequest.WikiIndex> indexes = new ArrayList<>();
         for (String scopeKey : scopeKeys.stream().sorted().toList()) {
-            String indexMarkdown = readIndexQuietly(scopeKey);
-            if (indexMarkdown == null || indexMarkdown.isBlank()) {
-                // 목차가 없는 공간은 고를 것도 없어 후보에서 빼 요청 크기를 줄인다.
-                continue;
-            }
-            // WikiScope의 식별자가 scopeKey다(JpaRepository<WikiScope, String>).
             WikiScope scope = wikiScopeRepository.findById(scopeKey).orElse(null);
             if (scope == null) {
                 // 목차 파일은 있는데 공간이 없다. 허가값을 발급할 근거(범위 버전)가 없으므로 뺀다.
                 log.warn("Wiki 공간을 찾지 못해 목차에서 제외합니다: scopeKey={}", scopeKey);
+                continue;
+            }
+            String indexMarkdown = readIndexQuietly(scope);
+            if (indexMarkdown == null || indexMarkdown.isBlank()) {
                 continue;
             }
             String capability = wikiCapabilityService.issue(
@@ -272,8 +257,8 @@ public class QuestionAskService {
      */
     private AuthorizedSources authorizedSources(
             AnswerGenerationResponse answer,
-            Member member,
-            Set<String> accessibleScopeKeys
+            long memberId,
+            SpaceAccess access
     ) {
         List<Long> wikiIds = new ArrayList<>();
         List<Long> scheduleIds = new ArrayList<>();
@@ -288,27 +273,28 @@ public class QuestionAskService {
         Map<Long, List<Long>> wikiDocumentRefs = new LinkedHashMap<>();
         if (!wikiIds.isEmpty()) {
             wikiRepository.findAllById(wikiIds).stream()
-                    .filter(wiki -> accessibleScopeKeys.contains(wiki.scopeKey()))
+                    .filter(wiki -> access.canRead(wiki.scopeKey()))
                     .forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs()));
         }
 
         Set<Long> readableScheduleIds = new HashSet<>();
         if (!scheduleIds.isEmpty()) {
-            // 수정(S15P11B106-171): 공개 부서를 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
+            // 수정(S15P11B106-171): 공개 공간을 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
             //   findAllById 로 읽으면 detached 엔티티의 lazy 컬렉션을 건드려 500이 난다.
-            scheduleRepository.findAllByIdWithDepartments(scheduleIds).stream()
-                    .filter(schedule -> scheduleVisibilityPolicy.isReadableBy(schedule, member))
+            scheduleRepository.findAllByIdWithSpaces(scheduleIds).stream()
+                    .filter(schedule -> scheduleAccessPolicy.isAnswerSource(schedule, memberId, access))
                     .forEach(schedule -> readableScheduleIds.add(schedule.id()));
         }
 
         return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds);
     }
 
-    private String readIndexQuietly(String scopeKey) {
+    private String readIndexQuietly(WikiScope scope) {
         try {
-            return wikiFileStorage.readIndex(scopeKey);
+            return scope.hasVersionedIndex()
+                    ? wikiFileStorage.readWikiMarkdown(scope.indexPath()) : wikiFileStorage.readIndex(scope.scopeKey());
         } catch (IOException exception) {
-            log.warn("목차를 읽지 못해 문맥 후보에서 제외합니다: scopeKey={}", scopeKey);
+            log.warn("목차를 읽지 못해 문맥 후보에서 제외합니다: scopeKey={}", scope.scopeKey());
             return null;
         }
     }

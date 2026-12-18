@@ -1,6 +1,8 @@
 package com.ajt.backend.domain.auth.dto;
 
 import com.ajt.backend.domain.member.Member;
+import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
+import java.util.List;
 
 /**
  * 인증 API 응답에서 공통으로 사용하는 회원 요약 정보입니다.
@@ -14,11 +16,11 @@ public record AuthUserResponse(
         AuthDepartmentResponse department,
         String signupStatus,
         String accountStatus,
-        // 수정(S15P11B106-83): 최고관리자 여부. 프론트는 role=admin이 아니라 이 값으로 사용자 관리 권한을 판단한다.
-        boolean isSuperAdmin
+        // 들어가 있는 공간과 그 안의 역할. 로그인 직후 화면이 /me 를 다시 부르지 않고 메뉴를 정한다.
+        List<SpaceMembershipResponse> spaces
 ) {
 
-    public static AuthUserResponse from(Member member, boolean isSuperAdmin) {
+    public static AuthUserResponse from(Member member, List<SpaceMembershipResponse> spaces) {
         return new AuthUserResponse(
                 String.valueOf(member.getId()),
                 member.getEmail(),
@@ -28,7 +30,7 @@ public record AuthUserResponse(
                 AuthDepartmentResponse.from(member.getDepartment()),
                 member.getSignupStatus().apiValue(),
                 member.getAccountStatus().apiValue(),
-                isSuperAdmin
+                spaces
         );
     }
 }

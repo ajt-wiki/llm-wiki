@@ -1,0 +1,42 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
+import { describe, expect, it } from 'vitest'
+import SpaceTable from './SpaceTable'
+
+const render = (space) =>
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <SpaceTable
+        spaces={[{ scopeKey: 'S-hr', name: '인사 규정', memberCount: 3, managerCount: 2, myRole: 'manager', ...space }]}
+      />
+    </MemoryRouter>,
+  )
+
+describe('SpaceTable', () => {
+  it('공간 이름을 누르면 구성원을 본다', () => {
+    const html = render()
+    expect(html).toContain('href="/spaces/S-hr"')
+    expect(html).toContain('3명')
+    expect(html).toContain('공간 관리자')
+  })
+
+  it('전체 공개는 모두가 들어가 있어 구성원 화면이 없다', () => {
+    const html = render({ scopeKey: 'ALL', name: '전체 공개', memberCount: null, managerCount: 0, myRole: null })
+    expect(html).not.toContain('href=')
+    expect(html).toContain('모든 사람')
+    // 승인은 최고관리자가 하므로 관리자가 없다고 알리지 않는다.
+    expect(html).not.toContain('관리자 없음')
+  })
+
+  it('전체 공개는 최고관리자만 고치므로 내 역할에도 그렇게 적는다', () => {
+    const all = { scopeKey: 'ALL', name: '전체 공개', memberCount: null, managerCount: 0, myRole: null }
+    expect(render({ ...all, canManage: true })).not.toContain('보기')
+    expect(render({ ...all, canManage: false })).toContain('보기')
+  })
+
+  it('승인할 사람이 없는 공간과 들어가 있지 않은 공간을 알린다', () => {
+    const html = render({ managerCount: 0, myRole: null })
+    expect(html).toContain('관리자 없음')
+    expect(html).toContain('들어가 있지 않음')
+  })
+})

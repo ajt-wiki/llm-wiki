@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * 원본문서 목록의 한 줄 정보입니다. (관리자 문서 관리 목록 화면용)
- * 프론트 계약(schema.js DocumentListItem)에 맞춰 카테고리·공개범위·업로더를 평탄한 필드로 내려준다.
+ * 프론트 계약(schema.js DocumentListItem)에 맞춰 카테고리·공간·업로더를 평탄한 필드로 내려준다.
  *
  * <p>참고(S15P11B106-70): 이 리치 응답 모양은 프론트 요구에 맞춘 것으로, 현재 Postman 계약의
  * 목록 응답 서술(문서ID·파일명·scopeKey·카테고리·상태·업로드자·시각)보다 넓다.
@@ -20,22 +20,31 @@ public record DocumentSummaryResponse(
         String documentCategoryId,
         String documentCategoryName,
         String scopeKey,
-        String visibilityType,
-        List<DocumentDepartmentResponse> departments,
+        String spaceName,
         String status,
         String failureReason,
+        String approvalStatus,
+        String rejectionReason,
+        // 이 문서를 근거로 삼고 있는 Wiki 수입니다(S15P11B106-306).
+        // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
+        // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
+        int wikiCount,
+        // 이 문서로 만든 Wiki 의 이름. 목록에서 바로 열어 볼 수 있게 한다. 지워진 Wiki 는 빠진다.
+        List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
+        int versionNo,
         DocumentUploaderResponse uploadedBy,
-        Instant uploadedAt
+        Instant uploadedAt,
+        Instant updatedAt
 ) {
 
     /**
-     * 카테고리명·공개범위(부서 목록)·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
+     * 카테고리명·공간 이름·관련 Wiki·업로더는 호출부에서 페이지 단위로 한 번에 조회해 넘겨준다(N+1 방지).
      */
     public static DocumentSummaryResponse from(
             Document document,
             String documentCategoryName,
-            String visibilityType,
-            List<DocumentDepartmentResponse> departments,
+            String spaceName,
+            List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
             DocumentUploaderResponse uploadedBy
     ) {
         return new DocumentSummaryResponse(
@@ -43,15 +52,26 @@ public record DocumentSummaryResponse(
                 document.originalFileName(),
                 document.mimeType(),
                 document.fileSize(),
-                String.valueOf(document.documentCategoryId()),
+                // 확정 전 업로드는 카테고리가 없다. String.valueOf(null)은 문자열 "null"을 만들어
+                // 프론트가 값이 있는 것으로 읽는다 — 그러면 분류가 끝난 문서로 보인다.
+                toStringOrNull(document.documentCategoryId()),
                 documentCategoryName,
                 document.scopeKey(),
-                visibilityType,
-                departments,
+                spaceName,
                 document.status().name().toLowerCase(),
                 document.failureReason(),
+                document.approval().name().toLowerCase(),
+                document.rejectionReason(),
+                document.documentWikiRefs().size(),
+                relatedWikis,
+                document.versionNo(),
                 uploadedBy,
-                document.createdAt()
+                document.createdAt(),
+                document.updatedAt()
         );
+    }
+
+    private static String toStringOrNull(Long value) {
+        return value == null ? null : String.valueOf(value);
     }
 }

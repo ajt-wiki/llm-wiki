@@ -20,13 +20,15 @@ import logging
 import re
 import shutil
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
 from wiki_mcp.tools.footnotes import FOOTNOTE_DEF_RE
-from wiki_mcp.tools.references import UNVERIFIED_MARK, rewrite_wiki_links, sync_references
+from wiki_mcp.tools.references import (UNVERIFIED_MARK, parse_citation, rewrite_wiki_links,
+                                       sync_references)
 from wiki_mcp.vaultfs import FederatedVaultFS, LocalVaultFS, SpringVaultFS
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
                                            WikiQueryClient)
@@ -49,6 +51,14 @@ logger = logging.getLogger("llmwiki.api")
 # 무엇이 막고 무엇을 서버가 고치거나 표시하는지는 검사 보고서와 같은 함수가 정한다
 # (`wiki_mcp/tools/lint.classify` — 판정 기준과 그 이유가 거기 있다). 여기는 그 판정대로
 # 링크를 고치고, 각주에 표시를 붙이고, 막는다.
+
+
+# 문서 교체에서 이전 원본을 인용하던 각주에 남으면 막는 근거 오류 (`assert_lint_clean`).
+# `classify` 보다 먼저 본다 — 표시(`server`)로 통과시키지 않는다. 실행 전부터 있던 각주의 미해결
+# 인용은 lint 가 이슈로 내지 않으므로 `_unresolved_replacement_citations` 가 따로 찾는다.
+_REPLACEMENT_BLOCKING_CODES = frozenset({
+    "unresolved-citation", "citation-location-not-found", "citation-quote-not-found",
+})
 
 
 def _fold_title(text: str) -> str:
@@ -593,7 +603,7 @@ class WikiSession:
             raise _promote_gateway_call(
                 exc, self.error_code, "인용 관계를 불러오지 못했습니다") from exc
 
-    async def assert_lint_clean(self) -> None:
+    async def assert_lint_clean(self, replacement_backlinks: Iterable[dict] = ()) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
         한 번 돌리고, 깨진 링크를 고쳤을 때만 한 번 더 돌린다. 앞 판본이 주소별로 나눠 돌린
@@ -619,6 +629,11 @@ class WikiSession:
         2회로 끊고(`agent_runtime/wiki_tools.py.limit_lint_rounds`) 남은 것은 사람이 원문을
         확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
         `wiki_mcp/tools/lint.MARKABLE_CODES` 를 비운다.
+
+        **문서 교체는 예외다** (`replacement_backlinks`). 교체 전 원본을 인용하던 각주(호출부가
+        이전 파일명으로 수집했다)에 남은 근거 오류는 위 판정과 상관없이 막는다 — 실행 전부터
+        있던 각주라 참고로 내려가거나 표시로 통과하면, 공개될 새 원본과 맞지 않는 인용이 그대로
+        남는다. 교체가 실패해도 이전 원본과 위키가 그대로 공개되므로 막는 쪽이 안전하다.
         """
         from wiki_mcp.tools.lint import LintIssue, classify
 
@@ -635,9 +650,16 @@ class WikiSession:
         if to_repair and await self._repair_dangling_links(to_repair):
             issues = await self._collect_lint_issues()
 
-        blocking: list[LintIssue] = []
+        replacement_footnotes = {(edge["address"], edge["footnote"])
+                                 for edge in replacement_backlinks}
+        blocking: list[LintIssue] = await self._unresolved_replacement_citations(
+            replacement_footnotes)
         to_mark: dict[str, set[str]] = {}
         for issue in issues:
+            if (issue.address, issue.footnote) in replacement_footnotes and \
+                    issue.code in _REPLACEMENT_BLOCKING_CODES:
+                blocking.append(issue)
+                continue
             # 링크 수정은 이미 한 번 했다 — 그 뒤에도 남은 작업 층의 깨진 링크는 막는다.
             judged = await verdict(issue, links_repaired=True)
             if judged == "block":
@@ -652,6 +674,29 @@ class WikiSession:
                 f"검증에 실패했습니다 — [{first.code}] `{first.address}` — {first.message}",
                 FailureStage.LINT_FAILED)
         await self._mark_unverified(to_mark)
+
+    async def _unresolved_replacement_citations(self, footnotes: set[tuple[str, str]]) -> list:
+        """교체 전 원본을 인용하던 각주 중 아직 원본문서를 못 찾는 것.
+
+        `lint` 는 실행 전부터 있던 각주의 미해결 인용을 이슈로 내지 않고 「기존 각주 N개」로만
+        센다(`LintHandler._lint_citations`) — 다른 문서를 인용하는 기존 각주는 고칠 수단이 없어서다.
+        교체에서는 그 각주가 고칠 대상이므로(호출부가 이전 파일명으로 수집했다) 여기서 직접 본다.
+        """
+        from wiki_mcp.tools.lint import LintIssue
+
+        issues: list[LintIssue] = []
+        for address, label in sorted(footnotes):
+            content = (await self.fs.get(self.scope_id, address) or {}).get("content") or ""
+            for footnote, raw in FOOTNOTE_DEF_RE.findall(content):
+                if footnote != label:
+                    continue
+                name = parse_citation(raw)["name"]
+                if not await self.fs.find_source(self.scope_id, name):
+                    issues.append(LintIssue(
+                        "error", "unresolved-citation", address,
+                        f"각주 `^{footnote}`가 교체 전 원본 `{name}`을 가리킨다 — 새 원본으로 고쳐야 한다",
+                        footnote=footnote))
+        return issues
 
     async def _collect_lint_issues(self) -> list:
         from wiki_mcp.tools.lint import LintHandler

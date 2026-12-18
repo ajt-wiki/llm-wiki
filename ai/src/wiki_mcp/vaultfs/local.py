@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import uuid
 from contextvars import ContextVar
 from datetime import date
@@ -67,6 +68,20 @@ _JSON_COLUMNS = {"tags": list, "metadata": dict}
 # `run_until_complete`) 값이 이쪽으로 돌아오지 않는다 — 여는 곳과 쓰는 곳을 한 태스크에 둔다.
 _DB: ContextVar[aiosqlite.Connection | None] = ContextVar("llmwiki_index_db", default=None)
 _ROOT: ContextVar[Path | None] = ContextVar("llmwiki_vault_root", default=None)
+
+
+def _nfc(text: str) -> str:
+    """파일명을 NFC 로 정규화한다. 저장과 조회 **양쪽**에서 부른다.
+
+    macOS 브라우저는 한글 파일명을 NFD(자모 분해)로 올리고, 모델이 각주에 다시 타이핑한
+    이름은 NFC 다 — 겉보기에 같은 문자열이 바이트가 달라 `find_source` 가 영원히
+    실패했고, 에이전트가 고칠 수 없는 `unresolved-citation` 을 60턴 내내 고치려다
+    죽었다 (2026-08-06 job 43, 문서 48 「공통 프로젝트 산출물 제출 안내.pdf」).
+    SQLite 는 SQL 에서 정규화할 수 없으므로 파이썬 경계에서 한다.
+    `tests/mcp/test_nfd_filename.py` 가 네 조합을 고정한다.
+    """
+    return unicodedata.normalize("NFC", text)
+
 
 INDEX_TEMPLATE = """\
 ---
@@ -139,6 +154,10 @@ class LocalVaultFS(VaultFS):
         db = await aiosqlite.connect(db_path)
         _ROOT.set(resolved)
         _DB.set(db)
+        # 이 세션의 검색 결과집합 이력을 연결과 같은 컨텍스트에 새로 둔다 — 그 뒤 만든 툴 호출
+        # 태스크가 같은 이력을 본다 (`tools/search.py` 의 `_SEEN_RESULT_SETS` 주석).
+        from wiki_mcp.tools.search import reset_search_memory
+        reset_search_memory()
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA foreign_keys=ON")
         await db.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -181,6 +200,13 @@ class LocalVaultFS(VaultFS):
         if db:
             _DB.set(None)
             await db.close()
+        # 검색 결과집합 이력도 여기서 비운다. 남기면 다음 작업이 앞 작업의 집합을 보고
+        # "같은 결과다" 라고 잘못 경고한다 (`tools/search.py` 의 `_seen_result_sets`).
+        # 여기 두는 이유: 모든 세션이 지나는 유일한 자리다 — 창구 경로의
+        # `FederatedVaultFS.close` 도 이 메서드를 부른다. 이력은 연결처럼 이 태스크의
+        # 컨텍스트에 있으므로 다른 요청의 이력은 건드리지 않는다.
+        from wiki_mcp.tools.search import reset_search_memory
+        reset_search_memory()
 
     @staticmethod
     def _conn() -> aiosqlite.Connection:
@@ -283,7 +309,7 @@ class LocalVaultFS(VaultFS):
         lookup is what makes a citation checkable at all.
         """
         db = self._conn()
-        key = name.strip()
+        key = _nfc(name.strip())          # 각주가 NFC·NFD 어느 쪽이든 받아 준다
         bare = _SOURCE_EXT_RE.sub("", key).lower()
         cursor = await db.execute(
             f"SELECT {self._COLUMNS} FROM visible_documents "
@@ -304,7 +330,10 @@ class LocalVaultFS(VaultFS):
             "WHERE scope_id = ? AND kind = 'source'", (scope_id,),
         )
         for row in _rows_to_dicts(cursor, await cursor.fetchall()):
-            candidate = _SOURCE_EXT_RE.sub("", (row.get("original_file_name") or "")).lower()
+            stored = _nfc(row.get("original_file_name") or "")
+            if stored and stored.lower() == key.lower():
+                return row                # 정규화 전에 저장된 NFD 행 (SQL 정확일치가 놓친다)
+            candidate = _SOURCE_EXT_RE.sub("", stored).lower()
             if candidate and candidate == bare:
                 return row
         return None
@@ -498,6 +527,11 @@ class LocalVaultFS(VaultFS):
             )
         await db.commit()
         return True
+
+    async def live_content(self, scope_id: str, address: str) -> str | None:
+        """`VaultFS.live_content` 구현. 규약 설명은 그쪽 docstring 이 정본이다."""
+        row = await self._row(scope_id, address, "live")
+        return (row or {}).get("content")
 
     async def _row(self, scope_id: str, address: str, layer: str) -> dict | None:
         db = self._conn()
@@ -712,6 +746,7 @@ async def register_source(scope_key: str, document_id: str, original_file_name: 
     """Put a parsed upload where AJT 4절 says it goes and index it."""
     fs = LocalVaultFS(scope_key)
     scope_id = await fs._ensure_scope()
+    original_file_name = _nfc(original_file_name)   # macOS 업로드는 NFD 로 온다
     address = f"{SOURCES_PREFIX}{document_id}/parsed/content.md"
 
     path = fs._live_dir() / address

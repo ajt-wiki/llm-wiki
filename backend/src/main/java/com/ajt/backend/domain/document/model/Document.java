@@ -27,8 +27,9 @@ public class Document {
     @Column(name = "uploader_id", nullable = false)
     private long uploaderId;
 
-    @Column(name = "document_category_id", nullable = false)
-    private long documentCategoryId;
+    // 확정 전 업로드는 카테고리가 없다(S15P11B106-276). 확정(PATCH)에서 채워진다.
+    @Column(name = "document_category_id")
+    private Long documentCategoryId;
 
     @Column(name = "scope_key", nullable = false, length = 255)
     private String scopeKey;
@@ -48,6 +49,23 @@ public class Document {
     @Column(name = "file_size", nullable = false)
     private long fileSize;
 
+    /** 파일 내용의 SHA-256 입니다. 한 공간에 같은 파일이 두 번 등록되지 않게 하는 데 쓴다. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    /** 지금 파일이 몇 번째 버전인지입니다. 교체가 위키까지 반영된 순간에만 늘어난다. */
+    @Column(name = "version_no", nullable = false)
+    private int versionNo = 1;
+
+    /**
+     * 보관 설정과 관계없이 옛 버전의 파일을 모두 남길지입니다. 공간 관리자가 켠다.
+     *
+     * <p>문서를 읽고 저장하는 다른 작업이 옛 값으로 덮어쓰지 못하게 따로 고친다
+     * ({@code DocumentRepository.changeKeepAllVersions}).
+     */
+    @Column(name = "keep_all_versions", nullable = false, updatable = false)
+    private boolean keepAllVersions;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -58,6 +76,19 @@ public class Document {
 
     @Column(name = "failure_reason", length = 1000)
     private String failureReason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 20)
+    private DocumentApproval approval = DocumentApproval.APPROVED;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
+    @Column(name = "reviewed_by")
+    private Long reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -70,7 +101,7 @@ public class Document {
 
     private Document(
             long uploaderId,
-            long documentCategoryId,
+            Long documentCategoryId,
             String scopeKey,
             String originalFileName,
             String originalPath,
@@ -89,7 +120,7 @@ public class Document {
 
     public static Document uploaded(
             long uploaderId,
-            long documentCategoryId,
+            Long documentCategoryId,
             String scopeKey,
             String originalFileName,
             String originalPath,
@@ -107,7 +138,33 @@ public class Document {
         );
     }
 
+    /** 공간 관리자의 확인을 받게 합니다. 반려된 자료를 고쳤을 때도 이리로 돌아온다. */
+    public void requestApproval() {
+        if (status != DocumentStatus.UPLOADED) {
+            throw new IllegalStateException("AI 처리를 시작한 자료는 승인 대기로 되돌릴 수 없습니다.");
+        }
+        review(DocumentApproval.PENDING, null, null);
+    }
+
+    public void approve(long reviewerId) {
+        review(DocumentApproval.APPROVED, reviewerId, null);
+    }
+
+    public void reject(long reviewerId, String reason) {
+        review(DocumentApproval.REJECTED, reviewerId, reason);
+    }
+
+    private void review(DocumentApproval result, Long reviewerId, String reason) {
+        this.approval = result;
+        this.reviewedBy = reviewerId;
+        this.reviewedAt = reviewerId == null ? null : Instant.now();
+        this.rejectionReason = reason;
+    }
+
     public void startParsing() {
+        if (!isApproved()) {
+            throw new IllegalStateException("승인된 자료만 처리할 수 있습니다.");
+        }
         if (status != DocumentStatus.UPLOADED) {
             throw new IllegalStateException("UPLOADED 상태의 문서만 파싱할 수 있습니다.");
         }
@@ -121,22 +178,66 @@ public class Document {
         status = DocumentStatus.CANCELLED;
     }
 
+    /** 작업자가 사라져 처리하다 만 문서를 처음부터 다시 처리할 수 있게 되돌립니다. 삭제 대기는 그대로 둔다. */
+    public void resetInterrupted() {
+        if (status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            status = DocumentStatus.UPLOADED;
+        }
+    }
+
+    /** 이어서 처리하기를 포기한 문서를 실패로 남깁니다. 실패로 남아야 관리자가 다시 시도하거나 지울 수 있다. */
+    public void failInterrupted(String failureReason) {
+        if (isInProgress()) {
+            this.failureReason = failureReason;
+            this.status = DocumentStatus.FAILED;
+        }
+    }
+
+    public void cancelReplacement() {
+        if (status == DocumentStatus.UPLOADED || status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            status = DocumentStatus.CANCELLED;
+        }
+    }
+
     public void completeParsing(String parsedPath) {
         completeParsing(parsedPath, List.of());
     }
 
     public void completeParsing(String parsedPath, List<Long> documentWikiRefs) {
-        ensureParsing();
+        startWikiProcessing();
         this.parsedPath = parsedPath;
         this.documentWikiRefs = List.copyOf(documentWikiRefs);
+    }
+
+    public void startWikiProcessing() {
+        ensureParsing();
         this.failureReason = null;
         this.status = DocumentStatus.PROCESSING;
+    }
+
+    public void publishReplacement(
+            String fileName, String originalPath, String mimeType, long fileSize, String contentHash,
+            String parsedPath, List<Long> affectedWikiIds
+    ) {
+        completeProcessing(affectedWikiIds);
+        replaceFile(fileName, originalPath, mimeType, fileSize);
+        this.contentHash = contentHash;
+        this.parsedPath = parsedPath;
+        this.versionNo++;
     }
 
     /**
      * Wiki 변환 결과까지 반영된 문서를 완료 처리합니다.
      * 변환으로 생성·수정된 Wiki가 문서의 참조 목록이 됩니다.
      */
+    /**
+     * 관리자 지시가 아무 위키 변경으로도 이어지지 않아 근거 연결을 회수할 때, 문서 상세의
+     * 「연결 Wiki」(역참조)도 사실과 맞춥니다. (S15P11B106-303)
+     */
+    public void clearWikiRefs() {
+        this.documentWikiRefs = List.of();
+    }
+
     public void completeProcessing(List<Long> documentWikiRefs) {
         if (status != DocumentStatus.PROCESSING) {
             throw new IllegalStateException("PROCESSING 상태의 문서만 완료할 수 있습니다.");
@@ -212,6 +313,10 @@ public class Document {
         this.status = DocumentStatus.FAILED;
     }
 
+    public void recordContentHash(String contentHash) {
+        this.contentHash = contentHash;
+    }
+
     public void changeOriginalPath(String originalPath) {
         this.originalPath = originalPath;
     }
@@ -284,8 +389,14 @@ public class Document {
         return uploaderId;
     }
 
-    public long documentCategoryId() {
+    /** 확정 전 업로드는 null이다(S15P11B106-276). */
+    public Long documentCategoryId() {
         return documentCategoryId;
+    }
+
+    /** 카테고리와 공개 범위가 모두 정해져 AI 작업에 넣을 수 있는 문서인지. */
+    public boolean isClassified() {
+        return documentCategoryId != null;
     }
 
     public String scopeKey() {
@@ -316,8 +427,40 @@ public class Document {
         return fileSize;
     }
 
+    public String contentHash() {
+        return contentHash;
+    }
+
+    public int versionNo() {
+        return versionNo;
+    }
+
+    public boolean keepsAllVersions() {
+        return keepAllVersions;
+    }
+
     public DocumentStatus status() {
         return status;
+    }
+
+    public DocumentApproval approval() {
+        return approval;
+    }
+
+    public boolean isApproved() {
+        return approval == DocumentApproval.APPROVED;
+    }
+
+    public String rejectionReason() {
+        return rejectionReason;
+    }
+
+    public Long reviewedBy() {
+        return reviewedBy;
+    }
+
+    public Instant reviewedAt() {
+        return reviewedAt;
     }
 
     public String failureReason() {

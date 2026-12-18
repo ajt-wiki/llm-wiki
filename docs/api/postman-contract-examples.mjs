@@ -1,4 +1,5 @@
-export const contractVersion = "1.13.2";
+export const publicContractVersion = "2.0.0";
+export const internalContractVersion = "1.15.3";
 
 const timestamp = "2026-07-27T09:00:00Z";
 const requestId = "01KABCDEF123456789";
@@ -16,15 +17,22 @@ const department = {
   name: "개발부",
 };
 
+const spaceMembership = {
+  scopeKey: "S4f1c2a",
+  name: "신제품 준비",
+  role: "member",
+};
+
 const user = {
   userId: "1",
   email: "employee@ajt.com",
   name: "홍길동",
   employeeNo: "AJT-2026-0001",
-  role: "employee",
+  role: "member",
   department,
   signupStatus: "approved",
   accountStatus: "active",
+  spaces: [spaceMembership],
 };
 
 const schedule = {
@@ -33,8 +41,8 @@ const schedule = {
   content: "주간 진행 상황 공유",
   targetText: "개발부",
   location: "3층 회의실",
-  visibilityType: "department",
-  departmentIds: ["1"],
+  visibilityType: "space",
+  scopeKeys: ["S4f1c2a"],
   startAt: "2026-08-03T01:00:00Z",
   endAt: "2026-08-03T03:00:00Z",
   status: "approved",
@@ -72,7 +80,7 @@ const contracts = {
       httpStatus: 200,
       body: {
         expiresIn: 3600,
-        user: { ...user, isSuperAdmin: false },
+        user,
       },
       headers: [
         {
@@ -128,7 +136,7 @@ const contracts = {
         userId: "10",
         email: "employee@ajt.com",
         name: "홍길동",
-        role: "employee",
+        role: "member",
         departmentId: "1",
         employeeNo: null,
         signupStatus: "pending",
@@ -165,7 +173,6 @@ const contracts = {
       httpStatus: 200,
       body: {
         ...user,
-        isSuperAdmin: false,
         createdAt: "2026-07-01T02:00:00Z",
         updatedAt: "2026-07-27T09:00:00Z",
       },
@@ -182,7 +189,7 @@ const contracts = {
       body: page([
         {
           ...user,
-          isDepartmentManager: false,
+          spaces: [],
           createdAt: "2026-07-01T02:00:00Z",
         },
       ]),
@@ -215,17 +222,10 @@ const contracts = {
       httpStatus: 200,
       body: {
         items: [
-          {
-            ...department,
-            manager: {
-              userId: "7",
-              name: "김관리",
-            },
-          },
+          department,
           {
             departmentId: "2",
             name: "인사부",
-            manager: null,
           },
         ],
       },
@@ -236,14 +236,163 @@ const contracts = {
       message: "로그인이 필요합니다.",
     },
   },
+  "GET /api/v1/spaces": {
+    success: {
+      httpStatus: 200,
+      body: {
+        items: [
+          {
+            scopeKey: "S4f1c2a",
+            name: "신제품 준비",
+            myRole: "manager",
+            canManage: true,
+            memberCount: 4,
+            managerCount: 1,
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 401,
+      errorCode: "INVALID_ACCESS_TOKEN",
+      message: "로그인이 필요합니다.",
+    },
+  },
+  "PUT /api/v1/spaces/:scopeKey/members/:userId": {
+    success: {
+      httpStatus: 200,
+      body: {
+        userId: "1",
+        name: "홍길동",
+        email: "employee@ajt.com",
+        department,
+        role: "member",
+        joinedAt: timestamp,
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "SPACE_MEMBER_NOT_ELIGIBLE",
+      message: "가입이 승인된 활성 사용자만 공간에 넣을 수 있습니다.",
+    },
+  },
+  "GET /api/v1/version-retention": {
+    success: {
+      httpStatus: 200,
+      body: {
+        keepCount: 10,
+        minimumAgeDays: 30,
+        stored: { count: 214, bytes: 1288490188 },
+        updatedByName: "김관리",
+        updatedAt: timestamp,
+      },
+    },
+    error: {
+      httpStatus: 403,
+      errorCode: "ADMIN_PERMISSION_REQUIRED",
+      message: "옛 버전 보관은 최고관리자만 정할 수 있습니다.",
+    },
+  },
+  "GET /api/v1/version-retention/preview": {
+    success: { httpStatus: 200, body: { count: 37, bytes: 440401920 } },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "남길 개수는 1개에서 100개까지 정할 수 있습니다.",
+    },
+  },
+  "PUT /api/v1/version-retention": {
+    success: {
+      httpStatus: 200,
+      body: {
+        keepCount: 10,
+        minimumAgeDays: 30,
+        stored: { count: 214, bytes: 1288490188 },
+        updatedByName: "김관리",
+        updatedAt: timestamp,
+      },
+    },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "남길 개수는 1개에서 100개까지 정할 수 있습니다.",
+    },
+  },
+  "PUT /api/v1/documents/:documentId/version-retention": {
+    success: { httpStatus: 204 },
+    error: {
+      httpStatus: 403,
+      errorCode: "FORBIDDEN",
+      message: "접근 권한이 없습니다.",
+    },
+  },
+  "GET /api/v1/activity-logs": {
+    success: {
+      httpStatus: 200,
+      body: {
+        items: [
+          {
+            activityId: "120",
+            action: "document_approved",
+            actorName: "김관리",
+            scopeKey: "S4f1c2a",
+            spaceName: "신제품 준비",
+            target: "견적 규정.pdf",
+            detail: null,
+            createdAt: timestamp,
+          },
+        ],
+        page: 1,
+        size: 20,
+        totalCount: 1,
+      },
+    },
+    error: {
+      httpStatus: 403,
+      errorCode: "FORBIDDEN",
+      message: "접근 권한이 없습니다.",
+    },
+  },
+  "POST /api/v1/documents/:documentId/approve": {
+    success: {
+      httpStatus: 202,
+      body: {
+        documentId: "15",
+        approvalStatus: "approved",
+        rejectionReason: null,
+        jobId: "42",
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "DOCUMENT_CHANGED",
+      message: "확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요.",
+    },
+  },
+  "POST /api/v1/documents/:documentId/reject": {
+    success: {
+      httpStatus: 200,
+      body: {
+        documentId: "15",
+        approvalStatus: "rejected",
+        rejectionReason: "올해 개정된 파일로 바꿔 주세요.",
+        jobId: null,
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "INVALID_DOCUMENT_STATUS",
+      message: "승인을 기다리는 자료가 아닙니다.",
+    },
+  },
   "POST /api/v1/documents": {
     success: {
       httpStatus: 202,
       body: {
-        jobId: "42",
         documentIds: ["15", "16"],
-        scopeKey: "D1-D2",
-        status: "waiting",
+        scopeKey: "S4f1c2a",
+        status: "uploaded",
+        approvalStatus: "pending",
         createdAt: timestamp,
       },
     },
@@ -259,18 +408,38 @@ const contracts = {
       ],
     },
   },
+  "POST /api/v1/ai-jobs": {
+    success: {
+      httpStatus: 202,
+      body: {
+        jobs: [
+          {
+            jobId: "42",
+            scopeKey: "S4f1c2a",
+            status: "waiting",
+            documentIds: ["15", "16"],
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 400,
+      errorCode: "INVALID_REQUEST",
+      message: "카테고리가 지정되지 않은 문서는 AI 작업을 시작할 수 없습니다.",
+    },
+  },
   "POST /api/v1/ai-jobs/:jobId/start": {
     success: {
       httpStatus: 202,
       body: {
         jobId: "42",
-        status: "processing",
+        status: "waiting",
       },
     },
     error: {
       httpStatus: 409,
       errorCode: "RESOURCE_CONFLICT",
-      message: "이미 시작되었거나 종료된 작업입니다.",
+      message: "이미 종료된 작업입니다.",
     },
   },
   "GET /api/v1/ai-jobs": {
@@ -284,12 +453,20 @@ const contracts = {
             {
               documentId: "15",
               originalFileName: "문서-15.pdf",
+              changeType: "document_added",
               order: 1,
               status: "completed",
               currentStage: "wiki_applied",
               summary: "2024 인사규정 문서에서 연차 산정 기준과 경조사 휴가 항목을 추출해 「2024 인사규정 안내」 Wiki를 새로 만들었습니다.",
               failureReason: null,
               failureStage: null,
+              affectedWikis: [
+                {
+                  wikiId: "101",
+                  title: "2024 인사규정 안내",
+                  deleted: false,
+                },
+              ],
             },
           ],
           createdAt: timestamp,
@@ -304,12 +481,14 @@ const contracts = {
             {
               documentId: "16",
               originalFileName: "문서-16.pdf",
+              changeType: "document_removed",
               order: 1,
               status: "failed",
               currentStage: "parsing",
               summary: null,
               failureReason: "스캔된 PDF에서 텍스트를 읽지 못했습니다.",
               failureStage: "context_load",
+              affectedWikis: [],
             },
           ],
           createdAt: "2026-07-25T09:00:00Z",
@@ -335,22 +514,37 @@ const contracts = {
           {
             documentId: "15",
             originalFileName: "문서-15.pdf",
+            changeType: "document_removed",
             order: 1,
             status: "completed",
             currentStage: "wiki_applied",
             summary: "휴가 규정을 Wiki에 반영했습니다.",
             failureReason: null,
             failureStage: null,
+            affectedWikis: [
+              {
+                wikiId: "101",
+                title: "폐지된 연차 규정",
+                deleted: true,
+              },
+              {
+                wikiId: "102",
+                title: "휴가 규정",
+                deleted: false,
+              },
+            ],
           },
           {
             documentId: "16",
             originalFileName: "문서-16.pdf",
+            changeType: "document_added",
             order: 2,
             status: "processing",
             currentStage: "parsing",
             summary: null,
             failureReason: null,
             failureStage: null,
+            affectedWikis: [],
           },
         ],
         createdAt: timestamp,
@@ -371,13 +565,9 @@ const contracts = {
       body: {
         items: [
           {
-            scopeKey: "D1-D2",
-            visibilityType: "department",
-            departments: [
-              department,
-              { departmentId: "2", name: "인사부" },
-            ],
-            displayName: "개발부 + 인사부",
+            scopeKey: "S4f1c2a",
+            name: "신제품 준비",
+            canManage: false,
             wikiCount: 5,
           },
         ],
@@ -396,7 +586,7 @@ const contracts = {
         items: [
           {
             wikiCategoryId: "9",
-            scopeKey: "D1-D2",
+            scopeKey: "S4f1c2a",
             name: "휴가 및 근태",
             description: "AI가 분류한 휴가·근태 규정",
           },
@@ -415,11 +605,14 @@ const contracts = {
       body: page([
         {
           wikiId: "101",
+          // 본문 파일명(wiki_path 마지막 세그먼트, 확장자 제외). 본문 내부 링크
+          // `pages/{pageKey}.md` 를 wikiId 로 되돌리는 열쇠다. 구형 Wiki 는 wikiId 와 같다.
+          pageKey: "a3f2c1d4",
           title: "휴가 규정",
           summary: "연차와 반차 사용 기준",
           wikiCategoryId: "9",
           wikiCategoryName: "휴가 및 근태",
-          scopeKey: "D1-D2",
+          scopeKey: "S4f1c2a",
           updatedAt: timestamp,
         },
       ]),
@@ -441,7 +634,7 @@ const contracts = {
           wikiCategoryId: "9",
           name: "휴가 및 근태",
         },
-        scopeKey: "D1-D2",
+        scopeKey: "S4f1c2a",
         evidenceDocuments: [
           {
             documentId: "15",
@@ -449,7 +642,14 @@ const contracts = {
             downloadUrl: "/api/v1/documents/15/file",
           },
         ],
-        relatedWikis: [],
+        relatedWikis: [
+          {
+            wikiId: "108",
+            // 목록의 pageKey 와 같은 의미 — 본문 내부 링크를 wikiId 로 되돌린다.
+            pageKey: "b6d1e8f3",
+            title: "근태 관리",
+          },
+        ],
         updatedAt: timestamp,
       },
     },
@@ -561,7 +761,7 @@ const contracts = {
       body: {
         ...schedule,
         visibilityType: "personal",
-        departmentIds: [],
+        scopeKeys: [],
         ownerId: "1",
       },
     },
@@ -952,7 +1152,7 @@ const contracts = {
       httpStatus: 200,
       body: {
         scopeVersion: 47,
-        scopeKey: "D1-D2",
+        scopeKey: "S4f1c2a",
         indexMarkdown:
           "# 목차\n\n## 휴가 및 근태\n- [휴가 규정](pages/a3f2c1d4.md) — 연차와 반차 사용 기준\n",
       },

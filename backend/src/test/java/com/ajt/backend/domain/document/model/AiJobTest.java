@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.model;
 
+import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -27,7 +28,7 @@ class AiJobTest {
     void startsWaitingJob() {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(3L));
 
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
 
         assertThat(job.status()).isEqualTo(AiJobStatus.PROCESSING);
         assertThat(job.startedAt()).isNotNull();
@@ -37,9 +38,9 @@ class AiJobTest {
     @DisplayName("대기 상태가 아니면 작업을 시작할 수 없다")
     void rejectsStartOutsideWaitingState() {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(3L));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
 
-        assertThatThrownBy(job::start)
+        assertThatThrownBy(() -> job.claim(Instant.now()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("WAITING 상태의 작업만 시작할 수 있습니다.");
     }
@@ -68,6 +69,15 @@ class AiJobTest {
                         org.assertj.core.groups.Tuple.tuple(3L, true, "휴가 규정을 Wiki에 반영했습니다.", null),
                         org.assertj.core.groups.Tuple.tuple(4L, false, null, "agent_timeout")
                 );
+    }
+
+    @Test
+    @DisplayName("기존 성공 결과 팩토리는 영향 Wiki를 빈 목록으로 남긴다")
+    void keepsAffectedWikisEmptyForLegacySucceededFactory() {
+        AiJob.DocumentParseResult result =
+                AiJob.DocumentParseResult.succeeded(3L, "doc-3.md", "휴가 규정을 Wiki에 반영했습니다.");
+
+        assertThat(result.affectedWikis()).isEmpty();
     }
 
     @Test
@@ -141,7 +151,7 @@ class AiJobTest {
 
     private AiJob processingJob() {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/1", List.of(3L, 4L));
-        job.start();
+        job.claim(Instant.now().plusSeconds(60));
         return job;
     }
 }
