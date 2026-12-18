@@ -136,7 +136,7 @@ public class DocumentVersionService {
         return management.replaceWithStoredFile(document, new DocumentManagementService.StoredFile(
                 version.originalPath(), version.parsedPath(), version.originalFileName(),
                 version.mimeType(), version.fileSize(), version.contentHash(),
-                currentMemberProvider.currentMember().memberId()), null);
+                currentMemberProvider.currentMember().memberId(), versionNo), null);
     }
 
     /**
@@ -173,7 +173,7 @@ public class DocumentVersionService {
                 document, new DocumentManagementService.StoredFile(
                         uploaded.originalPath(), null, uploaded.originalFileName(),
                         uploaded.mimeType(), uploaded.fileSize(), uploaded.contentHash(),
-                        uploaded.uploaderId()), uploadedDocumentId);
+                        uploaded.uploaderId(), null), uploadedDocumentId);
         activityLog.record(currentMemberProvider.currentMember().memberId(), ActivityAction.DOCUMENT_MERGED,
                 document.scopeKey(), document.originalFileName(),
                 "%s 님이 올린 '%s' 을(를) 새 버전으로 합침".formatted(
