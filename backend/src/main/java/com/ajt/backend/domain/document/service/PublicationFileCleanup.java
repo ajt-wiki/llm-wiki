@@ -8,6 +8,7 @@ import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.storage.RetiredWikiFiles;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -103,10 +104,24 @@ class PublicationFileCleanup implements RetiredWikiFiles {
                     && !scopes.existsByIndexPath(storedPath)) {
                 try {
                     Files.deleteIfExists(target);
+                    deleteEmptyVersionDirectory(target.getParent());
                 } catch (IOException exception) {
                     throw new UncheckedIOException(exception);
                 }
             }
         });
+    }
+
+    /** 위키 반영은 새 파일마다 {@code .versions/{id}/} 폴더를 만든다. 그 폴더가 비면 함께 지운다. */
+    private static void deleteEmptyVersionDirectory(Path directory) throws IOException {
+        Path parent = directory.getParent();
+        if (parent == null || !".versions".equals(parent.getFileName().toString())) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(directory);
+        } catch (DirectoryNotEmptyException stillUsed) {
+            // 같은 폴더에 아직 가리키는 파일이 남아 있다.
+        }
     }
 }
