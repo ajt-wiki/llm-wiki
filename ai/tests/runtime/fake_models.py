@@ -35,7 +35,8 @@ _HISTORY_PATH = re.compile(r"(/conversation_history/[^\s`\"']+\.md)")
 class ScriptedModel(BaseChatModel):
     """`script` 의 각 항목을 순서대로 낸다.
 
-    항목은 `("tool", 이름, 인자dict)` 이거나 `("text", 문자열)` 이다. 각본이 끝나면
+    항목은 `("tool", 이름, 인자dict)`, `("tools", [(이름, 인자dict), ...])`(한 응답에 여러
+    호출), `("text", 문자열)` 중 하나다. 각본이 끝나면
     빈 텍스트를 내 그래프를 종료시킨다.
     """
 
@@ -85,11 +86,17 @@ class ScriptedModel(BaseChatModel):
             return ChatResult(generations=[
                 ChatGeneration(message=AIMessage(content=item[1] or "끝"))])
 
-        _, name, args = item
-        args = {k: (self.seen_history_path or "")
-                if v == "$history" else v for k, v in args.items()}
+        # `("tools", [(이름, 인자), ...])` 는 한 응답에 도구 호출을 여럿 싣는다. 진짜
+        # 모델이 내는 병렬 호출이고, 그래프의 `ToolNode` 가 그것을 동시에 돌린다.
+        calls = item[1] if item[0] == "tools" else [(item[1], item[2])]
+        tool_calls = []
+        for n, (name, args) in enumerate(calls):
+            args = {k: (self.seen_history_path or "")
+                    if v == "$history" else v for k, v in args.items()}
+            call_id = f"c{self.calls}" if len(calls) == 1 else f"c{self.calls}-{n}"
+            tool_calls.append({"name": name, "args": args, "id": call_id})
         return ChatResult(generations=[ChatGeneration(message=AIMessage(
             # 압축을 유발하려면 이력이 커져야 한다. 도구 결과만으로 부족할 때 쓴다.
             content=self.padding,
-            tool_calls=[{"name": name, "args": args, "id": f"c{self.calls}"}],
+            tool_calls=tool_calls,
         ))])
