@@ -14,7 +14,7 @@
     "schedules": [
       {"key": "audit", "title": "전사 보안 점검의 날", "content": "전 임직원 PC 보안 점검", "targetText": "전 임직원", "location": "본사 3층 대회의실", "visibility": "all", "dayOffset": 0, "startKst": "10:00", "endKst": "12:00"},
       {"key": "training", "title": "연간 정보보안 교육", "content": "전 임직원 연 1회 필수 정보보안 교육", "targetText": "전 임직원", "location": "온라인(사내 교육 시스템)", "visibility": "all", "dayOffset": 7, "startKst": "14:00", "endKst": "16:00"},
-      {"key": "retro", "title": "개발팀 스프린트 회고", "content": "2주 스프린트 회고", "targetText": "개발팀", "location": "본사 5층 소회의실", "visibility": "dept:평가개발팀", "dayOffset": 2, "startKst": "16:00", "endKst": "17:00"}
+      {"key": "retro", "title": "개발팀 스프린트 회고", "content": "2주 스프린트 회고", "targetText": "개발팀", "location": "본사 5층 소회의실", "visibility": "space:dev", "dayOffset": 2, "startKst": "16:00", "endKst": "17:00"}
     ]
   },
   "items": [
