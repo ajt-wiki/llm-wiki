@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
+import { displayQuote } from '../footnotes'
 
 const NO_QUOTES = []
 // 문서 하나에서 이만큼까지는 펼쳐 두고, 나머지는 눌러서 본다.
@@ -164,7 +165,7 @@ function QuoteList({ items }) {
       {items.map(({ location, quote }) => (
         <li key={`${location}|${quote}`}>
           {location && <span className="mr-2 text-slate-500">{location}</span>}
-          {quote && `“${quote}”`}
+          {quote && displayQuote(quote)}
         </li>
       ))}
     </ul>
