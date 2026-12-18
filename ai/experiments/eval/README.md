@@ -53,6 +53,14 @@ uv run --extra deepagents python experiments/eval/grade.py experiments/eval/resu
 - 실패 원인은 처음 끊긴 단계다. 고르기를 놓쳐도 검색으로 읽었으면 원인이 아니고, 고정 위키에 정답이 없으면 「위키」.
 - 날짜 넘김·단계 기록 없음·판정 미완 기록은 점수에서 빼고 수를 따로 센다. 판정용(test) 문항은 화면에 합계만 찍는다.
 
+## 판정용 100문항 (split test)
+
+- 판정용 100문항(split test)을 더했다. 쓴 이는 맥락 없는 Claude 서브에이전트(작성자 W)이고, 다른 서브에이전트(검수자 R)가 2차례 검수했다. 1차 지적 20건(고침 필요 4, 권고 16)은 모두 고쳤고, 2차에서 19건 해결을 확인했으며 남은 권고 2건도 고쳤다.
+- 유형별 개수: fact 47, decision 10, current_value 9, multi_doc 9, unanswerable 8, schedule 5, permission 4, dept_positive 3, mixed 3, followup 2. 처음 계획은 dept_positive 4·fact 46 이었으나, 공간 전용 문서에서 개발용 문항이 안 쓴 사실이 3개뿐이라 dept_positive 1개를 fact 로 돌렸다.
+- 일정 문항 5개를 더했다. 개발용 근거와 겹치는 근거 문장은 0이다.
+- 챗봇을 고치는 주 세션은 판정용 문항 내용을 읽지 않는다(개수·검사 결과만 받는다). 사람 검수는 없다.
+- 기록: `test-authoring/`.
+
 ## 기록
 
 - 2026-12-08 F02 교체. 처음 질문 「점심시간도 근무시간에 들어가?」의 정답을 「포함」으로 적었으나

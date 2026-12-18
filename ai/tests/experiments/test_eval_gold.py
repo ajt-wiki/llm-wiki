@@ -89,3 +89,10 @@ def test_답할_수_있는데_정답_위치가_빠진_문항을_잡는다():
 
 def test_지금_데이터는_정답_위치가_빠진_문항이_없다():
     assert gold.coverage_problems(evalset.load()["items"], gold.load()) == []
+
+
+def test_판정용_후보는_out_없이_화면에_내지_않는다(capsys):
+    assert gold.main(["candidates", "--split", "test"]) != 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--out" in captured.err
