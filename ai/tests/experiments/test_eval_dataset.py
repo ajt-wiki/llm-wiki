@@ -39,8 +39,10 @@ def _check(tmp_path, monkeypatch, *items: dict) -> int:
     return evalset.check()
 
 
-def test_지금_세트는_검사를_통과한다():
+def test_지금_세트는_검사를_통과한다(capsys):
     assert evalset.check() == 0
+    # 통과하면 출력은 요약뿐이다. 실패해도 판정용 문항 내용이 assert 메시지에 실리지 않게 개수만 비교한다.
+    assert "문제" not in capsys.readouterr().out
 
 
 EXPECTED_TEST_KINDS = {"fact": 47, "decision": 10, "current_value": 9, "multi_doc": 9, "unanswerable": 8,
@@ -71,7 +73,7 @@ def test_답할_수_있는_판정용_문항은_모두_정답_위치가_있다():
     gold = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = gold
     spec.loader.exec_module(gold)
-    assert gold.coverage_problems(_split("test"), gold.load()) == []
+    assert len(gold.coverage_problems(_split("test"), gold.load())) == 0
 
 
 def test_답할_수_없는_문항은_사실이_없다():
@@ -215,3 +217,23 @@ def test_옛_must_대조_함수는_없다():
     for name in ("missing_groups", "present_groups", "looks_like_refusal", "resolve",
                  "REFUSAL_MARKERS", "NEGATION_FRAGMENTS"):
         assert not hasattr(evalset, name), name
+
+
+def test_판정용_문항의_문제는_개수만_찍는다(tmp_path, monkeypatch, capsys):
+    secret = "비밀근거문장은원본에없다"
+    bad_test = _item(id="ZZ99", split="test", evidence=[{"doc": "01-service-rules-v1.md", "quote": secret}],
+                     schedule_facts=[{"schedule": "ghostkey", "field": "title"}])
+    bad_dev = _item(id="D77", split="dev", evidence=[{"doc": "01-service-rules-v1.md", "quote": "개발용없는문장"}])
+    assert _check(tmp_path, monkeypatch, bad_test, bad_dev) == 3
+    out = capsys.readouterr().out
+    assert "D77" in out
+    assert "판정용 문항 문제 2건(내용은 찍지 않는다)" in out
+    assert "문제 3건" in out
+    for leak in ("ZZ99", secret[:10], "ghostkey"):
+        assert leak not in out
+
+
+def test_판정용_id_중복도_내용_없이_센다(tmp_path, monkeypatch, capsys):
+    assert _check(tmp_path, monkeypatch, _item(id="ZZ98", split="test"), _item(id="ZZ98", split="test")) == 1
+    out = capsys.readouterr().out
+    assert "ZZ98" not in out and "판정용 문항 문제 1건" in out

@@ -109,3 +109,40 @@ def test_sections_출력(capsys):
     ga.print_sections(PAGES, "1")
     out = capsys.readouterr().out
     assert "=== [1] 비밀제목" in out and "--- section 1: ## 나" in out and "비밀본문 둘" in out
+
+
+def test_C가_깨졌으면_traceback_없이_종료코드_1(tmp_path, capsys):
+    gold = tmp_path / "gold.json"
+    a, b = {"T01": {"0": loc(("1", 0))}}, {"T01": {"0": loc(("1", 1))}}
+    for split, c in (("dev", {"T01": {"0": {"locations": [{"wikiId": "1"}]}}}),
+                     ("test", {"T01": {"0": loc(("9", 0))}})):
+        setup(tmp_path, split, a, b, c=c)
+        assert ga.build(split, tmp_path, PAGES, ITEMS, gold) == 1
+        out = capsys.readouterr().out
+        assert "C: " in out if split == "dev" else "검증 오류 1건" in out
+        if split == "test":
+            for secret in ("T01", "9/0", "비밀"):
+                assert secret not in out
+    assert not gold.exists()
+
+
+def test_C는_불일치만_적어도_통과한다(tmp_path):
+    gold = tmp_path / "gold.json"
+    setup(tmp_path, "dev", {"T01": {"0": loc(("1", 0))}}, {"T01": {"0": loc(("1", 0))}}, c={})
+    assert ga.build("dev", tmp_path, PAGES, [], gold) == 0
+
+
+def test_더는_답할_수_있는_문항이_아닌_gold_항목은_경고한다(tmp_path, capsys):
+    gold = tmp_path / "gold.json"
+    gold.write_text(json.dumps({"T03": {}, "GONE": {}, "D01": {}}))
+    setup(tmp_path, "test", {"T01": {"0": loc(("1", 0))}}, {"T01": {"0": loc(("1", 0))}})
+    assert ga.build("test", tmp_path, PAGES, ITEMS, gold) == 0
+    out = capsys.readouterr().out
+    assert "warn" in out and "1건" in out
+    for secret in ("T03", "GONE", "T01"):
+        assert secret not in out
+    setup(tmp_path, "dev", {"T01": {"0": loc(("1", 0))}}, {"T01": {"0": loc(("1", 0))}})
+    items = ITEMS + [{"id": "D02", "split": "dev", "answerable": False}]
+    gold.write_text(json.dumps({"D02": {}}))
+    assert ga.build("dev", tmp_path, PAGES, items, gold) == 0
+    assert "D02" in capsys.readouterr().out
