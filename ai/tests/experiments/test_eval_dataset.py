@@ -59,7 +59,8 @@ def test_개발용은_78개():
 
 def test_판정용은_100개이고_유형별_개수가_맞다():
     items = _split("test")
-    assert len(items) == 100
+    n = len(items)  # 실패 출력에 문항이 찍히지 않게 개수를 먼저 센다
+    assert n == 100, f"판정용 문항 수 {n}"
     assert Counter(i["kind"] for i in items) == EXPECTED_TEST_KINDS
 
 
@@ -73,7 +74,8 @@ def test_답할_수_있는_판정용_문항은_모두_정답_위치가_있다():
     gold = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = gold
     spec.loader.exec_module(gold)
-    assert len(gold.coverage_problems(_split("test"), gold.load())) == 0
+    n = len(gold.coverage_problems(_split("test"), gold.load()))  # 실패 출력에 문항이 찍히지 않게 개수를 먼저 센다
+    assert n == 0, f"정답 위치가 빠진 판정용 문항 {n}건"
 
 
 def test_답할_수_없는_문항은_사실이_없다():
