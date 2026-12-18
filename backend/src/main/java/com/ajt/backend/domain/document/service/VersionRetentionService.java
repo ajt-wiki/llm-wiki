@@ -16,8 +16,11 @@ import com.ajt.backend.global.error.ErrorCode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 옛 버전의 파일을 자료마다 몇 개까지 남길지 정합니다. 실제로 지우는 일은 {@link VersionFileCleanup} 이 한다.
@@ -37,19 +40,22 @@ public class VersionRetentionService {
     private final MemberRepository memberRepository;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final ActivityLogService activityLog;
+    private final TransactionTemplate transaction;
 
     public VersionRetentionService(
             VersionRetentionRepository retentionRepository,
             DocumentVersionRepository versionRepository,
             MemberRepository memberRepository,
             SpaceAccessPolicy spaceAccessPolicy,
-            ActivityLogService activityLog
+            ActivityLogService activityLog,
+            PlatformTransactionManager transactionManager
     ) {
         this.retentionRepository = retentionRepository;
         this.versionRepository = versionRepository;
         this.memberRepository = memberRepository;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.activityLog = activityLog;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Transactional(readOnly = true)
@@ -71,10 +77,21 @@ public class VersionRetentionService {
      *
      * <p>정리가 돌고 있으면 지우는 중인 자료가 끝나기를 기다린다. 그래서 「모두 보관」으로 바꾸고 나면 더 지우지 않는다.
      *
+     * <p>처음 정할 때는 아직 행이 없어 잠글 것이 없다. 두 사람이 함께 처음 저장하면 둘 다 행을 새로 만들려 하고, 늦은
+     * 쪽은 기본 키에 걸린다. 그때는 먼저 만든 행이 있으므로 한 번 더 해서 그 행을 잠그고 바꾼다. 둘 다 저장되고 나중에
+     * 저장한 값이 남는다.
+     *
      * @param keepCount {@code null} 이면 모두 보관한다
      */
-    @Transactional
     public VersionRetentionResponse change(AuthenticatedMember loginMember, Integer keepCount) {
+        try {
+            return transaction.execute(status -> changeLocked(loginMember, keepCount));
+        } catch (DataIntegrityViolationException firstSavesCollided) {
+            return transaction.execute(status -> changeLocked(loginMember, keepCount));
+        }
+    }
+
+    private VersionRetentionResponse changeLocked(AuthenticatedMember loginMember, Integer keepCount) {
         requireSuperAdmin(loginMember);
         if (keepCount != null) {
             requireValid(keepCount);
