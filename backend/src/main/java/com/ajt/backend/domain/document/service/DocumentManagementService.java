@@ -471,9 +471,9 @@ public class DocumentManagementService {
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
         duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
-        if (scopeChanged && document.isApproved()) {
-            activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_MOVED, newScopeKey,
-                    document.originalFileName(), "옮기기 전: " + spaceNames(List.of(oldScopeKey)).get(oldScopeKey));
+        // 공간을 처음 정하는 것은 옮기는 것이 아니다. 그 전의 자료는 올린 사람만 봐서 남기지 않는다.
+        if (scopeChanged && document.isClassified()) {
+            recordMove(admin.memberId(), document, oldScopeKey, newScopeKey);
         }
 
         // 아직 한 번도 처리되지 않은 문서는 걷어낼 Wiki도, 재처리할 것도 없다(S15P11B106-276).
@@ -526,6 +526,28 @@ public class DocumentManagementService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** 옮긴 일을 양쪽 공간에 남깁니다. 기록은 그 공간의 관리자만 보므로, 옮기기 전 공간에도 어디로 갔는지 적는다. */
+    private void recordMove(long actorId, Document document, String from, String to) {
+        Map<String, String> names = spaceNames(List.of(from, to));
+        activityLog.record(actorId, ActivityAction.DOCUMENT_MOVED, from, document.originalFileName(),
+                withApproval(document, "옮긴 곳: " + names.get(to)));
+        activityLog.record(actorId, ActivityAction.DOCUMENT_MOVED, to, document.originalFileName(),
+                withApproval(document, "옮기기 전: " + names.get(from)));
+    }
+
+    /** 승인되지 않은 자료면 기록의 설명에 밝힙니다. */
+    private static String withApproval(Document document, String detail) {
+        String approval = switch (document.approval()) {
+            case APPROVED -> null;
+            case PENDING -> "승인 전 자료";
+            case REJECTED -> "반려된 자료";
+        };
+        if (approval == null) {
+            return detail;
+        }
+        return detail == null ? approval : "%s (%s)".formatted(detail, approval);
     }
 
     /**
@@ -670,9 +692,10 @@ public class DocumentManagementService {
         requireEditable(admin, document);
         ensureNotInProgress(document);
         discardPendingReplacementAfterCommit(document);
-        if (document.isApproved()) {
+        // 승인 전 자료도 그 공간 관리자의 확인을 기다리던 것이라 남긴다. 공간을 정하기 전 자료는 올린 사람만 본다.
+        if (document.isClassified()) {
             activityLog.record(admin.memberId(), ActivityAction.DOCUMENT_DELETED,
-                    document.scopeKey(), document.originalFileName(), null);
+                    document.scopeKey(), document.originalFileName(), withApproval(document, null));
         }
         String scopeKey = document.scopeKey();
         String removedParsedMarkdown = readParsedMarkdownQuietly(document);
