@@ -347,6 +347,45 @@ class AiJobQueueConcurrencyTest {
         assertThat(transformedDocuments).hasSize(1);
     }
 
+    @Test
+    @DisplayName("처리 중에 취소한 작업을 작업자가 마무리하는 동안에는 같은 공간의 다음 작업을 집지 않는다")
+    void cancelledJobKeepsScopeBusyUntilWorkerLetsGo() throws Exception {
+        waiting("ALL", uploaded("규정.md"));
+        AiJob next = waiting("ALL", uploaded("공지.md"));
+        AiJob claimed = queue.claimNext().orElseThrow();
+        List<Optional<AiJob>> claimedWhileFinishing = new ArrayList<>();
+        doAnswer(invocation -> {
+            cancelService.cancel(claimed.id());
+            claimedWhileFinishing.add(queue.claimNext());
+            return transformed(invocation.getArgument(0));
+        }).when(aiClient).transformWiki(any());
+
+        worker.parse(claimed);
+
+        assertThat(claimedWhileFinishing).as("취소한 작업을 마무리하는 동안").containsExactly(Optional.empty());
+        assertThat(queue.claimNext()).as("작업자가 손을 뗀 뒤").map(AiJob::id).contains(next.id());
+    }
+
+    @Test
+    @DisplayName("취소한 작업을 마무리하던 서버가 죽으면, 정리한 뒤에야 같은 공간의 다음 작업을 집는다")
+    void cancelledJobOfDeadWorkerFreesScopeAfterRecovery() throws Exception {
+        waiting("ALL", uploaded("규정.md"));
+        AiJob next = waiting("ALL", uploaded("공지.md"));
+        AiJob claimed = queue.claimNext().orElseThrow();
+        doAnswer(invocation -> {
+            cancelService.cancel(claimed.id());
+            throw new ServerDied();
+        }).when(aiClient).transformWiki(any());
+        assertThatThrownBy(() -> worker.parse(claimed)).isInstanceOf(ServerDied.class);
+
+        assertThat(queue.claimNext()).as("죽은 작업자의 임대가 남아 있는 동안").isEmpty();
+
+        letLeaseExpire(claimed);
+        queue.recoverAbandoned();
+
+        assertThat(queue.claimNext()).as("정리한 뒤").map(AiJob::id).contains(next.id());
+    }
+
     private static AiJobQueueProperties shortLease() {
         return new AiJobQueueProperties(true, 2, Duration.ofMillis(100), Duration.ofSeconds(1));
     }
