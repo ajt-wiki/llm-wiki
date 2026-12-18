@@ -89,6 +89,25 @@ class PublicationFileCleanupTest {
         assertThat(queueEntries()).hasSize(1);
     }
 
+    @Test
+    @DisplayName("같은 파일을 나중에 다시 맡겼으면 나중에 맡긴 때부터 한 시간을 기다린다")
+    void waitsFromTheLatestTimeTheFileWasRetired() throws IOException {
+        cleanup.retire(List.of(UNREFERENCED));
+        ageQueueEntries(Duration.ofHours(2));
+        cleanup.retire(List.of(UNREFERENCED));
+
+        cleanup.cleanupRetiredFiles();
+
+        assertThat(root.resolve(UNREFERENCED)).exists();
+        assertThat(queueEntries()).hasSize(1);
+
+        ageQueueEntries(Duration.ofHours(2));
+        cleanup.cleanupRetiredFiles();
+
+        assertThat(root.resolve(UNREFERENCED)).doesNotExist();
+        assertThat(queueEntries()).isEmpty();
+    }
+
     private void write(String storedPath) throws IOException {
         Path file = root.resolve(storedPath);
         Files.createDirectories(file.getParent());
