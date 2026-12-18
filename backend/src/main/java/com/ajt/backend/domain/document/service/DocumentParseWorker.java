@@ -155,7 +155,7 @@ public class DocumentParseWorker {
             }
             String previousMarkdown = replacement.previousParsedPath() == null
                     ? null : fileStorage.readText(replacement.previousParsedPath());
-            String parsedMarkdown = parseReplacementCandidate(document, replacement);
+            String parsedMarkdown = parseReplacementCandidate(job, document, replacement);
             if (!transactionService.startReplacementTransformation(job, document.id())) {
                 return;
             }
@@ -171,15 +171,24 @@ public class DocumentParseWorker {
         }
     }
 
-    private String parseReplacementCandidate(Document document, DocumentReplacement replacement) throws IOException {
+    private String parseReplacementCandidate(AiJob job, Document document, DocumentReplacement replacement)
+            throws IOException {
         if (fileStorage.load(replacement.parsedPath()).isReadable()) {
             return fileStorage.readText(replacement.parsedPath());
         }
         SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
                 UUID.randomUUID().toString(), SourceType.WIKI, String.valueOf(document.id()),
                 fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType()));
-        fileStorage.writeText(replacement.parsedPath(), response.parsedMarkdown());
+        progress.whileHeld(job, () -> writeText(replacement.parsedPath(), response.parsedMarkdown()));
         return response.parsedMarkdown();
+    }
+
+    private void writeText(String path, String text) {
+        try {
+            fileStorage.writeText(path, text);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     /**
@@ -207,10 +216,12 @@ public class DocumentParseWorker {
                     document.mimeType()
             ));
             parsedMarkdown = response.parsedMarkdown();
-            String parsedPath = storeParsedMarkdown(document, parsedMarkdown);
-            // 수정(S15P11B106-174): 자료 선택 단계가 없어졌다. 참조 목록은 변환이 끝난 뒤
-            //   completeProcessing 이 실제 영향받은 Wiki 로 채운다.
-            document.completeParsing(parsedPath);
+            progress.whileHeld(job, () -> {
+                // 수정(S15P11B106-174): 자료 선택 단계가 없어졌다. 참조 목록은 변환이 끝난 뒤
+                //   completeProcessing 이 실제 영향받은 Wiki 로 채운다.
+                document.completeParsing(storeParsedMarkdown(document, parsedMarkdown));
+                documentRepository.save(document);
+            });
         } catch (AiClientException exception) {
             failDocument(job, document, Document::failParsing, failureReason(exception), exception.failureStage());
             return;
@@ -218,7 +229,6 @@ public class DocumentParseWorker {
             failDocument(job, document, Document::failParsing, exception.getMessage(), null);
             return;
         }
-        progress.saveDocument(job, document);
         transformWiki(job, document, changeType, parsedMarkdown, removedParsedMarkdown);
     }
 
