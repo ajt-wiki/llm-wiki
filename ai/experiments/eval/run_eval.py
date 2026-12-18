@@ -221,14 +221,27 @@ def trace_rows(records: list[dict], traces: dict[str, dict]) -> list[dict]:
 
 def is_schedule_item(item: dict) -> bool:
     """정답이 일정에서 오는 문항인가 — 날짜가 바뀌면 정답도 바뀐다."""
-    return bool(item.get("forbidden_schedule")) or any("schedule" in e
-                                                       for e in item.get("evidence", []))
+    return (bool(item.get("schedule_facts"))
+            or bool((item.get("forbidden") or {}).get("schedules"))
+            or any("schedule" in e for e in item.get("evidence", [])))
+
+
+def choose_items(items: list[dict], ids: set[str] | None, split: str) -> list[dict]:
+    """`--ids`·`--split` 로 문항을 고른다. split 은 문항의 `split` 필드를 쓴다."""
+    return [i for i in items
+            if (ids is None or i["id"] in ids) and (split == "all" or i["split"] == split)]
 
 
 def docker_log_lines(container: str, since: str) -> list[str]:
-    """uvicorn 로그는 stderr 로 나가므로 stdout 과 함께 읽는다."""
+    """uvicorn 로그는 stderr 로 나가므로 stdout 과 함께 읽는다.
+
+    `docker logs` 가 실패하면 멈춘다 — 컨테이너 이름이 틀려도 빈 로그로 넘어가면 모든 기록이 「유실」로 보인다.
+    """
     done = subprocess.run(["docker", "logs", "--since", since, container],
                           capture_output=True, text=True)
+    if done.returncode != 0:
+        raise SystemExit(f"docker logs {container} 실패(종료 코드 {done.returncode}): "
+                         f"{done.stderr.strip()}")
     return (done.stdout + "\n" + done.stderr).splitlines()
 
 
@@ -282,8 +295,7 @@ def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str
     for api in askers.values():
         api.login()
 
-    chosen = [i for i in items if (ids is None or i["id"] in ids)
-              and (split == "all" or evalset.split_of(i, items) == split)]
+    chosen = choose_items(items, ids, split)
     log = out / "chat.jsonl"
     # 일정 정답은 만든 날(asOf) 기준이다. 문항을 물은 날이 다르면 정답이 달라지니 표시한다.
     as_of = context.get("asOf") or dt.datetime.now(KST).date().isoformat()

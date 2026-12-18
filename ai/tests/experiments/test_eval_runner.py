@@ -1,5 +1,6 @@
 """평가 실행기(`experiments/eval/run_eval.py`)의 순수 함수: 위키 고정, 일정 본문, 단계 기록 모으기."""
 import importlib.util
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -83,5 +84,35 @@ def test_오류_응답은_기록이_없어도_예상된_누락():
 
 def test_일정_근거_문항만_날짜가_바뀐_기록을_표시한다():
     assert run_eval.is_schedule_item({"evidence": [{"schedule": "audit.day"}]})
-    assert run_eval.is_schedule_item({"forbidden_schedule": "retro", "evidence": []})
+    assert run_eval.is_schedule_item({"forbidden": {"scopes": [], "schedules": ["retro"]},
+                                      "evidence": []})
+    assert run_eval.is_schedule_item({"schedule_facts": [{"schedule": "audit", "field": "day"}],
+                                      "evidence": []})
+    assert not run_eval.is_schedule_item({"forbidden": {"scopes": ["space:dev"], "schedules": []},
+                                          "evidence": [{"doc": "a", "quote": "b"}]})
     assert not run_eval.is_schedule_item({"evidence": [{"doc": "a", "quote": "b"}]})
+
+
+def test_문항은_자기_split_으로_고른다():
+    items = [{"id": "A", "split": "dev"}, {"id": "B", "split": "test"}, {"id": "C", "split": "dev"}]
+    assert [i["id"] for i in run_eval.choose_items(items, None, "dev")] == ["A", "C"]
+    assert [i["id"] for i in run_eval.choose_items(items, None, "test")] == ["B"]
+    assert [i["id"] for i in run_eval.choose_items(items, {"A", "B"}, "all")] == ["A", "B"]
+
+
+def test_docker_logs_가_실패하면_조용히_넘어가지_않고_멈춘다(monkeypatch):
+    """컨테이너 이름이 틀리면 모든 기록이 「유실」로 보인다 — 원인을 바로 보여 주고 멈춘다."""
+    def fake_run(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="Error: No such container: x")
+
+    monkeypatch.setattr(run_eval.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit, match="No such container"):
+        run_eval.docker_log_lines("x", "2026-12-18T00:00:00Z")
+
+
+def test_docker_logs_는_stdout과_stderr를_함께_읽는다(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        return subprocess.CompletedProcess(cmd, 0, stdout="a\n", stderr="b\n")
+
+    monkeypatch.setattr(run_eval.subprocess, "run", fake_run)
+    assert [l for l in run_eval.docker_log_lines("ai", "t") if l] == ["a", "b"]

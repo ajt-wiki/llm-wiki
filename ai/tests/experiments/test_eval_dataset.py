@@ -1,0 +1,130 @@
+"""평가 문항(`experiments/eval/dataset.json`)의 형식과 검사(`evalset.check`).
+
+문항은 정답 사실(`facts`)·답할 수 있음(`answerable`)·금지 출처(`forbidden`)로 적는다. 사실마다 원본 근거
+문장 번호를 달고, 검사는 그 근거 문장이 원본에 글자 그대로 있는지 본다.
+"""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+EVAL = Path(__file__).resolve().parents[2] / "experiments" / "eval"
+sys.path.insert(0, str(EVAL))
+_spec = importlib.util.spec_from_file_location("eval_evalset", EVAL / "evalset.py")
+evalset = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = evalset
+_spec.loader.exec_module(evalset)
+
+QUOTE_A = "반차 2회는 연차 1일로 계산한다."
+QUOTE_B = "팀장 부재 시에는 차상위 관리자의 승인으로 갈음할 수 있다."
+FIXTURES = {"uploads": [], "users": {"dev": {}, "ops": {}},
+            "schedules": [{"key": "audit", "title": "전사 보안 점검의 날"}]}
+
+
+def _item(**fields) -> dict:
+    item = {"id": "T01", "kind": "fact", "split": "dev", "question": "반차는?", "asker": "dev",
+            "answerable": True, "facts": [{"text": "반차 2회는 연차 1일이다.", "evidence": [0]}],
+            "evidence": [{"doc": "01-service-rules-v1.md", "quote": QUOTE_A},
+                         {"doc": "01-service-rules-v1.md", "quote": QUOTE_B}]}
+    item.update(fields)
+    return item
+
+
+def _check(tmp_path, monkeypatch, *items: dict) -> int:
+    path = tmp_path / "dataset.json"
+    path.write_text(json.dumps({"version": 2, "fixtures": FIXTURES, "items": list(items)},
+                               ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(evalset, "DATASET", path)
+    return evalset.check()
+
+
+def test_지금_세트는_검사를_통과한다():
+    assert evalset.check() == 0
+
+
+def test_개발용은_78개_판정용은_아직_0개():
+    items = evalset.load()["items"]
+    assert sum(i["split"] == "dev" for i in items) == 78
+    assert sum(i["split"] == "test" for i in items) == 0
+
+
+def test_답할_수_없는_문항은_사실이_없다():
+    assert all(i["facts"] == [] for i in evalset.load()["items"] if not i["answerable"])
+
+
+def test_답할_수_있는_문항은_사실이나_일정_사실이_있다():
+    assert all(i["facts"] or i.get("schedule_facts")
+               for i in evalset.load()["items"] if i["answerable"])
+
+
+def test_옛_필드가_남아_있지_않다():
+    old = {"must", "must_not", "anchor", "refuse", "forbidden_scope", "forbidden_schedule",
+           "source_types", "derived"}
+    assert not any(old & set(i) for i in evalset.load()["items"])
+
+
+def test_split_of_는_없다():
+    assert not hasattr(evalset, "split_of")
+
+
+def test_올바른_문항은_문제가_없다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item()) == 0
+
+
+def test_근거_번호가_틀리면_검사가_잡는다(tmp_path, monkeypatch):
+    item = _item(facts=[{"text": "반차 2회는 연차 1일이다.", "evidence": [5]}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_근거_번호가_없는_사실은_검사가_잡는다(tmp_path, monkeypatch):
+    item = _item(facts=[{"text": "반차 2회는 연차 1일이다.", "evidence": []}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_사실의_근거가_일정이면_검사가_잡는다(tmp_path, monkeypatch):
+    """일정에서 오는 정답은 실행 때 정해지므로 `schedule_facts` 에 적는다."""
+    item = _item(evidence=[{"schedule": "audit"}],
+                 facts=[{"text": "오늘 보안 점검이 있다.", "evidence": [0]}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_원본에_없는_근거_문장은_검사가_잡는다(tmp_path, monkeypatch):
+    item = _item(evidence=[{"doc": "01-service-rules-v1.md", "quote": "반차는 무제한이다."}])
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
+def test_답할_수_없는데_사실이_있으면_검사가_잡는다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(answerable=False)) == 1
+
+
+def test_split_은_dev나_test만(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(split="train")) == 1
+
+
+def test_id_중복을_잡는다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(), _item()) == 1
+
+
+def test_없는_앞_질문을_가리키면_잡는다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(followup_of="X99")) == 1
+
+
+def test_일정_사실은_있는_일정과_정해진_칸만(tmp_path, monkeypatch):
+    good = _item(id="S1", kind="schedule", facts=[], evidence=[{"schedule": "audit"}],
+                 schedule_facts=[{"schedule": "audit", "field": "title"}])
+    bad_key = dict(good, id="S2", schedule_facts=[{"schedule": "nope", "field": "day"}])
+    bad_field = dict(good, id="S3", schedule_facts=[{"schedule": "audit", "field": "mood"}])
+    assert _check(tmp_path, monkeypatch, good) == 0
+    assert _check(tmp_path, monkeypatch, good, bad_key, bad_field) == 2
+
+
+def test_금지_범위는_아는_기호만(tmp_path, monkeypatch):
+    ok = _item(id="P1", answerable=False, facts=[], evidence=[], asker="ops",
+               forbidden={"scopes": ["space:dev"], "schedules": ["audit"]})
+    typo = dict(ok, id="P2", forbidden={"scopes": ["DEPT:평가개발팀"], "schedules": []})
+    assert _check(tmp_path, monkeypatch, ok) == 0
+    assert _check(tmp_path, monkeypatch, ok, typo) == 1
+
+
+def test_옛_필드가_있으면_검사가_잡는다(tmp_path, monkeypatch):
+    assert _check(tmp_path, monkeypatch, _item(must=[["2"]])) == 1
