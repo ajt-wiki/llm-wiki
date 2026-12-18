@@ -282,7 +282,8 @@ public class DocumentManagementService {
             return swapUnapprovedFile(admin, document, candidatePath, file, contentHash);
         }
         return startReplacement(admin.memberId(), document, candidatePath, new StoredFile(candidatePath, null,
-                file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash, admin.memberId()));
+                file.getOriginalFilename(), file.getContentType(), file.getSize(), contentHash, admin.memberId(), null),
+                false);
     }
 
     /** 승인 전 자료는 위키에 쓰인 적이 없어 AI 를 거치지 않고 파일만 바꿉니다. 반려됐던 자료는 다시 확인을 기다린다. */
@@ -312,10 +313,14 @@ public class DocumentManagementService {
         }
     }
 
-    /** 이미 저장된 파일입니다. {@code parsedPath} 가 있으면 다시 읽지 않고 그 본문을 쓴다. */
+    /**
+     * 이미 저장된 파일입니다. {@code parsedPath} 가 있으면 다시 읽지 않고 그 본문을 쓴다.
+     *
+     * @param versionNo 지난 버전의 파일이면 그 버전 번호. 아니면 {@code null}
+     */
     record StoredFile(
             String originalPath, String parsedPath, String fileName, String mimeType, long fileSize,
-            String contentHash, long uploaderId
+            String contentHash, long uploaderId, Integer versionNo
     ) {
     }
 
@@ -342,7 +347,8 @@ public class DocumentManagementService {
             deleteCandidate(candidatePath);
             throw new UncheckedIOException(exception);
         }
-        return startReplacement(currentMemberProvider.currentMember().memberId(), document, candidatePath, file);
+        return startReplacement(currentMemberProvider.currentMember().memberId(), document, candidatePath, file,
+                absorbedDocumentId != null);
     }
 
     /** 관리하는 공간의 문서를 잠가서 읽습니다. 처리 중이면 거절한다. */
@@ -371,12 +377,13 @@ public class DocumentManagementService {
     }
 
     private DocumentFileReplaceResponse startReplacement(
-            long requesterId, Document document, String candidatePath, StoredFile file
+            long requesterId, Document document, String candidatePath, StoredFile file, boolean merged
     ) {
         requireApproved(document);
         DocumentReplacement replacement = new DocumentReplacement(
                 candidatePath, document.originalPath(), document.parsedPath(),
-                file.fileName(), file.mimeType(), file.fileSize(), file.contentHash(), file.uploaderId());
+                file.fileName(), file.mimeType(), file.fileSize(), file.contentHash(), file.uploaderId(),
+                file.versionNo(), merged);
         try {
             replacement.save(documentFileStorage);
             discardPendingReplacementAfterCommit(document);
