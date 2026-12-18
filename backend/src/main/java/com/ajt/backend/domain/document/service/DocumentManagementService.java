@@ -170,6 +170,7 @@ public class DocumentManagementService {
             if (candidatePath.equals(document.originalPath())) {
                 throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS);
             }
+            requireCandidateStillNew(document, candidatePath);
             try {
                 document.retryParsing();
             } catch (IllegalStateException exception) {
@@ -193,6 +194,23 @@ public class DocumentManagementService {
                 job.status().name().toLowerCase(),
                 Instant.now()
         );
+    }
+
+    /**
+     * 교체가 실패한 사이 같은 파일이 따로 등록됐으면, AI 를 다시 부르기 전에 업로드와 같은 안내로 거절합니다.
+     * 그대로 다시 하면 AI 를 거친 뒤 공개할 때 또 같은 이유로 실패한다.
+     *
+     * <p>교체 안내를 읽지 못하면 여기서는 넘어간다. 작업자가 읽지 못했다고 실패로 남긴다.
+     */
+    private void requireCandidateStillNew(Document document, String candidatePath) {
+        DocumentReplacement replacement;
+        try {
+            replacement = DocumentReplacement.read(documentFileStorage, candidatePath);
+        } catch (IOException exception) {
+            log.warn("교체 안내를 읽지 못했습니다: documentId={}, path={}", document.id(), candidatePath, exception);
+            return;
+        }
+        requireNewContent(document, replacement.fileName(), replacement.contentHash(), null);
     }
 
     /**

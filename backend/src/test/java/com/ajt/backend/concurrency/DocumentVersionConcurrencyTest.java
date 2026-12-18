@@ -256,6 +256,27 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
+    @DisplayName("같은 파일이 따로 등록돼 실패한 교체는 다시 시도해도 AI 작업 없이 같은 파일이 있다고 알린다")
+    void retryOfReplacementLostToUploadIsRejectedFirst() throws Exception {
+        long id = processed("취업규칙.md", "연차 3일 전 신청");
+        management.replaceFile(id, file("취업규칙_v2.md", "연차 5일 전 신청"));
+        long other = upload("새 취업규칙.md", "연차 5일 전 신청");
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        long jobsBefore = jobs.count();
+
+        assertThatThrownBy(() -> management.retry(id)).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertDuplicate(error);
+            assertThat(error.getMessage()).contains("취업규칙_v2.md", "새 취업규칙.md");
+        });
+        assertThat(jobs.count()).as("AI 작업을 만들지 않는다").isEqualTo(jobsBefore);
+
+        management.delete(other);
+        management.retry(id);
+        assertThat(runNext().status()).as("겹치던 자료를 지우면 다시 시도할 수 있다").isEqualTo(AiJobStatus.COMPLETED);
+        assertThat(currentText(id)).isEqualTo("연차 5일 전 신청");
+    }
+
+    @Test
     @DisplayName("지금 파일이나 같은 공간의 다른 자료와 내용이 같은 파일로는 교체할 수 없다")
     void rejectsReplacementWithExistingContent() throws Exception {
         long id = processed("취업규칙.md", "본문 가");
