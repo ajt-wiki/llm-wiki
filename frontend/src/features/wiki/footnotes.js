@@ -63,6 +63,22 @@ export function collectFootnotes(markdown) {
   return out
 }
 
+// 표를 소개하는 문장의 각주는 원문 여러 문장을 `"…" "…"` 로 함께 인용한다. 위의 QUOTE 는 마지막
+// 따옴표까지 잡으므로 `quote` 는 `첫 문장." "둘째 문장` 이 된다. 그대로 감싸면 “첫 문장." "둘째 문장” 처럼
+// 따옴표가 섞여 보이니, AI 서버 lint 와 같은 경계(닫는 따옴표 + 여는 따옴표)에서 나눠 문장마다 감싼다.
+// 인용문 안에 겹친 따옴표(`a "probation period" or so`)는 따옴표가 붙어 나오지 않아 나뉘지 않는다.
+const QUOTE_BOUNDARY = /["“”]\s*["“”]/
+
+/** 인용문을 화면에 보일 모양(“…” “…”)으로 만든다. */
+export function displayQuote(quote) {
+  return String(quote ?? '')
+    .split(QUOTE_BOUNDARY)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => `“${part}”`)
+    .join(' ')
+}
+
 // react-markdown 이 각주 참조를 `href="#user-content-fn-<라벨>"` 로 만든다.
 const FOOTNOTE_HREF = /#user-content-fn-(.+)$/
 

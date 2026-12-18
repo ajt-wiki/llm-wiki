@@ -256,6 +256,27 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
+    @DisplayName("같은 파일이 따로 등록돼 실패한 교체는 다시 시도해도 AI 작업 없이 같은 파일이 있다고 알린다")
+    void retryOfReplacementLostToUploadIsRejectedFirst() throws Exception {
+        long id = processed("취업규칙.md", "연차 3일 전 신청");
+        management.replaceFile(id, file("취업규칙_v2.md", "연차 5일 전 신청"));
+        long other = upload("새 취업규칙.md", "연차 5일 전 신청");
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        long jobsBefore = jobs.count();
+
+        assertThatThrownBy(() -> management.retry(id)).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertDuplicate(error);
+            assertThat(error.getMessage()).contains("취업규칙_v2.md", "새 취업규칙.md");
+        });
+        assertThat(jobs.count()).as("AI 작업을 만들지 않는다").isEqualTo(jobsBefore);
+
+        management.delete(other);
+        management.retry(id);
+        assertThat(runNext().status()).as("겹치던 자료를 지우면 다시 시도할 수 있다").isEqualTo(AiJobStatus.COMPLETED);
+        assertThat(currentText(id)).isEqualTo("연차 5일 전 신청");
+    }
+
+    @Test
     @DisplayName("지금 파일이나 같은 공간의 다른 자료와 내용이 같은 파일로는 교체할 수 없다")
     void rejectsReplacementWithExistingContent() throws Exception {
         long id = processed("취업규칙.md", "본문 가");
@@ -379,6 +400,23 @@ class DocumentVersionConcurrencyTest {
 
         assertThat(documents.findAll()).extracting(Document::id).containsExactly(kept);
         assertThat(versionRows.findAll()).extracting(DocumentVersion::documentId).containsExactly(kept);
+    }
+
+    @Test
+    @DisplayName("공간을 지우면 실패해 다시 시도를 기다리던 교체 파일도 지운다")
+    void deletingSpaceRemovesFailedReplacement() throws Exception {
+        long inDepartment = uploadedId(DocumentUploadRequest.of(
+                List.of(file("인사 안내.md", "본문 다")), categoryOfD1, "D1"));
+        jobs.save(AiJob.waiting(1L, "D1", "D1/jobs/test", List.of(inDepartment)));
+        runNext();
+        when(aiClient.transformWiki(any())).thenThrow(new IllegalStateException("AI 서버 오류"));
+        management.replaceFile(inDepartment, file("인사 안내_v2.md", "본문 라"));
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        assertThat(storedFiles()).as("다시 시도를 기다리는 교체 파일").anyMatch(path -> path.contains("/versions/"));
+
+        spaces.delete(new AuthenticatedMember(1L, "kim@example.test", Role.SUPER_ADMIN), "D1");
+
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/wiki/D1/"));
     }
 
     @Test
