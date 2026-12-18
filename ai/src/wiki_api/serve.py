@@ -263,6 +263,7 @@ def build_app(settings: ServerSettings):
            if settings.chat_reasoning_effort else {}))
     app.state.answer_timeout_seconds = settings.answer_timeout_seconds
     app.state.chat_material_budget_chars = settings.chat_material_budget_chars
+    app.state.chat_trace = settings.chat_trace
     # 일정 추출 어댑터도 프로세스 하나에 하나다. 여기서 만들면 설정 오류(예:
     # provider=anthropic 인데 키 없음)가 첫 요청 500 이 아니라 기동 실패로 나온다.
     app.state.schedule_provider = build_provider(schedule_settings(settings))

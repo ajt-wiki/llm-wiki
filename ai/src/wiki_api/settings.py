@@ -68,6 +68,8 @@ class ServerSettings(BaseSettings):
     # 챗봇 답 단계에 넣을 위키 자료 글자 상한. 0 이면 페이지를 통째로 넣는다(기본). 작은 로컬 모델은 긴 입력 속
     # 문장을 놓치므로 질문과 겹치는 절만 넣는다(`answer_tools.focus_materials`).
     chat_material_budget_chars: int = Field(0, validation_alias="AI_CHAT_MATERIAL_BUDGET_CHARS")
+    # 켜면 챗봇 요청마다 단계 기록을 JSON 로그 한 줄로 남긴다(`chat_trace`). 위키 본문이 로그에 남으므로 기본은 끔.
+    chat_trace: bool = Field(False, validation_alias="AI_CHAT_TRACE")
 
     anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
     anthropic_base_url: str = Field("", validation_alias="ANTHROPIC_BASE_URL")
