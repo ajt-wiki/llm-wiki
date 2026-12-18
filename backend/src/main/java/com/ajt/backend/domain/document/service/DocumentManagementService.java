@@ -71,9 +71,6 @@ public class DocumentManagementService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentManagementService.class);
 
-    // 문서 ID가 JSON 배열이라 범위의 작업을 페이지로 읽어 마지막 작업을 찾는다.
-    private static final int RECENT_JOB_LOOKUP_SIZE = 50;
-
     private final CurrentMemberProvider currentMemberProvider;
     private final DocumentRepository documentRepository;
     private final DocumentCategoryRepository documentCategoryRepository;
@@ -245,20 +242,10 @@ public class DocumentManagementService {
 
     /**
      * 이 문서를 마지막으로 다룬 작업이 하려던 일입니다. 기록이 없으면 {@code document_added} 입니다.
-     *
-     * <p>{@code document_ids} 가 JSON 이라 SQL 로 찾지 않고 같은 공간의 최근 작업만 읽어
-     * 애플리케이션에서 펼친다({@code documentIdsInActiveJobs} 와 같은 방식). 재처리는 방금 실패한
-     * 작업을 이어받는 것이라 최근 몇 건 안에 반드시 있다.
+     * 재처리는 방금 실패한 작업을 이어받는 것이라 최근 몇 건 안에 반드시 있다.
      */
     private Optional<AiJob> lastJobOf(Document document) {
-        for (int page = 0; ; page++) {
-            List<AiJob> jobs = aiJobRepository.findByScopeKeyOrderByIdDesc(
-                    document.scopeKey(), PageRequest.of(page, RECENT_JOB_LOOKUP_SIZE));
-            Optional<AiJob> match = jobs.stream().filter(job -> job.documentIds().contains(document.id())).findFirst();
-            if (match.isPresent() || jobs.size() < RECENT_JOB_LOOKUP_SIZE) {
-                return match;
-            }
-        }
+        return LastJob.of(aiJobRepository, document.scopeKey(), document.id());
     }
 
     /** 파일을 후보로 저장하고, 위키 반영이 성공할 때까지 기존 원본 경로를 유지합니다. */
