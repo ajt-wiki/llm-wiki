@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import json
 import math
 import statistics
 from collections import Counter
+from pathlib import Path
 
 Z = 1.96
 NAN = float("nan")
@@ -77,3 +79,19 @@ def decide(score_diff: tuple, wrong_diff: tuple) -> str:
     if score_diff[1] > 0:
         return "채택"
     return "가를 수 없음"
+
+
+# 판정기 검증 수치(Task 10 이 쓴다). 보고서·짝 비교는 이 판정기(`judge_id`)의 것일 때만 싣는다.
+VALIDATION_PATH = Path(__file__).resolve().parent / "results" / "judge-validation.json"
+VALIDATION_KEYS = ("model", "judge_id", "n", "agreement", "wrong_recall", "correct_as_wrong", "status")
+
+
+def judge_validation(judge_id: str | None, path: Path | None = None) -> dict | None:
+    """검증 파일에서 정해진 칸만 돌려준다. 파일이 없거나 `judge_id` 가 다르면 None(전체를 덤프하지 않는다)."""
+    path = path or VALIDATION_PATH
+    if not judge_id or not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("judge_id") != judge_id:
+        return None
+    return {k: data[k] for k in VALIDATION_KEYS if k in data}
