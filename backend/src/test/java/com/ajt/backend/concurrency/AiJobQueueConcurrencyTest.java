@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.model.AiJob;
@@ -40,7 +42,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -53,11 +57,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -80,6 +86,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Timeout(60)
 @DisplayName("AI 작업 대기열")
 class AiJobQueueConcurrencyTest {
+
+    /** 서버끼리 어긋난 시계. 임대 시간(2분)보다 크다. */
+    private static final Duration SKEW = Duration.ofMinutes(10);
 
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
@@ -348,6 +357,42 @@ class AiJobQueueConcurrencyTest {
     }
 
     @Test
+    @DisplayName("서버끼리 시계가 임대 시간보다 크게 어긋나도 살아 있는 작업자의 작업을 빼앗지 않는다")
+    void clockSkewDoesNotTakeOverLiveJob() throws Exception {
+        waiting("ALL", uploaded("규정.md"));
+
+        AiJob claimed = onServerClockOff(SKEW.negated(), queue::claimNext).orElseThrow();
+        assertThat(leaseSecondsLeft(claimed)).as("DB 시계로 2분").isBetween(110.0, 120.0);
+        assertThat(queue.recoverAbandoned()).as("시계가 늦은 서버가 집은 작업").isZero();
+
+        onServerClockOff(SKEW.negated(), () -> {
+            queue.renew(claimed);
+            return null;
+        });
+        assertThat(leaseSecondsLeft(claimed)).as("DB 시계로 2분").isBetween(110.0, 120.0);
+        assertThat(queue.recoverAbandoned()).as("시계가 늦은 서버가 늘린 임대").isZero();
+
+        assertThat(onServerClockOff(SKEW, queue::recoverAbandoned)).as("시계가 빠른 서버의 정리").isZero();
+        AiJob running = jobs.findById(claimed.id()).orElseThrow();
+        assertThat(running.status()).isEqualTo(AiJobStatus.PROCESSING);
+        assertThat(running.attempt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("시계가 늦은 서버도 임대가 끝난 작업은 바로 이어받는다")
+    void slowClockServerRecoversExpiredLease() throws Exception {
+        waiting("ALL", uploaded("규정.md"));
+        AiJob claimed = queue.claimNext().orElseThrow();
+        jdbc.update("""
+                update ai_job set lease_expires_at = (clock_timestamp() at time zone 'UTC') - interval '1 minute'
+                where job_id = ?
+                """, claimed.id());
+
+        assertThat(onServerClockOff(SKEW.negated(), queue::recoverAbandoned)).isEqualTo(1);
+        assertThat(jobs.findById(claimed.id()).orElseThrow().status()).isEqualTo(AiJobStatus.WAITING);
+    }
+
+    @Test
     @DisplayName("처리 중에 취소한 작업을 작업자가 마무리하는 동안에는 같은 공간의 다음 작업을 집지 않는다")
     void cancelledJobKeepsScopeBusyUntilWorkerLetsGo() throws Exception {
         waiting("ALL", uploaded("규정.md"));
@@ -386,12 +431,30 @@ class AiJobQueueConcurrencyTest {
         assertThat(queue.claimNext()).as("정리한 뒤").map(AiJob::id).contains(next.id());
     }
 
+    /**
+     * 시계가 {@code offset} 만큼 어긋난 서버에서 합니다. 이 스레드에서만 JVM 시계({@link Instant#now()})가 어긋나고
+     * DB 시계는 그대로다.
+     */
+    private static <T> T onServerClockOff(Duration offset, Supplier<T> action) {
+        try (MockedStatic<Instant> clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+            clock.when(Instant::now).thenAnswer(invocation -> Clock.offset(Clock.systemUTC(), offset).instant());
+            return action.get();
+        }
+    }
+
     private static AiJobQueueProperties shortLease() {
         return new AiJobQueueProperties(true, 2, Duration.ofMillis(100), Duration.ofSeconds(1));
     }
 
     /** JVM 이 갑자기 꺼진 것을 흉내 냅니다. 작업자가 실패로 기록할 틈이 없도록 Exception 이 아니라 Error 로 던진다. */
     private static final class ServerDied extends Error {
+    }
+
+    private double leaseSecondsLeft(AiJob job) {
+        return jdbc.queryForObject("""
+                select extract(epoch from lease_expires_at - (clock_timestamp() at time zone 'UTC'))
+                from ai_job where job_id = ?
+                """, Double.class, job.id());
     }
 
     private void letLeaseExpire(AiJob job) {
