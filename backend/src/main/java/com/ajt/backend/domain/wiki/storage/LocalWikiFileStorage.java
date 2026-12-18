@@ -1,15 +1,15 @@
 package com.ajt.backend.domain.wiki.storage;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public class LocalWikiFileStorage implements WikiFileStorage {
 
@@ -104,73 +104,37 @@ public class LocalWikiFileStorage implements WikiFileStorage {
 
     private final class LocalWikiFileMutation implements WikiFileMutation {
 
-        private final Map<Path, byte[]> originalContents = new LinkedHashMap<>();
+        private final List<Path> createdFiles = new ArrayList<>();
 
         @Override
-        public void storeWikiMarkdown(String wikiPath, String contentMarkdown) throws IOException {
-            write(wikiPath, contentMarkdown);
-        }
-
-        @Override
-        public void deleteWikiMarkdown(String wikiPath) throws IOException {
+        public void createWikiMarkdown(String wikiPath, String contentMarkdown) throws IOException {
             Path target = resolve(wikiPath);
-            remember(target);
-            Files.deleteIfExists(target);
-        }
-
-        @Override
-        public String storeIndex(String scopeKey, String indexMarkdown) throws IOException {
-            String storedPath = indexPathOf(scopeKey);
-            write(storedPath, indexMarkdown);
-            return storedPath;
+            Files.createDirectories(target.getParent());
+            // CREATE_NEW 는 파일이 있으면 만들지 않고 실패한다. 있던 파일을 지우지 않도록 만든 뒤에야 기억한다.
+            OutputStream output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            createdFiles.add(target);
+            try (output) {
+                output.write(contentMarkdown.getBytes(StandardCharsets.UTF_8));
+            }
         }
 
         @Override
         public void rollback() throws IOException {
-            List<Map.Entry<Path, byte[]>> snapshots = new ArrayList<>(originalContents.entrySet());
-            for (int index = snapshots.size() - 1; index >= 0; index--) {
-                Map.Entry<Path, byte[]> snapshot = snapshots.get(index);
-                if (snapshot.getValue() == null) {
-                    Files.deleteIfExists(snapshot.getKey());
-                } else {
-                    writeBytes(snapshot.getKey(), snapshot.getValue());
+            IOException failure = null;
+            for (int index = createdFiles.size() - 1; index >= 0; index--) {
+                try {
+                    Files.deleteIfExists(createdFiles.get(index));
+                } catch (IOException exception) {
+                    if (failure == null) {
+                        failure = exception;
+                    } else {
+                        failure.addSuppressed(exception);
+                    }
                 }
             }
-            originalContents.clear();
-        }
-
-        @Override
-        public void discardBackup() {
-            originalContents.clear();
-        }
-
-        private void write(String storedPath, String content) throws IOException {
-            Path target = resolve(storedPath);
-            remember(target);
-            writeString(storedPath, content);
-        }
-
-        private void remember(Path target) throws IOException {
-            if (!originalContents.containsKey(target)) {
-                originalContents.put(target, Files.exists(target) ? Files.readAllBytes(target) : null);
-            }
-        }
-
-        private void writeBytes(Path target, byte[] content) throws IOException {
-            Files.createDirectories(target.getParent());
-            Path temporary = Files.createTempFile(target.getParent(), ".wiki-", ".tmp");
-            try {
-                Files.write(temporary, content);
-                Files.move(
-                        temporary,
-                        target,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING
-                );
-            } catch (AtomicMoveNotSupportedException exception) {
-                throw new IOException("Wiki 파일 시스템이 원자적 교체를 지원하지 않습니다: " + target, exception);
-            } finally {
-                Files.deleteIfExists(temporary);
+            createdFiles.clear();
+            if (failure != null) {
+                throw failure;
             }
         }
     }

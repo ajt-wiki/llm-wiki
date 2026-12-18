@@ -6,6 +6,7 @@ import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.storage.RetiredWikiFiles;
 import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
@@ -43,6 +44,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * 새로 만들 Wiki·카테고리는 {@code tempWikiId}, {@code tempCategoryId}로 오고 이 클래스가 실제 ID로 바꿉니다.
  *
  * <p>반영 순서는 카테고리 → Wiki → 관계 → 목차입니다. 뒤 단계가 앞 단계에서 발급된 ID를 참조하기 때문입니다.
+ *
+ * <p>트랜잭션 안에서는 DB 가 지금 가리키는 파일을 덮어쓰거나 지우지 않습니다. 바뀐 본문과 목차는 새 경로에
+ * 만들고 DB 가 그 경로를 가리키게 바꿉니다({@link WikiFileChanges}).
  */
 @Component
 public class WikiTransformationApplier {
@@ -61,6 +65,7 @@ public class WikiTransformationApplier {
     private final WikiSearchIndexer wikiSearchIndexer;
     private final WikiMarkdownLinkValidator wikiMarkdownLinkValidator;
     private final WikiScopeRepository wikiScopeRepository;
+    private final RetiredWikiFiles retiredWikiFiles;
 
     public WikiTransformationApplier(
             WikiRepository wikiRepository,
@@ -68,7 +73,8 @@ public class WikiTransformationApplier {
             WikiFileStorage wikiFileStorage,
             WikiSearchIndexer wikiSearchIndexer,
             WikiMarkdownLinkValidator wikiMarkdownLinkValidator,
-            WikiScopeRepository wikiScopeRepository
+            WikiScopeRepository wikiScopeRepository,
+            RetiredWikiFiles retiredWikiFiles
     ) {
         this.wikiRepository = wikiRepository;
         this.wikiCategoryRepository = wikiCategoryRepository;
@@ -76,6 +82,7 @@ public class WikiTransformationApplier {
         this.wikiSearchIndexer = wikiSearchIndexer;
         this.wikiMarkdownLinkValidator = wikiMarkdownLinkValidator;
         this.wikiScopeRepository = wikiScopeRepository;
+        this.retiredWikiFiles = retiredWikiFiles;
     }
 
     /**
@@ -120,10 +127,7 @@ public class WikiTransformationApplier {
                 String logicalPath;
                 if (ACTION_CREATE.equals(action)) {
                     logicalPath = requireCreateWikiPath(change);
-                    String address = wikiAddress(scopeKey, logicalPath);
-                    if (!address.matches("pages/[^/\\\\]+\\.md") || address.contains("..")) {
-                        throw new IllegalArgumentException("새 Wiki 페이지 주소가 유효하지 않습니다: " + address);
-                    }
+                    newPageAddress(scopeKey, logicalPath);
                 } else if (ACTION_UPDATE.equals(action) && isPresent(change.contentMarkdown())) {
                     logicalPath = findWiki(scopeKey, change.wikiId()).logicalPath();
                 } else {
@@ -263,7 +267,7 @@ public class WikiTransformationApplier {
             return new PruneResult(List.of(), 0, staleRefWikis.size(), remainingReferencingWikis);
         }
 
-        WikiFileMutation fileMutation = beginFileMutation();
+        WikiFileChanges files = beginFileChanges(null);
         try {
             Set<Long> deletedWikiIds = new LinkedHashSet<>();
             Set<String> deletedPageFiles = new LinkedHashSet<>();
@@ -271,21 +275,21 @@ public class WikiTransformationApplier {
             for (Wiki wiki : fullyDependent) {
                 // delete() 후에는 행을 다시 조회할 수 없으니 이력에 필요한 ID·제목을 먼저 잡아 둔다.
                 deletedWikis.add(new PrunedWiki(wiki.id(), wiki.title()));
-                deleteWikiMarkdown(fileMutation, wiki.wikiPath());
+                files.supersede(wiki.wikiPath());
                 wikiSearchIndexer.deleteByWikiId(wiki.id());
                 wikiRepository.delete(wiki);
                 deletedWikiIds.add(wiki.id());
                 deletedPageFiles.add(wiki.pageKey() + ".md");
             }
             removeDanglingWikiRefs(scopeKey, deletedWikiIds);
-            int flattenedLinkPages = flattenLinksToDeletedPages(scopeKey, deletedPageFiles, fileMutation);
-            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), null, null);
+            int flattenedLinkPages = flattenLinksToDeletedPages(scopeKey, deletedPageFiles, files);
+            storeIndex(files, scope, WikiIndex.render(liveEntries(scopeKey)));
             scope.incrementScopeVersion();
-            completeFileMutationAfterTransaction(fileMutation, false);
+            files.finish();
             return new PruneResult(deletedWikis, flattenedLinkPages,
                     staleRefWikis.size(), remainingReferencingWikis);
         } catch (RuntimeException exception) {
-            rollbackFileMutation(fileMutation, exception);
+            files.abort(exception);
             throw exception;
         }
     }
@@ -322,7 +326,7 @@ public class WikiTransformationApplier {
     private int flattenLinksToDeletedPages(
             String scopeKey,
             Set<String> deletedPageFiles,
-            WikiFileMutation fileMutation
+            WikiFileChanges files
     ) {
         Pattern deletedPageLink = deletedPageLinkPattern(deletedPageFiles);
         int flattenedLinkPages = 0;
@@ -330,7 +334,8 @@ public class WikiTransformationApplier {
             String markdown = readWikiMarkdown(wiki);
             String flattened = deletedPageLink.matcher(markdown).replaceAll("$1");
             if (!flattened.equals(markdown)) {
-                storeContent(fileMutation, wiki.wikiPath(), flattened);
+                files.supersede(wiki.wikiPath());
+                wiki.assignStoragePath(files.createPage(scopeKey, wiki.logicalPath(), flattened));
                 wikiSearchIndexer.replace(wiki, flattened);
                 flattenedLinkPages++;
             }
@@ -415,7 +420,8 @@ public class WikiTransformationApplier {
     ) {
         WikiScope scope = lockScope(scopeKey);
         requireScopeVersion(scope, expectedScopeVersion);
-        WikiFileMutation fileMutation = beginFileMutation();
+        // 원본 교체는 옛 파일을 호출자가 커밋 뒤에 맡기므로 그 목록에 더한다.
+        WikiFileChanges files = beginFileChanges(publication == null ? null : retiredFiles);
         try {
             Map<String, Long> categoryIdsByRef = applyCategoryChanges(scopeKey, categoryChanges);
             Set<String> allowedWikiAddresses = allowedWikiAddresses(scopeKey, nullSafe(wikiChanges));
@@ -425,7 +431,7 @@ public class WikiTransformationApplier {
                     nullSafe(wikiChanges),
                     categoryIdsByRef,
                     allowedWikiAddresses,
-                    fileMutation, publication, retiredFiles
+                    files, publication
             );
             applyRelationChanges(
                     scopeKey,
@@ -434,15 +440,15 @@ public class WikiTransformationApplier {
                     wikiResult.deletedWikiIds()
             );
             applySummaries(scopeKey, nullSafe(indexEntries), wikiResult.wikiIdsByRef());
-            storeIndex(fileMutation, scope, WikiIndex.render(liveEntries(scopeKey)), publication, retiredFiles);
+            storeIndex(files, scope, WikiIndex.render(liveEntries(scopeKey)));
             if (publication != null || !nullSafe(categoryChanges).isEmpty() || !nullSafe(wikiChanges).isEmpty()
                     || !nullSafe(relationChanges).isEmpty() || !nullSafe(indexEntries).isEmpty()) {
                 scope.incrementScopeVersion();
             }
-            completeFileMutationAfterTransaction(fileMutation, publication != null);
+            files.finish();
             return List.copyOf(wikiResult.affectedWikiIds());
         } catch (RuntimeException exception) {
-            rollbackFileMutation(fileMutation, exception);
+            files.abort(exception);
             throw exception;
         }
     }
@@ -483,9 +489,8 @@ public class WikiTransformationApplier {
             List<WikiChange> changes,
             Map<String, Long> categoryIdsByRef,
             Set<String> allowedWikiAddresses,
-            WikiFileMutation fileMutation,
-            PreparedPublication publication,
-            Set<String> retiredFiles
+            WikiFileChanges files,
+            PreparedPublication publication
     ) {
         Map<String, Long> wikiIdsByRef = new LinkedHashMap<>();
         Set<Long> affectedWikiIds = new LinkedHashSet<>();
@@ -500,7 +505,7 @@ public class WikiTransformationApplier {
                     created.addDocumentRefs(evidenceDocumentIds(publication == null ? originDocumentId : null, change.evidence()));
                     String contentMarkdown = requireContent(change);
                     validateWikiLinks(contentMarkdown, allowedWikiAddresses);
-                    applyContent(fileMutation, created, change, contentMarkdown, publication);
+                    applyContent(files, created, change, contentMarkdown, publication);
                     wikiSearchIndexer.replace(created, contentMarkdown);
                     wikiRepository.save(created);
                     if (change.tempWikiId() != null && !change.tempWikiId().isBlank()) {
@@ -518,10 +523,8 @@ public class WikiTransformationApplier {
                     }
                     if (isPresent(change.contentMarkdown())) {
                         validateWikiLinks(change.contentMarkdown(), allowedWikiAddresses);
-                        if (publication != null) {
-                            retiredFiles.add(wiki.wikiPath());
-                        }
-                        applyContent(fileMutation, wiki, change, change.contentMarkdown(), publication);
+                        files.supersede(wiki.wikiPath());
+                        applyContent(files, wiki, change, change.contentMarkdown(), publication);
                         wikiSearchIndexer.replace(wiki, change.contentMarkdown());
                     }
                     if (publication == null) {
@@ -534,11 +537,7 @@ public class WikiTransformationApplier {
                 }
                 case ACTION_DELETE -> {
                     Wiki wiki = findWiki(scopeKey, change.wikiId());
-                    if (publication == null) {
-                        deleteWikiMarkdown(fileMutation, wiki.wikiPath());
-                    } else {
-                        retiredFiles.add(wiki.wikiPath());
-                    }
+                    files.supersede(wiki.wikiPath());
                     wikiSearchIndexer.deleteByWikiId(wiki.id());
                     wikiRepository.delete(wiki);
                     deletedWikiIds.add(wiki.id());
@@ -553,11 +552,12 @@ public class WikiTransformationApplier {
         return new WikiChangeResult(wikiIdsByRef, affectedWikiIds, deletedWikiIds);
     }
 
+    /** 새 본문 파일을 가리키게 합니다. 지금 가리키는 파일은 건드리지 않는다. */
     private void applyContent(
-            WikiFileMutation fileMutation, Wiki wiki, WikiChange change, String markdown, PreparedPublication publication
+            WikiFileChanges files, Wiki wiki, WikiChange change, String markdown, PreparedPublication publication
     ) {
         if (publication == null) {
-            storeContent(fileMutation, wiki.wikiPath(), markdown);
+            wiki.assignStoragePath(files.createPage(wiki.scopeKey(), wiki.logicalPath(), markdown));
         } else {
             String path = java.util.Objects.requireNonNull(publication.paths().get(change));
             if (!wikiFileStorage.isReadable(path)) {
@@ -770,12 +770,24 @@ public class WikiTransformationApplier {
             if (!ACTION_CREATE.equals(action(change.action()))) {
                 continue;
             }
-            String address = wikiAddress(scopeKey, requireCreateWikiPath(change));
+            String address = newPageAddress(scopeKey, requireCreateWikiPath(change));
             if (!addresses.add(address)) {
                 throw new IllegalArgumentException("같은 Wiki 공간에 이미 존재하는 wikiPath입니다: " + address);
             }
         }
         return addresses;
+    }
+
+    /**
+     * 새 페이지 주소는 {@code pages/} 바로 아래 파일 하나여야 합니다. 본문 파일은 새 경로에 만들고 그 파일
+     * 이름으로 주소를 되찾으므로({@link Wiki#logicalPath()}), 폴더가 끼면 주소가 바뀐다.
+     */
+    private String newPageAddress(String scopeKey, String wikiPath) {
+        String address = wikiAddress(scopeKey, wikiPath);
+        if (!address.matches("pages/[^/\\\\]+\\.md") || address.contains("..")) {
+            throw new IllegalArgumentException("새 Wiki 페이지 주소가 유효하지 않습니다: " + address);
+        }
+        return address;
     }
 
     private String wikiAddress(String scopeKey, String wikiPath) {
@@ -790,76 +802,127 @@ public class WikiTransformationApplier {
         wikiMarkdownLinkValidator.validate(contentMarkdown, allowedWikiAddresses);
     }
 
-    private WikiFileMutation beginFileMutation() {
-        try {
-            return wikiFileStorage.beginMutation();
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void storeContent(WikiFileMutation fileMutation, String wikiPath, String contentMarkdown) {
-        try {
-            fileMutation.storeWikiMarkdown(wikiPath, contentMarkdown);
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void deleteWikiMarkdown(WikiFileMutation fileMutation, String wikiPath) {
-        try {
-            fileMutation.deleteWikiMarkdown(wikiPath);
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void storeIndex(
-            WikiFileMutation fileMutation, WikiScope scope, String indexMarkdown,
-            PreparedPublication publication, Set<String> retiredFiles
-    ) {
-        try {
-            if (publication != null) {
-                retiredFiles.add(scope.indexPath());
-                String path = "wiki/" + scope.scopeKey() + "/.versions/" + publication.version() + "/index.md";
-                fileMutation.storeWikiMarkdown(path, indexMarkdown);
-                scope.changeIndexPath(path);
-            } else if (scope.hasVersionedIndex()) {
-                fileMutation.storeWikiMarkdown(scope.indexPath(), indexMarkdown);
-            } else {
-                fileMutation.storeIndex(scope.scopeKey(), indexMarkdown);
-            }
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void completeFileMutationAfterTransaction(WikiFileMutation fileMutation, boolean keepOnUnknown) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            fileMutation.discardBackup();
+    /**
+     * 목차는 DB 로 다시 그린다. 지금 목차와 같으면 새 파일을 만들지 않는다 — 바뀐 것이 없는 반영마다
+     * 목차 파일이 하나씩 늘지 않게 한다.
+     */
+    private void storeIndex(WikiFileChanges files, WikiScope scope, String indexMarkdown) {
+        if (indexMarkdown.equals(readIndex(scope))) {
             return;
         }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED || (keepOnUnknown && status == STATUS_UNKNOWN)) {
-                    fileMutation.discardBackup();
-                    return;
-                }
-                rollbackFileMutation(fileMutation, null);
-            }
-        });
+        files.supersede(scope.indexPath());
+        scope.changeIndexPath(files.createIndex(scope.scopeKey(), indexMarkdown));
     }
 
-    private void rollbackFileMutation(WikiFileMutation fileMutation, RuntimeException originalException) {
+    private String readIndex(WikiScope scope) {
         try {
-            fileMutation.rollback();
-        } catch (IOException rollbackException) {
-            if (originalException != null) {
-                originalException.addSuppressed(rollbackException);
+            return scope.hasVersionedIndex()
+                    ? wikiFileStorage.readWikiMarkdown(scope.indexPath())
+                    : wikiFileStorage.readIndex(scope.scopeKey());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    /**
+     * @param retiredByCaller 옛 파일을 호출자가 커밋 뒤에 직접 맡길 때 그 목록. {@code null} 이면 이 반영이 맡긴다
+     */
+    private WikiFileChanges beginFileChanges(Set<String> retiredByCaller) {
+        try {
+            return new WikiFileChanges(wikiFileStorage.beginMutation(), retiredByCaller);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    /**
+     * 한 번의 반영이 쓰는 Wiki 파일입니다.
+     *
+     * <p>트랜잭션 안에서는 DB 가 지금 가리키는 파일을 덮어쓰거나 지우지 않는다. 바뀐 본문과 목차는 매번 새
+     * 경로에 만들고 DB 가 그 경로를 가리키게 바꾼다. 커밋 전에는 누구나 옛 파일을 읽고, 서버가 언제 꺼져도
+     * DB 와 DB 가 가리키는 파일이 서로 맞는다. 예전에는 같은 경로를 덮어쓰고 옛 본문을 메모리에만 두어,
+     * 커밋 전에 꺼지면 파일만 새 내용이 되었고 커밋 전에도 다른 요청이 확정되지 않은 본문을 읽었다.
+     *
+     * <p>정리는 모두 정리 대기열({@link RetiredWikiFiles})에 맡긴다. 대기열은 지우기 전에 공간을 잠그고 DB 를
+     * 다시 보므로, 커밋이 되든 안 되든 DB 가 가리키는 파일은 지우지 않는다. 그래서 새 파일은 만들기 전에,
+     * 더는 가리키지 않게 될 옛 파일은 반영을 마친 커밋 전에 맡긴다. 어느 순간에 꺼져도 남는 파일이 없다.
+     * 롤백되면 만든 파일은 기다리지 않고 바로 지운다.
+     */
+    private final class WikiFileChanges {
+
+        private final WikiFileMutation mutation;
+        private final Set<String> superseded;
+        private final boolean retiredByCaller;
+
+        private WikiFileChanges(WikiFileMutation mutation, Set<String> retiredByCaller) {
+            this.mutation = mutation;
+            this.retiredByCaller = retiredByCaller != null;
+            this.superseded = retiredByCaller != null ? retiredByCaller : new LinkedHashSet<>();
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                // 파일을 만들기 전에 건다. 반영 중 예외를 누가 삼키고 커밋해도 DB 가 가리킨 새 파일은 남는다.
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_ROLLED_BACK) {
+                            rollbackQuietly();
+                        }
+                    }
+                });
+            }
+        }
+
+        /** 페이지 본문을 새 경로에 만들고 그 경로를 돌려줍니다. 파일 이름이 같아 페이지 주소는 그대로다. */
+        String createPage(String scopeKey, String logicalPath, String markdown) {
+            String fileName = logicalPath.substring(logicalPath.lastIndexOf('/') + 1);
+            return create("wiki/" + scopeKey + "/pages/.versions/" + UUID.randomUUID() + "/" + fileName, markdown);
+        }
+
+        String createIndex(String scopeKey, String indexMarkdown) {
+            return create("wiki/" + scopeKey + "/.versions/" + UUID.randomUUID() + "/index.md", indexMarkdown);
+        }
+
+        private String create(String path, String content) {
+            retiredWikiFiles.retire(List.of(path));
+            try {
+                mutation.createWikiMarkdown(path, content);
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+            return path;
+        }
+
+        /** 이 반영이 커밋되면 DB 가 더는 가리키지 않을 파일입니다. 지금 지우지 않는다 — 커밋 전에는 아직 누군가 읽는다. */
+        void supersede(String path) {
+            if (isPresent(path)) {
+                superseded.add(path);
+            }
+        }
+
+        /** 반영을 마쳤을 때 부릅니다. 원본 교체는 호출자가 커밋 뒤에 맡긴다. */
+        void finish() {
+            if (!retiredByCaller) {
+                retiredWikiFiles.retire(superseded);
+            }
+        }
+
+        /** 반영이 예외로 멈췄을 때 부릅니다. 트랜잭션 안이면 롤백이 확정된 뒤에 지운다. */
+        void abort(RuntimeException exception) {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
                 return;
             }
-            throw new UncheckedIOException(rollbackException);
+            try {
+                mutation.rollback();
+            } catch (IOException rollbackException) {
+                exception.addSuppressed(rollbackException);
+            }
+        }
+
+        private void rollbackQuietly() {
+            try {
+                mutation.rollback();
+            } catch (IOException exception) {
+                log.warn("롤백된 Wiki 반영이 만든 파일을 지우지 못했습니다. 정리 대기열이 다시 지운다", exception);
+            }
         }
     }
 

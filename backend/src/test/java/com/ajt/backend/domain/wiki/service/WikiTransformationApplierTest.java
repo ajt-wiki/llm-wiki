@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 
@@ -18,6 +19,7 @@ import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.storage.RetiredWikiFiles;
 import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.CategoryChange;
@@ -28,13 +30,17 @@ import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -67,7 +73,7 @@ class WikiTransformationApplierTest {
         applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
 
         assertThat(savedWikis).extracting(Wiki::wikiCategoryId).containsExactly(10L, 11L);
-        assertThat(savedWikis).extracting(Wiki::wikiPath).containsExactly(
+        assertThat(savedWikis).extracting(Wiki::logicalPath).containsExactly(
                 "wiki/ALL/pages/leave-policy.md",
                 "wiki/ALL/pages/security-policy.md"
         );
@@ -82,6 +88,7 @@ class WikiTransformationApplierTest {
     private final WikiFileStorage wikiFileStorage = mock(WikiFileStorage.class);
     private final WikiFileMutation wikiFileMutation = mock(WikiFileMutation.class);
     private final WikiSearchIndexer wikiSearchIndexer = mock(WikiSearchIndexer.class);
+    private final RetiredWikiFiles retiredWikiFiles = mock(RetiredWikiFiles.class);
     private final WikiTransformationApplier applier =
             new WikiTransformationApplier(
                     wikiRepository,
@@ -89,8 +96,12 @@ class WikiTransformationApplierTest {
                     wikiFileStorage,
                     wikiSearchIndexer,
                     new WikiMarkdownLinkValidator(),
-                    wikiScopeRepository
+                    wikiScopeRepository,
+                    retiredWikiFiles
             );
+
+    /** 반영이 새로 만든 파일. 경로 → 본문 */
+    private final Map<String, String> createdFiles = new LinkedHashMap<>();
 
     private final List<Wiki> savedWikis = new ArrayList<>();
     private final List<WikiCategory> savedCategories = new ArrayList<>();
@@ -104,6 +115,8 @@ class WikiTransformationApplierTest {
                 .willAnswer(invocation -> wikiScopeRepository.findById(SCOPE_KEY));
         given(wikiFileStorage.readIndex(SCOPE_KEY)).willReturn("# 목차");
         given(wikiFileStorage.beginMutation()).willReturn(wikiFileMutation);
+        willAnswer(invocation -> createdFiles.put(invocation.getArgument(0), invocation.getArgument(1)))
+                .given(wikiFileMutation).createWikiMarkdown(anyString(), anyString());
         given(wikiRepository.saveAndFlush(any(Wiki.class))).willAnswer(invocation -> {
             Wiki wiki = invocation.getArgument(0);
             assignId(wiki, nextWikiId.getAndIncrement());
@@ -176,15 +189,10 @@ class WikiTransformationApplierTest {
         assertThat(created.title()).isEqualTo("휴가 규정");
         assertThat(created.summary()).isEqualTo("연차와 반차 사용 기준");
         assertThat(created.wikiCategoryId()).isEqualTo(10L);
-        assertThat(created.wikiPath()).isEqualTo("wiki/ALL/pages/leave-policy.md");
+        assertThat(created.logicalPath()).isEqualTo("wiki/ALL/pages/leave-policy.md");
         assertThat(created.documentRefs()).containsExactly(15L);
-        then(wikiFileMutation).should().storeWikiMarkdown(
-                "wiki/ALL/pages/leave-policy.md", "# 휴가 규정\n연차는 15일"
-        );
-        then(wikiFileMutation).should().storeIndex(
-                SCOPE_KEY,
-                "# 목차\n\n- [휴가 규정](pages/leave-policy.md) — 연차와 반차 사용 기준"
-        );
+        assertThat(createdFiles).containsEntry(created.wikiPath(), "# 휴가 규정\n연차는 15일");
+        assertThat(writtenIndex()).isEqualTo("# 목차\n\n- [휴가 규정](pages/leave-policy.md) — 연차와 반차 사용 기준");
     }
 
     @Test
@@ -243,16 +251,101 @@ class WikiTransformationApplierTest {
         assertThat(existing.wikiRefs()).containsExactly(108L);
         assertThat(existing.documentRefs()).containsExactly(15L);
         assertThat(related.wikiRefs()).containsExactly(101L);
-        then(wikiFileMutation).should().storeWikiMarkdown(
-                existing.wikiPath(), "# 휴가 규정 개정"
-        );
+        assertThat(createdFiles).containsEntry(existing.wikiPath(), "# 휴가 규정 개정");
         // 목차는 이제 AI 가 준 순서가 아니라 그 공간의 살아 있는 Wiki 전체를
         // 카테고리명 → 제목 순으로 다시 그린다. 두 Wiki 모두 카테고리가 같아(10L) 제목만으로
         // 정렬되고, "근태 관리"가 "휴가 규정 개정"보다 사전순으로 앞선다.
-        then(wikiFileMutation).should().storeIndex(
-                SCOPE_KEY,
-                "# 목차\n\n- [근태 관리](pages/108.md)\n- [휴가 규정 개정](pages/101.md) — 개정된 휴가 기준"
-        );
+        assertThat(writtenIndex()).isEqualTo(
+                "# 목차\n\n- [근태 관리](pages/108.md)\n- [휴가 규정 개정](pages/101.md) — 개정된 휴가 기준");
+    }
+
+    @Test
+    @DisplayName("본문을 고치면 지금 파일을 덮어쓰지 않고 새 파일을 가리키며, 옛 파일은 정리 대기열에 맡긴다")
+    void updatePointsToNewFileAndRetiresOldOne() throws Exception {
+        WikiScope scope = WikiScope.all();
+        given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(scope));
+        Wiki existing = existingWiki(101L, 10L, "휴가 규정");
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse("요약", List.of(),
+                List.of(new WikiChange("update", "101", null, null, null, "# 새 본문", List.of())),
+                List.of(), List.of()));
+
+        assertThat(existing.wikiPath()).startsWith("wiki/ALL/pages/.versions/").endsWith("/101.md");
+        assertThat(existing.logicalPath()).as("페이지 주소는 그대로").isEqualTo("wiki/ALL/pages/101.md");
+        assertThat(scope.indexPath()).startsWith("wiki/ALL/.versions/").endsWith("/index.md");
+        assertThat(createdFiles.keySet()).containsExactlyInAnyOrder(existing.wikiPath(), scope.indexPath());
+        assertThat(retiredPaths()).contains("wiki/ALL/pages/101.md", "wiki/ALL/index.md");
+        then(wikiFileStorage).should(never()).storeWikiMarkdown(anyString(), anyString());
+        then(wikiFileStorage).should(never()).deleteWikiMarkdown(anyString());
+    }
+
+    @Test
+    @DisplayName("새 파일은 만들기 전에 정리 대기열에 적는다 — 커밋 전에 서버가 꺼져 남아도 지워진다")
+    void enqueuesNewFileBeforeCreatingIt() throws Exception {
+        Wiki existing = existingWiki(101L, 10L, "휴가 규정");
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse("요약", List.of(),
+                List.of(new WikiChange("update", "101", null, null, null, "# 새 본문", List.of())),
+                List.of(), List.of()));
+
+        InOrder order = inOrder(retiredWikiFiles, wikiFileMutation);
+        order.verify(retiredWikiFiles).retire(List.of(existing.wikiPath()));
+        order.verify(wikiFileMutation).createWikiMarkdown(existing.wikiPath(), "# 새 본문");
+    }
+
+    @Test
+    @DisplayName("롤백되면 새로 만든 파일만 지우고 옛 파일은 지우지 않는다")
+    void rollbackDeletesOnlyCreatedFiles() throws Exception {
+        existingWiki(101L, 10L, "휴가 규정");
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse("요약", List.of(),
+                    List.of(new WikiChange("update", "101", null, null, null, "# 새 본문", List.of())),
+                    List.of(), List.of()));
+            then(wikiFileMutation).should(never()).rollback();
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(synchronization -> synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            then(wikiFileMutation).should().rollback();
+            // 옛 파일은 커밋 전에 대기열에 맡겼어도, 대기열은 DB 가 아직 가리키는 파일을 지우지 않는다.
+            then(wikiFileStorage).should(never()).deleteWikiMarkdown(anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("다시 그린 목차가 지금 목차와 같으면 목차 파일을 새로 만들지 않는다")
+    void keepsIndexFileWhenUnchanged() throws Exception {
+        WikiScope scope = WikiScope.all();
+        scope.changeIndexPath("wiki/ALL/.versions/v0/index.md");
+        given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(scope));
+        existingWiki(101L, 10L, "휴가 규정");
+        given(wikiFileStorage.readWikiMarkdown("wiki/ALL/.versions/v0/index.md"))
+                .willReturn("# 목차\n\n- [휴가 규정](pages/101.md)");
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse(
+                "요약", List.of(), List.of(), List.of(), List.of()));
+
+        assertThat(createdFiles).isEmpty();
+        assertThat(scope.indexPath()).isEqualTo("wiki/ALL/.versions/v0/index.md");
+        assertThat(retiredPaths()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("새 페이지 주소에 폴더가 끼면 반영하지 않는다")
+    void rejectsNestedPageAddressOnCreate() throws Exception {
+        existingCategory(10L, "인사");
+        WikiTransformationResponse response = new WikiTransformationResponse("요약", List.of(),
+                List.of(new WikiChange("create", null, "wiki-temp-1", "10",
+                        "wiki/ALL/pages/hr/leave.md", "휴가 규정", "# 휴가 규정", List.of())),
+                List.of(), List.of());
+
+        assertThatThrownBy(() -> applier.apply(SCOPE_KEY, DOCUMENT_ID, response))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("새 Wiki 페이지 주소가 유효하지 않습니다");
+        assertThat(createdFiles).isEmpty();
     }
 
     @Test
@@ -273,7 +366,9 @@ class WikiTransformationApplierTest {
 
         assertThat(affectedWikiIds).isEmpty();
         assertThat(survivor.wikiRefs()).isEmpty();
-        then(wikiFileMutation).should().deleteWikiMarkdown(removed.wikiPath());
+        // 파일은 지금 지우지 않는다. 커밋 전에는 아직 누군가 읽고 있다.
+        assertThat(retiredPaths()).contains(removed.wikiPath());
+        then(wikiFileStorage).should(never()).deleteWikiMarkdown(anyString());
         then(wikiRepository).should().delete(removed);
     }
 
@@ -337,18 +432,20 @@ class WikiTransformationApplierTest {
 
         applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
 
-        then(wikiFileMutation).should().storeIndex(
-                SCOPE_KEY,
-                "# 목차\n\n- [근태 관리](pages/108.md)"
-        );
+        assertThat(writtenIndex()).isEqualTo("# 목차\n\n- [근태 관리](pages/108.md)");
     }
 
     @Test
-    @DisplayName("목차 파일 반영에 실패하면 앞서 바꾼 Wiki 파일을 보상한다")
+    @DisplayName("목차 파일을 만들지 못하면 앞서 만든 Wiki 파일을 지운다")
     void rollsBackFilesWhenApplyFails() throws Exception {
         existingCategory(10L, "인사");
-        given(wikiFileMutation.storeIndex(anyString(), anyString()))
-                .willThrow(new java.io.IOException("index write failed"));
+        willAnswer(invocation -> {
+            String path = invocation.getArgument(0);
+            if (path.endsWith("/index.md")) {
+                throw new java.io.IOException("index write failed");
+            }
+            return createdFiles.put(path, invocation.getArgument(1));
+        }).given(wikiFileMutation).createWikiMarkdown(anyString(), anyString());
         WikiTransformationResponse response = new WikiTransformationResponse(
                 "요약",
                 List.of(),
@@ -367,7 +464,7 @@ class WikiTransformationApplierTest {
     }
 
     @Test
-    @DisplayName("DB 트랜잭션이 롤백되면 파일 보상 작업을 실행한다")
+    @DisplayName("DB 트랜잭션이 롤백되면 새로 만든 파일을 지운다")
     void rollsBackFilesWhenDatabaseTransactionRollsBack() throws Exception {
         existingCategory(10L, "인사");
         WikiTransformationResponse response = new WikiTransformationResponse(
@@ -505,7 +602,7 @@ class WikiTransformationApplierTest {
         assertThatThrownBy(() -> applier.apply(SCOPE_KEY, DOCUMENT_ID, response))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("지원하지 않는 Wiki 변경 동작");
-        then(wikiFileStorage).should(never()).storeIndex(anyString(), anyString());
+        assertThat(createdFiles).isEmpty();
     }
 
     @Test
@@ -558,9 +655,7 @@ class WikiTransformationApplierTest {
         applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse(
                 "요약", List.of(), List.of(), List.of(), List.of()));
 
-        ArgumentCaptor<String> index = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeIndex(eq(SCOPE_KEY), index.capture());
-        assertThat(index.getValue())
+        assertThat(writtenIndex())
                 .contains("(pages/a67336b0c716.md)")
                 .doesNotContain("(pages/101.md)");
     }
@@ -589,9 +684,7 @@ class WikiTransformationApplierTest {
         applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse(
                 "요약", List.of(), List.of(), List.of(), List.of()));
 
-        ArgumentCaptor<String> index = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeIndex(eq(SCOPE_KEY), index.capture());
-        assertThat(index.getValue()).isEqualTo(
+        assertThat(writtenIndex()).isEqualTo(
                 "# 목차\n"
                         + "\n- [출입 정책](pages/b91f2c0a33dd.md) — 출입증 발급"
                         + "\n- [복지 제도](pages/102.md) — 복지 안내"
@@ -668,16 +761,17 @@ class WikiTransformationApplierTest {
         WikiTransformationApplier.PruneResult result =
                 applier.pruneFullyDependentWikis(SCOPE_KEY, 15L, "인사규정.pdf");
 
-        // 위키 삭제 — 행·색인·파일이 모두 정리된다.
+        // 위키 삭제 — 행·색인이 정리되고, 파일은 커밋 뒤 정리 대기열이 지운다.
         assertThat(savedWikis).extracting(Wiki::id).containsExactly(102L);
         then(wikiSearchIndexer).should().deleteByWikiId(101L);
-        then(wikiFileMutation).should().deleteWikiMarkdown("wiki/ALL/pages/101.md");
+        assertThat(retiredPaths()).contains("wiki/ALL/pages/101.md");
+        then(wikiFileStorage).should(never()).deleteWikiMarkdown(anyString());
         // 남은 위키의 관계 참조가 정리된다.
         assertThat(survivor.wikiRefs()).isEmpty();
-        // 본문 링크는 평문화된다 — 텍스트는 남고, 다른 페이지 링크는 그대로다.
-        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeWikiMarkdown(eq(survivor.wikiPath()), body.capture());
-        assertThat(body.getValue())
+        // 본문 링크는 평문화된다 — 텍스트는 남고, 다른 페이지 링크는 그대로다. 새 파일에 쓰고 옛 파일은 맡긴다.
+        assertThat(survivor.logicalPath()).isEqualTo("wiki/ALL/pages/102.md");
+        assertThat(retiredPaths()).contains("wiki/ALL/pages/102.md");
+        assertThat(createdFiles.get(survivor.wikiPath()))
                 .contains("온보딩 첫 주에 AJT 정보보안 기본 정책을 읽는다.")
                 .contains("[복지 제도](pages/205.md)")
                 .doesNotContain("pages/101.md");
@@ -706,6 +800,7 @@ class WikiTransformationApplierTest {
         assertThat(result.remainingReferencingWikis()).isEqualTo(1);
         // 지운 것이 없으면 파일·버전도 건드리지 않는다.
         then(wikiFileMutation).shouldHaveNoInteractions();
+        then(retiredWikiFiles).shouldHaveNoInteractions();
     }
 
     @Test
@@ -722,9 +817,7 @@ class WikiTransformationApplierTest {
 
         applier.pruneFullyDependentWikis(SCOPE_KEY, 15L, "인사규정.pdf");
 
-        ArgumentCaptor<String> index = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeIndex(eq(SCOPE_KEY), index.capture());
-        assertThat(index.getValue()).contains("신입사원 온보딩 가이드").doesNotContain("정보보안 기본 정책");
+        assertThat(writtenIndex()).contains("신입사원 온보딩 가이드").doesNotContain("정보보안 기본 정책");
         assertThat(scope.scopeVersion()).isEqualTo(1L);
     }
 
@@ -814,6 +907,24 @@ class WikiTransformationApplierTest {
         return category;
     }
 
+    /** 반영이 새로 만든 목차 파일의 본문입니다. 하나만 만들어야 한다. */
+    private String writtenIndex() {
+        List<String> indexes = createdFiles.entrySet().stream()
+                .filter(file -> file.getKey().startsWith("wiki/ALL/.versions/") && file.getKey().endsWith("/index.md"))
+                .map(Map.Entry::getValue)
+                .toList();
+        assertThat(indexes).hasSize(1);
+        return indexes.getFirst();
+    }
+
+    /** 정리 대기열에 맡긴 모든 경로입니다. */
+    @SuppressWarnings("unchecked")
+    private List<String> retiredPaths() {
+        ArgumentCaptor<Collection<String>> paths = ArgumentCaptor.forClass(Collection.class);
+        then(retiredWikiFiles).should(org.mockito.Mockito.atLeast(0)).retire(paths.capture());
+        return paths.getAllValues().stream().flatMap(Collection::stream).toList();
+    }
+
     private void assignId(Object target, long id) throws ReflectiveOperationException {
         Field idField = target.getClass().getDeclaredField("id");
         idField.setAccessible(true);
@@ -835,9 +946,7 @@ class WikiTransformationApplierTest {
                 "요약", List.of(), List.of(), List.of(),
                 List.of(new IndexEntry("101", 1, null, "연차와 반차 기준"))));
 
-        ArgumentCaptor<String> index = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeIndex(eq(SCOPE_KEY), index.capture());
-        assertThat(index.getValue()).contains("휴가 규정").contains("복지 제도");
+        assertThat(writtenIndex()).contains("휴가 규정").contains("복지 제도");
     }
 
     @Test
@@ -854,8 +963,6 @@ class WikiTransformationApplierTest {
         applier.apply(SCOPE_KEY, DOCUMENT_ID, new WikiTransformationResponse(
                 "요약", List.of(), List.of(), List.of(), List.of()));
 
-        ArgumentCaptor<String> index = ArgumentCaptor.forClass(String.class);
-        then(wikiFileMutation).should().storeIndex(eq(SCOPE_KEY), index.capture());
-        assertThat(index.getValue()).contains("휴가 규정").doesNotContain("사라진 페이지");
+        assertThat(writtenIndex()).contains("휴가 규정").doesNotContain("사라진 페이지");
     }
 }
