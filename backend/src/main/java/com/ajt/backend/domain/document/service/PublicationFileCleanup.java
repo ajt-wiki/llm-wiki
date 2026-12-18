@@ -16,6 +16,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -93,22 +96,40 @@ class PublicationFileCleanup implements RetiredWikiFiles {
             return;
         }
         Instant cutoff = Instant.now().minus(READER_GRACE);
-        try (var entries = Files.newDirectoryStream(queue, "*.txt")) {
-            for (Path entry : entries) {
+        Map<Path, Instant> entries = new LinkedHashMap<>();
+        Map<String, Instant> lastRetired = new HashMap<>();
+        try (var stream = Files.newDirectoryStream(queue, "*.txt")) {
+            for (Path entry : stream) {
                 try {
-                    if (Files.getLastModifiedTime(entry).toInstant().isBefore(cutoff)) {
-                        for (String path : Files.readAllLines(entry)) {
-                            deleteIfUnreferenced(path);
-                        }
-                        Files.deleteIfExists(entry);
+                    Instant retiredAt = Files.getLastModifiedTime(entry).toInstant();
+                    entries.put(entry, retiredAt);
+                    for (String path : Files.readAllLines(entry)) {
+                        lastRetired.merge(path, retiredAt, (a, b) -> a.isAfter(b) ? a : b);
                     }
-                } catch (IOException | RuntimeException exception) {
-                    log.warn("이전 공개 파일 정리 실패: {}", entry.getFileName(), exception);
+                } catch (IOException exception) {
+                    log.warn("이전 공개 파일 정리 목록을 읽지 못했습니다: {}", entry.getFileName(), exception);
                 }
             }
         } catch (IOException exception) {
             log.warn("이전 공개 파일 정리 목록을 읽지 못했습니다", exception);
+            return;
         }
+        entries.forEach((entry, retiredAt) -> {
+            if (!retiredAt.isBefore(cutoff)) {
+                return;
+            }
+            try {
+                for (String path : Files.readAllLines(entry)) {
+                    // 같은 파일을 나중에 다시 맡겼으면(새로 만든 파일이 곧 교체된 경우) 그 목록이 한 시간을 채울 때 지운다.
+                    if (lastRetired.getOrDefault(path, retiredAt).isBefore(cutoff)) {
+                        deleteIfUnreferenced(path);
+                    }
+                }
+                Files.deleteIfExists(entry);
+            } catch (IOException | RuntimeException exception) {
+                log.warn("이전 공개 파일 정리 실패: {}", entry.getFileName(), exception);
+            }
+        });
     }
 
     private void deleteIfUnreferenced(String storedPath) {
