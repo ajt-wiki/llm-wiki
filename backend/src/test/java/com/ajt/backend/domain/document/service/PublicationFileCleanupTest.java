@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
@@ -37,6 +38,7 @@ class PublicationFileCleanupTest {
     private final DocumentVersionRepository versions = mock(DocumentVersionRepository.class);
     private final WikiRepository wikis = mock(WikiRepository.class);
     private final WikiScopeRepository scopes = mock(WikiScopeRepository.class);
+    private final AiJobRepository jobs = mock(AiJobRepository.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private PublicationFileCleanup cleanup;
 
@@ -45,7 +47,7 @@ class PublicationFileCleanupTest {
         given(transactionManager.getTransaction(any())).willReturn(new SimpleTransactionStatus());
         given(wikis.existsByWikiPath(REFERENCED)).willReturn(true);
         cleanup = new PublicationFileCleanup(
-                new DocumentStorageProperties(root), documents, versions, wikis, scopes, transactionManager);
+                new DocumentStorageProperties(root), documents, versions, wikis, scopes, jobs, transactionManager);
         write(REFERENCED);
         write(UNREFERENCED);
     }
