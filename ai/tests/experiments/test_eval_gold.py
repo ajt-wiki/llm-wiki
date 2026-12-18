@@ -94,7 +94,10 @@ def test_답할_수_있는데_정답_위치가_빠진_문항을_잡는다():
 
 
 def test_지금_데이터는_정답_위치가_빠진_문항이_없다():
-    assert gold.coverage_problems(evalset.load()["items"], gold.load()) == []
+    # 판정용은 개수만 본다 — 실패해도 판정용 id 가 화면에 찍히지 않게.
+    problems = gold.coverage_problems(evalset.load()["items"], gold.load())
+    assert [p for split, p in problems if split == "dev"] == []
+    assert len([p for split, p in problems if split == "test"]) == 0
 
 
 def test_판정용_후보는_out_없이_화면에_내지_않는다(capsys):

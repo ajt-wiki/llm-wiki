@@ -21,7 +21,7 @@
       {"key": "checkup", "title": "임직원 정기 건강검진", "content": "사내 출장 건강검진", "targetText": "전 임직원", "location": "본사 1층 회의실 A", "visibility": "all", "dayOffset": 9, "startKst": "08:30", "endKst": "12:00"},
       {"key": "drill", "title": "개발팀 장애 대응 모의훈련", "content": "온콜 장애 대응 절차 점검", "targetText": "개발팀", "location": "본사 5층 개발팀 회의실", "visibility": "space:dev", "dayOffset": 12, "startKst": "14:00", "endKst": "15:30"},
       {"key": "blooddrive", "title": "사랑의 헌혈 캠페인", "content": "헌혈 버스 방문 사내 헌혈 행사", "targetText": "전 임직원", "location": "본사 정문 앞", "visibility": "all", "dayOffset": 2, "sameWeek": true, "startKst": "10:00", "endKst": "15:00"},
-      {"key": "secbriefing", "title": "정보보안 설명회", "content": "정보보안팀 주관 분기 설명회", "targetText": "전 임직원", "location": "본사 4층 세미나실", "visibility": "all", "dayOffset": 10, "startKst": "13:30", "endKst": "14:30"}
+      {"key": "clubfair", "title": "사내 동호회 박람회", "content": "사내 동호회 소개와 가입 안내", "targetText": "전 임직원", "location": "본사 4층 세미나실", "visibility": "all", "dayOffset": 15, "startKst": "13:30", "endKst": "14:30"}
     ]
   },
   "items": [
@@ -217,7 +217,7 @@
 
     {"id": "TX01", "kind": "mixed", "split": "test", "asker": "dev", "question": "건강검진 날짜가 언제야? 그날 오후 반차 쓰면 몇 시부터 쉬는 거야?", "answerable": true, "facts": [{"text": "오후 반차 사용 시간은 14:00~18:00이다.", "evidence": [1]}], "schedule_facts": [{"schedule": "checkup", "field": "day"}], "evidence": [{"schedule": "checkup"}, {"doc": "01-service-rules-v1.md", "quote": "| 오후 반차 | 14:00 ~ 18:00 | 사내 인사시스템 사전 신청 |"}]},
     {"id": "TX02", "kind": "mixed", "split": "test", "asker": "dev", "question": "신입 오리엔테이션은 어디서 해? 그리고 입사 첫 주에는 보통 뭐 해?", "answerable": true, "facts": [{"text": "입사 1주차에는 소속 팀 배치, 팀장 면담, 사내 도구 교육을 한다.", "evidence": [1]}], "schedule_facts": [{"schedule": "onboarding", "field": "location"}], "evidence": [{"schedule": "onboarding"}, {"doc": "07-onboarding-guide.md", "quote": "| 1주차 | 소속 팀 배치, 팀장 면담, 사내 도구 교육 |"}]},
-    {"id": "TX03", "kind": "mixed", "split": "test", "asker": "dev", "question": "정보보안 설명회는 몇 시에 시작해? 그리고 개인 클라우드에 업무 파일 올려도 되는지도 알려줘", "answerable": true, "facts": [{"text": "개인 클라우드 저장소에 업무 자료를 업로드하는 행위는 원칙적으로 금지하며, 승인된 사내 클라우드 서비스만 사용한다.", "evidence": [1]}], "schedule_facts": [{"schedule": "secbriefing", "field": "start"}], "evidence": [{"schedule": "secbriefing"}, {"doc": "08-infosec-policy.md", "quote": "개인 클라우드 저장소에 업무 자료를 업로드하는 행위는 원칙적으로 금지하며, 승인된 사내 클라우드 서비스만 사용한다."}]},
+    {"id": "TX03", "kind": "mixed", "split": "test", "asker": "dev", "question": "동호회 박람회는 몇 시에 시작해? 그리고 개인 클라우드에 업무 파일 올려도 되는지도 알려줘", "answerable": true, "facts": [{"text": "개인 클라우드 저장소에 업무 자료를 업로드하는 행위는 원칙적으로 금지하며, 승인된 사내 클라우드 서비스만 사용한다.", "evidence": [1]}], "schedule_facts": [{"schedule": "clubfair", "field": "start"}], "evidence": [{"schedule": "clubfair"}, {"doc": "08-infosec-policy.md", "quote": "개인 클라우드 저장소에 업무 자료를 업로드하는 행위는 원칙적으로 금지하며, 승인된 사내 클라우드 서비스만 사용한다."}]},
 
     {"id": "TFU01", "kind": "followup", "split": "test", "asker": "dev", "question": "계약 끝나면 그 권한은 어떻게 돼?", "followup_of": "TF42", "answerable": true, "facts": [{"text": "협력업체 계약 종료 시 부여된 접근 권한은 즉시 회수한다.", "evidence": [0]}], "evidence": [{"doc": "08-infosec-policy.md", "quote": "계약 종료 시 부여된 접근 권한은 즉시 회수한다."}]},
     {"id": "TFU02", "kind": "followup", "split": "test", "asker": "dev", "question": "결과는 어떻게 알려줘?", "followup_of": "TF32", "answerable": true, "facts": [{"text": "수습 종료 평가 결과는 인사팀을 통해 개별 안내된다.", "evidence": [0]}], "evidence": [{"doc": "07-onboarding-guide.md", "quote": "평가 결과는 인사팀을 통해 개별 안내됩니다."}]}
