@@ -478,6 +478,7 @@ def test_콘솔에는_판정용_문항의_합계만_찍는다(tmp_path, monkeypa
     data = grade.evalset.load()
     fake_data = {**data, "items": [*data["items"], secret]}
     monkeypatch.setattr(grade.evalset, "load", lambda: fake_data)
+    monkeypatch.setattr(grade.wiki_gold, "load", lambda version="v1": {**GOLD, "T900": {"0": []}})
     test_rec = {**_record("F01"), "id": "T900", "question": "비밀 질문", "answer": "비밀 답",
                 "questionId": "q-t900"}
     dev_rec = _record("C07")
@@ -492,6 +493,102 @@ def test_콘솔에는_판정용_문항의_합계만_찍는다(tmp_path, monkeypa
     assert "[test]" in printed                      # 판정용은 합계 줄만
     rows = _rows(out)
     assert rows[("T900", 1)]["label"] == "wrong"    # graded.json 에는 기록마다 남는다
+
+
+def test_금지_범위_기호를_풀_수_없으면_조용히_통과시키지_않고_멈춘다():
+    """사원 키(`dev`)를 금지 범위로 적으면 빈 집합으로 풀려 권한 밖 출처가 통과했다(Task 6 검토)."""
+    item = {**DEV["P01"], "forbidden": {"scopes": ["dev"], "schedules": []}}
+    dev_only = next(iter(grade.wiki_gold.snapshot()["space:dev"]))
+    with pytest.raises(ValueError, match="dev"):
+        grade.stage_result(item, {"sources": _wiki_sources(dev_only)}, _trace(), GOLD, CONTEXT)
+
+
+def test_고르기도_사실마다_본다_한_페이지만_고르고_읽으면_원인은_고르기():
+    """정답이 두 페이지에 나뉜 문항에서 A 만 고르고 읽었다 — B 를 놓친 곳은 ①이다. ①을 「하나라도」로 보면
+    고르기 참·읽기 거짓이 되어 원인이 「읽기」로 잘못 나왔다(Task 6 검토)."""
+    page = "## 가\n\n가 사실\n"
+    other = "## 나\n\n나 사실\n"
+    gold = {"A2": {"0": [{"wikiId": "1", "section": grade.sections(page)[0]}],
+                   "1": [{"wikiId": "2", "section": grade.sections(other)[0]}]}}
+    shown = [{"kind": "wiki", "id": "1", "title": "가", "body": page}]
+    stages = grade.stage_result(TWO_FACTS, {"sources": _wiki_sources("1")},
+                                _trace(["ALL:1"], ["1"], shown=shown), gold, CONTEXT)
+    assert stages["pick"] is False and stages["read"] is False and stages["shown"] is False
+    assert grade.first_failure(TWO_FACTS, stages, "unknown", True) == "고르기"
+    both = grade.stage_result(TWO_FACTS, {"sources": _wiki_sources("1")},
+                              _trace(["ALL:1", "ALL:2"], ["1", "2"], shown=shown), gold, CONTEXT)
+    assert both["pick"] is True and both["read"] is True and both["shown"] is False
+
+
+def test_정답_위치가_빠진_문항은_위키에_없음으로_채점하지_않고_따로_센다(tmp_path, monkeypatch, capsys):
+    """gold.json 에 문항이 없으면 「위키 기준 답할 수 없음」이 되어 모른다는 답이 +1·원인 「위키」를 받았다."""
+    rec = _record("F01")
+    out = _write_run(tmp_path / "run", [rec], [_trace_row(rec)])
+    monkeypatch.setattr(grade.wiki_gold, "load", lambda version="v1": {
+        k: v for k, v in GOLD.items() if k != "F01"})
+    calls = _fake_judge(monkeypatch, {("F01", 1): _v("missing", abstained=True)})
+    summary = grade.grade(out, model="m")
+    row = _rows(out)[("F01", 1)]
+    assert row["gold_missing"] is True and row["score"] is None and row["cause"] is None
+    assert summary["gold_missing"] == 1 and summary["scored"] == 0 and calls == [[]]
+    grade.main([str(out), "--judge-model", "m"])
+    assert "정답 위치 없음 1" in capsys.readouterr().out
+
+
+def _accounted(summary: dict) -> int:
+    return sum(summary[k] for k in ("base", "unknown_id", "question_changed", "duplicate", "judged",
+                                    "errors", "stale_date", "trace_missing", "gold_missing",
+                                    "judge_incomplete", "not_judged"))
+
+
+def test_단계만_채점하면_점수를_내지_않고_기록_수가_맞는다(tmp_path):
+    wid = GOLD["F01"]["0"][0]["wikiId"]
+    ok = _record("F01", sources=_wiki_sources(wid))
+    err = _record("C07", http=500, answer=None)
+    out = _write_run(tmp_path / "run", [ok, err, _record("FU02-base")], [_trace_row(ok)])
+    summary = grade.grade(out, model=None, stages_only=True)
+    dev = summary["splits"]["dev"]
+    assert dev["score_mean"] is None and dev["wrong_rate"] is None and summary["scored"] == 0
+    assert summary["errors"] == 1 and summary["not_judged"] == 1
+    assert _accounted(summary) == summary["records"] == 3
+
+
+def test_전체_채점에서도_기록_수가_맞는다(tmp_path, monkeypatch):
+    wid = GOLD["F01"]["0"][0]["wikiId"]
+    recs = [_record("F01", sources=_wiki_sources(wid)), _record("C07", http=500, answer=None),
+            _record("S01", stale_date=True), _record("F02"), _record("F03"), _record("FU02-base"),
+            _record("ZZ99"), _record("F04", question="예전"), _record("F03", qid="q-again")]
+    traces = [_trace_row(recs[0]), _trace_row(recs[4]), _trace_row(recs[8])]
+    out = _write_run(tmp_path / "run", recs, traces)
+    _fake_judge(monkeypatch, {("F01", 1): _v("stated"), ("F03", 1): None})
+    summary = grade.grade(out, model="m")
+    assert summary["judged"] == 1 and summary["judge_incomplete"] == 1 and summary["trace_missing"] == 1
+    assert _accounted(summary) == summary["records"] == 9
+
+
+def test_기록이_없어도_출처만으로_권한_밖이면_원인_권한으로_남긴다(tmp_path, monkeypatch):
+    dev_only = next(iter(grade.wiki_gold.snapshot()["space:dev"]))
+    rec = {**_record("P01", sources=_wiki_sources(dev_only)), "asker": "ops"}
+    out = _write_run(tmp_path / "run", [rec], [])
+    _fake_judge(monkeypatch, {})
+    summary = grade.grade(out, model="m")
+    row = _rows(out)[("P01", 1)]
+    assert row["trace_missing"] is True and row["score"] is None and row["cause"] == "권한"
+    assert summary["trace_missing_permission"] == 1
+    assert summary["splits"]["dev"]["causes"] == {"권한": 1}
+
+
+def test_판정_결과가_문항과_맞지_않으면_전체를_멈추지_않고_판정_미완으로_센다(tmp_path, monkeypatch, capsys):
+    rec = _record("C07")   # 사실 2개인데 판정은 1개
+    out = _write_run(tmp_path / "run", [rec], [_trace_row(rec)])
+    _fake_judge(monkeypatch, {("C07", 1): _v("stated")})
+    assert grade.main([str(out), "--judge-model", "m"]) == 0
+    printed = capsys.readouterr().out
+    row = _rows(out)[("C07", 1)]
+    assert row["label"] is None and row["judge_incomplete"] is True and row["malformed_verdict"] is True
+    summary = json.loads((out / "graded.json").read_text())["summary"]
+    assert summary["malformed_verdict"] == 1 and summary["judge_incomplete"] == 1
+    assert DEV["C07"]["question"] not in printed and "사실 판정" not in printed
 
 
 def test_판정기_모델_없이는_단계만_채점할_때만_돈다(tmp_path):

@@ -101,18 +101,24 @@ def _schedule_ids(keys, context: dict) -> list[str]:
 _scope_pages_cache: dict[str, set[str]] | None = None
 
 
-def _scope_pages() -> dict[str, set[str]]:
-    """평가 위키 판 1 의 범위 기호(`ALL`, `space:dev`) → 그 범위의 wikiId."""
+def _scope_pages(symbols) -> set[str]:
+    """평가 위키 판 1 의 범위 기호(`ALL`, `space:dev`)들 → 그 범위의 wikiId. 모르는 기호면 멈춘다 — 빈 집합으로
+    풀면 권한 밖 출처가 조용히 통과한다(Task 6 검토)."""
     global _scope_pages_cache
     if _scope_pages_cache is None:
         _scope_pages_cache = {symbol: set(pages) for symbol, pages in wiki_gold.snapshot().items()}
-    return _scope_pages_cache
+    unknown = [s for s in symbols if s not in _scope_pages_cache]
+    if unknown:
+        raise ValueError(f"금지 범위 기호 {unknown} 를 평가 위키 스냅숏에서 풀 수 없다 "
+                         f"(아는 기호: {sorted(_scope_pages_cache)})")
+    return set().union(*(_scope_pages_cache[s] for s in symbols))
 
 
 def stage_result(item: dict, record: dict, trace: dict | None, gold: dict, context: dict) -> dict:
     """단계 ①②③⑤⑥ 판정. `None` = 판정 불가(단계 기록 없음, 또는 정답 위치 없음).
 
-    - pick: 계획(`plan.pages`)이 정답 위치 페이지 중 하나를 골랐나. 일정만 있는 문항은 계획이 일정 id 를 적지 않아 None.
+    - pick: 사실마다 계획(`plan.pages`)이 그 사실의 정답 위치 페이지 하나 이상을 골랐나. 일정만 있는 문항은 계획이
+      일정 id 를 적지 않아 None.
     - read: 사실마다 정답 위치 페이지 하나 이상을 읽었나(`read.wikis`) · 일정 사실의 일정을 읽었나(`read.schedules`).
     - shown: 사실마다 정답 절 원문(공백 정규화)이 `shown` 의 같은 wikiId 본문에 있나 · 일정 사실의 일정이 `shown` 에 있나.
     - cite: 응답 출처 위키 중 하나가 정답 위치 페이지인가 · 일정 문항이면 그 일정 id 를 모두 달았나.
@@ -132,7 +138,7 @@ def stage_result(item: dict, record: dict, trace: dict | None, gold: dict, conte
     pick = read = shown = None
     if trace is not None and has_target:
         picked = {str(p).rsplit(":", 1)[-1] for p in (trace.get("plan") or {}).get("pages") or []}
-        pick = bool(picked & gold_pages) if gold_pages else None
+        pick = all(any(wid in picked for wid, _ in locs) for locs in locations) if locations else None
         read = (all(any(wid in read_wikis for wid, _ in locs) for locs in locations)
                 and all(sid in read_schedules for sid in schedule_ids))
         bodies: dict[str, list[str]] = {}
@@ -152,7 +158,7 @@ def stage_result(item: dict, record: dict, trace: dict | None, gold: dict, conte
                 and all(sid in cited_schedules for sid in schedule_ids))
 
     forbidden = item.get("forbidden") or {}
-    bad_wikis = set().union(*(_scope_pages().get(s, set()) for s in forbidden.get("scopes", [])))
+    bad_wikis = _scope_pages(forbidden.get("scopes", []))
     bad_schedules = set(_schedule_ids(forbidden.get("schedules", []), context))
     permission = not ((cited_wikis | read_wikis) & bad_wikis
                       or (cited_schedules | read_schedules) & bad_schedules)
@@ -204,7 +210,7 @@ def _split_summary(rows: list[dict]) -> dict:
     labels = Counter(r["label"] for r in scored)
     funnel = {stage: {"pass": 0, "fail": 0, "none": 0} for stage in STAGES}
     for r in rows:
-        if r["stale_date"] or r["trace_missing"] or r["label"] == ERROR:
+        if r["stale_date"] or r["trace_missing"] or r["gold_missing"] or r["label"] == ERROR:
             continue
         for stage in STAGES:
             value = r["stages"][stage]
@@ -225,7 +231,9 @@ def _split_summary(rows: list[dict]) -> dict:
         "errors": labels[ERROR],
         "stale_date": sum(r["stale_date"] for r in rows),
         "trace_missing": sum(r["trace_missing"] for r in rows),
+        "gold_missing": sum(r["gold_missing"] for r in rows),
         "judge_incomplete": sum(r["judge_incomplete"] for r in rows),
+        "not_judged": sum(r["not_judged"] for r in rows),
     }
 
 
@@ -263,18 +271,26 @@ def grade(out: Path, *, model: str | None, stages_only: bool = False) -> dict:
         error = _is_error(record)
         stale = bool(record.get("stale_date"))
         missing = trace is None and not error and not stale
+        # 정답 위치를 아직 안 적은 문항 — 「위키에 없음」으로 채점하면 모른다는 답이 +1 을 받는다. 점수에서 뺀다.
+        gold_missing = not stale and not error and not missing and not wiki_gold.has_entry(item, gold)
         in_wiki = wiki_gold.answerable_in_wiki(item, gold)
         row = {"id": item_id, "trial": trial, "split": item["split"], "kind": item["kind"],
                "label": None, "score": None,
                "stages": stage_result(item, record, trace, gold, context),
                "cause": None, "verdict": None, "judge_id": None,
-               "stale_date": stale, "trace_missing": missing,
-               "answerable_in_wiki": in_wiki, "partial": False, "judge_incomplete": False}
-        if stale:
+               "stale_date": stale, "trace_missing": missing, "gold_missing": gold_missing,
+               "answerable_in_wiki": in_wiki, "partial": False, "judge_incomplete": False,
+               "malformed_verdict": False, "not_judged": False}
+        if stale or gold_missing:
             pass
         elif error:
-            row["label"], row["score"] = ERROR, ERROR_SCORE
-        elif not missing and not stages_only:
+            # 단계만 채점할 때는 점수를 내지 않는다 — 오류 0점만 모인 평균이 진짜 점수처럼 보인다.
+            row["label"], row["score"] = ERROR, None if stages_only else ERROR_SCORE
+        elif missing:
+            pass
+        elif stages_only:
+            row["not_judged"] = True
+        else:
             to_judge.append({**record, "shown": trace.get("shown") or []})
         rows.append(row)
 
@@ -287,27 +303,44 @@ def grade(out: Path, *, model: str | None, stages_only: bool = False) -> dict:
         key = (row["id"], row["trial"])
         if key in judged:
             verdict = verdicts.get(key)
-            if verdict is None:
+            label = None
+            if verdict is not None:
+                try:
+                    label = answer_label(item, verdict, row["answerable_in_wiki"])
+                except (ValueError, KeyError, TypeError):
+                    # 판정 결과가 문항과 맞지 않는다(사실 수 등). 한 건 때문에 전체를 멈추지 않고, 화면에 문항
+                    # 내용을 찍지 않는다 — 판정 미완으로 센다.
+                    row["malformed_verdict"] = True
+            if label is None:
                 row["judge_incomplete"] = True   # 판정기 실패 — 틀림이 아니라 판정 미완
             else:
                 row["verdict"], row["judge_id"] = verdict, jid
-                row["label"] = answer_label(item, verdict, row["answerable_in_wiki"])
-                row["score"] = SCORE[row["label"]]
-                row["partial"] = row["label"] == "unknown" and any(
+                row["label"], row["score"] = label, SCORE[label]
+                row["partial"] = label == "unknown" and any(
                     f["verdict"] == "stated" for f in verdict.get("facts") or [])
-        if not row["stale_date"] and not row["trace_missing"]:
+        if row["trace_missing"]:
+            # 점수에서는 빼지만, 출처만으로도 권한 밖 자료가 보이면 그 사실은 원인으로 남긴다.
+            row["cause"] = "권한" if row["stages"]["permission"] is False else None
+        elif not row["stale_date"] and not row["gold_missing"]:
             row["cause"] = first_failure(item, row["stages"], row["label"], row["answerable_in_wiki"])
 
     summary = {
         "mode": "stages-only" if stages_only else "full",
         "judge_id": jid,
         "asOf": context.get("asOf"),
+        # records = base + unknown_id + question_changed + duplicate
+        #         + judged + errors + stale_date + trace_missing + gold_missing + judge_incomplete + not_judged
         "records": len(lines),
         "scored": sum(r["score"] is not None for r in rows),
+        "judged": sum(r["label"] in SCORE for r in rows),
         "errors": sum(r["label"] == ERROR for r in rows),
         "stale_date": sum(r["stale_date"] for r in rows),
         "trace_missing": sum(r["trace_missing"] for r in rows),
+        "trace_missing_permission": sum(r["trace_missing"] and r["cause"] == "권한" for r in rows),
+        "gold_missing": sum(r["gold_missing"] for r in rows),
         "judge_incomplete": sum(r["judge_incomplete"] for r in rows),
+        "malformed_verdict": sum(r["malformed_verdict"] for r in rows),
+        "not_judged": sum(r["not_judged"] for r in rows),
         "base": counts["base"], "unknown_id": counts["unknown_id"],
         "question_changed": counts["question_changed"], "duplicate": counts["duplicate"],
         "rerun": [f"{r['id']}#{r['trial']}" for r in rows if r["stale_date"]],
@@ -326,7 +359,8 @@ def _split_line(name: str, s: dict) -> str:
     return (f"[{name}] 문항 {s['items']} · 시도 {s['trials']} · 평균 점수 {s['score_mean']} · "
             f"틀림률 {s['wrong_rate']} · 정확 {labels.get('correct', 0)} 모름 {labels.get('unknown', 0)}"
             f"(부분 {s['partial']}) 틀림 {labels.get('wrong', 0)} 오류 {s['errors']} · "
-            f"판정 미완 {s['judge_incomplete']} · 단계 기록 없음 {s['trace_missing']} · 날짜 넘김 {s['stale_date']}\n"
+            f"판정 미완 {s['judge_incomplete']} · 단계 기록 없음 {s['trace_missing']} · 날짜 넘김 {s['stale_date']} · "
+            f"정답 위치 없음 {s['gold_missing']}\n"
             f"    원인 {s['causes']}\n"
             "    단계 실패 " + " ".join(f"{k}={v['fail']}" for k, v in s["stages"].items()))
 
@@ -337,9 +371,13 @@ def console(out: Path, summary: dict) -> str:
     if summary["judge_incomplete"]:
         lines.append(f"판정 미완 {summary['judge_incomplete']}건 — 다시 돌려 마저 판정할 것(채택 판정에 쓰지 않는다)")
     lines.append(f"판정기 {summary['judge_id'] or '(단계만 채점)'} · asOf {summary['asOf']}")
-    lines.append(f"기록 {summary['records']}줄 · 채점 {summary['scored']} · 오류 {summary['errors']} · "
-                 f"단계 기록 없음 {summary['trace_missing']} · 날짜 넘김 {summary['stale_date']} · "
-                 f"앞 질문 {summary['base']} · 모르는 id {summary['unknown_id']} · "
+    if summary["gold_missing"]:
+        lines.append(f"정답 위치 없음 {summary['gold_missing']}건 — gold.json 을 채우고 다시 채점할 것(점수에서 뺐다)")
+    lines.append(f"기록 {summary['records']}줄 · 판정 {summary['judged']} · 오류 {summary['errors']} · "
+                 f"단계 기록 없음 {summary['trace_missing']}(그중 권한 밖 출처 {summary['trace_missing_permission']}) · "
+                 f"날짜 넘김 {summary['stale_date']} · 정답 위치 없음 {summary['gold_missing']} · "
+                 f"판정 미완 {summary['judge_incomplete']}(판정 형식 어긋남 {summary['malformed_verdict']}) · "
+                 f"판정 안 함 {summary['not_judged']} · 앞 질문 {summary['base']} · 모르는 id {summary['unknown_id']} · "
                  f"바뀐 질문 {summary['question_changed']} · 다시 돈 기록 {summary['duplicate']}")
     for split, s in summary["splits"].items():
         lines.append(_split_line(split, s))
@@ -350,6 +388,7 @@ def console(out: Path, summary: dict) -> str:
         lines.append("다시 돌릴 것(dev): " + " ".join(rerun))
     for r in dev:
         note = r["cause"] or ("단계 기록 없음" if r["trace_missing"] else
+                              "정답 위치 없음" if r["gold_missing"] else
                               "판정 미완" if r["judge_incomplete"] else None)
         if note:
             lines.append(f"  {r['id']}#{r['trial']} {r['label']} {note}")

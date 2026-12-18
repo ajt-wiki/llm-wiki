@@ -72,3 +72,20 @@ def test_check_는_절_단위와_똑같을_때만_받는다():
     assert len(gold.check({"X": {"0": [{"wikiId": "1", "section": "## 가\n\n본문 첫 문장."}]}}, snap)) == 1
     unit = gold.sections(snap["ALL"]["1"]["content"])[0]
     assert gold.check({"X": {"0": [{"wikiId": "1", "section": unit}]}}, snap) == []
+
+
+def test_답할_수_있는데_정답_위치가_빠진_문항을_잡는다():
+    """빠진 칸은 「위키에 없음」(`[]`)과 다르다 — 안 적은 것이다(Task 6 검토)."""
+    items = [{"id": "A", "split": "dev", "answerable": True, "facts": [{}, {}]},
+             {"id": "B", "split": "test", "answerable": True, "facts": [{}]},
+             {"id": "C", "split": "dev", "answerable": False, "facts": []},
+             {"id": "D", "split": "dev", "answerable": True, "facts": [{}]},
+             {"id": "S", "split": "dev", "answerable": True, "facts": []}]
+    g = {"A": {"0": [{"wikiId": "1", "section": "s"}]}, "D": {"0": []}, "S": {}}
+    assert [(split, p.split(":")[0]) for split, p in gold.coverage_problems(items, g)] == [
+        ("dev", "A"), ("test", "B")]
+    assert gold.has_entry(items[3], g) and not gold.answerable_in_wiki(items[3], g)
+
+
+def test_지금_데이터는_정답_위치가_빠진_문항이_없다():
+    assert gold.coverage_problems(evalset.load()["items"], gold.load()) == []

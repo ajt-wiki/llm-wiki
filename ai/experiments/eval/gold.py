@@ -103,6 +103,23 @@ def answerable_in_wiki(item: dict, gold: dict) -> bool:
     return all(entry.get(str(n)) for n in range(len(item.get("facts", []))))
 
 
+def has_entry(item: dict, gold: dict) -> bool:
+    """답할 수 있는 문항이면 `gold` 에 그 문항이 있고 사실 번호마다 칸(빈 목록 포함)이 있는가. 답할 수 없는 문항은 참.
+
+    칸이 빠진 것은 「위키에 없음」(`[]`)과 다르다 — 정답 위치를 아직 안 적은 것이다. 빠진 채 채점하면 모른다고 한
+    답이 「위키 기준 답할 수 없음 → 정확」으로 조용히 점수를 받는다(Task 6 검토)."""
+    if not item.get("answerable"):
+        return True
+    entry = gold.get(item["id"])
+    return entry is not None and all(str(n) in entry for n in range(len(item.get("facts", []))))
+
+
+def coverage_problems(items: list[dict], gold: dict) -> list[tuple[str, str]]:
+    """답할 수 있는 문항 중 정답 위치가 빠진 것: [(split, 문제 문장)]."""
+    return [(item.get("split", "?"), f"{item['id']}: 정답 위치(gold.json)가 없거나 사실 번호 칸이 빠졌다")
+            for item in items if not has_entry(item, gold)]
+
+
 def check(gold: dict, snapshot: dict) -> list[str]:
     """적힌 `section` 이 그 페이지를 `sections` 로 자른 단위 하나와 똑같은지. 본문의 일부(짧은 조각)는 받지 않는다
     — 채점기의 ③추리기 판정이 절 단위 대조라, 조각이 적히면 아무 글에나 걸린다."""
@@ -163,11 +180,20 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(text)
         return 0
-    problems = check(load(), snapshot())
-    for problem in problems:
-        print("문제:", problem)
-    print("검사 통과" if not problems else f"문제 {len(problems)}건")
-    return 1 if problems else 0
+    gold = load()
+    items = json.loads((HERE / "dataset.json").read_text(encoding="utf-8"))["items"]
+    split_of = {i["id"]: i.get("split") for i in items}
+    found = [(split_of.get(p.split("/", 1)[0]), p) for p in check(gold, snapshot())]
+    found += coverage_problems(items, gold)
+    # 판정용(test) 문항은 id·절 원문을 찍지 않고 수만 — 칸막이(정답 위치도 판정용 내용이다)
+    for split, problem in found:
+        if split != "test":
+            print("문제:", problem)
+    hidden = sum(split == "test" for split, _ in found)
+    if hidden:
+        print(f"문제: 판정용 문항 문제 {hidden}건(내용은 찍지 않는다)")
+    print("검사 통과" if not found else f"문제 {len(found)}건")
+    return 1 if found else 0
 
 
 if __name__ == "__main__":

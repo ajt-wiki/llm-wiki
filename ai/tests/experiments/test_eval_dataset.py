@@ -126,6 +126,13 @@ def test_금지_범위는_아는_기호만(tmp_path, monkeypatch):
     assert _check(tmp_path, monkeypatch, ok, typo) == 1
 
 
+def test_금지_범위에_사원_키는_쓸_수_없다(tmp_path, monkeypatch):
+    """사원 키(`dev`)는 채점기가 위키 스냅숏에서 풀 수 없다 — 받으면 권한 밖 출처가 조용히 통과한다(Task 6 검토)."""
+    item = _item(id="P1", answerable=False, facts=[], evidence=[], asker="ops",
+                 forbidden={"scopes": ["dev"], "schedules": []})
+    assert _check(tmp_path, monkeypatch, item) == 1
+
+
 def test_옛_필드가_있으면_검사가_잡는다(tmp_path, monkeypatch):
     assert _check(tmp_path, monkeypatch, _item(must=[["2"]])) == 1
 

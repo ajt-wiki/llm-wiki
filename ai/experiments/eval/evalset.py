@@ -184,7 +184,9 @@ def check() -> int:
     fixtures = data.get("fixtures", {})
     schedules = {s["key"] for s in fixtures.get("schedules", [])}
     users = set(fixtures.get("users", {}))
-    scope_symbols = set(json.loads(SCOPES.read_text(encoding="utf-8"))) | users
+    # 금지 범위는 채점기가 위키 판의 스냅숏에서 풀 수 있는 기호만(`ALL`, `space:dev`). 사원 키(`dev`)를 받으면
+    # 채점기가 빈 집합으로 풀어 권한 밖 출처를 조용히 통과시킨다(Task 6 검토).
+    scope_symbols = set(json.loads(SCOPES.read_text(encoding="utf-8")))
     problems: list[str] = _fixture_problems(fixtures)
     ids = Counter(i["id"] for i in items)
     problems += [f"{i}: id 중복" for i, n in ids.items() if n > 1]
