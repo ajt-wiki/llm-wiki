@@ -40,7 +40,7 @@ LABELS_DIR = HERE / "labels" / "v1"
 LABELS_PATH = LABELS_DIR / "labels.jsonl"
 PRELIM_PATH = LABELS_DIR / "prelim.json"
 SAMPLE_PATH = LABELS_DIR / "sample.json"
-INPUT_PATH = LABELS_DIR / "label-input.jsonl"
+INPUT_PATH = LABELS_DIR / "labeler-input" / "label-input.jsonl"   # 라벨러에게는 이 폴더만 준다
 MAP_PATH = LABELS_DIR / "anon-map.json"
 DISAGREE_PATH = LABELS_DIR / "disagreements.jsonl"
 MERGED_PATH = LABELS_DIR / "merged-anon.jsonl"
@@ -103,7 +103,8 @@ def load_records(run_dirs: list[Path]) -> tuple[list[dict], dict[tuple[str, str]
                 continue
             records.append({"folder": run.name, "id": item_id, "trial": trial,
                             "question": rec["question"], "questionId": str(rec["questionId"]),
-                            "answer": rec.get("answer") or "", "context": context})
+                            "answer": rec.get("answer") or "", "context": context,
+                            "kind": item["kind"]})
     records.sort(key=lambda r: (r["folder"], r["id"], r["trial"]))
     return records, traces
 
@@ -155,11 +156,18 @@ def majority(labels: list[str | None]) -> str | None:
 
 
 def judge_labels_majority(records: list[dict], traces: dict, *, model: str, cache: Path, n: int = 3,
-                          workers: int = 4) -> dict[Key, str | None]:
-    """같은 모델 n 회 다수결. 회차마다 캐시 파일을 따로 써서(`.1` `.2` …) 같은 결과가 재사용되지 않게 한다."""
+                          workers: int = 4) -> tuple[dict[Key, str | None], list[int]]:
+    """같은 모델 n 회 다수결 → (키별 다수결 라벨, 회차별 판정 실패 수). 회차마다 캐시 파일을 따로 써서(`.1` `.2` …)
+    같은 결과가 재사용되지 않게 한다."""
     runs = [judge_labels(records, traces, model=model, workers=workers,
                          cache=cache.with_name(f"{cache.stem}.{i + 1}{cache.suffix}")) for i in range(n)]
-    return {record_key(r): majority([run.get(record_key(r)) for run in runs]) for r in records}
+    labels = {record_key(r): majority([run.get(record_key(r)) for run in runs]) for r in records}
+    return labels, [sum(v is None for v in run.values()) for run in runs]
+
+
+def majority_judge_id(model: str, n: int) -> str:
+    """다수결 판정은 한 번 판정과 다른 판정기다 — 검증 결과가 한 번 판정에 쓰이지 않게 `judge_id` 를 따로 둔다."""
+    return judge.judge_id(model) + f"|maj{n}"
 
 
 # --- 표본 ---------------------------------------------------------------------------------------
@@ -188,18 +196,18 @@ def _diverse(rows: list[tuple[Key, str]], rng: random.Random) -> list[Key]:
     return ordered + rest
 
 
-def _round_robin(groups: dict[str, list[Key]], count: int, taken: set[Key]) -> list[Key]:
+def _fill(groups: dict[str, list[Key]], count: int, counts: Counter, taken: set[Key]) -> list[Key]:
+    """유형별 목록에서 지금까지 가장 적게 뽑힌 유형부터 `count` 개를 뽑는다(`counts` 를 갱신한다)."""
     picked: list[Key] = []
-    names = sorted(groups)
-    cursors = {k: 0 for k in names}
-    while len(picked) < count and any(cursors[k] < len(groups[k]) for k in names):
-        for k in names:
-            while cursors[k] < len(groups[k]) and groups[k][cursors[k]] in taken:
-                cursors[k] += 1
-            if cursors[k] < len(groups[k]) and len(picked) < count:
-                key = groups[k][cursors[k]]
-                taken.add(key)
-                picked.append(key)
+    while len(picked) < count:
+        open_kinds = [k for k in sorted(groups) if any(x not in taken for x in groups[k])]
+        if not open_kinds:
+            break
+        kind = min(open_kinds, key=lambda k: (counts[k], k))
+        key = next(x for x in groups[kind] if x not in taken)
+        taken.add(key)
+        counts[kind] += 1
+        picked.append(key)
     return picked
 
 
@@ -207,8 +215,9 @@ def sample(records: list[dict], prelim: dict, *, n: int = 200, min_wrong_validat
            seed: int = SEED) -> list[Key]:
     """표본 n 개의 키. 앞 n/2 = 조정용, 뒤 n/2 = 검증용(`split_sample`).
 
-    문항 유형별로 고르게 뽑고, 예비 판정이 「wrong」인 후보를 검증용에 `min_wrong_validate` 개 이상 넣는다.
-    같은 시드·같은 입력이면 같은 결과. 설정(폴더)은 번갈아, 같은 문항은 되도록 겹치지 않게 뽑는다.
+    문항(id)을 먼저 조정용/검증용에 나눠서 한 문항이 두 쪽에 걸치지 않게 한다. 각 쪽에서 따로 문항 유형별로 고르게
+    뽑고, 검증용에는 예비 판정 「wrong」 후보를 `min_wrong_validate` 개 이상 먼저 넣는다. 같은 시드·같은 입력이면
+    같은 결과. 설정(폴더)은 번갈아, 같은 문항은 되도록 겹치지 않게 뽑는다.
     """
     if n % 2:
         raise ValueError("n 은 짝수여야 한다(조정용/검증용 반반)")
@@ -217,11 +226,25 @@ def sample(records: list[dict], prelim: dict, *, n: int = 200, min_wrong_validat
     kind_of = {record_key(r): r.get("kind") or _kind(r["id"]) for r in records}
     prelim = {_key(k): v for k, v in prelim.items()}
     keys = sorted(kind_of)
-    wrongs = [k for k in keys if prelim.get(k) == "wrong"]
-    if len(wrongs) < min_wrong_validate:
-        raise ValueError(f"예비 판정 「wrong」 후보가 {len(wrongs)}개뿐이다(필요 {min_wrong_validate})")
     if len(keys) < n:
         raise ValueError(f"기록이 {len(keys)}개뿐이다(필요 {n})")
+    if sum(prelim.get(k) == "wrong" for k in keys) < min_wrong_validate:
+        raise ValueError(f"예비 판정 「wrong」 후보가 {sum(prelim.get(k) == 'wrong' for k in keys)}개뿐이다"
+                         f"(필요 {min_wrong_validate})")
+    # 문항 → 쪽. 유형마다 틀림 후보가 많은 문항부터 검증용·조정용 번갈아 나눈다.
+    by_item: dict[str, list[Key]] = defaultdict(list)
+    for k in keys:
+        by_item[k[1]].append(k)
+    items_by_kind: dict[str, list[str]] = defaultdict(list)
+    for item_id, ks in by_item.items():
+        items_by_kind[kind_of[ks[0]]].append(item_id)
+    side: dict[str, str] = {}
+    for kind in sorted(items_by_kind):
+        ids = sorted(items_by_kind[kind])
+        rng.shuffle(ids)
+        ids.sort(key=lambda i: -sum(prelim.get(k) == "wrong" for k in by_item[i]))
+        for n_, item_id in enumerate(ids):
+            side[item_id] = "validate" if n_ % 2 == 0 else "tune"
 
     def grouped(pool: list[Key]) -> dict[str, list[Key]]:
         by_kind: dict[str, list[tuple[Key, str]]] = defaultdict(list)
@@ -229,18 +252,15 @@ def sample(records: list[dict], prelim: dict, *, n: int = 200, min_wrong_validat
             by_kind[kind_of[k]].append((k, kind_of[k]))
         return {kind: _diverse(rows, rng) for kind, rows in sorted(by_kind.items())}
 
+    pools = {s: [k for k in keys if side[k[1]] == s] for s in ("validate", "tune")}
+    wrongs = [k for k in pools["validate"] if prelim.get(k) == "wrong"]
+    if len(wrongs) < min_wrong_validate or len(pools["validate"]) < half or len(pools["tune"]) < half:
+        raise ValueError("문항을 두 쪽으로 나누면 검증용 틀림 후보 또는 조정용/검증용 기록이 모자란다")
     taken: set[Key] = set()
-    forced = _round_robin(grouped(wrongs), min_wrong_validate, taken)       # 검증용에 들어갈 틀림 후보
-    others = _round_robin(grouped([k for k in keys if k not in taken]), n - len(forced), taken)
-    validate = list(forced)
-    tune: list[Key] = []
-    for i, key in enumerate(others):                                         # 종류가 돌아가며 섞인 순서를 번갈아 나눈다
-        if len(validate) < half and (i % 2 == 1 or len(tune) >= half):
-            validate.append(key)
-        elif len(tune) < half:
-            tune.append(key)
-        else:
-            validate.append(key)
+    counts: Counter = Counter()
+    validate = _fill(grouped(wrongs), min_wrong_validate, counts, taken)
+    validate += _fill(grouped(pools["validate"]), half - len(validate), counts, taken)
+    tune = _fill(grouped(pools["tune"]), half, Counter(), set())
     return tune + validate
 
 
@@ -278,8 +298,11 @@ def export_for_labeling(keys: list[Key], records: list[dict], traces: dict, item
         dates = judge.context_dates(context)
         facts = [{"index": i, "text": text, "evidence": evidence}
                  for i, (text, evidence) in enumerate(judge._facts(item, dates))]
+        if not facts:
+            facts = [{"index": None, "text": "(없음 — 자료로 답할 수 없는 질문이다)", "evidence": []}]
         row = {"key": f"A{n:04d}", "question": item["question"], "facts": facts, "answer": record["answer"],
-               "shown": [{"title": m.get("title") or "", "body": m.get("body") or ""}
+               "shown": [{"type": judge._KIND.get(m.get("kind", ""), ""), "title": m.get("title") or "",
+                          "body": m.get("body") or ""}
                          for m in _shown(record, traces)],
                "as_of": context.get("asOf")}
         if item.get("schedule_facts"):
@@ -375,14 +398,20 @@ def _split_of(key, items: dict[str, dict]) -> str:
     return items[key[1]]["split"]
 
 
-def disagreement_summary(diffs: list[dict], mapping: dict | None, items: dict[str, dict]) -> list[str]:
-    """화면용 요약. 판정용(test) 문항은 개수만, 개발용 문항은 원래 id 를 적는다."""
+def disagreement_summary(diffs: list[dict], mapping: dict | None, items: dict[str, dict],
+                         sets: dict | None = None) -> list[str]:
+    """화면용 요약. 판정용(test) 문항과 검증용 표본의 행은 개수만, 조정용 표본의 개발용 문항만 원래 id 를 적는다.
+    `sets` = {원래 키: "tune"/"validate"}. 없으면 id 를 적지 않는다."""
     lines = [f"엇갈림 {len(diffs)}개 (답 라벨 {sum(d['label_differs'] for d in diffs)}, "
              f"사실 판정 {sum(bool(d['fact_differs']) for d in diffs)})"]
     if mapping:
         by_split = Counter(_split_of(mapping[d["key"]], items) for d in diffs)
         lines.append(f"  개발용 {by_split['dev']}개, 판정용 {by_split['test']}개")
-        dev_ids = sorted({mapping[d["key"]][1] for d in diffs if _split_of(mapping[d["key"]], items) == "dev"})
+        if sets:
+            lines.append("  조정용 표본 " + str(sum(sets.get(_key(mapping[d["key"]])) == "tune" for d in diffs))
+                         + "개, 검증용 표본 " + str(sum(sets.get(_key(mapping[d["key"]])) == "validate" for d in diffs)) + "개")
+        dev_ids = sorted({mapping[d["key"]][1] for d in diffs if _split_of(mapping[d["key"]], items) == "dev"
+                          and (sets or {}).get(_key(mapping[d["key"]])) == "tune"})
         if dev_ids:
             lines.append("  개발용 문항: " + ", ".join(dev_ids))
     return lines
@@ -516,7 +545,8 @@ def cmd_merge(args) -> int:
         _check_label_row(row)
     diffs = disagreements(l1, l2)
     _write_jsonl(Path(args.disagreements), diffs)
-    print("\n".join(disagreement_summary(diffs, mapping, items)))
+    sets = ({k: s for s in SETS for k in _load_split()[s]} if SAMPLE_PATH.exists() else None)
+    print("\n".join(disagreement_summary(diffs, mapping, items, sets)))
     print(f"엇갈림 파일 → {args.disagreements}")
     if diffs and not args.l3:
         print("L3 라벨 파일(--l3)을 받은 뒤 다시 합친다.")
@@ -580,28 +610,56 @@ def cmd_tune_view(args) -> int:
     return 0
 
 
+VALIDATE_N, VALIDATE_MIN_WRONG = 100, 40
+
+
+def validation_problems(result: dict) -> list[str]:
+    """검증 결과를 `judge-validation.json` 에 쓰면 안 되는 이유(스펙 4.5). 없으면 []."""
+    out = []
+    if result.get("judge_failed"):
+        out.append(f"판정 미완 {result['judge_failed']}건 — 다시 실행")
+    if result.get("n") != VALIDATE_N:
+        out.append(f"검증용이 {result.get('n')}개다(필요 {VALIDATE_N})")
+    if result.get("n_wrong", 0) < VALIDATE_MIN_WRONG:
+        out.append(f"검증용 라벨 「틀림」 {result.get('n_wrong')}개 — {VALIDATE_MIN_WRONG}개 이상 필요")
+    return out
+
+
 def cmd_validate(args) -> int:
     records, traces = load_records(_runs(args))
     labels = [r for r in _load_labels(args.labels) if r["set"] == "validate"]
     picked = _pick(records, [_key(r["key"]) for r in labels])
+    rounds = None
     if args.majority > 1:
-        judged = judge_labels_majority(picked, traces, model=args.model, cache=_cache(args.model),
-                                       n=args.majority, workers=args.workers)
+        judged, rounds = judge_labels_majority(picked, traces, model=args.model, cache=_cache(args.model),
+                                               n=args.majority, workers=args.workers)
+        failed = sum(rounds)
     else:
         judged = judge_labels(picked, traces, model=args.model, cache=_cache(args.model), workers=args.workers)
+        failed = sum(v is None for v in judged.values())
+    failed += len(labels) - len(picked)          # 라벨은 있는데 기록을 못 찾은 것도 미완
     m = metrics(labels, judged)
     result = {**m, "model": args.model, "majority": args.majority, "passes": passes(m),
-              "judge_failed": sum(v is None for v in judged.values())}
+              "judge_failed": failed, **({"round_failures": rounds} if rounds is not None else {})}
     _write_json(_validation_path(args.model, args.majority), result)
     print(json.dumps(result, ensure_ascii=False))
+    for problem in validation_problems(result):
+        print(problem, file=sys.stderr)
     return 0
 
 
 def cmd_write_validation(args) -> int:
     result = _read_json(_validation_path(args.model, args.majority))
+    problems = validation_problems(result)
+    if problems:
+        print("검증 파일을 쓰지 않는다: " + "; ".join(problems), file=sys.stderr)
+        return 1
     m = {k: result[k] for k in ("agreement", "wrong_recall", "correct_as_wrong", "n")}
-    label = args.model if args.majority <= 1 else f"{args.model} {args.majority}회 다수결"
-    row = validation_row(label, m, judge_id=judge.judge_id(args.model))
+    if args.majority > 1:
+        label, jid = f"{args.model} {args.majority}회 다수결", majority_judge_id(args.model, args.majority)
+    else:
+        label, jid = args.model, judge.judge_id(args.model)
+    row = validation_row(label, m, judge_id=jid)
     path = write_validation(row)
     print(f"{path} — status {row['status']}, n {row['n']}")
     return 0

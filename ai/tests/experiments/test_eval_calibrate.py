@@ -125,7 +125,7 @@ def test_내보낸_행에는_폴더_설정_시도_예비판정이_없다():
     assert sched["schedule_dates"] == {"audit": "2026-12-19"} and sched["as_of"] == "2026-12-19"
     plain = next(r for r in rows if r["question"] == "가짜 질문 하나?")
     assert plain["facts"][0]["evidence"] == ["가짜 근거 문장"]
-    assert plain["shown"] == [{"title": "가짜 제목", "body": "가짜 본문"}]
+    assert plain["shown"] == [{"type": "위키", "title": "가짜 제목", "body": "가짜 본문"}]
     assert "schedule_dates" not in plain
 
 
@@ -195,7 +195,12 @@ def test_판정용_문항은_화면에_개수만_나온다():
     diffs = [{"key": k, "label_differs": True, "fact_differs": [], "l1": {}, "l2": {}} for k in mapping]
     text = "\n".join(calibrate.disagreement_summary(diffs, mapping, items))
     assert "TESTSECRET" not in text and "A2" not in text and "A3" not in text
-    assert "DEVX" in text and "개발용 1개, 판정용 2개" in text
+    assert "DEVX" not in text          # 조정용 표본인지 모르면 id 를 찍지 않는다
+    sets = {("f", "DEVX", 1): "tune", ("f", "TESTSECRET", 1): "validate", ("f", "TESTSECRET", 2): "tune"}
+    text = "\n".join(calibrate.disagreement_summary(diffs, mapping, items, sets))
+    assert "DEVX" in text and "TESTSECRET" not in text and "개발용 1개, 판정용 2개" in text
+    text = "\n".join(calibrate.disagreement_summary(diffs, mapping, items, {("f", "DEVX", 1): "validate"}))
+    assert "DEVX" not in text          # 검증용 표본의 개발용 문항도 id 를 찍지 않는다
 
 
 # --- 검증 파일 ----------------------------------------------------------------------------------
@@ -213,3 +218,48 @@ def test_검증_파일은_status를_항상_적는다(tmp_path):
     assert stats.judge_validation(data["judge_id"], path)["status"] == "검증 미달"
     with pytest.raises(ValueError):
         calibrate.write_validation({k: v for k, v in good.items() if k != "status"}, tmp_path / "w.json")
+
+
+def test_다수결_판정기는_따로_id를_가져_한_번_판정_조회와_맞지_않는다(tmp_path):
+    jid = calibrate.judge.judge_id("claude-haiku-5-5")
+    row = calibrate.validation_row("m 3회 다수결", {"agreement": 1, "wrong_recall": 1, "correct_as_wrong": 0, "n": 100},
+                                   judge_id=calibrate.majority_judge_id("claude-haiku-5-5", 3))
+    path = calibrate.write_validation(row, tmp_path / "v.json")
+    assert row["judge_id"] == jid + "|maj3"
+    assert calibrate.stats.judge_validation(jid, path) is None
+    assert calibrate.stats.judge_validation(jid + "|maj3", path)["status"] == "통과"
+
+
+def test_판정_실패나_표본_크기_어긋남은_검증_파일을_쓰지_못하게_한다():
+    ok = {"n": 100, "n_wrong": 40, "judge_failed": 0}
+    assert calibrate.validation_problems(ok) == []
+    assert "판정 미완 2건 — 다시 실행" in calibrate.validation_problems({**ok, "judge_failed": 2})
+    assert len(calibrate.validation_problems({**ok, "n": 99, "n_wrong": 39})) == 2
+
+
+def test_write_validation_명령은_판정_미완이면_거부한다(tmp_path, monkeypatch):
+    monkeypatch.setattr(calibrate, "LABELS_DIR", tmp_path)
+    monkeypatch.setattr(calibrate.stats, "VALIDATION_PATH", tmp_path / "judge-validation.json")
+    (tmp_path / "validation-m.json").write_text(json.dumps(
+        {"n": 100, "n_wrong": 50, "judge_failed": 3, "agreement": 0, "wrong_recall": 0, "correct_as_wrong": 1}))
+    args = type("A", (), {"model": "m", "majority": 1})()
+    assert calibrate.cmd_write_validation(args) == 1
+    assert not (tmp_path / "judge-validation.json").exists()
+
+
+def test_다수결은_회차별_실패_수를_돌려준다(monkeypatch):
+    calls = iter([{("f", "a", 1): "wrong", ("f", "b", 1): None}, {("f", "a", 1): "wrong", ("f", "b", 1): "correct"},
+                  {("f", "a", 1): None, ("f", "b", 1): "correct"}])
+    monkeypatch.setattr(calibrate, "judge_labels", lambda *a, **k: next(calls))
+    recs = [{"folder": "f", "id": "a", "trial": 1}, {"folder": "f", "id": "b", "trial": 1}]
+    labels, fails = calibrate.judge_labels_majority(recs, {}, model="m", cache=Path("x.jsonl"))
+    assert fails == [1, 0, 1] and labels[("f", "b", 1)] == "correct" and labels[("f", "a", 1)] == "wrong"
+
+
+def test_사실이_없는_문항과_자료_종류_표시():
+    items = {"U": {"id": "U", "kind": "unanswerable", "split": "test", "question": "q?", "facts": [], "evidence": []}}
+    recs = [{"folder": "f", "id": "U", "trial": 1, "questionId": "q", "answer": "a", "context": CONTEXT}]
+    traces = {("f", "q"): {"shown": [{"kind": "wiki", "id": "9", "title": "t", "body": "b"}]}}
+    rows, _ = calibrate.export_for_labeling([("f", "U", 1)], recs, traces, items)
+    assert "자료로 답할 수 없는 질문" in rows[0]["facts"][0]["text"]
+    assert rows[0]["shown"] == [{"type": "위키", "title": "t", "body": "b"}]
