@@ -2,8 +2,10 @@ package com.ajt.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.model.AiJob;
@@ -20,6 +22,7 @@ import com.ajt.backend.domain.document.service.AiJobCancelService;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
+import com.ajt.backend.domain.document.service.DocumentWikiTransformationTransactionService;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
@@ -28,6 +31,8 @@ import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.service.WikiChatMessageService;
+import com.ajt.backend.domain.wiki.service.WikiQueryService;
+import com.ajt.backend.domain.wiki.service.WikiSearchIndexer;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
@@ -44,10 +49,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -58,6 +65,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -65,6 +73,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -84,9 +93,12 @@ class WikiPublicationConcurrencyTest {
 
     private static final String SCOPE = "ALL";
     private static final String WIKI_PATH = "wiki/ALL/pages/leave.md";
+    private static final String ORIGINAL = "# 연차 규정\n처음 내용";
 
     @Autowired private WikiChatMessageService chat;
     @Autowired private DocumentParseWorker worker;
+    @Autowired private DocumentWikiTransformationTransactionService publication;
+    @Autowired private WikiQueryService wikiQueries;
     @Autowired private AiJobCancelService cancelService;
     @Autowired private AiJobRepository jobs;
     @Autowired private DocumentRepository documents;
@@ -101,6 +113,9 @@ class WikiPublicationConcurrencyTest {
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
+    @MockitoSpyBean private WikiSearchIndexer searchIndexer;
+
+    private static Path storageRoot;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private long adminId;
@@ -111,7 +126,8 @@ class WikiPublicationConcurrencyTest {
     static void properties(DynamicPropertyRegistry registry) {
         PostgresTestDatabase.register(registry);
         try {
-            String root = Files.createTempDirectory("ajt-concurrency-test").toString();
+            storageRoot = Files.createTempDirectory("ajt-concurrency-test");
+            String root = storageRoot.toString();
             registry.add("ajt.document.storage.root-path", () -> root);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
@@ -137,7 +153,7 @@ class WikiPublicationConcurrencyTest {
         wiki = wikis.save(Wiki.create(SCOPE, wikiCategoryId, "연차 신청 안내"));
         wiki.assignStoragePath(WIKI_PATH);
         wiki.changeContentHash("0".repeat(64));
-        wikiFiles.storeWikiMarkdown(WIKI_PATH, "# 연차 규정\n처음 내용");
+        wikiFiles.storeWikiMarkdown(WIKI_PATH, ORIGINAL);
         wiki = wikis.save(wiki);
 
         when(currentMember.currentMember()).thenReturn(new CurrentMember(adminId));
@@ -256,6 +272,127 @@ class WikiPublicationConcurrencyTest {
         }
         for (Future<?> edit : edits) {
             edit.get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("문서 반영이 커밋되기 전에는 위키를 연 사람이 옛 본문을 보고, 반영이 실패하면 옛 본문이 남는다")
+    void documentPublicationLeavesLivePageUntilCommit() throws Exception {
+        when(aiClient.transformWiki(any())).thenAnswer(invocation -> {
+            WikiTransformationRequest request = invocation.getArgument(0);
+            return new WikiTransformationResponse("반영했습니다", List.of(),
+                    List.of(update("# 연차 규정\n확정되지 않은 내용", request.documentId())), List.of(), List.of());
+        });
+        Document document = uploaded("휴가규정.md");
+        AiJob job = started(document);
+
+        PausedPublication paused = pauseAfterWrite();
+        Future<?> running = threads.submit(() -> worker.parse(job));
+        String duringPublication = paused.openWikiThenFail();
+        running.get(20, TimeUnit.SECONDS);
+
+        // 멈춘 그 순간에 서버가 꺼졌다면 디스크에 남는 것도 이 본문이다.
+        assertThat(duringPublication).as("반영 트랜잭션이 끝나기 전에 연 위키").isEqualTo(ORIGINAL);
+        assertThat(currentWikiPath()).isEqualTo(WIKI_PATH);
+        assertThat(wikiQueries.getWiki(wiki.id()).contentMarkdown()).isEqualTo(ORIGINAL);
+        assertThat(documents.findById(document.id()).orElseThrow().status()).isEqualTo(DocumentStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("채팅 수정이 커밋되기 전에는 위키를 연 사람이 옛 본문을 보고, 반영이 실패하면 옛 본문이 남는다")
+    void chatEditLeavesLivePageUntilCommit() throws Exception {
+        when(aiClient.editWiki(any())).thenAnswer(invocation -> {
+            WikiEditRequest request = invocation.getArgument(0);
+            return new WikiEditResponse("고쳤습니다", List.of(), List.of(update(
+                    "# 연차 규정\n확정되지 않은 내용", request.adminInstructionDocumentId())), List.of(), List.of());
+        });
+
+        PausedPublication paused = pauseAfterWrite();
+        Future<?> running = threads.submit(() -> chat.sendChatMessage(wiki.id(), "고쳐 주세요"));
+        String duringEdit = paused.openWikiThenFail();
+
+        assertThatThrownBy(() -> running.get(20, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+        assertThat(duringEdit).as("반영 트랜잭션이 끝나기 전에 연 위키").isEqualTo(ORIGINAL);
+        assertThat(currentWikiPath()).isEqualTo(WIKI_PATH);
+        assertThat(wikiQueries.getWiki(wiki.id()).contentMarkdown()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    @DisplayName("근거 문서와 함께 지우는 위키도 삭제가 커밋되기 전에는 본문이 그대로 읽힌다")
+    void prunedPageStaysReadableUntilCommit() throws Exception {
+        Document document = uploaded("휴가규정.md");
+        wiki.addDocumentRefs(List.of(document.id()));
+        wiki = wikis.save(wiki);
+        AiJob job = started(document);
+
+        PausedPublication paused = new PausedPublication();
+        doAnswer(paused::pauseThenFail).when(searchIndexer).deleteByWikiId(anyLong());
+        Future<?> running = threads.submit(() ->
+                publication.pruneFullyDependentWikis(job, document.id(), document.originalFileName()));
+        String duringPrune = paused.openWikiThenFail();
+
+        assertThatThrownBy(() -> running.get(20, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class);
+        assertThat(duringPrune).as("삭제 트랜잭션이 끝나기 전에 연 위키").isEqualTo(ORIGINAL);
+        assertThat(wikiQueries.getWiki(wiki.id()).contentMarkdown()).isEqualTo(ORIGINAL);
+    }
+
+    @Test
+    @DisplayName("반영이 커밋되면 새 파일을 가리키고, 옛 파일은 바로 지우지 않고 정리 대기열에 적어 둔다")
+    void committedPublicationLeavesOldFileToCleanupQueue() throws Exception {
+        when(aiClient.transformWiki(any())).thenAnswer(invocation -> {
+            WikiTransformationRequest request = invocation.getArgument(0);
+            return new WikiTransformationResponse("반영했습니다", List.of(),
+                    List.of(update("# 연차 규정\n새 내용", request.documentId())), List.of(), List.of());
+        });
+        Document document = uploaded("휴가규정.md");
+
+        worker.parse(started(document));
+
+        assertThat(currentWikiPath()).isNotEqualTo(WIKI_PATH);
+        assertThat(wikiQueries.getWiki(wiki.id()).contentMarkdown()).isEqualTo("# 연차 규정\n새 내용");
+        // 커밋 직전에 옛 경로를 읽은 요청이 아직 읽고 있을 수 있다. 지우는 것은 대기열이 DB 를 다시 본 뒤다.
+        assertThat(wikiFiles.readWikiMarkdown(WIKI_PATH)).isEqualTo(ORIGINAL);
+        assertThat(queuedForCleanup()).contains(WIKI_PATH, currentWikiPath());
+    }
+
+    private List<String> queuedForCleanup() throws IOException {
+        Path queue = storageRoot.resolve(".retired-publications");
+        List<String> paths = new ArrayList<>();
+        try (var entries = Files.newDirectoryStream(queue, "*.txt")) {
+            for (Path entry : entries) {
+                paths.addAll(Files.readAllLines(entry));
+            }
+        }
+        return paths;
+    }
+
+    /** 반영 트랜잭션이 새 본문을 쓰고 검색 색인까지 고친 직후에 멈춰 세웁니다. */
+    private PausedPublication pauseAfterWrite() {
+        PausedPublication paused = new PausedPublication();
+        doAnswer(paused::pauseThenFail).when(searchIndexer).replace(any(), any());
+        return paused;
+    }
+
+    /** 반영 트랜잭션을 커밋 전에 멈춰 세우고, 그 사이 위키를 열어 본 뒤 반영을 실패시켜 되돌립니다. */
+    private final class PausedPublication {
+
+        private final CountDownLatch written = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        Object pauseThenFail(InvocationOnMock invocation) throws Throwable {
+            invocation.callRealMethod();
+            written.countDown();
+            await(release);
+            throw new IllegalStateException("반영 도중 실패");
+        }
+
+        String openWikiThenFail() throws InterruptedException {
+            try {
+                await(written);
+                return wikiQueries.getWiki(wiki.id()).contentMarkdown();
+            } finally {
+                release.countDown();
+            }
         }
     }
 

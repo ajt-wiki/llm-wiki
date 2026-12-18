@@ -155,10 +155,13 @@ public class AiJob {
     /**
      * 집어 갈 때 받은 사본과 주인이 같은지 봅니다. 다른 작업자가 이어받았으면 시도 번호가 달라진다.
      *
-     * <p>취소된 작업도 이미 시작한 문서까지는 같은 작업자가 마무리하므로 주인으로 본다.
+     * <p>취소된 작업도 이미 시작한 문서까지는 같은 작업자가 마무리하므로 주인으로 본다. 단 임대가 비워지지 않았을 때만이다.
+     * 마무리하던 작업자가 사라진 것으로 보고 정리하면 시도 번호는 그대로 두고 임대만 비우므로, 시도 번호만으로는 늦게
+     * 깨어난 작업자를 가려낼 수 없다. 임대 갱신({@code AiJobRepository#renewLease})도 같은 기준으로 주인을 가린다.
      */
     public boolean isHeldBy(AiJob claimed) {
         return attempt == claimed.attempt
+                && leaseExpiresAt != null
                 && (status == AiJobStatus.PROCESSING || status == AiJobStatus.CANCELLED);
     }
 

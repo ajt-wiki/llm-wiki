@@ -11,7 +11,7 @@ public interface WikiFileStorage {
     /**
      * Wiki 반영 단위의 파일 변경을 시작합니다.
      *
-     * <p>반환한 작업 단위는 DB 트랜잭션이 롤백될 때 파일을 원래 상태로 되돌릴 수 있어야 합니다.
+     * <p>반환한 작업 단위는 새 파일만 만들고, DB 트랜잭션이 롤백되면 만든 파일을 지울 수 있어야 합니다.
      */
     WikiFileMutation beginMutation() throws IOException;
 

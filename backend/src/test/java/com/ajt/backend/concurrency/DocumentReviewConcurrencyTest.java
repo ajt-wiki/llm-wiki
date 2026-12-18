@@ -2,6 +2,7 @@ package com.ajt.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -317,6 +318,20 @@ class DocumentReviewConcurrencyTest {
     }
 
     @Test
+    @DisplayName("승인 전 자료에는 합칠 수 없고, 합치려다 만든 파일도 남지 않는다")
+    void mergingIntoUnapprovedLeavesNoFile() throws IOException {
+        long target = upload(PARK_MEMBER, "견적 규정.md", "작년 내용");
+        long uploaded = upload(CHOI_MEMBER, "견적 규정 v2.md", "올해 내용");
+        String seen = detail(KIM_MANAGER, uploaded).contentHash();
+        List<String> before = storedFiles();
+
+        assertError(KIM_MANAGER, ErrorCode.INVALID_DOCUMENT_STATUS,
+                () -> versions.mergeAsNewVersion(target, uploaded, seen));
+
+        assertThat(storedFiles()).containsExactlyInAnyOrderElementsOf(before);
+    }
+
+    @Test
     @DisplayName("공간을 지우는 동안 승인·수정이 겹쳐도 서로 기다리다 멈추지 않는다")
     void spaceDeletionDoesNotDeadlockWithReview() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
@@ -365,13 +380,79 @@ class DocumentReviewConcurrencyTest {
 
         ActivityLogListResponse seenByManager = activityLogs.find(login(KIM_MANAGER), 1, 20, space);
         assertThat(seenByManager.items()).extracting("action").startsWith(
-                "document_rejected", "document_merged", "document_approved", "space_member_removed");
-        assertThat(seenByManager.items().get(1).detail()).contains("최사원", "견적 규정 v2.md");
+                "document_deleted", "document_rejected", "document_merged", "document_approved", "space_member_removed");
+        assertThat(seenByManager.items().get(0).detail()).isEqualTo("반려된 자료");
+        assertThat(seenByManager.items().get(2).detail()).contains("최사원", "견적 규정 v2.md");
 
         assertThat(activityLogs.find(login(ADMIN), 1, 100, null).items())
                 .extracting("action").contains("space_created", "space_member_added")
                 .noneMatch(action -> action.toString().startsWith("document_"));
         assertError(PARK_MEMBER, ErrorCode.FORBIDDEN, () -> activityLogs.find(login(PARK_MEMBER), 1, 20, null));
+    }
+
+    @Test
+    @DisplayName("관리자가 구성원의 승인 전 자료를 지우거나 다른 공간으로 옮기면, 승인 전이었다는 것과 함께 양쪽 공간에 남는다")
+    void recordsChangesToPendingDocuments() {
+        long deleted = upload(PARK_MEMBER, "견적 초안.md", "초안");
+        long moved = upload(PARK_MEMBER, "영업 메모.md", "메모");
+        String sales = space;
+        openSpace("신제품");
+
+        as(KIM_MANAGER, () -> management.delete(deleted));
+        as(KIM_MANAGER, () -> management.update(moved, new DocumentMetadataUpdateRequest(categoryId, space)));
+
+        assertThat(documentLogs(sales)).containsExactly(
+                "DOCUMENT_DELETED 김관리 견적 초안.md 승인 전 자료",
+                "DOCUMENT_MOVED 김관리 영업 메모.md 옮긴 곳: 신제품 (승인 전 자료)");
+        assertThat(documentLogs(space)).containsExactly(
+                "DOCUMENT_MOVED 김관리 영업 메모.md 옮기기 전: 영업 (승인 전 자료)");
+        assertThat(approvalOf(moved)).isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("승인된 자료를 다른 공간으로 옮기면 옮기기 전 공간의 관리자도 어디로 갔는지 본다")
+    void movedDocumentIsRecordedInBothSpaces() {
+        long id = upload(KIM_MANAGER, "영업 규정.md", "본문");
+        String sales = space;
+        openSpace("신제품");
+
+        as(KIM_MANAGER, () -> management.update(id, new DocumentMetadataUpdateRequest(categoryId, space)));
+
+        assertThat(activityLogs.find(login(LEE_MANAGER), 1, 20, sales).items())
+                .extracting("action", "target", "detail")
+                .first().isEqualTo(tuple("document_moved", "영업 규정.md", "옮긴 곳: 신제품"));
+        assertThat(documentLogs(space)).containsExactly("DOCUMENT_MOVED 김관리 영업 규정.md 옮기기 전: 영업");
+    }
+
+    @Test
+    @DisplayName("구성원일 때 올려 반려된 자료를 관리자가 된 뒤 고쳐 스스로 승인하면, 승인으로 남는다")
+    void selfApprovalIsRecorded() {
+        long id = upload(PARK_MEMBER, "견적 규정.md", "작년 내용");
+        as(KIM_MANAGER, () -> reviews.reject(id, "올해 파일로 바꿔 주세요."));
+        spaces.putMember(login(ADMIN), space, PARK_MEMBER, SpaceRole.MANAGER);
+
+        as(PARK_MEMBER, () -> management.replaceFile(id, file("견적 규정 2026.md", "올해 내용")));
+
+        assertThat(approvalOf(id)).isEqualTo("APPROVED");
+        assertThat(documentLogs(space)).containsExactly(
+                "DOCUMENT_REJECTED 김관리 견적 규정.md 올해 파일로 바꿔 주세요.",
+                "DOCUMENT_APPROVED 박사원 견적 규정 2026.md 스스로 승인");
+    }
+
+    @Test
+    @DisplayName("공간을 정하기 전 자료는 올린 사람만 보므로, 지우거나 처음 공간을 정하는 것은 남기지 않는다")
+    void unclassifiedDocumentsLeaveNoRecord() {
+        long dropped = as(PARK_MEMBER, () -> uploadedId(uploads.upload(
+                DocumentUploadRequest.of(List.of(file("개인 메모.md", "메모")), null, null))));
+        long placed = as(KIM_MANAGER, () -> uploadedId(uploads.upload(
+                DocumentUploadRequest.of(List.of(file("영업 규정.md", "본문")), null, null))));
+
+        as(PARK_MEMBER, () -> management.delete(dropped));
+        // 관리자가 공간을 골라 올린 것과 같다. 공간을 골라 바로 올릴 때도 승인으로 남기지 않는다.
+        as(KIM_MANAGER, () -> management.update(placed, new DocumentMetadataUpdateRequest(categoryId, space)));
+
+        assertThat(approvalOf(placed)).isEqualTo("APPROVED");
+        assertThat(count("activity_log where action like 'DOCUMENT_%'")).isZero();
     }
 
     /** 관리자 둘과 구성원 둘이 있고, 만든 최고관리자는 들어가 있지 않은 공간입니다. */
@@ -417,6 +498,14 @@ class DocumentReviewConcurrencyTest {
         return jdbc.queryForObject("select count(*) from " + target, Long.class);
     }
 
+    /** 그 공간에 남은 자료 기록을 남은 차례대로 「무엇 누가 대상 설명」으로 읽습니다. */
+    private List<String> documentLogs(String scopeKey) {
+        return jdbc.queryForList("""
+                select concat_ws(' ', action, actor_name, target, detail) from activity_log
+                where scope_key = ? and action like 'DOCUMENT_%' order by activity_log_id
+                """, String.class, scopeKey);
+    }
+
     private static AuthenticatedMember login(long memberId) {
         return new AuthenticatedMember(
                 memberId, "login@example.test", memberId == ADMIN ? Role.SUPER_ADMIN : Role.MEMBER);
@@ -442,9 +531,11 @@ class DocumentReviewConcurrencyTest {
         actor.remove();
     }
 
+    /** 저장소에 남아 있는 원본·본문 파일입니다. 나중에 지울 파일을 적어 둔 정리 목록은 세지 않는다. */
     private List<String> storedFiles() throws IOException {
         try (var paths = Files.walk(root)) {
-            return paths.filter(Files::isRegularFile).map(Path::toString).toList();
+            return paths.filter(Files::isRegularFile).map(Path::toString)
+                    .filter(path -> path.contains("/sources/")).toList();
         }
     }
 
