@@ -6,7 +6,7 @@ import remarkFrontmatter from 'remark-frontmatter'
 import { cn } from '@/shared/lib/cn'
 import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
 import { headingId } from '../headings'
-import { collectFootnotes, footnoteLabelFromHref } from '../footnotes'
+import { collectFootnotes, displayQuote, footnoteLabelFromHref } from '../footnotes'
 import rehypeEvidence from '../rehypeEvidence'
 import { tooltipPlacement } from '../tooltipPlacement'
 import { EvidenceContext } from './EvidenceContext'
@@ -74,7 +74,7 @@ function FootnoteRef({ label, note: plainNote, children, ...rest }) {
         style={placement ?? undefined}
         className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-max max-w-[22rem] rounded-lg bg-slate-900/95 px-3 py-2 text-left text-xs leading-relaxed font-normal text-white shadow-lg group-focus-within:block group-hover:block"
       >
-        {note.quote && <span className="block">“{note.quote}”</span>}
+        {note.quote && <span className="block">{displayQuote(note.quote)}</span>}
         <span className={cn('block text-slate-300', note.quote && 'mt-1')}>
           {[note.source, note.location].filter(Boolean).join(', ')}
         </span>
