@@ -24,7 +24,7 @@
     uv run --extra deepagents python experiments/eval/run_eval.py schedules --base-url https://localhost:8444 \\
         --out experiments/eval/results/baseline
     uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 \\
-        --out experiments/eval/results/baseline --trials 3
+        --out experiments/eval/results/baseline --split dev --trials 3
 """
 
 from __future__ import annotations
@@ -232,6 +232,15 @@ def choose_items(items: list[dict], ids: set[str] | None, split: str) -> list[di
             if (ids is None or i["id"] in ids) and (split == "all" or i["split"] == split)]
 
 
+def progress_line(item: dict, record: dict) -> str:
+    """진행 표시 한 줄. 판정용(test) 문항은 답·오류 내용을 찍지 않는다 — 챗봇을 고치는 쪽이 읽지 않게."""
+    mark = "ok " if record["http"] == 200 else "ERR"
+    line = f"{mark} {record['id']}#{record['trial']} {record['seconds']}s"
+    if item["split"] == "test":
+        return line
+    return f"{line} {(record['answer'] or record['error'] or '')[:60]!r}"
+
+
 def docker_log_lines(container: str, since: str) -> list[str]:
     """uvicorn 로그는 stderr 로 나가므로 stdout 과 함께 읽는다.
 
@@ -325,9 +334,7 @@ def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str
         records.append(record)
         with log.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        mark = "ok " if status == 200 else "ERR"
-        print(f"{mark} {item['id']}#{trial} {record['seconds']}s "
-              f"{(record['answer'] or record['error'] or '')[:60]!r}", flush=True)
+        print(progress_line(item, record), flush=True)
         return record
 
     with R.hang_proxy("none", port=18080, upstream=R.GMS_UPSTREAM,
@@ -336,7 +343,7 @@ def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str
             for item in chosen:
                 if item.get("followup_of"):
                     base = dict(by_id[item["followup_of"]], id=f"{item['id']}-base",
-                                asker=item.get("asker", "dev"))
+                                asker=item.get("asker", "dev"), split=item["split"])
                     first = ask(base, trial)
                     ask(item, trial, first.get("conversationId"))
                 else:
@@ -352,10 +359,8 @@ def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str
           f"유실 {lost} · 오류 응답 {sum(1 for r in rows if r.get('expected'))}")
 
 
-def main() -> None:
-    import warnings
-
-    warnings.filterwarnings("ignore", message="Unverified HTTPS request")
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """`chat` 은 `--split` 을 꼭 적는다 — 판정용을 모르고 함께 돌리지 않게."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("phase", choices=["seed", "freeze", "schedules", "chat"])
@@ -365,15 +370,25 @@ def main() -> None:
     parser.add_argument("--ids", nargs="*")
     parser.add_argument("--ai-container", default="ajt-slim-c-ai-1")
     parser.add_argument("--context", help="freeze 가 사원·공간을 읽을 context.json")
-    parser.add_argument("--split", choices=["dev", "test", "all"], default="all")
-    args = parser.parse_args()
+    parser.add_argument("--split", choices=["dev", "test", "all"])
+    args = parser.parse_args(argv)
+    if args.phase == "chat" and not args.split:
+        parser.error("chat 은 --split dev|test|all 이 필요하다")
+    if args.phase == "freeze" and not args.context:
+        parser.error("freeze 는 --context 가 필요하다")
+    return args
+
+
+def main() -> None:
+    import warnings
+
+    warnings.filterwarnings("ignore", message="Unverified HTTPS request")
+    args = parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if args.phase == "seed":
         seed(args.base_url, out)
     elif args.phase == "freeze":
-        if not args.context:
-            parser.error("freeze 는 --context 가 필요하다")
         freeze(args.base_url, Path(args.context), out)
     elif args.phase == "schedules":
         schedules_phase(args.base_url, out)
