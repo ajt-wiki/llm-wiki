@@ -2,6 +2,7 @@ import { getResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { handlers } from './handlers'
 import { session } from './db'
+import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
 
 const BASE_URL = 'http://localhost'
 const MEMBER = '1'
@@ -69,6 +70,22 @@ describe('목 서버의 공간 권한', () => {
     expect(mine.map((item) => item.documentId)).toContain(target)
     const [latest] = (await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items
     expect(latest).toMatchObject({ action: 'document_merged', target: '장애 대응.md' })
+  })
+
+  it('위키에 반영된 자료를 새 파일로 바꾸면 몇 번째 버전에서 바뀌었는지 활동 기록에 남는다', async () => {
+    const id = await upload(DEV_MANAGER, '장애 대응.md')
+    const form = new FormData()
+    form.append('file', new File(['새 본문'], '장애 대응_개정.md', { type: 'text/markdown' }))
+
+    expect((await call(DEV_MANAGER, 'PUT', `/documents/${id}/file`, form)).status).toBe(202)
+
+    const [latest] = (await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items
+    expect(latest).toMatchObject({
+      action: 'document_replaced',
+      target: '장애 대응.md',
+      detail: '1번째 → 2번째 버전, 새 이름: 장애 대응_개정.md',
+    })
+    expect(ACTIVITY_LABELS[latest.action]).toBe('자료 교체')
   })
 
   it('옛 버전 보관은 최고관리자만 정하고, 자료별 예외는 공간 관리자가 켠다', async () => {
