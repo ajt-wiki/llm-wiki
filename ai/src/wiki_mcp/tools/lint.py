@@ -445,11 +445,17 @@ class LintHandler:
         Not word-by-word like a location: a quote claims to be the source's own
         words. Ellipses are how a model elides, so each segment is checked
         separately.
+
+        **인용문이 여러 개인 각주도 덩어리마다 따로 본다.** 표를 소개하는 문장에는 각주를
+        하나만 달므로(`guide.py`) 그 각주가 원문 여러 문장을 `"…" "…"` 로 함께 인용한다.
+        `parse_citation` 은 첫 따옴표부터 마지막 따옴표까지를 하나로 잡으니 여기 오는
+        문자열은 `…한다." "전날…` 이고, 통째로는 어느 원문에도 없다. 교체 재조정 게이트가
+        이 경고를 막는 쪽으로 올려 job 6 이 실패했다 (`tests/mcp/test_multi_quote_footnote.py`).
         """
         if not quote or len(quote) < _MIN_QUOTE_CHARS or not source_text:
             return False
         haystack = _fold_quote_marks(re.sub(r"\s+", " ", source_text)).lower()
-        for segment in re.split(r"\s*(?:\.\.\.|…)\s*", quote):
+        for segment in re.split(r"\s*(?:\.\.\.|…|[\"“”]\s*[\"“”])\s*", quote):
             segment = _fold_quote_marks(re.sub(r"\s+", " ", segment)).strip().lower()
             if len(segment) < _MIN_QUOTE_CHARS:
                 continue
