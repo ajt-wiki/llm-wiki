@@ -58,6 +58,33 @@ DEFAULT_TIER_MODELS = {
         QUALITY: "openai:gpt-4o-mini",
     },
 }
+
+# `langchain-anthropic` 이 아직 모르는 Anthropic 모델의 정보. 모르면 모델 정보가 비어
+# 두 가지가 조용히 틀어진다 (2026-12-18 로컬 job 3, Sonnet 5.5):
+#   - 한 번 출력이 4,096 토큰으로 떨어진다 (4.6 은 128,000). 위키 쪽 하나를 쓰다 잘린다.
+#   - 구조화 출력 지원을 몰라 마지막 답을 「도구 호출 강제」로 받는다. 5.5 는 그 강제를
+#     400 으로 거절한다 (`tool_choice: type "tool" and "any" are not supported`).
+# 값은 Anthropic 모델 표 기준이다 (입력 1M, 출력 128K, 구조화 출력 지원).
+# **라이브러리가 그 모델을 알게 되면 라이브러리 값이 이긴다** — 이 표는 모르는 동안만 쓴다.
+_PROFILES_NOT_YET_IN_LIBRARY = {
+    "claude-sonnet-5-5": {
+        "max_input_tokens": 1_000_000,
+        "max_output_tokens": 128_000,
+        "tool_calling": True,
+        "structured_output": True,
+    },
+}
+
+
+def _with_known_limits(model, requested: str):
+    """라이브러리가 모르는 모델이면 위 표의 정보와 출력 한도를 채운다. 아는 모델은 그대로 둔다."""
+    if getattr(model, "profile", None):
+        return model
+    profile = _PROFILES_NOT_YET_IN_LIBRARY.get((requested or "").split(":", 1)[-1])
+    if profile is None:
+        return model
+    return model.model_copy(update={"profile": dict(profile),
+                                    "max_tokens": profile["max_output_tokens"]})
 TIERS = (FAST, QUALITY)
 
 # DeepAgents' built-ins. Every one of these is a way around the MCP server.
@@ -373,14 +400,14 @@ class AgentReport(BaseModel):
     프롬프트(`base.py`의 `edit_instruction`·`ingest_instruction`)가 이미 "비개발자
     용어로 쓰라"고 지시하지만, 그건 확률적이라 모델이 가끔 어긴다 — 실제로 lint 도구
     어휘(error·warn)나 내부 파일 경로(`pages/xxxx.md`)가 관리자 채팅에 그대로 새어나온
-    사례가 있었다. `response_format=ToolStrategy(AgentReport)`로 마지막 답변을 이
+    사례가 있었다. `response_format=AgentReport`로 마지막 답변을 이
     필드 하나로 강제하면, 자유 텍스트 마지막 메시지보다 그 필드에 잡소리가 섞일 여지가
     준다 — 완전한 차단은 아니라 `reply_sanitizer`를 이중으로 걸어둔다.
     """
 
     # **길이를 여기서 정하지 않는다.** 예전 설명은 "2~3문장 보고" 였는데, 그것이
     # `base.py::ingest_instruction` 의 표 양식(페이지·처리·카테고리·주요 내용·근거 5열 +
-    # 보충 4줄)과 정면으로 모순됐다. 마지막 답변은 `ToolStrategy(AgentReport)` 로 이 필드
+    # 보충 4줄)과 정면으로 모순됐다. 마지막 답변은 `response_format=AgentReport` 로 이 필드
     # 하나에 담기므로 필드 설명이 프롬프트보다 가깝고, 그쪽이 이겨서 **표가 구조적으로 나올
     # 수 없었다** — 실기동 job 37 의 「반영 내용」이 "새 페이지 1장을 만들고 기존 페이지
     # 2장을 고쳤습니다" 한 줄로 끝나 무엇을 고쳤는지 알 수 없었다 (2026-08-06).
@@ -477,10 +504,12 @@ class DeepAgentsRuntime:
         from langchain.chat_models import init_chat_model
 
         requested = self._model_for(tier)
-        model = init_chat_model(requested,
-                                timeout=timeout or DEFAULT_COMPLETE_TIMEOUT,
-                                max_retries=0,
-                                **self._credential_kwargs(requested))
+        model = _with_known_limits(
+            init_chat_model(requested,
+                            timeout=timeout or DEFAULT_COMPLETE_TIMEOUT,
+                            max_retries=0,
+                            **self._credential_kwargs(requested)),
+            requested)
         started = time.monotonic()
         reply = model.invoke(messages)
         usage = getattr(reply, "usage_metadata", None) or {}
@@ -552,8 +581,10 @@ class DeepAgentsRuntime:
             return self._chat_model_override
         from langchain.chat_models import init_chat_model
 
-        return init_chat_model(self.model, timeout=timeout, max_retries=0,
-                               **self._credential_kwargs(self.model))
+        return _with_known_limits(
+            init_chat_model(self.model, timeout=timeout, max_retries=0,
+                            **self._credential_kwargs(self.model)),
+            self.model)
 
     def _summarization_middleware(self, backend):
         """문맥 압축 미들웨어. 트리거는 프로바이더 무관 `COMPACTION_TRIGGER` 하나다 — 근거는
@@ -697,7 +728,6 @@ class DeepAgentsRuntime:
         from langchain.agents.middleware.model_call_limit import (
             ModelCallLimitExceededError,
         )
-        from langchain.agents.structured_output import ToolStrategy
 
         from .history_tool import history_read_tool
         from .wiki_tools import wiki_agent_tools
@@ -743,7 +773,11 @@ class DeepAgentsRuntime:
             system_prompt="사내 위키 편집 에이전트다. `guide` 도구를 먼저 불러 작업 방식을 확인한다.",
             middleware=[self._summarization_middleware(compaction_backend),
                         turn_limit_middleware()],
-            response_format=ToolStrategy(AgentReport),
+            # 스키마만 넘긴다 — 모델이 구조화 출력을 지원하면 그 형식 출력으로, 아니면
+            # 도구 호출로 받는다 (LangChain 이 모델 정보를 보고 고른다. 질문 답변과 같은 규칙).
+            # `ToolStrategy` 로 못박으면 「이 도구로 답하라」 강제가 되는데, Sonnet 5.5 는
+            # 그 강제를 400 으로 거절한다 (2026-12-18 로컬 job 3).
+            response_format=AgentReport,
         )
 
         def elapsed() -> float:
@@ -787,7 +821,7 @@ class DeepAgentsRuntime:
                 error=_admin_error_message(exc, last))
 
         messages = result.get("messages") or []
-        # 구조 강제(`response_format`)가 성공하면 답변은 도구 호출 인자로 온다 —
+        # 구조 강제(`response_format`)가 성공하면 답변은 스키마 모양으로 온다 —
         # 자유 텍스트 마지막 메시지보다 잡소리가 섞일 여지가 준다(AgentReport 참고).
         # 스키마 검증이 끝내 실패해 `structured_response`가 안 채워진 경우에만
         # 마지막 메시지로 되돌아간다. 어느 경로든 안전망을 한 번 더 건다.
