@@ -7,7 +7,12 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.Properties;
 
-/** 교체 작업이 참조하는 파일과 공개 시점에 반영할 원본 메타데이터. */
+/**
+ * 교체 작업이 참조하는 파일과 공개 시점에 반영할 원본 메타데이터.
+ *
+ * @param restoredVersionNo 지난 버전으로 되돌리는 것이면 그 버전 번호. 아니면 {@code null}
+ * @param merged            따로 올린 자료를 합치는 것인지. 합친 일은 합칠 때 이미 기록에 남는다
+ */
 record DocumentReplacement(
         String originalPath,
         String previousOriginalPath,
@@ -16,7 +21,9 @@ record DocumentReplacement(
         String mimeType,
         long fileSize,
         String contentHash,
-        Long uploaderId
+        Long uploaderId,
+        Integer restoredVersionNo,
+        boolean merged
 ) {
     static boolean isReplacement(AiJob job, long documentId) {
         return isVersionedSource(job.scopeKey(), documentId, job.workspacePath());
@@ -38,7 +45,10 @@ record DocumentReplacement(
                 Long.parseLong(properties.getProperty("fileSize")),
                 // 내용 값과 올린 사람은 그 값을 적기 전에 만들어진 후보에는 없다.
                 properties.getProperty("contentHash"),
-                properties.containsKey("uploaderId") ? Long.valueOf(properties.getProperty("uploaderId")) : null
+                properties.containsKey("uploaderId") ? Long.valueOf(properties.getProperty("uploaderId")) : null,
+                properties.containsKey("restoredVersionNo")
+                        ? Integer.valueOf(properties.getProperty("restoredVersionNo")) : null,
+                Boolean.parseBoolean(properties.getProperty("merged"))
         );
     }
 
@@ -56,6 +66,12 @@ record DocumentReplacement(
         }
         if (uploaderId != null) {
             properties.setProperty("uploaderId", Long.toString(uploaderId));
+        }
+        if (restoredVersionNo != null) {
+            properties.setProperty("restoredVersionNo", Integer.toString(restoredVersionNo));
+        }
+        if (merged) {
+            properties.setProperty("merged", "true");
         }
         StringWriter output = new StringWriter();
         properties.store(output, null);

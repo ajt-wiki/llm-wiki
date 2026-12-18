@@ -18,6 +18,10 @@ public enum ActivityAction {
     DOCUMENT_APPROVED,
     DOCUMENT_REJECTED,
     DOCUMENT_MERGED,
+    /** 위키에 반영된 자료를 새 파일로 바꿨습니다. AI 가 위키에 반영을 마쳤을 때 남는다. */
+    DOCUMENT_REPLACED,
+    /** 위키에 반영된 자료를 지난 버전의 파일로 되돌렸습니다. AI 가 위키에 반영을 마쳤을 때 남는다. */
+    DOCUMENT_RESTORED,
     DOCUMENT_MOVED,
     DOCUMENT_DELETED,
     /** 보관 설정과 관계없이 옛 버전을 모두 남길지 바꿨습니다. */

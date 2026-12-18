@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
@@ -37,6 +39,7 @@ public class DocumentWikiTransformationTransactionService {
     private final AiJobProgressRecorder progress;
     private final DocumentVersionRepository versions;
     private final DocumentDuplicates duplicates;
+    private final ActivityLogService activityLog;
 
     @Autowired
     public DocumentWikiTransformationTransactionService(
@@ -46,7 +49,8 @@ public class DocumentWikiTransformationTransactionService {
             PublicationFileCleanup fileCleanup,
             AiJobProgressRecorder progress,
             DocumentVersionRepository versions,
-            DocumentDuplicates duplicates
+            DocumentDuplicates duplicates,
+            ActivityLogService activityLog
     ) {
         this.documentRepository = documentRepository;
         this.applier = applier;
@@ -55,13 +59,14 @@ public class DocumentWikiTransformationTransactionService {
         this.progress = progress;
         this.versions = versions;
         this.duplicates = duplicates;
+        this.activityLog = activityLog;
     }
 
     DocumentWikiTransformationTransactionService(
             DocumentRepository documentRepository,
             WikiTransformationApplier applier
     ) {
-        this(documentRepository, applier, null, null, null, null, null);
+        this(documentRepository, applier, null, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -149,8 +154,13 @@ public class DocumentWikiTransformationTransactionService {
         retiredFiles.add(DocumentReplacement.manifestPathOf(replacement.originalPath()));
         List<Long> affectedWikiIds = applier.applyPreparedReplacement(
                 scopeKey, documentId, transformation.response(), publication, retiredFiles);
+        String previousFileName = document.originalFileName();
+        int previousVersionNo = document.versionNo();
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
                 replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
+        if (!replacement.merged()) {
+            recordReplacement(job.requesterId(), document, previousFileName, previousVersionNo, replacement);
+        }
         // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
         duplicates.saveAndFlush(document);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -160,6 +170,25 @@ public class DocumentWikiTransformationTransactionService {
         });
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 documentId, replacement.fileName(), transformation.response().summary(), affectedWikisOf(affectedWikiIds))));
+    }
+
+    /**
+     * 파일을 바꾼 일을 활동 기록에 남깁니다. 요청할 때가 아니라 위키에 반영된 뒤에 남겨, AI 가 실패해 그대로인
+     * 자료가 바뀐 것처럼 적히지 않게 한다. 기록은 이름이 바뀌기 전의 자료 이름으로 찾을 수 있다.
+     */
+    private void recordReplacement(
+            long actorId, Document document, String previousFileName, int previousVersionNo,
+            DocumentReplacement replacement
+    ) {
+        String versions = "%d번째 → %d번째 버전".formatted(previousVersionNo, document.versionNo());
+        if (replacement.restoredVersionNo() != null) {
+            activityLog.record(actorId, ActivityAction.DOCUMENT_RESTORED, document.scopeKey(), previousFileName,
+                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions));
+            return;
+        }
+        String renamed = previousFileName.equals(replacement.fileName()) ? "" : ", 새 이름: " + replacement.fileName();
+        activityLog.record(actorId, ActivityAction.DOCUMENT_REPLACED, document.scopeKey(), previousFileName,
+                versions + renamed);
     }
 
     /** 작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다. */
