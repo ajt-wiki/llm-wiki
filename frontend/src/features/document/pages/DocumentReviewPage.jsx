@@ -28,6 +28,8 @@ export default function DocumentReviewPage() {
   const selected = ordered.find((document) => document.documentId === selectedId) ?? ordered[0]
 
   function changeSort(next) {
+    // 보던 자료는 정렬을 바꿔도 그대로 연다. 아직 고른 적이 없으면 맨 위 자료가 열려 있으므로 그것을 붙잡는다.
+    if (selected) setSelectedId(selected.documentId)
     const params = new URLSearchParams(searchParams)
     if (next === DEFAULT_REVIEW_SORT) params.delete('sort')
     else params.set('sort', next)
