@@ -294,20 +294,29 @@ public class DocumentManagementService {
         eraser.deleteFilesAfterCommit(List.of(document.originalPath()));
         document.replaceFile(file.getOriginalFilename(), newPath, file.getContentType(), file.getSize());
         document.recordContentHash(contentHash);
-        renewApproval(member, document);
+        renewApproval(member, document, document.isClassified());
         duplicates.saveAndFlush(document);
         return new DocumentFileReplaceResponse(
                 null, String.valueOf(document.id()), document.status().name().toLowerCase());
     }
 
-    /** 승인 전 자료를 고친 뒤의 승인 상태입니다. 스스로 관리하는 공간에 올렸으면 확인받을 사람이 자신이다. */
-    private void renewApproval(CurrentMember member, Document document) {
+    /**
+     * 승인 전 자료를 고친 뒤의 승인 상태입니다. 스스로 관리하는 공간에 올렸으면 확인받을 사람이 자신이다.
+     *
+     * @param wasInSpace 고치기 전에도 공간에 있었는지. 그 공간의 확인을 기다리거나 반려된 자료를 스스로 승인한 것이라
+     *                   승인으로 남긴다. 처음 공간을 정하는 것은 관리자가 공간을 골라 바로 올린 것과 같아 남기지 않는다
+     */
+    private void renewApproval(CurrentMember member, Document document, boolean wasInSpace) {
         if (document.isApproved() || document.uploaderId() != member.memberId()) {
             return;
         }
         if (document.isClassified()
                 && spaceAccessPolicy.resolve(member.memberId()).canManage(document.scopeKey())) {
             document.approve(member.memberId());
+            if (wasInSpace) {
+                activityLog.record(member.memberId(), ActivityAction.DOCUMENT_APPROVED,
+                        document.scopeKey(), document.originalFileName(), "스스로 승인");
+            }
         } else {
             document.requestApproval();
         }
@@ -631,9 +640,10 @@ public class DocumentManagementService {
             boolean scopeChanged,
             DocumentCategory category
     ) {
+        boolean wasInSpace = document.isClassified();
         if (!scopeChanged) {
             document.changeCategoryAndScope(documentCategoryId, newScopeKey);
-            renewApproval(member, document);
+            renewApproval(member, document, wasInSpace);
             duplicates.saveAndFlush(document);
             return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
         }
@@ -643,7 +653,7 @@ public class DocumentManagementService {
             try {
                 document.changeCategoryScopeAndPaths(
                         documentCategoryId, newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
-                renewApproval(member, document);
+                renewApproval(member, document, wasInSpace);
                 duplicates.saveAndFlush(document);
                 registerFileRollback(fileMutation);
             } catch (RuntimeException exception) {

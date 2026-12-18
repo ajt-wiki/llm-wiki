@@ -411,6 +411,21 @@ class DocumentReviewConcurrencyTest {
     }
 
     @Test
+    @DisplayName("구성원일 때 올려 반려된 자료를 관리자가 된 뒤 고쳐 스스로 승인하면, 승인으로 남는다")
+    void selfApprovalIsRecorded() {
+        long id = upload(PARK_MEMBER, "견적 규정.md", "작년 내용");
+        as(KIM_MANAGER, () -> reviews.reject(id, "올해 파일로 바꿔 주세요."));
+        spaces.putMember(login(ADMIN), space, PARK_MEMBER, SpaceRole.MANAGER);
+
+        as(PARK_MEMBER, () -> management.replaceFile(id, file("견적 규정 2026.md", "올해 내용")));
+
+        assertThat(approvalOf(id)).isEqualTo("APPROVED");
+        assertThat(documentLogs(space)).containsExactly(
+                "DOCUMENT_REJECTED 김관리 견적 규정.md 올해 파일로 바꿔 주세요.",
+                "DOCUMENT_APPROVED 박사원 견적 규정 2026.md 스스로 승인");
+    }
+
+    @Test
     @DisplayName("공간을 정하기 전 자료는 올린 사람만 보므로, 지우거나 처음 공간을 정하는 것은 남기지 않는다")
     void unclassifiedDocumentsLeaveNoRecord() {
         long dropped = as(PARK_MEMBER, () -> uploadedId(uploads.upload(
