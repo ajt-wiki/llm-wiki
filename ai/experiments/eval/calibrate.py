@@ -42,7 +42,7 @@ PRELIM_PATH = LABELS_DIR / "prelim.json"
 SAMPLE_PATH = LABELS_DIR / "sample.json"
 INPUT_PATH = LABELS_DIR / "labeler-input" / "label-input.jsonl"   # 라벨러에게는 이 폴더만 준다
 MAP_PATH = LABELS_DIR / "anon-map.json"
-DISAGREE_PATH = LABELS_DIR / "disagreements.jsonl"
+DISAGREE_PATH = LABELS_DIR / "resolver-input" / "disagreements.jsonl"   # L3 에게는 이 폴더와 라벨 입력만 준다
 MERGED_PATH = LABELS_DIR / "merged-anon.jsonl"
 CACHE_DIR = LABELS_DIR / "judge-cache"
 
@@ -298,13 +298,13 @@ def export_for_labeling(keys: list[Key], records: list[dict], traces: dict, item
         dates = judge.context_dates(context)
         facts = [{"index": i, "text": text, "evidence": evidence}
                  for i, (text, evidence) in enumerate(judge._facts(item, dates))]
-        if not facts:
-            facts = [{"index": None, "text": "(없음 — 자료로 답할 수 없는 질문이다)", "evidence": []}]
         row = {"key": f"A{n:04d}", "question": item["question"], "facts": facts, "answer": record["answer"],
                "shown": [{"type": judge._KIND.get(m.get("kind", ""), ""), "title": m.get("title") or "",
                           "body": m.get("body") or ""}
                          for m in _shown(record, traces)],
                "as_of": context.get("asOf")}
+        if not facts:
+            row["no_facts_note"] = "(없음 — 자료로 답할 수 없는 질문이다) facts 는 빈 목록으로 둔다"
         if item.get("schedule_facts"):
             row["schedule_dates"] = {f["schedule"]: dates[f["schedule"]] for f in item["schedule_facts"]
                                      if f["schedule"] in dates}
@@ -564,12 +564,15 @@ def cmd_import(args) -> int:
     mapping = _read_json(args.map)
     rows = import_labels(_jsonl(Path(args.labels)), mapping)
     split = _load_split()
+    items = {i["id"]: i for i in evalset.load()["items"]}
     which = {k: s for s in SETS for k in split[s]}
     out = []
     for row in rows:
         key = _key(row["key"])
         if key not in which:
             raise ValueError("표본에 없는 키가 있다")
+        if row["facts"] and not judge.fact_count(items[key[1]]):
+            raise ValueError("사실이 없는 문항의 라벨에는 facts 를 빈 목록으로 둬야 한다")
         out.append({**row, "set": which[key]})
     _write_jsonl(Path(args.out), out)
     print(f"라벨 {len(out)}개 저장 → {args.out} (조정용 {sum(r['set'] == 'tune' for r in out)}, "

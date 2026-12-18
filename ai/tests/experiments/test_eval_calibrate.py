@@ -48,13 +48,15 @@ def test_표본은_검증용에_틀림_후보를_40개_이상_넣는다():
     assert sum(prelim[k] == "wrong" for k in parts["validate"]) >= 40
 
 
-def test_표본은_유형별로_고르고_두_설정에서_뽑는다():
+def test_표본은_쪽마다_유형별로_고르고_두_설정에서_뽑고_문항은_한_쪽에만():
     records = _records()
     keys = calibrate.sample(records, _prelim(records), n=200)
-    kinds = {k: sum(k[1].startswith(k_) for k in keys) for k_ in KINDS for k in [None]}  # noqa: F841
-    by_kind = [sum(k[1].startswith(kind) for k in keys) for kind in KINDS]
-    assert max(by_kind) - min(by_kind) <= 2
-    assert {k[0] for k in keys} == set(FOLDERS)
+    parts = calibrate.split_sample(keys)
+    for side in ("tune", "validate"):
+        counts = [sum(k[1].startswith(kind) for k in parts[side]) for kind in KINDS]
+        assert all(abs(c - 100 / len(KINDS)) <= 1 for c in counts), (side, counts)
+        assert {k[0] for k in parts[side]} == set(FOLDERS)
+    assert {k[1] for k in parts["tune"]}.isdisjoint({k[1] for k in parts["validate"]})
 
 
 def test_같은_시드면_같은_표본():
@@ -120,7 +122,7 @@ def test_내보낸_행에는_폴더_설정_시도_예비판정이_없다():
     text = json.dumps(rows, ensure_ascii=False)
     for secret in ("secret-folder", "qwen", "preliminary", "wrong", "trial", "T1", "T2", "verdict"):
         assert secret not in text
-    assert {frozenset(set(r) - {"schedule_dates"}) for r in rows} == {frozenset({"key", "question", "facts", "answer", "shown", "as_of"})}
+    assert {frozenset(set(r) - {"schedule_dates", "no_facts_note"}) for r in rows} == {frozenset({"key", "question", "facts", "answer", "shown", "as_of"})}
     sched = next(r for r in rows if r["question"] == "가짜 일정 질문?")
     assert sched["schedule_dates"] == {"audit": "2026-12-19"} and sched["as_of"] == "2026-12-19"
     plain = next(r for r in rows if r["question"] == "가짜 질문 하나?")
@@ -261,5 +263,8 @@ def test_사실이_없는_문항과_자료_종류_표시():
     recs = [{"folder": "f", "id": "U", "trial": 1, "questionId": "q", "answer": "a", "context": CONTEXT}]
     traces = {("f", "q"): {"shown": [{"kind": "wiki", "id": "9", "title": "t", "body": "b"}]}}
     rows, _ = calibrate.export_for_labeling([("f", "U", 1)], recs, traces, items)
-    assert "자료로 답할 수 없는 질문" in rows[0]["facts"][0]["text"]
+    assert rows[0]["facts"] == [] and "자료로 답할 수 없는 질문" in rows[0]["no_facts_note"]
+    assert "no_facts_note" not in calibrate.export_for_labeling(RKEYS[:1], RECS, TRACES, ITEMS)[0][0]
+    out = calibrate.import_labels([{**_label_for("A0001"), "facts": []}], {"A0001": ["f", "U", 1]})
+    assert out[0]["facts"] == []
     assert rows[0]["shown"] == [{"type": "위키", "title": "t", "body": "b"}]
