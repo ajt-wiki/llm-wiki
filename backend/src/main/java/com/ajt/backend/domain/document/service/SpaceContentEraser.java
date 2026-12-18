@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentVersion;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -61,10 +62,11 @@ public class SpaceContentEraser {
     @Transactional(propagation = Propagation.MANDATORY)
     public void eraseAll(WikiScope scope) {
         String scopeKey = scope.scopeKey();
-        documentEraser.deleteFilesAfterCommit(Stream.concat(
+        documentEraser.deleteFilesAfterCommit(Stream.of(
                 documentRepository.findByScopeKey(scopeKey).stream().flatMap(SpaceContentEraser::pathsOf),
-                documentVersionRepository.findAllInScope(scopeKey).stream().flatMap(SpaceContentEraser::pathsOf)
-        ).toList());
+                documentVersionRepository.findAllInScope(scopeKey).stream().flatMap(SpaceContentEraser::pathsOf),
+                replacementFilesOf(scopeKey)
+        ).flatMap(paths -> paths).distinct().toList());
         deleteWikiFilesAfterCommit(Stream.concat(
                 wikiRepository.findAllByScopeKey(scopeKey).stream().map(Wiki::wikiPath),
                 Stream.of(scope.indexPath())
@@ -81,6 +83,19 @@ public class SpaceContentEraser {
         wikiRepository.flush();
         wikiCategoryRepository.deleteAllByScopeKey(scopeKey);
         wikiCategoryRepository.flush();
+    }
+
+    /**
+     * 교체 작업이 만든 후보 파일입니다. 실패해 다시 시도를 기다리던 후보는 자료·버전 행에 없고 작업만 가리킨다.
+     * 반영된 후보의 교체 안내(.properties)도 함께 지운다.
+     */
+    private Stream<String> replacementFilesOf(String scopeKey) {
+        return aiJobRepository.findAllByScopeKey(scopeKey).stream()
+                .filter(job -> job.documentIds().size() == 1
+                        && DocumentReplacement.isReplacement(job, job.documentIds().getFirst()))
+                .map(AiJob::workspacePath)
+                .flatMap(path -> Stream.of(
+                        path, DocumentReplacement.parsedPathOf(path), DocumentReplacement.manifestPathOf(path)));
     }
 
     private static Stream<String> pathsOf(Document document) {
