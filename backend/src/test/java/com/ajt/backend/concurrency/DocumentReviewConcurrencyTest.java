@@ -318,6 +318,20 @@ class DocumentReviewConcurrencyTest {
     }
 
     @Test
+    @DisplayName("승인 전 자료에는 합칠 수 없고, 합치려다 만든 파일도 남지 않는다")
+    void mergingIntoUnapprovedLeavesNoFile() throws IOException {
+        long target = upload(PARK_MEMBER, "견적 규정.md", "작년 내용");
+        long uploaded = upload(CHOI_MEMBER, "견적 규정 v2.md", "올해 내용");
+        String seen = detail(KIM_MANAGER, uploaded).contentHash();
+        List<String> before = storedFiles();
+
+        assertError(KIM_MANAGER, ErrorCode.INVALID_DOCUMENT_STATUS,
+                () -> versions.mergeAsNewVersion(target, uploaded, seen));
+
+        assertThat(storedFiles()).containsExactlyInAnyOrderElementsOf(before);
+    }
+
+    @Test
     @DisplayName("공간을 지우는 동안 승인·수정이 겹쳐도 서로 기다리다 멈추지 않는다")
     void spaceDeletionDoesNotDeadlockWithReview() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
