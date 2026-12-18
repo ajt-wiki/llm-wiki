@@ -91,7 +91,8 @@ class DocumentManagementServiceTest {
             wikiRepository,
             versionRepository,
             new DocumentDuplicates(documentRepository),
-            new DocumentEraser(documentRepository, versionRepository, documentFileStorage),
+            new DocumentEraser(documentRepository, versionRepository, documentFileStorage,
+                    mock(PublicationFileCleanup.class)),
             mock(ActivityLogService.class)
     );
 

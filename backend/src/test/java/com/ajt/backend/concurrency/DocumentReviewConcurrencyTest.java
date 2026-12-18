@@ -517,9 +517,11 @@ class DocumentReviewConcurrencyTest {
         actor.remove();
     }
 
+    /** 저장소에 남아 있는 원본·본문 파일입니다. 나중에 지울 파일을 적어 둔 정리 목록은 세지 않는다. */
     private List<String> storedFiles() throws IOException {
         try (var paths = Files.walk(root)) {
-            return paths.filter(Files::isRegularFile).map(Path::toString).toList();
+            return paths.filter(Files::isRegularFile).map(Path::toString)
+                    .filter(path -> path.contains("/sources/")).toList();
         }
     }
 

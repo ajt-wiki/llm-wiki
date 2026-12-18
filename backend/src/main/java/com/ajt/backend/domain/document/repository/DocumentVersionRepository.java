@@ -52,6 +52,11 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
 
     boolean existsByOriginalPathOrParsedPath(String originalPath, String parsedPath);
 
+    /** 파일이 남아 있는 옛 버전이 이 경로를 쓰는지 봅니다. 보관 설정으로 파일을 지운 버전은 행만 남아 경로를 쓰지 않는다. */
+    @Query("select case when count(v) > 0 then true else false end from DocumentVersion v"
+            + " where v.fileRemovedAt is null and (v.originalPath = :path or v.parsedPath = :path)")
+    boolean existsWithFile(@Param("path") String path);
+
     @Query("select v from DocumentVersion v where v.documentId in (select d.id from Document d where d.scopeKey = :scopeKey)")
     List<DocumentVersion> findAllInScope(@Param("scopeKey") String scopeKey);
 
