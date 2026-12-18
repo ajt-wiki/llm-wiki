@@ -613,3 +613,25 @@ def test_a_space_between_a_number_and_its_korean_unit_is_the_same_value():
     assert evalset.matches("70000", "온콜 수당은 주당 7 만 원입니다.")
     assert evalset.matches("100000", "약 10 만 원입니다.")
     assert not evalset.matches("70000", "7 명이 만 원씩 냈다")
+
+
+def test_채점은_해시를_요약에_적고_보고서를_쓴다(tmp_path, monkeypatch):
+    import hashlib
+    rec = _record("F01", sources=_wiki_sources(GOLD["F01"]["0"][0]["wikiId"]))
+    out = _write_run(tmp_path / "run", [rec], [_trace_row(rec)])
+    hash_file = tmp_path / "HASH"
+    hash_file.write_text("abc123\n", encoding="utf-8")
+    monkeypatch.setattr(grade, "WIKI_HASH_PATH", hash_file)
+    _fake_judge(monkeypatch, {("F01", 1): _v("stated")})
+    summary = grade.grade(out, model="m")
+    assert summary["wiki_hash"] == "abc123" and summary["judge_id"] == grade.judge.judge_id("m")
+    assert summary["dataset_sha"] == hashlib.sha256(evalset.DATASET.read_bytes()).hexdigest()
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "본 지표" in report and "기준 라벨은 Claude 가 만들었고" in report
+
+
+def test_단계만_채점해도_보고서를_쓴다(tmp_path):
+    rec = _record("F01")
+    out = _write_run(tmp_path / "run", [rec], [_trace_row(rec)])
+    grade.grade(out, model=None, stages_only=True)
+    assert "점수 지표 없음" in (out / "report.md").read_text(encoding="utf-8")
