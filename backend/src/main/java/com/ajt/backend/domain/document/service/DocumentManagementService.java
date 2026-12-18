@@ -327,6 +327,8 @@ public class DocumentManagementService {
      */
     DocumentFileReplaceResponse replaceWithStoredFile(Document document, StoredFile file, Long absorbedDocumentId) {
         requireNewContent(document, file.fileName(), file.contentHash(), absorbedDocumentId);
+        // 복사한 뒤에 거절하면 복사본이 남는다.
+        requireApproved(document);
         String candidatePath;
         try {
             candidatePath = documentFileStorage.copyAsReplacement(
