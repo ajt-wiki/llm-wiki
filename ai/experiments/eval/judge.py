@@ -90,18 +90,23 @@ def _schedule_specs() -> dict[str, dict]:
     return _fixtures_cache
 
 
-def _schedule_date(spec: dict, as_of: str | None) -> str:
-    """실행 날짜(`asOf`) + `dayOffset`. 실행기(`run_eval.make_schedules`)와 같은 규칙이다."""
-    if not as_of:
-        return f"질문 날짜로부터 {spec['dayOffset']}일 뒤"
-    day = dt.date.fromisoformat(as_of) + dt.timedelta(days=spec["dayOffset"])
-    return f"{day.isoformat()}({_WEEKDAYS[day.weekday()]})"
+def context_dates(context: dict) -> dict[str, str]:
+    """실행 `context.json` 의 일정 키 → 실제로 만든 날짜(ISO). 실행기(`run_eval.make_schedules`)가 적은 값이다."""
+    return {key: info["date"] for key, info in (context.get("schedules") or {}).items()
+            if isinstance(info, dict) and info.get("date")}
 
 
-def _schedule_fact(fact: dict, as_of: str | None) -> tuple[str, str]:
-    """일정 사실 하나 → (사실 문장, 근거). 값은 `fixtures.schedules` 와 실행 날짜에서 푼다."""
+def _schedule_date(key: str, schedule_dates: dict[str, str] | None) -> str:
+    date = (schedule_dates or {}).get(key)
+    if not date:
+        raise ValueError(f"일정 {key!r} 의 실행 날짜가 없다 — 실행 context.json 의 schedules 를 넘겨야 한다")
+    return f"{date}({_WEEKDAYS[dt.date.fromisoformat(date).weekday()]})"
+
+
+def _schedule_fact(fact: dict, schedule_dates: dict[str, str] | None) -> tuple[str, str]:
+    """일정 사실 하나 → (사실 문장, 근거). 날짜는 실행 때 만든 값, 나머지는 `fixtures.schedules` 값."""
     spec = _schedule_specs()[fact["schedule"]]
-    date = _schedule_date(spec, as_of)
+    date = _schedule_date(fact["schedule"], schedule_dates)
     values = {"title": spec["title"], "date": date, "start": spec["startKst"],
               "location": spec["location"]}
     evidence = (f"일정 「{spec['title']}」: 날짜 {date}, 시작 {spec['startKst']}, 끝 {spec['endKst']}, "
@@ -109,13 +114,13 @@ def _schedule_fact(fact: dict, as_of: str | None) -> tuple[str, str]:
     return _SCHEDULE_FACT[fact["field"]].format(**values), evidence
 
 
-def _facts(item: dict, as_of: str | None) -> list[tuple[str, list[str]]]:
+def _facts(item: dict, schedule_dates: dict[str, str] | None) -> list[tuple[str, list[str]]]:
     """판정할 사실 목록: (문장, 근거 문장들). 문장 사실 다음에 일정 사실을 이어 번호를 매긴다."""
     quotes = [ev.get("quote") for ev in item.get("evidence", [])]
     facts = [(f["text"], [quotes[n] for n in f.get("evidence", []) if quotes[n]])
              for f in item.get("facts", [])]
     for fact in item.get("schedule_facts", []):
-        text, evidence = _schedule_fact(fact, as_of)
+        text, evidence = _schedule_fact(fact, schedule_dates)
         facts.append((text, [evidence]))
     return facts
 
@@ -128,14 +133,19 @@ def fact_count(item: dict) -> int:
 _KIND = {"wiki": "위키", "schedule": "일정"}
 
 
-def build_input(item: dict, answer: str, shown: list[dict], as_of: str | None) -> str:
+def build_input(item: dict, answer: str, shown: list[dict], as_of: str | None,
+                schedule_dates: dict[str, str] | None = None) -> str:
     """판정기 입력. 질문·사실(번호·문장·근거 문장)·보여 준 자료(제목·본문)·질문 날짜·답만 넣는다.
 
     `shown` 은 단계 기록의 `shown` 원소(`kind`·`id`·`title`·`body`)를 그대로 받는다. `kind` 는 없어도 된다.
+    `as_of` 는 실행 `context.json` 의 `asOf`, `schedule_dates` 는 `context_dates(context)`. 일정 사실이 있는
+    문항인데 둘 중 하나라도 없으면 ValueError — 날짜 없이 판정하면 틀린 판정이 그럴듯하게 남는다.
     설정 이름·다른 시도의 답·출처 목록은 넣지 않는다.
     """
+    if item.get("schedule_facts") and not as_of:
+        raise ValueError(f"{item['id']}: 일정 문항인데 질문 날짜(asOf)가 없다")
+    facts = _facts(item, schedule_dates)
     lines = ["# 질문 날짜", as_of or "(알 수 없음)", "", "# 질문", item["question"], "", "# 정답 사실"]
-    facts = _facts(item, as_of)
     if not facts:
         lines.append("(없음 — 자료로 답할 수 없는 질문이다)")
     for n, (text, evidence) in enumerate(facts):
@@ -181,11 +191,16 @@ def _valid(output: object, n_facts: int) -> bool:
 
 
 def judge(item: dict, answer: str, shown: list[dict], as_of: str | None, *, model: str,
-          run: Run = subprocess.run) -> dict | None:
-    """답 하나를 판정한다. 프로세스 실패·시간 초과·`is_error`·형식 불일치면 None(틀림으로 세지 않는다)."""
+          schedule_dates: dict[str, str] | None = None, run: Run = subprocess.run) -> dict | None:
+    """답 하나를 판정한다. 프로세스 실패·시간 초과·`is_error`·형식 불일치면 None(틀림으로 세지 않는다).
+
+    일정 문항인데 날짜가 없으면 ValueError(`build_input`) — 부르기 전에 멈춘다."""
+    return _judge_text(item, build_input(item, answer, shown, as_of, schedule_dates), model, run)
+
+
+def _judge_text(item: dict, text: str, model: str, run: Run) -> dict | None:
     try:
-        done = run(command(model, build_input(item, answer, shown, as_of)),
-                   capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
+        done = run(command(model, text), capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
     except (subprocess.TimeoutExpired, OSError):
         return None
     if done.returncode != 0:
@@ -203,8 +218,8 @@ def judge(item: dict, answer: str, shown: list[dict], as_of: str | None, *, mode
     return output
 
 
-def _answer_hash(answer: str) -> str:
-    return hashlib.sha256(answer.encode("utf-8")).hexdigest()
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _read_cache(cache: Path) -> dict[tuple, dict]:
@@ -214,52 +229,65 @@ def _read_cache(cache: Path) -> dict[tuple, dict]:
     for line in cache.read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
-            hits[(row["id"], row["trial"], row["judge_id"], row["answer_sha256"])] = row["verdict"]
+            hits[(row["id"], row["trial"], row["judge_id"], row["input_sha256"])] = row["verdict"]
         except (ValueError, KeyError, TypeError):
-            continue  # 끊긴 줄은 건너뛴다 — 그 답은 다시 판정한다
+            continue  # 끊긴 줄·옛 형식 줄은 건너뛴다 — 그 답은 다시 판정한다
     return hits
 
 
-def judge_all(records: list[dict], *, model: str, cache: Path, workers: int = 4
-              ) -> dict[tuple[str, int], dict | None]:
-    """기록마다 판정한다. 캐시(jsonl) 키는 `(id, trial, judge_id, sha256(answer))` — 있으면 부르지 않는다.
+def judgeable(record: dict, items: dict[str, dict]) -> bool:
+    """판정기에 보낼 기록인가. HTTP 오류·`error`·단계 기록 없음(`missing`)·날짜 넘김(`stale_date`)·문항에 없는 id
+    (후속 질문의 `-base`)는 보내지 않는다. HTTP 200 의 빈 답은 보통 답으로 보낸다."""
+    return (record.get("item") or items.get(record["id"])) is not None and not (
+        record.get("error") or record.get("http", 200) != 200
+        or record.get("missing") or record.get("stale_date"))
 
-    기록은 실행기 `chat.jsonl` 한 줄에 단계 기록을 붙인 것(`attach_traces`)이다: `id`·`trial`·`answer`·`shown`,
-    있으면 `asOf`. 문항은 `item` 이 있으면 그것을, 없으면 `dataset.json` 에서 id 로 찾는다.
-    판정할 수 없는 기록 — 답 없음(HTTP 오류), 단계 기록 없음(`missing`), 날짜 넘김(`stale_date`), 문항에 없는 id
-    (후속 질문의 `-base`) — 은 부르지 않고 결과에서 뺀다. 판정 실패는 None 으로 돌려주고 캐시에 넣지 않으므로 다시
-    돌리면 그것만 판정한다. 아무것도 찍지 않는다(판정용 문항의 내용이 화면에 나오지 않게).
+
+def judge_all(records: list[dict], *, model: str, cache: Path, context: dict, workers: int = 4
+              ) -> dict[tuple[str, int], dict | None]:
+    """기록마다 판정한다. 캐시(jsonl) 키는 `(id, trial, judge_id, sha256(판정기 입력))` — 있으면 부르지 않는다.
+    답·보여 준 자료·날짜·입력 틀 어느 것이 바뀌어도 입력 해시가 바뀌어 다시 판정한다.
+
+    기록은 실행기 `chat.jsonl` 한 줄에 단계 기록을 붙인 것(`attach_traces`)이다: `id`·`trial`·`answer`·`shown`.
+    `context` 는 그 실행의 `context.json` — 질문 날짜는 `asOf`, 일정 날짜는 `schedules[key].date` 를 쓴다.
+    문항은 기록에 `item` 이 있으면 그것을, 없으면 `dataset.json` 에서 id 로 찾는다.
+    `judgeable` 이 아닌 기록은 부르지 않고 결과에서 뺀다. 일정 문항인데 `context` 에 날짜가 없으면 아무것도 부르기
+    전에 ValueError. 판정 실패(한 건의 예외 포함)는 None 으로 돌려주고 캐시에 넣지 않으므로 다시 돌리면 그것만
+    판정한다. 아무것도 찍지 않는다(판정용 문항의 내용이 화면에 나오지 않게).
     """
     jid = judge_id(model)
+    as_of = context.get("asOf")
+    dates = context_dates(context)
     items = {i["id"]: i for i in evalset.load()["items"]}
     hits = _read_cache(cache)
     results: dict[tuple[str, int], dict | None] = {}
-    todo: list[tuple[dict, dict, tuple]] = []
+    todo: list[tuple[dict, str, tuple]] = []
     for record in records:
-        item = record.get("item") or items.get(record["id"])
-        answer = record.get("answer")
-        if (item is None or not isinstance(answer, str) or not answer.strip()
-                or record.get("missing") or record.get("stale_date")):
+        if not judgeable(record, items):
             continue
-        key = (record["id"], record["trial"], jid, _answer_hash(answer))
+        item = record.get("item") or items[record["id"]]
+        text = build_input(item, record.get("answer") or "", record.get("shown") or [], as_of, dates)
+        key = (record["id"], record["trial"], jid, _sha256(text))
         if key in hits:
             results[(record["id"], record["trial"])] = hits[key]
         else:
-            todo.append((record, item, key))
+            todo.append((item, text, key))
 
     lock = threading.Lock()
     cache.parent.mkdir(parents=True, exist_ok=True)
 
-    def work(job: tuple[dict, dict, tuple]) -> None:
-        record, item, key = job
-        verdict = judge(item, record["answer"], record.get("shown") or [],
-                        record.get("asOf") or record.get("as_of"), model=model, run=_RUN)
+    def work(job: tuple[dict, str, tuple]) -> None:
+        item, text, key = job
+        try:
+            verdict = _judge_text(item, text, model, _RUN)
+        except Exception:  # 한 건이 깨져도 나머지는 판정한다 — 그 건은 판정 미완(None)
+            verdict = None
         with lock:
-            results[(record["id"], record["trial"])] = verdict
+            results[(key[0], key[1])] = verdict
             if verdict is not None:
                 with cache.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps({"id": key[0], "trial": key[1], "judge_id": key[2],
-                                             "answer_sha256": key[3], "verdict": verdict},
+                                             "input_sha256": key[3], "verdict": verdict},
                                             ensure_ascii=False) + "\n")
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -279,6 +307,15 @@ def gold_shown(item_id: str) -> list[dict]:
              "body": pages[wid].get("content", "")} for wid in sorted(wiki_ids, key=int)]
 
 
+def dev_context(as_of: str) -> dict:
+    """한 건 판정용 실행 context: `as_of` 에 실행기와 같은 규칙(`asOf + dayOffset`)으로 일정 날짜를 만든다.
+    실제 실행 채점은 이것이 아니라 그 실행의 `context.json` 을 쓴다."""
+    today = dt.date.fromisoformat(as_of)
+    return {"asOf": as_of, "schedules": {
+        key: {"date": (today + dt.timedelta(days=spec["dayOffset"])).isoformat()}
+        for key, spec in _schedule_specs().items()}}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="답 하나를 판정한다(개발용 문항만).")
     parser.add_argument("--one", required=True, help="개발용 문항 id")
@@ -294,7 +331,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     shown = (json.loads(args.shown_file.read_text(encoding="utf-8")) if args.shown_file
              else gold_shown(item["id"]))
-    verdict = judge(item, args.answer, shown, args.as_of, model=args.model)
+    context = dev_context(args.as_of)
+    verdict = judge(item, args.answer, shown, context["asOf"], model=args.model,
+                    schedule_dates=context_dates(context))
     print(json.dumps({"judge_id": judge_id(args.model), "shown": [m["title"] for m in shown],
                       "verdict": verdict}, ensure_ascii=False, indent=2))
     return 0 if verdict is not None else 1
