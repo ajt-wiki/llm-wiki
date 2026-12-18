@@ -38,7 +38,7 @@ cd ai
 export STABILITY_ADMIN_PASSWORD=$(sed -n 's/^초기 비밀번호: //p' experiments/stability/.certs/admin-eval.txt)
 uv run --extra deepagents python experiments/eval/evalset.py                       # 세트 검사
 uv run --extra deepagents python experiments/eval/run_eval.py seed --base-url https://localhost:8444 --out experiments/eval/results/<이름>
-uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out experiments/eval/results/<이름> --trials 3
+uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out experiments/eval/results/<이름> --split dev --trials 3
 uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름>
 ```
 

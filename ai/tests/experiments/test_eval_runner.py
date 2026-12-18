@@ -116,3 +116,27 @@ def test_docker_logs_는_stdout과_stderr를_함께_읽는다(monkeypatch):
 
     monkeypatch.setattr(run_eval.subprocess, "run", fake_run)
     assert [l for l in run_eval.docker_log_lines("ai", "t") if l] == ["a", "b"]
+
+
+def test_판정용_문항의_진행_줄에는_답이_없다():
+    """칸막이: 챗봇을 고치는 쪽은 판정용 답을 읽지 않는다 — 콘솔·run.log 에도 찍지 않는다."""
+    record = {"id": "T07", "trial": 2, "http": 200, "seconds": 3.4,
+              "answer": "온콜 수당은 주당 70,000원입니다", "error": None}
+    line = run_eval.progress_line({"id": "T07", "split": "test"}, record)
+    assert "T07#2" in line and "3.4s" in line and "ok" in line
+    assert "70,000" not in line and "온콜" not in line
+    failed = {**record, "http": 500, "answer": None, "error": "판정용 오류 내용"}
+    assert "오류 내용" not in run_eval.progress_line({"id": "T07", "split": "test"}, failed)
+
+
+def test_개발용_문항의_진행_줄에는_답_앞부분이_있다():
+    record = {"id": "F01", "trial": 1, "http": 200, "seconds": 1.0, "answer": "9시 출근", "error": None}
+    assert "9시 출근" in run_eval.progress_line({"id": "F01", "split": "dev"}, record)
+
+
+def test_chat_은_split_을_꼭_적어야_한다():
+    base = ["chat", "--base-url", "https://x", "--out", "o"]
+    with pytest.raises(SystemExit):
+        run_eval.parse_args(base)
+    assert run_eval.parse_args([*base, "--split", "dev"]).split == "dev"
+    assert run_eval.parse_args(["schedules", "--base-url", "https://x", "--out", "o"]).split is None
