@@ -22,7 +22,13 @@ gold = _load("gold")
 
 
 def test_적힌_절은_모두_스냅숏_본문에_있다():
-    assert gold.check(gold.load(), json.loads(SNAPSHOT.read_text())) == []
+    # 판정용 문항의 id·절 원문이 실패 메시지에 실리지 않게, 개발용만 목록으로 비교하고 나머지는 개수로 본다.
+    g = gold.load()
+    split_of = {i["id"]: i.get("split") for i in evalset.load()["items"]}
+    found = gold.check(g, json.loads(SNAPSHOT.read_text()))
+    dev = [p for p in found if split_of.get(p.split("/", 1)[0]) == "dev"]
+    assert dev == []
+    assert len(found) == 0
 
 
 def test_후보는_근거_숫자가_든_절을_먼저_준다():

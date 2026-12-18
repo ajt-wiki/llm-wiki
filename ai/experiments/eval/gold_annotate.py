@@ -51,13 +51,15 @@ def _read(dir_: Path, name: str):
     return json.loads((dir_ / name).read_text(encoding="utf-8"))
 
 
-def validate(cands: list[dict], ann: dict, name: str, pages: dict[str, dict]) -> list[str]:
+def validate(cands: list[dict], ann: dict, name: str, pages: dict[str, dict], partial: bool = False) -> list[str]:
+    """`partial` 이면 적힌 칸만 본다(C 는 불일치만 적으므로 빠진 칸은 오류가 아니다)."""
     errs = []
     for row in cands:
         for fn in row["facts"]:
             entry = ann.get(row["id"], {}).get(fn)
             if entry is None:
-                errs.append(f"{name}: missing {row['id']}#{fn}")
+                if not partial:
+                    errs.append(f"{name}: missing {row['id']}#{fn}")
                 continue
             try:
                 locs = locset(entry)
@@ -110,6 +112,10 @@ def build(split: str, dir_: Path, pages: dict[str, dict], items: list[dict], gol
         return 1
     c_path = dir_ / "gold-annot-C.json"
     c = json.loads(c_path.read_text(encoding="utf-8")) if c_path.exists() else {}
+    errs = validate(cands, c, "C", pages, partial=True)
+    if errs:
+        print("\n".join(errs) if show else f"검증 오류 {len(errs)}건(내용은 찍지 않는다)")
+        return 1
     new, missing = {}, []
     for row in cands:
         g = new.setdefault(row["id"], {})
@@ -138,7 +144,22 @@ def build(split: str, dir_: Path, pages: dict[str, dict], items: list[dict], gol
     gold_path.write_text(json.dumps(gold, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     empty = sum(1 for v in new.values() for locs in v.values() if not locs)
     print(f"wrote gold ({split}): items {len(new)}, facts {sum(len(v) for v in new.values())}, empty {empty}")
+    _warn_stale(split, gold, items, show)
     return 0
+
+
+def _warn_stale(split: str, gold: dict, items: list[dict], show: bool) -> None:
+    """이 split 의 정답 위치 중 데이터셋에서 답할 수 있는 문항이 아니게 된 것을 알린다(지우지는 않는다).
+    데이터셋에 아예 없는 id 는 어느 split 인지 모르므로 수만 센다. 판정용은 id 도 찍지 않는다."""
+    by_id = {i["id"]: i for i in items}
+    stale = sorted(k for k in gold if k in by_id and by_id[k].get("split") == split
+                   and not by_id[k].get("answerable"))
+    orphans = sum(k not in by_id for k in gold)
+    if stale:
+        print(f"warn: 데이터셋에서 답할 수 있는 문항이 아닌데 gold 에 남은 {split} 항목 {len(stale)}건"
+              + (f": {' '.join(stale)}" if show else "(내용은 찍지 않는다)"))
+    if orphans:
+        print(f"warn: 데이터셋에 없는 id 가 gold 에 {orphans}건 남아 있다(내용은 찍지 않는다)")
 
 
 def main(argv: list[str] | None = None) -> int:

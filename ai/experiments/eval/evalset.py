@@ -177,6 +177,32 @@ def _fixture_problems(fixtures: dict) -> list[str]:
     return problems
 
 
+def _item_problems(item: dict, texts: dict[str, str], users: set[str], ids: Counter,
+                   scope_symbols: set[str], schedules: set[str]) -> list[str]:
+    """문항 하나의 문제들(형식·근거 문장·사실·일정 사실·금지 출처)."""
+    problems: list[str] = []
+    problems += _quote_problems(item, texts)
+    problems += _fact_problems(item)
+    if old := sorted(OLD_FIELDS & set(item)):
+        problems.append(f"{item['id']}: 옛 필드 {old}")
+    if item.get("split") not in SPLITS:
+        problems.append(f"{item['id']}: split {item.get('split')!r} 는 dev/test 가 아니다")
+    if item.get("kind") not in KINDS:
+        problems.append(f"{item['id']}: kind {item.get('kind')!r} 를 모른다")
+    if item.get("asker", "dev") not in users:
+        problems.append(f"{item['id']}: 묻는 사원 {item.get('asker', 'dev')!r} 가 fixtures.users 에 없다")
+    if item.get("followup_of") and item["followup_of"] not in ids:
+        problems.append(f"{item['id']}: followup_of {item['followup_of']} 없음")
+    cited = {ev["schedule"] for ev in item.get("evidence", []) if "schedule" in ev}
+    for fact in item.get("schedule_facts", []):
+        if fact.get("schedule") not in schedules or fact.get("field") not in SCHEDULE_FIELDS:
+            problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정 키나 칸이 없다")
+        elif fact["schedule"] not in cited:
+            problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정이 문항 근거(evidence)에 없다")
+    problems += _forbidden_problems(item, scope_symbols, schedules)
+    return problems
+
+
 def check() -> int:
     """세트를 검사하고 문제 수를 돌려준다(0 이 통과)."""
     data = load()
@@ -187,30 +213,24 @@ def check() -> int:
     # 금지 범위는 채점기가 위키 판의 스냅숏에서 풀 수 있는 기호만(`ALL`, `space:dev`). 사원 키(`dev`)를 받으면
     # 채점기가 빈 집합으로 풀어 권한 밖 출처를 조용히 통과시킨다(Task 6 검토).
     scope_symbols = set(json.loads(SCOPES.read_text(encoding="utf-8")))
+    # 판정용(test) 문항의 문제는 id·근거 문장·일정 사실이 글에 들어가므로 하나씩 찍지 않고 수만 센다(칸막이).
     problems: list[str] = _fixture_problems(fixtures)
+    hidden = 0
     ids = Counter(i["id"] for i in items)
-    problems += [f"{i}: id 중복" for i, n in ids.items() if n > 1]
+    test_ids = {i["id"] for i in items if i.get("split") == "test"}
+    for i, n in ids.items():
+        if n > 1:
+            if i in test_ids:
+                hidden += 1
+            else:
+                problems.append(f"{i}: id 중복")
     texts: dict[str, str] = {}
     for item in items:
-        problems += _quote_problems(item, texts)
-        problems += _fact_problems(item)
-        if old := sorted(OLD_FIELDS & set(item)):
-            problems.append(f"{item['id']}: 옛 필드 {old}")
-        if item.get("split") not in SPLITS:
-            problems.append(f"{item['id']}: split {item.get('split')!r} 는 dev/test 가 아니다")
-        if item.get("kind") not in KINDS:
-            problems.append(f"{item['id']}: kind {item.get('kind')!r} 를 모른다")
-        if item.get("asker", "dev") not in users:
-            problems.append(f"{item['id']}: 묻는 사원 {item.get('asker', 'dev')!r} 가 fixtures.users 에 없다")
-        if item.get("followup_of") and item["followup_of"] not in ids:
-            problems.append(f"{item['id']}: followup_of {item['followup_of']} 없음")
-        cited = {ev["schedule"] for ev in item.get("evidence", []) if "schedule" in ev}
-        for fact in item.get("schedule_facts", []):
-            if fact.get("schedule") not in schedules or fact.get("field") not in SCHEDULE_FIELDS:
-                problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정 키나 칸이 없다")
-            elif fact["schedule"] not in cited:
-                problems.append(f"{item['id']}: 일정 사실 {fact} 의 일정이 문항 근거(evidence)에 없다")
-        problems += _forbidden_problems(item, scope_symbols, schedules)
+        found = _item_problems(item, texts, users, ids, scope_symbols, schedules)
+        if item.get("split") == "test":
+            hidden += len(found)
+        else:
+            problems += found
 
     by_kind: dict[str, Counter] = defaultdict(Counter)
     for item in items:
@@ -220,8 +240,11 @@ def check() -> int:
         print(f"  {kind:14s} dev {counter['dev']:2d}  test {counter['test']:2d}")
     for problem in problems:
         print("문제:", problem)
-    print("검사 통과" if not problems else f"문제 {len(problems)}건")
-    return len(problems)
+    if hidden:
+        print(f"문제: 판정용 문항 문제 {hidden}건(내용은 찍지 않는다)")
+    total = len(problems) + hidden
+    print("검사 통과" if not total else f"문제 {total}건")
+    return total
 
 
 if __name__ == "__main__":
