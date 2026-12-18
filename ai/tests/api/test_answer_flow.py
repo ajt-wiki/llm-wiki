@@ -49,7 +49,7 @@ AUGUST = {**REQUEST, "question": "8월 휴가 일정 알려줘"}
 
 
 def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=None,
-          material_budget=None):
+          material_budget=None, trace=None):
     use_fake_backend(monkeypatch, transport or wiki_and_schedule_backend(wikis=WIKIS))
     app = create_app(api_key=API_KEY, backend_base_url="http://backend")
     app.state.runtime = runtime
@@ -57,6 +57,8 @@ def _post(monkeypatch, runtime, *, transport=None, body=None, answer_timeout=Non
         app.state.answer_timeout_seconds = answer_timeout
     if material_budget is not None:
         app.state.chat_material_budget_chars = material_budget
+    if trace is not None:
+        app.state.chat_trace = trace
     client = TestClient(app, raise_server_exceptions=False)
     return client.post(PATH, json=body or REQUEST, headers={"X-Internal-API-Key": API_KEY})
 

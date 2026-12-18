@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from .answer_flow import FlowState, build_answer_graph
 from .answer_guide import ABSTAIN_ANSWER, answer_system, plan_system
 from .answer_tools import ChatQueryClient, ReadLedger, index_wiki_ids, resolve_index_links
+from .chat_trace import TRACE_LOGGER, trace_line, trace_record
 from .errors import InternalError
 from .schemas import AnswerRequest, AnswerResponse, AnswerSource
 
@@ -117,7 +118,8 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
                           backend_base_url: str, api_key: str,
                           request_id: str = "",
                           timeout_seconds: float = TIMEOUT_SECONDS,
-                          material_budget_chars: int = 0) -> AnswerResponse:
+                          material_budget_chars: int = 0,
+                          trace: bool = False) -> AnswerResponse:
     """워크플로를 한 번 돌리고 응답을 조립한다. `timeout_seconds` 는 계약의 25초가 기본이다."""
     if not backend_base_url:
         raise InternalError(
@@ -165,6 +167,9 @@ async def generate_answer(runtime, payload: AnswerRequest, *,
         logger.info("챗봇 완료 — requestId=%s 읽은 위키 %d 일정 %d 검색=%s 기권=%s",
                     request_id, len(ledger.wikis), len(ledger.schedules),
                     bool(state.get("searched")), bool(state.get("abstained")))
+        if trace:
+            logging.getLogger(TRACE_LOGGER).info(
+                trace_line(trace_record(payload.questionId, request_id, state, ledger)))
         return build_response(state, ledger)
     finally:
         client.close()

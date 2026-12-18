@@ -75,6 +75,9 @@ class FlowState(TypedDict, total=False):
     searched: bool
     found_new: bool
     abstained: bool
+    # 마지막 답 단계에 보여 준 자료(덮어쓴다)와 거친 노드 이름(덧붙는다) — 단계 기록용(`chat_trace`).
+    shown: list[Material]
+    path: Annotated[list[str], operator.add]
 
 
 # 「언제야?」처럼 기간이 없을 때와 같은 기본 기간 (`answer_guide.PLAN_GUIDE`).
@@ -237,7 +240,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         logger.info("고르기 — 유형=%s 페이지=%s 일정=%s 검색어=%r", chosen.questionType,
                     [f"{p.scopeKey}:{p.wikiId}" for p in chosen.pages],
                     chosen.schedules.model_dump() if chosen.schedules else None, chosen.searchQuery)
-        return {"plan": chosen}
+        return {"plan": chosen, "path": ["plan"]}
 
     def after_plan(state: FlowState) -> str:
         chosen = state["plan"]
@@ -255,7 +258,8 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         return materials
 
     async def fetch(state: FlowState) -> dict:
-        return {"materials": await asyncio.to_thread(_fetch, state["plan"], state["question"])}
+        return {"materials": await asyncio.to_thread(_fetch, state["plan"], state["question"]),
+                "path": ["fetch"]}
 
     def after_fetch(state: FlowState) -> str:
         return "answer" if state.get("materials") else "search"
@@ -286,7 +290,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
                               state["question"])
         found = await asyncio.to_thread(_search, query)
         logger.info("검색 1회 — query=%r 새 페이지 %d", query, len(found))
-        return {"materials": found, "searched": True, "found_new": bool(found)}
+        return {"materials": found, "searched": True, "found_new": bool(found), "path": ["search"]}
 
     def after_search(state: FlowState) -> str:
         if state.get("found_new"):
@@ -306,7 +310,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         logger.info("답 — 보여 준 자료=%s 글자=%d coverage=%s 쓴 위키=%s",
                     [f"{m.kind}:{m.id}" for m in shown], sum(len(m.body) for m in shown),
                     draft.coverage, draft.usedWikiIds)
-        return {"draft": draft}
+        return {"draft": draft, "shown": shown, "path": ["answer"]}
 
     def after_answer(state: FlowState) -> str:
         coverage = state["draft"].coverage
@@ -317,7 +321,7 @@ def build_answer_graph(plan_model, answer_model, client: ChatQueryClient, ledger
         return END if coverage == "partial" else "abstain"
 
     async def abstain(state: FlowState) -> dict:
-        return {"abstained": True}
+        return {"abstained": True, "path": ["abstain"]}
 
     graph = StateGraph(FlowState)
     graph.add_node("plan", plan, retry_policy=MODEL_RETRY)

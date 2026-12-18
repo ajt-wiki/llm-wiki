@@ -30,6 +30,7 @@ def build_router(app: FastAPI) -> APIRouter:
                                      timeout_seconds=getattr(app.state, "answer_timeout_seconds",
                                                              TIMEOUT_SECONDS),
                                      material_budget_chars=getattr(
-                                         app.state, "chat_material_budget_chars", 0))
+                                         app.state, "chat_material_budget_chars", 0),
+                                     trace=getattr(app.state, "chat_trace", False))
 
     return router
