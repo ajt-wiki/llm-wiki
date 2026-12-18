@@ -263,6 +263,16 @@ def case_table(results_by_label: dict[str, list[dict]]) -> str:
 
 # --- 공개 API 클라이언트 -------------------------------------------------------
 
+def _csrf_expired(response) -> bool:
+    if response.status_code != 403:
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == "CSRF_TOKEN_INVALID"
+
+
 class Api:
     """nginx 를 거쳐 Spring 공개 API 를 부른다. 인증은 쿠키(JWT)와 CSRF 이중 제출이다."""
 
@@ -292,8 +302,9 @@ class Api:
     def request(self, method: str, path: str, *, relogin: bool = True, **kwargs):
         headers = {**kwargs.pop("headers", {}), **self._csrf_header()}
         response = self.client.request(method, path, headers=headers, **kwargs)
-        if response.status_code == 401 and relogin:
+        if relogin and (response.status_code == 401 or _csrf_expired(response)):
             # 토큰은 1시간 뒤 만료된다(08-03 실기동 기록). 긴 시드·폴링 중이면 다시 로그인한다.
+            # CSRF 쿠키는 2시간 뒤 만료되고(CsrfTokenService.CSRF_MAX_AGE), 그때는 401 이 아니라 403 이 온다.
             self.login()
             headers = {**headers, **self._csrf_header()}
             response = self.client.request(method, path, headers=headers, **kwargs)
