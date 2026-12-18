@@ -265,6 +265,33 @@ class AiJobQueueConcurrencyTest {
     }
 
     @Test
+    @DisplayName("취소한 작업을 마무리하다 임대를 잃은 작업자는, 작업이 정리된 뒤에 반영하거나 문서 상태를 바꾸지 못한다")
+    void lateWorkerOfCancelledJobCannotPublishAfterRecovery() throws Exception {
+        Document document = uploaded("규정.md");
+        AiJob cancelled = waiting("ALL", document);
+        AiJob next = waiting("ALL", uploaded("공지.md"));
+        CountDownLatch slowIsWaiting = new CountDownLatch(1);
+        CountDownLatch wakeSlow = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelService.cancel(cancelled.id());
+            return answerWhen("늦은 작업자", slowIsWaiting, wakeSlow);
+        }).when(aiClient).transformWiki(any());
+        AiJob slow = queue.claimNext().orElseThrow();
+        Future<?> slowRun = threads.submit(() -> worker.parse(slow));
+        assertThat(slowIsWaiting.await(10, TimeUnit.SECONDS)).isTrue();
+
+        letLeaseExpire(slow);
+        queue.recoverAbandoned();
+        assertThat(documents.findById(document.id()).orElseThrow().status()).isEqualTo(DocumentStatus.CANCELLED);
+        assertThat(queue.claimNext()).as("정리돼 같은 공간의 다음 작업을 집는다").map(AiJob::id).contains(next.id());
+
+        wakeSlow.countDown();
+        assertThatThrownBy(() -> slowRun.get(20, TimeUnit.SECONDS)).hasCauseInstanceOf(AiJobTakenOverException.class);
+        assertThat(jobs.findById(cancelled.id()).orElseThrow().documentResults()).isEmpty();
+        assertThat(documents.findById(document.id()).orElseThrow().status()).isEqualTo(DocumentStatus.CANCELLED);
+    }
+
+    @Test
     @DisplayName("처리할 때마다 서버를 죽이는 작업은 세 번 만에 멈추고 문서를 다시 다룰 수 있게 한다")
     void stopsJobThatKeepsKillingWorkers() throws Exception {
         Document document = processed("지울문서.md");
