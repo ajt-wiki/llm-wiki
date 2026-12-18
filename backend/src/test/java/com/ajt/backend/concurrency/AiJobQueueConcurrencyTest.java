@@ -251,16 +251,18 @@ class AiJobQueueConcurrencyTest {
     }
 
     @Test
-    @DisplayName("작업을 빼앗긴 작업자는 이어받은 작업자의 임대를 늘리지 못한다")
+    @DisplayName("작업을 빼앗긴 작업자는 이어받은 작업자의 임대를 늘리지 못하고, 빼앗긴 것을 안다")
     void lateWorkerCannotRenewLease() throws Exception {
         waiting("ALL", uploaded("규정.md"));
         AiJob slow = queue.claimNext().orElseThrow();
         letLeaseExpire(slow);
         queue.recoverAbandoned();
+        assertThat(queue.renew(slow)).as("정리된 뒤 늦은 작업자의 갱신").isFalse();
         AiJob takenOver = queue.claimNext().orElseThrow();
+        assertThat(queue.renew(takenOver)).as("이어받은 작업자의 갱신").isTrue();
         letLeaseExpire(takenOver);
 
-        queue.renew(slow);
+        assertThat(queue.renew(slow)).as("이어받은 뒤 늦은 작업자의 갱신").isFalse();
         assertThat(queue.recoverAbandoned()).as("늦은 작업자의 갱신은 무시된다").isEqualTo(1);
     }
 
