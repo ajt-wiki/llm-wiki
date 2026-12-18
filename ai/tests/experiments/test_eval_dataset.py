@@ -6,6 +6,7 @@
 import importlib.util
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 EVAL = Path(__file__).resolve().parents[2] / "experiments" / "eval"
@@ -42,10 +43,35 @@ def test_지금_세트는_검사를_통과한다():
     assert evalset.check() == 0
 
 
-def test_개발용은_78개_판정용은_아직_0개():
-    items = evalset.load()["items"]
-    assert sum(i["split"] == "dev" for i in items) == 78
-    assert sum(i["split"] == "test" for i in items) == 0
+EXPECTED_TEST_KINDS = {"fact": 47, "decision": 10, "current_value": 9, "multi_doc": 9, "unanswerable": 8,
+                       "schedule": 5, "permission": 4, "dept_positive": 3, "mixed": 3, "followup": 2}
+
+
+def _split(name):
+    return [i for i in evalset.load()["items"] if i["split"] == name]
+
+
+def test_개발용은_78개():
+    assert len(_split("dev")) == 78
+
+
+def test_판정용은_100개이고_유형별_개수가_맞다():
+    items = _split("test")
+    assert len(items) == 100
+    assert Counter(i["kind"] for i in items) == EXPECTED_TEST_KINDS
+
+
+def test_판정용_근거는_개발용_근거와_겹치지_않는다():
+    dev = {e["quote"] for i in _split("dev") for e in i["evidence"] if "quote" in e}
+    assert not any(e.get("quote") in dev for i in _split("test") for e in i["evidence"])
+
+
+def test_답할_수_있는_판정용_문항은_모두_정답_위치가_있다():
+    spec = importlib.util.spec_from_file_location("eval_gold_cov", EVAL / "gold.py")
+    gold = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = gold
+    spec.loader.exec_module(gold)
+    assert gold.coverage_problems(_split("test"), gold.load()) == []
 
 
 def test_답할_수_없는_문항은_사실이_없다():

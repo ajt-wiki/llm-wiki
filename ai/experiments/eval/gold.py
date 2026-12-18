@@ -168,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check")
     args = ap.parse_args(argv)
     if args.cmd == "candidates":
+        if args.split == "test" and not args.out:
+            print("판정용(test) 후보는 화면에 내지 않는다 — --out 파일로 저장하라", file=sys.stderr)
+            return 2
         items = [i for i in json.loads((HERE / "dataset.json").read_text(encoding="utf-8"))["items"]
                  if i.get("split") == args.split]
         rows = candidate_rows(items, all_pages(snapshot()))
