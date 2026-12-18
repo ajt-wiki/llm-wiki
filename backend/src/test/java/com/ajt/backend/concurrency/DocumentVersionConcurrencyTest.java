@@ -382,6 +382,23 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
+    @DisplayName("공간을 지우면 실패해 다시 시도를 기다리던 교체 파일도 지운다")
+    void deletingSpaceRemovesFailedReplacement() throws Exception {
+        long inDepartment = uploadedId(DocumentUploadRequest.of(
+                List.of(file("인사 안내.md", "본문 다")), categoryOfD1, "D1"));
+        jobs.save(AiJob.waiting(1L, "D1", "D1/jobs/test", List.of(inDepartment)));
+        runNext();
+        when(aiClient.transformWiki(any())).thenThrow(new IllegalStateException("AI 서버 오류"));
+        management.replaceFile(inDepartment, file("인사 안내_v2.md", "본문 라"));
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        assertThat(storedFiles()).as("다시 시도를 기다리는 교체 파일").anyMatch(path -> path.contains("/versions/"));
+
+        spaces.delete(new AuthenticatedMember(1L, "kim@example.test", Role.SUPER_ADMIN), "D1");
+
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/wiki/D1/"));
+    }
+
+    @Test
     @DisplayName("옛 자료의 내용 값을 채울 때 같은 파일이 여러 개면 먼저 올린 것만 채우고 지우지 않는다")
     void backfillKeepsExistingDuplicates() {
         long first = upload("취업규칙.md", "본문 가");
