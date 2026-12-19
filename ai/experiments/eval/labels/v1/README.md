@@ -16,6 +16,7 @@
 | `resolver-input/`, `resolver-input-delta/` | L3 에게 준 엇갈림 파일과 원본 입력 |
 | `merged-anon*.jsonl`, `labels-delta.jsonl` | 합친 중간 결과 |
 | `labels-dropped-v1sample.jsonl` | 표본을 다시 뽑으며 빠진 25개의 라벨(쓰지 않음, 기록용) |
+| `labeler-brief.md`, `resolver-brief.md` | 라벨러(L1·L2)와 세 번째 라벨러(L3)에게 준 지침 원문 |
 | `validation-<모델>.json` | 모델별 검증 결과 |
 | `judge-cache/` | 판정기 출력 캐시(판정 입력 해시 기준) |
 
