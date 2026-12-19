@@ -635,3 +635,36 @@ def test_단계만_채점해도_보고서를_쓴다(tmp_path):
     out = _write_run(tmp_path / "run", [rec], [_trace_row(rec)])
     grade.grade(out, model=None, stages_only=True)
     assert "점수 지표 없음" in (out / "report.md").read_text(encoding="utf-8")
+
+
+# --- I1: 물은 날(askedOn)이 asOf 와 다르면 날짜 넘김 ------------------------------------------------
+
+def _s01_run(tmp_path, **record_fields):
+    rec = _record("S01", sources=[{"type": "schedule", "wikiId": None, "scheduleId": "4", "title": "t"}],
+                  **record_fields)
+    return _write_run(tmp_path / "run", [rec], [_trace_row(rec, read_schedules=["4"])])
+
+
+def test_일정_기록을_asOf_와_다른_날_물었으면_날짜_넘김으로_뺀다(tmp_path, monkeypatch):
+    """`schedules` 를 다시 돌려 asOf 가 바뀐 뒤에도, 그 전날 물은 일정 기록은 새 날짜로 채점하지 않는다."""
+    out = _s01_run(tmp_path, askedOn="2026-12-17")       # CONTEXT asOf 는 2026-12-18
+    calls = _fake_judge(monkeypatch, {("S01", 1): _v("stated")})
+    summary = grade.grade(out, model="m")
+    row = _rows(out)[("S01", 1)]
+    assert row["stale_date"] is True and row["score"] is None
+    assert summary["stale_date"] == 1 and summary["rerun"] == ["S01#1"]
+    assert calls == [[]]
+
+
+def test_일정_기록을_asOf_와_같은_날_물었으면_채점한다(tmp_path, monkeypatch):
+    out = _s01_run(tmp_path, askedOn="2026-12-18")
+    _fake_judge(monkeypatch, {("S01", 1): _v(*["stated"] * len(DEV["S01"]["facts"]))})
+    summary = grade.grade(out, model="m")
+    assert summary["stale_date"] == 0 and _rows(out)[("S01", 1)]["stale_date"] is False
+
+
+def test_일정이_아닌_기록은_다른_날_물어도_채점한다(tmp_path, monkeypatch):
+    out = _f01_run(tmp_path, askedOn="2026-12-17")
+    _fake_judge(monkeypatch, {("F01", 1): _v("stated")})
+    summary = grade.grade(out, model="m")
+    assert summary["stale_date"] == 0 and _rows(out)[("F01", 1)]["score"] == 1

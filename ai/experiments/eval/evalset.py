@@ -52,6 +52,13 @@ def load() -> dict:
     return json.loads(DATASET.read_text(encoding="utf-8"))
 
 
+def is_schedule_item(item: dict) -> bool:
+    """정답이 일정에서 오는 문항인가 — 날짜가 바뀌면 정답도 바뀐다. 실행기와 채점기가 함께 쓴다."""
+    return (bool(item.get("schedule_facts"))
+            or bool((item.get("forbidden") or {}).get("schedules"))
+            or any("schedule" in e for e in item.get("evidence", [])))
+
+
 def schedule_date(spec: dict, today: dt.date) -> dt.date:
     """일정 준비물 한 건의 날짜: 실행 날(`today`) + `dayOffset`.
 
