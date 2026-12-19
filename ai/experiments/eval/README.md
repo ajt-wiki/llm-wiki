@@ -6,15 +6,20 @@
 
 ## 왜 이렇게 만들었나
 
+챗봇 부분은 2026-12-18 에 다시 설계했다 — 스펙 `docs/superpowers/specs/2026-12-18-chatbot-eval-redesign-design.md`(저장소 루트).
+첫 기준값: `results/baseline-v1-20261219.md`.
+
 | 결정 | 근거 |
 | --- | --- |
 | 정답의 기준을 원본 문서로 둔다 | 위키를 기준으로 삼으면 편집 에이전트의 실수가 정답이 된다. 원본 기준이면 같은 문항으로 두 에이전트를 함께 재고, 챗봇 실패를 「위키에 없음」과 「챗봇」으로 나눌 수 있다 |
 | 문항마다 원문 근거 문장을 붙이고 스크립트로 확인한다 | 문항은 Claude 가 원본을 읽고 썼다. 정답은 사실 문장(`facts`)으로 적고 사실마다 근거 문장 번호를 단다. 근거 문장이 원본에 글자 그대로 있는지, 사실마다 근거가 달렸는지를 `evalset.py` 가 검사해 지어낸 정답을 막는다 |
-| 사람이 문항을 검수한다(`review.md`) | 모델이 만든 평가는 모델의 문제를 물려받는다 — Shankar et al., "Who Validates the Validators?" (2024, arXiv:2404.12272). 실제로 첫 실행에서 F02 의 정답이 원문을 잘못 읽은 것이었다(아래 기록) |
-| 채점은 코드로 한다 | "deterministic graders where possible, LLM graders where necessary" — Anthropic, *Demystifying evals for AI agents* (2026-01-09). 숫자는 `lint.claim_numbers` 로 표기를 맞춰 비교한다(12만 원 = 120,000원) |
-| 문항 수 78, 유형을 섞는다 | 같은 글: "20-50 simple tasks drawn from real failures is a great start". 원문을 그대로 옮긴 쉬운 질문만 되지 않게 개정 충돌·회의 결정·여러 문서·원본에 없음·권한 밖·일정·후속 질문을 넣었다 |
-| 같은 문항을 3번 돌리고 pass@1 과 pass^k 를 함께 본다 | 문항별 평균을 내고 같은 문항끼리 짝지어 비교한다 — Anthropic, *A statistical approach to model evaluations* (2024-11-19). pass^k(모든 시도 통과)는 고객 응대 에이전트에서 중요하다(Demystifying evals) |
-| 개발용·판정용을 나눈다 | 개발용으로 고치고 판정용은 판정에만 쓴다 — Anthropic, *Writing effective tools for agents* (2025-09-11): "held-out test sets to ensure we did not overfit". 문항마다 `split`(dev/test)을 적는다 — 지금 78문항은 개발용이고 판정용은 새로 쓴다 |
+| 평가 위키를 판 1 로 고정한다(`wiki/v1/`) | 위키가 바뀌면 점수 차이가 챗봇 때문인지 위키 때문인지 가를 수 없다. `chat` 은 시작 전에 위키 해시를 대조하고 다르면 멈춘다. 사실마다 정답 절(`wiki/v1/gold.json`)을 한 번 적어 두고 단계 판정에 쓴다 |
+| 단계 ①②③⑤⑥ 은 코드로, 답 ④ 만 판정기로 본다 | "deterministic graders where possible, LLM graders where necessary" — Anthropic, *Demystifying evals for AI agents* (2026-01-09). 낱말 대조는 뜻이 맞는 답을 떨어뜨리고 틀림과 모름을 가르지 못했다(스펙 1절). 실패마다 처음 끊긴 단계를 원인으로 적어 고칠 곳을 알려 준다 |
+| 점수는 정확 +1 · 모름 0 · 틀림 −1 | 요구사항 FR-QNA-004 는 근거를 못 찾으면 추측하지 말고 모른다고 하라는 것이다. 지어낸 답을 모름보다 나쁘게 센다. 틀림률은 따로 보고 채택 규칙에 쓴다 |
+| 판정기는 Claude 가 단 기준 라벨로 검증한 뒤에만 쓴다 | 모델이 만든 평가는 모델의 문제를 물려받는다 — Shankar et al., "Who Validates the Validators?" (2024, arXiv:2404.12272). 검증용 100개에서 합격 기준(일치율 ≥ 95% 등)을 넘은 첫 모델(Opus 5.5)을 쓴다 — `labels/v1/README.md`. 사람 라벨은 없다 |
+| 문항: 개발용 78 + 판정용 100 | 개발용으로 고치고 판정용은 판정에만 쓴다 — Anthropic, *Writing effective tools for agents* (2025-09-11): "held-out test sets to ensure we did not overfit". 판정용은 맥락 없는 서브에이전트가 썼고, 챗봇을 고치는 세션은 판정용의 합계만 본다 |
+| 같은 문항을 4번 돌리고 문항 단위로 묶어 짝 비교한다 | 문항별 평균을 내고 같은 문항끼리 짝지어 비교한다 — Anthropic, *A statistical approach to model evaluations* (2024-11-19). 4회는 잡음 측정에서 한 번 더 돌려도 가를 수 있는 최소 차이가 0.01 넘게 줄지 않는 가장 작은 횟수다(`results/baseline-v1-20261219.md`) |
+| 채택 규칙을 미리 정한다 | 판정용 점수 차이 95% 구간 하한 > 0 → 채택, 틀림률 차이 하한 > 0 → 기각, 그 밖 → 「가를 수 없음」(스펙 4.7). 점추정이 좋아 보여도 채택하지 않는다 |
 | 실제 구성에서만 돌린다 | nginx → Spring → PostgreSQL → AI. 가짜 서버로 잰 값은 이 프로젝트에서 판단 근거로 쓰지 않는다 |
 
 ## 파일
@@ -24,24 +29,60 @@
 | `dataset.json` | 문항과 실행 준비물(올릴 원본, 사원, 일정) |
 | `sources/dev-oncall.md` | 권한 시험용 부서 전용 문서(개발팀만 볼 수 있다) |
 | `evalset.py` | 세트 검사와 공용 판정 함수 |
-| `run_eval.py` | `seed`(원본 업로드·사원·일정) → `chat`(문항마다 질문) |
-| `grade.py` | 결과 폴더를 채점 — 단계 ①②③⑤⑥ 은 코드, ④답은 판정기(`judge.py`) → `graded.json` |
-| `make_review.py` | 사람 검수표 `review.md` 생성 |
+| `run_eval.py` | `seed`(원본 업로드·사원·일정) · `freeze`(위키 판 얼리기) · `schedules`(실행 날 일정) · `chat`(문항마다 질문, 단계 기록 수집) |
+| `grade.py` | 결과 폴더를 채점 — 단계 ①②③⑤⑥ 은 코드, ④답은 판정기(`judge.py`) → `graded.json`, `report.md` |
+| `judge.py`, `judge_prompt.md` | 답 판정기(`claude -p`)와 그 지침. 지침·모델 해시가 `judge_id` 다 |
+| `stats.py` | 문항 단위 신뢰구간, 잡음 분해, 가를 수 있는 최소 차이(`mde`), 채택 판정 |
+| `compare.py` | 두 결과 폴더 짝 비교 → `<새폴더>/compare.md`. 판정기·문항판·위키 해시가 다르면 거부한다 |
+| `gold.py`, `wiki/v1/` | 평가 위키 판 1 과 사실별 정답 절(`gold.json`) |
+| `calibrate.py`, `labels/v1/` | 기준 라벨과 판정기 검증. 선택 결과 `results/judge-validation.json` |
+| `make_review.py` | 사람 검수표 `review.md` 생성(낱말 대조 시절의 것) |
 
 ## 돌리는 법
 
-스택은 `../stability/README.md` 와 같은 방식으로 띄운다(`-p ajt-eval --env-file ../stability/stack-eval.env`,
-8444 포트). 최고관리자는 같은 README 의 `bootstrap-admin.sh` 로 만들고 결과를 `.certs/admin-eval.txt` 에 둔다.
+평가 위키 판 1 이 든 로컬 스택(`../stability/stack-slim-c.env`, 8444 포트)에서만 돌린다. 위키를 다시 만들지 않는다
+(`seed` 는 새 백엔드에서 돌지 않는다). 순서: **freeze 한 번 → schedules → chat → grade → compare**.
+
+1. **스택** — AI 컨테이너만 잴 모델로 바꿔 올린다(저장소 루트에서). 단계 기록(`AI_CHAT_TRACE=1`)은
+   `compose.stability.yml` 이 켠다. 모델 덮어쓰기는 9B `compose.qwen35-9b-remote.yml`, 4B `compose.qwen35-4b.yml`.
+   9B 는 먼저 메인 PC Ollama 가 답하는지 본다(`curl http://100.92.187.127:11434/api/version`).
+
+   ```bash
+   IMAGE_TAG=<AI 이미지 태그> docker compose -p <스택 프로젝트> -f docker-compose.yml \
+     -f ai/experiments/stability/compose.stability.yml -f ai/experiments/eval/compose.qwen35-9b-remote.yml \
+     --env-file ai/experiments/stability/stack-slim-c.env up -d --no-deps ai
+   ```
+
+2. **freeze — 한 번만.** 판 1 은 이미 얼려 있다(`wiki/v1/HASH`). 위키 판을 새로 정할 때만 다시 한다
+   (`wiki/v1/README.md`). 판이 바뀌면 정답 절(`gold.json`)도 다시 적고, 이전 판의 결과와는 비교하지 않는다.
+3. **schedules** — 새 결과 폴더에 앞 결과의 `context.json`(사원·공간)을 복사하고, 실행 날짜 기준으로 일정을 다시 만든다.
+4. **chat** — 문항마다 **4번**(반복 횟수 고정, 근거는 `results/baseline-v1-20261219.md`). 시작 전에 위키 해시를
+   대조하고 다르면 멈춘다. 끝나면 AI 컨테이너 로그에서 단계 기록을 모은다 — 컨테이너 이름이 `--ai-container` 기본값과
+   다르면 넘긴다. 실행 중 자정을 넘긴 일정 문항은 `stale_date` 로 표시되고 채점에서 빠진다(「다시 돌릴 것」).
+5. **grade** — 판정기 Opus 5.5. 사용량 한도 등으로 판정이 끊기면 같은 명령을 다시 돌린다(캐시에 있는 답은 건너뛴다).
+   보고서 맨 위가 「판정 미완 0」이어야 한다.
+6. **compare** — 기준 폴더와 짝 비교. 채택 판정은 `--split test` 로만 내고, `--split dev` 는 원인 분석에 쓴다.
+   기준과 새 설정은 같은 판정기·같은 문항판·같은 위키·같은 반복 횟수여야 한다. 지금 기준값(`noise-*-20261219`)은
+   3회라, 새 변경과 비교할 때는 기준 설정도 4회로 다시 돌린다.
 
 ```bash
 cd ai
-export STABILITY_ADMIN_PASSWORD=$(sed -n 's/^초기 비밀번호: //p' experiments/stability/.certs/admin-eval.txt)
+export STABILITY_ADMIN_PASSWORD=<스택 최고관리자 비밀번호>   # ../stability/README.md 의 bootstrap-admin.sh 결과
+OUT=experiments/eval/results/<이름>
+mkdir -p $OUT && cp experiments/eval/results/noise-9b-20261219/context.json $OUT/
 uv run --extra deepagents python experiments/eval/evalset.py                       # 세트 검사
-uv run --extra deepagents python experiments/eval/run_eval.py seed --base-url https://localhost:8444 --out experiments/eval/results/<이름>
-uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out experiments/eval/results/<이름> --split dev --trials 3
-uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름> --judge-model claude-haiku-5-5
-uv run --extra deepagents python experiments/eval/grade.py experiments/eval/results/<이름> --stages-only   # 판정기 없이 단계만
+uv run --extra deepagents python experiments/eval/run_eval.py schedules --base-url https://localhost:8444 --out $OUT
+uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 --out $OUT --split all --trials 4
+uv run --extra deepagents python experiments/eval/grade.py $OUT --stages-only   # (선택) 판정기 없이 단계만 — 기록 연결 확인
+uv run --extra deepagents python experiments/eval/grade.py $OUT --judge-model claude-opus-5-5
+uv run --extra deepagents python experiments/eval/compare.py experiments/eval/results/<기준> $OUT --split test
+uv run --extra deepagents python experiments/eval/compare.py experiments/eval/results/<기준> $OUT --split dev
 ```
+
+- `--stages-only` 도 `graded.json`·`report.md` 를 덮어쓴다. 판정기 채점 뒤에 돌리면 점수가 사라지니 그 앞에만 쓴다.
+- `compare.py` 는 결과를 `<새폴더>/compare.md` 에 쓴다 — split 마다 덮어쓰므로 둘 다 남기려면 사이에 옮긴다.
+- 걸리는 시간(3회 실행 시간을 4/3 배 한 추산): 9B 약 2시간 30분, 4B 약 7시간. 2시간을 넘기면 CSRF 쿠키가 만료되는데,
+  실행기는 그때 다시 로그인한다(`noise-20261219.md`).
 
 ## 채점 규칙 (2026-12-18 바꿈)
 
@@ -52,6 +93,25 @@ uv run --extra deepagents python experiments/eval/grade.py experiments/eval/resu
   코드가 본다. ③은 정답 절 원문(공백 정규화)이 답 단계에 보여 준 같은 페이지 본문에 있는지 본다.
 - 실패 원인은 처음 끊긴 단계다. 고르기를 놓쳐도 검색으로 읽었으면 원인이 아니고, 고정 위키에 정답이 없으면 「위키」.
 - 날짜 넘김·단계 기록 없음·판정 미완 기록은 점수에서 빼고 수를 따로 센다. 판정용(test) 문항은 화면에 합계만 찍는다.
+- 채택 판정은 판정용 문항에서만 낸다: 점수 차이 95% 구간 하한 > 0 → 채택, 틀림률 차이 하한 > 0 → 기각, 그 밖 →
+  「가를 수 없음」. 판정 미완이 있거나 판정기가 검증을 통과하지 못했으면 판정을 내지 않는다.
+
+## 판정 규칙의 한계
+
+- **판정기 오차.** 판정기(Opus 5.5)는 검증용 100개에서 일치율 95%, 라벨 「틀림」을 잡는 비율 95.7%(45/47), 라벨
+  「정확」을 「틀림」으로 보는 비율 2.5%(1/40)로 기준을 넘었지만 아슬아슬하다. 95% 구간(Wilson) 하한은 일치율 88.8%,
+  틀림 잡는 비율 85.8% 로 기준 아래다. 답 100개 중 몇 개는 판정이 틀린다고 보고 읽는다. 「다시 볼 것」(숫자 경보·판정기
+  「확신 없음」)은 사람이 읽어 볼 후보다.
+- **기준 라벨은 Claude 가 만들었고 사람 검증은 아니다.** 라벨러와 판정기가 같은 모델(Opus 5.5)이라 같은 쪽으로 틀리는
+  버릇은 일치율에 드러나지 않는다. 검증용 「틀림」은 모두 Haiku 예비 판정이 짚은 답에서 나와, Haiku 가 놓치는 종류의
+  틀린 답은 적게 들어갔을 수 있다. 검증 표본은 Qwen3.5 4B·9B 의 답뿐이라 챗봇 모델을 바꾸면 검증을 다시 한다
+  (`labels/v1/README.md`).
+- **위키 판 1 고정.** 모든 결과는 고정 위키(해시 `256627df…`)에서만 비교된다. 편집 에이전트를 고쳐도 이 평가에는 나타나지
+  않고, 위키 판을 바꾸면 정답 절을 다시 적고 기준값을 새로 낸다. 고정 위키에 정답이 없는 개발용 2문항(D07·D08)은 모른다고
+  하는 것이 정답이고 원인은 「위키」로 따로 센다.
+- 숫자 대조는 점수에 쓰지 않고 경보로만 쓴다. 판정기와 엇갈려도 점수는 판정기를 따른다.
+- 판정용 문항으로 4회 돌려도 가를 수 있는 최소 차이는 점수 척도 약 0.097 이다. 그보다 작은 개선은 「가를 수 없음」으로
+  나올 수 있다(`results/baseline-v1-20261219.md`).
 
 ## 판정용 100문항 (split test)
 
@@ -81,3 +141,6 @@ uv run --extra deepagents python experiments/eval/grade.py experiments/eval/resu
   기준 실행 C03#2 가 통과→실패(답이 「추가로 5일이 더 생기는 거 맞습니다」로 원본과 반대인데 「않」에 걸려
   통과했었다). 챗봇 pass@1: 기준 218→217/234, 12-10·12-11 실행은 그대로.
 - 2026-12-11 통과 답 20개 사람 검수표 `results/coverage-1211/human-check.md` — 채점기 정밀도를 잰다(미판정).
+- 2026-12-19 새 평가 첫 기준값 — `results/baseline-v1-20261219.md`. Qwen3.5 4B·9B 각 3회를 판정기 Opus 5.5 로 채점했다.
+  판정용 평균 점수 4B 0.377 [0.268, 0.485], 9B 0.567 [0.461, 0.672], 짝 비교(4B → 9B) +0.190 [+0.081, +0.299] 로
+  「채택」. 잡음으로 반복 횟수를 4회로 정했다. 이전 결과(단계 기록 없음)와는 비교하지 않는다.
