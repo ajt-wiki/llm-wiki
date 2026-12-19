@@ -124,15 +124,15 @@ def _test_rows(scores):
 
 
 @pytest.mark.parametrize("key,value", [("judge_id", "other:xyz"), ("dataset_sha", "e" * 64),
-                                       ("wiki_hash", "x" * 64)])
-def test_판정기_문항판_위키가_다르면_비교를_거부한다(tmp_path, key, value, capsys):
+                                       ("wiki_hash", "x" * 64), ("asOf", "2026-12-19")])
+def test_판정기_문항판_위키_날짜가_다르면_비교를_거부한다(tmp_path, key, value, capsys):
     rows = _test_rows([[0, 0], [0, 0]])
     base = _write(tmp_path / "base", _graded(rows))
     new = _write(tmp_path / "new", _graded(rows, **{key: value}))
     with pytest.raises(compare.CompareRefused, match=key):
         compare.compare(base, new)
     assert compare.main([str(base), str(new)]) == 2
-    assert not (new / "compare.md").exists()
+    assert not list(new.glob("compare*.md"))
 
 
 def test_기록_없는_해시도_거부한다(tmp_path):
@@ -152,15 +152,55 @@ def _validated(monkeypatch, tmp_path, **fields):
         monkeypatch.setattr(mod, "VALIDATION_PATH", path)
 
 
-def test_짝_비교는_채택을_내고_compare_md_를_쓴다(tmp_path, monkeypatch):
+def test_짝_비교는_채택을_내고_compare_test_md_를_쓴다(tmp_path, monkeypatch):
     _validated(monkeypatch, tmp_path)
     base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
     new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4)))
     assert compare.main([str(base), str(new)]) == 0
-    text = (new / "compare.md").read_text(encoding="utf-8")
+    text = (new / "compare-test.md").read_text(encoding="utf-8")
     assert "판정: 채택" in text and "점수 차이(새 − 기준): +1.000" in text
     assert "T0" not in text                                  # 문항 id 가 없다
     assert "tau2" in text and "mde" in text
+
+
+def _dev_rows(scores):
+    return [_row(f"D{n}", t, "dev", {1: "correct", 0: "unknown", -1: "wrong"}[s])
+            for n, trials in enumerate(scores) for t, s in enumerate(trials, 1)]
+
+
+def test_개발용_비교는_숫자만_내고_채택_판정을_내지_않는다(tmp_path, monkeypatch):
+    """스펙 반목표 2: 채택·기각은 판정용(test)에서만 정한다."""
+    _validated(monkeypatch, tmp_path)
+    base = _write(tmp_path / "base", _graded(_dev_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_dev_rows([[1, 1]] * 4)))
+    text = compare.compare(base, new, "dev")
+    assert "점수 차이(새 − 기준): +1.000" in text
+    assert "판정:" not in text and "결정 보류" not in text      # 채택·기각·가를 수 없음 어느 것도 내지 않는다
+    assert "진단용" in text
+
+
+def test_개발용_비교는_판정용_비교_파일을_덮어쓰지_않는다(tmp_path, monkeypatch):
+    _validated(monkeypatch, tmp_path)
+    base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4) + _dev_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4) + _dev_rows([[0, 0]] * 4)))
+    assert compare.main([str(base), str(new), "--split", "test"]) == 0
+    test_text = (new / "compare-test.md").read_text(encoding="utf-8")
+    assert compare.main([str(base), str(new), "--split", "dev"]) == 0
+    assert (new / "compare-test.md").read_text(encoding="utf-8") == test_text
+    assert "진단용" in (new / "compare-dev.md").read_text(encoding="utf-8")
+    assert not (new / "compare.md").exists()
+
+
+def test_검증_파일에_status_가_없으면_결정을_보류한다(tmp_path, monkeypatch):
+    path = tmp_path / "judge-validation.json"
+    path.write_text(json.dumps({"model": "m", "judge_id": "m:abc", "n": 100, "agreement": 0.96,
+                                "wrong_recall": 0.92, "correct_as_wrong": 0.03}), encoding="utf-8")
+    for mod in (grade.stats, compare.stats):
+        monkeypatch.setattr(mod, "VALIDATION_PATH", path)
+    base = _write(tmp_path / "base", _graded(_test_rows([[0, 0]] * 4)))
+    new = _write(tmp_path / "new", _graded(_test_rows([[1, 1]] * 4)))
+    text = compare.compare(base, new)
+    assert "결정 보류" in text and "판정: 채택" not in text
 
 
 def test_틀림이_뚜렷이_늘면_기각한다(tmp_path, monkeypatch):

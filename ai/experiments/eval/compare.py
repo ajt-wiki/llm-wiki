@@ -2,9 +2,12 @@
 
     uv run --extra deepagents python experiments/eval/compare.py <기준폴더> <새폴더> [--split test]
 
-`graded.json` 의 `judge_id`·`dataset_sha`(dataset.json sha256)·`wiki_hash`(평가 위키 판 1 해시)가 하나라도 다르거나
-없으면 거부한다. 판정 미완이 있거나 단계만 채점한 결과는 채택 판정을 내지 않는다. 판정용(test)은 합계만 쓴다 —
-문항 id·답·판정 이유를 싣지 않는다(칸막이). 결과는 `<새폴더>/compare.md`.
+`graded.json` 의 `judge_id`·`dataset_sha`(dataset.json sha256)·`wiki_hash`(평가 위키 판 1 해시)·`asOf`(일정 날짜
+기준)가 하나라도 다르거나 없으면 거부한다. 판정 미완이 있거나 단계만 채점한 결과는 채택 판정을 내지 않는다.
+판정기 검증 파일이 없거나, 이 판정기의 것이 아니거나, `status` 가 「통과」가 아니면(없어도) 결정을 보류한다.
+채택·기각은 판정용(test)에서만 낸다 — 개발용(dev) 비교는 숫자만 내는 진단용이다(스펙 반목표 2).
+판정용은 합계만 쓴다 — 문항 id·답·판정 이유를 싣지 않는다(칸막이). 결과는 `<새폴더>/compare-<split>.md`
+(개발용 비교가 판정용 비교 파일을 덮어쓰지 않게 나눈다).
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ sys.path.insert(0, str(HERE))
 
 import stats  # noqa: E402
 
-SAME_KEYS = ("judge_id", "dataset_sha", "wiki_hash")
+SAME_KEYS = ("judge_id", "dataset_sha", "wiki_hash", "asOf")
 
 
 class CompareRefused(Exception):
@@ -74,15 +77,20 @@ def compare(base_dir: Path, new_dir: Path, split: str = "test") -> str:
               f"- 점수 차이(새 − 기준): {_fmt(score)}",
               f"- 틀림률 차이(새 − 기준): {_fmt(wrong)}"]
     validation = stats.judge_validation(base["summary"]["judge_id"])
-    if incomplete:
-        verdict = "판정 미완 — 채택 판정 없음"
-    elif validation is None:
-        verdict = "판정기 검증 전 — 결정 보류"
-    elif validation.get("status") == "검증 미달":
-        verdict = "판정기 검증 미달 — 결정 보류"
+    if split != "test":
+        lines += ["- 참고: 개발용(dev) 비교는 진단용이다 — 채택·기각은 판정용(test) 비교에서만 정한다(스펙 반목표 2).", ""]
     else:
-        verdict = stats.decide(score[:3], wrong[:3])
-    lines += [f"- **판정: {verdict}**", ""]
+        if incomplete:
+            verdict = "판정 미완 — 채택 판정 없음"
+        elif validation is None:
+            verdict = "판정기 검증 전 — 결정 보류"
+        elif validation.get("status") == "검증 미달":
+            verdict = "판정기 검증 미달 — 결정 보류"
+        elif validation.get("status") != "통과":
+            verdict = "판정기 검증 상태가 적혀 있지 않다 — 결정 보류"
+        else:
+            verdict = stats.decide(score[:3], wrong[:3])
+        lines += [f"- **판정: {verdict}**", ""]
     nb, nn = stats.noise(b_rows), stats.noise(n_rows)
     if nb["k"] != nn["k"]:
         lines += [f"> 경고: 두 쪽의 시도 횟수가 다르다(기준 {nb['k']}회, 새 {nn['k']}회) — 같은 횟수로 돌려야 한다(스펙 4.7).", ""]
@@ -114,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     except CompareRefused as error:
         print(f"비교 거부: {error}", file=sys.stderr)
         return 2
-    (args.new / "compare.md").write_text(text, encoding="utf-8")
+    (args.new / f"compare-{args.split}.md").write_text(text, encoding="utf-8")
     print(text)
     return 0
 
