@@ -1,0 +1,13 @@
+# 로컬 Ollama 모델로 챗봇을 재는 덮어쓰기 (2026-12-12 qperiod 실행 때 컨테이너 설정과 같다).
+services:
+  ai:
+    environment:
+      AI_RUNTIME: "deepagents"
+      AI_MODEL: "openai:qwen3.5:4b"
+      AI_MODEL_FAST: "openai:qwen3.5:4b"
+      AI_MODEL_QUALITY: "openai:qwen3.5:4b"
+      OPENAI_BASE_URL: "http://host.docker.internal:11434/v1"
+      OPENAI_API_KEY: "ollama"
+      AI_CHAT_REASONING_EFFORT: "none"
+      AI_ANSWER_TIMEOUT_SECONDS: "290"
+      AI_CHAT_MATERIAL_BUDGET_CHARS: "3000"
