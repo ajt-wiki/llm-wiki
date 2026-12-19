@@ -1,0 +1,120 @@
+{
+  "startedAt": "2026-12-11T22:33:32.561664+09:00",
+  "uploads": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 333.4,
+      "scopeKey": "ALL",
+      "jobId": "1",
+      "documents": [
+        "01-service-rules-v1.md",
+        "02-hr-committee-minutes-2024-03.md",
+        "03-service-rules-amendment.md",
+        "04-business-trip-guide.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 281.5,
+      "scopeKey": "ALL",
+      "jobId": "2",
+      "documents": [
+        "05-expense-faq.md",
+        "06-teamlead-minutes-2024-06.md",
+        "07-onboarding-guide.md",
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 21.2,
+      "scopeKey": "D3",
+      "jobId": "3",
+      "documents": [
+        "dev-oncall.md"
+      ],
+      "status": "completed"
+    }
+  ],
+  "users": {
+    "dev": {
+      "email": "eval-5a8cbad5@ajt.com",
+      "userId": "2",
+      "departmentId": "3"
+    },
+    "ops": {
+      "email": "eval-d5c969da@ajt.com",
+      "userId": "3",
+      "departmentId": "4"
+    }
+  },
+  "schedules": {
+    "audit": {
+      "scheduleId": "57",
+      "date": "2026-12-19",
+      "day": "19"
+    },
+    "training": {
+      "scheduleId": "58",
+      "date": "2026-12-26",
+      "day": "26"
+    },
+    "retro": {
+      "scheduleId": "59",
+      "date": "2026-12-20",
+      "day": "20"
+    },
+    "onboarding": {
+      "scheduleId": "60",
+      "date": "2026-12-20",
+      "day": "20"
+    },
+    "townhall": {
+      "scheduleId": "61",
+      "date": "2026-12-20",
+      "day": "20"
+    },
+    "firedrill": {
+      "scheduleId": "62",
+      "date": "2026-12-27",
+      "day": "27"
+    },
+    "checkup": {
+      "scheduleId": "63",
+      "date": "2026-12-28",
+      "day": "28"
+    },
+    "drill": {
+      "scheduleId": "64",
+      "date": "2026-12-31",
+      "day": "31"
+    },
+    "blooddrive": {
+      "scheduleId": "65",
+      "date": "2026-12-20",
+      "day": "20"
+    },
+    "clubfair": {
+      "scheduleId": "66",
+      "date": "2027-01-03",
+      "day": "3"
+    }
+  },
+  "scopes": {
+    "ALL": "ALL",
+    "DEPT:평가개발팀": "D3",
+    "DEPT:평가운영팀": "D4"
+  },
+  "asOf": "2026-12-19"
+}
