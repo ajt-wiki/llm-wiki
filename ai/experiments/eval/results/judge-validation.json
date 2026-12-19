@@ -1,0 +1,9 @@
+{
+  "model": "claude-opus-5-5",
+  "judge_id": "claude-opus-5-5:0754ec000209",
+  "n": 100,
+  "agreement": 0.95,
+  "wrong_recall": 0.9574468085106383,
+  "correct_as_wrong": 0.025,
+  "status": "통과"
+}
