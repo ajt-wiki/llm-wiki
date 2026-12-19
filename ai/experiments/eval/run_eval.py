@@ -5,10 +5,12 @@
   seed  빈 스택에 원본을 올려 위키를 만들고(편집 에이전트), 부서·사원·일정을 만든다.
         만든 위키 전문을 `wiki-snapshot.json` 에, 사원·일정 정보를 `context.json` 에 남긴다.
   freeze  지금 위키를 `wiki/v1/wiki-snapshot.json` 에 얼리고 해시를 `HASH` 에 쓴다.
-  schedules  실행 날짜(KST) 기준으로 일정을 지우고 다시 만든다. `context.json` 의 일정·`asOf` 갱신.
-  chat  문항마다 질문을 `trials` 번 보내고 답을 `chat.jsonl` 에 한 줄씩 남긴다.
+  schedules  평가 일정을 모두 지우고(`context.json` 의 id 와, 평가 일정과 제목이 같은 전체·공간 일정 전부)
+        실행 날짜(KST) 기준으로 다시 만든다. `context.json` 의 일정·`asOf` 갱신.
+  chat  문항마다 질문을 `trials` 번 보내고 답을 `chat.jsonl` 에 한 줄씩 남긴다(물은 날 `askedOn` 포함).
         후속 질문은 앞 질문을 같은 대화에서 먼저 묻는다. 시작 전에 위키 해시를 `HASH` 와 대조하고
-        (다르면 멈춘다), 끝나면 AI 컨테이너 로그의 `CHAT_TRACE` 줄을 모아 `trace.jsonl` 에 쓴다
+        (다르면 멈춘다), 평가 제목의 일정이 `context.json` 의 일정과 정확히 같은지 본다(다르면 멈춘다).
+        끝나면 AI 컨테이너 로그의 `CHAT_TRACE` 줄을 모아 `trace.jsonl` 에 쓴다
         (AI 서버를 `AI_CHAT_TRACE=1` 로 띄워야 한다).
 
 판정은 하지 않는다 — `grade.py` 가 결과 파일만 읽어 한다. 그래서 채점 규칙을 고쳐도 다시 돌릴
@@ -24,7 +26,7 @@
     uv run --extra deepagents python experiments/eval/run_eval.py schedules --base-url https://localhost:8444 \\
         --out experiments/eval/results/baseline
     uv run --extra deepagents python experiments/eval/run_eval.py chat --base-url https://localhost:8444 \\
-        --out experiments/eval/results/baseline --split dev --trials 3
+        --out experiments/eval/results/baseline --split dev --trials 4
 """
 
 from __future__ import annotations
@@ -131,10 +133,56 @@ def _space_keys(base_url: str, context: dict) -> dict[str, str]:
     return keys
 
 
+FIXTURE_VISIBILITIES = ("all", "space")   # 평가 일정의 공개 범위 — 개인 일정은 만들지 않는다
+FIXTURE_WINDOW = dt.timedelta(days=365)  # 일정 목록 API 는 한 번에 최대 1년
+
+
+def fixture_titles() -> set[str]:
+    return {spec["title"] for spec in evalset.load()["fixtures"]["schedules"]}
+
+
+def fixture_schedules(api: R.Api, around: date) -> dict[str, str]:
+    """평가 일정과 제목이 같은 전체·공간 일정 — scheduleId → 제목. `around` 앞뒤 1년을 본다.
+
+    id 가 아니라 제목으로 찾는다 — 다른 실행 폴더의 `context.json` 을 복사해 오면 그 id 는 이미 지워졌고,
+    앞선 실행이 만든 같은 제목 일정이 남아 챗봇이 그것을 읽는다.
+    """
+    titles = fixture_titles()
+    found: dict[str, str] = {}
+    for start, end in ((around - FIXTURE_WINDOW, around), (around, around + FIXTURE_WINDOW)):
+        listed = api.request("GET", "/api/v1/schedules",
+                             params={"startDate": start.isoformat(), "endDate": end.isoformat()})
+        listed.raise_for_status()
+        for item in listed.json().get("items", []):
+            if item.get("title") in titles and item.get("visibilityType") in FIXTURE_VISIBILITIES:
+                found[str(item["scheduleId"])] = item["title"]
+    return found
+
+
+def check_schedules(api: R.Api, context: dict) -> None:
+    """평가 제목의 일정이 `context.json` 의 일정과 정확히 같아야 한다. 다르면 멈춘다 — 남은 일정이 있으면
+    챗봇이 그것을 읽고, 빠진 일정이 있으면 정답이 없다. `schedules` 단계를 다시 돌리면 맞춰진다."""
+    around = date.fromisoformat(context["asOf"]) if context.get("asOf") else dt.datetime.now(KST).date()
+    live = set(fixture_schedules(api, around))
+    expected = {str(s["scheduleId"]) for s in (context.get("schedules") or {}).values()}
+    extra, missing = sorted(live - expected), sorted(expected - live)
+    if extra or missing:
+        raise SystemExit(f"평가 일정이 context.json 과 다르다 — 남은 일정 {extra}, 없는 일정 {missing}. "
+                         f"schedules 단계를 다시 돌릴 것")
+
+
 def make_schedules(api: R.Api, base_url: str, context: dict, today: date) -> None:
-    """이전 일정을 지우고 `today` 기준으로 다시 만든다. 승인 대기(draft)면 승인한다."""
-    for old in context.get("schedules", {}).values():
-        api.request("DELETE", f"/api/v1/schedules/{old['scheduleId']}")  # 이미 없어도 괜찮다
+    """평가 일정을 모두 지우고 `today` 기준으로 다시 만든다. 승인 대기(draft)면 승인한다.
+
+    지우는 것은 `context.json` 에 적힌 id 와, 평가 일정과 제목이 같은 전체·공간 일정 전부다(앞선 실행이 남긴 것
+    포함). 다른 제목의 일정은 건드리지 않는다.
+    """
+    stale = {str(old["scheduleId"]) for old in context.get("schedules", {}).values()}
+    stale |= set(fixture_schedules(api, today))
+    for schedule_id in sorted(stale):
+        deleted = api.request("DELETE", f"/api/v1/schedules/{schedule_id}")
+        if deleted.status_code != 404:   # 이미 없으면 괜찮다
+            deleted.raise_for_status()
     scope_keys = _space_keys(base_url, context)
     schedules: dict = {}
     for spec in evalset.load()["fixtures"]["schedules"]:
@@ -220,11 +268,16 @@ def trace_rows(records: list[dict], traces: dict[str, dict]) -> list[dict]:
     return rows
 
 
-def is_schedule_item(item: dict) -> bool:
-    """정답이 일정에서 오는 문항인가 — 날짜가 바뀌면 정답도 바뀐다."""
-    return (bool(item.get("schedule_facts"))
-            or bool((item.get("forbidden") or {}).get("schedules"))
-            or any("schedule" in e for e in item.get("evidence", [])))
+is_schedule_item = evalset.is_schedule_item
+
+
+def date_marks(item: dict, as_of: str, today: date) -> dict:
+    """기록에 붙일 날짜 표시. 물은 날(KST)은 언제나 `askedOn` 에 남긴다 — 나중에 `schedules` 를 다시 돌려 `asOf` 가
+    바뀌면 채점기가 이것으로 날짜 넘김을 가른다. 일정 문항을 `asOf` 와 다른 날 물었으면 `stale_date`."""
+    marks: dict = {"askedOn": today.isoformat()}
+    if is_schedule_item(item) and today.isoformat() != as_of:
+        marks["stale_date"] = True
+    return marks
 
 
 def choose_items(items: list[dict], ids: set[str] | None, split: str) -> list[dict]:
@@ -293,13 +346,14 @@ def seed(base_url: str, out: Path) -> None:
 
 def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str,
          ai_container: str = "ajt-slim-c-ai-1", wiki_dir: Path = WIKI_DIR) -> None:
-    check_wiki(current_snapshot(_admin(base_url), wiki_dir),
-               (wiki_dir / "HASH").read_text(encoding="utf-8"))
+    admin = _admin(base_url)
+    check_wiki(current_snapshot(admin, wiki_dir), (wiki_dir / "HASH").read_text(encoding="utf-8"))
+    context = json.loads((out / "context.json").read_text(encoding="utf-8"))
+    check_schedules(admin, context)
     started_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     data = evalset.load()
     items = data["items"]
     by_id = {i["id"]: i for i in items}
-    context = json.loads((out / "context.json").read_text(encoding="utf-8"))
     askers = {key: R.Api(base_url, user["email"], PASSWORD)
               for key, user in context["users"].items()}
     for api in askers.values():
@@ -330,8 +384,7 @@ def chat(base_url: str, out: Path, trials: int, ids: set[str] | None, split: str
                   "questionId": body.get("questionId"),
                   "error": None if status == 200 else (body.get("code") or body.get("error")
                                                        or body.get("message"))}
-        if is_schedule_item(item) and dt.datetime.now(KST).date().isoformat() != as_of:
-            record["stale_date"] = True
+        record.update(date_marks(item, as_of, dt.datetime.now(KST).date()))
         records.append(record)
         with log.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -367,7 +420,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("phase", choices=["seed", "freeze", "schedules", "chat"])
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--trials", type=int, default=4)
     parser.add_argument("--ids", nargs="*")
     parser.add_argument("--ai-container", default="ajt-slim-c-ai-1")
     parser.add_argument("--context", help="freeze 가 사원·공간을 읽을 context.json")

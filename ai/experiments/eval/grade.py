@@ -5,7 +5,8 @@
 단계다.
 
 채점에서 빼고 수를 따로 세는 기록:
-  - 날짜 넘김(`stale_date`) — 일정 정답이 바뀌었다. 「다시 돌릴 것」(`rerun`)에 올린다.
+  - 날짜 넘김(`stale_date`, 또는 일정 문항의 `askedOn` 이 `context.json` 의 `asOf` 와 다름) — 일정 정답이
+    바뀌었다. 「다시 돌릴 것」(`rerun`)에 올린다.
   - 단계 기록 없음(HTTP 200 인데 `trace.jsonl` 에 없음) — ①②③과 근거 없는 주장을 판정할 수 없다.
   - 판정 미완(판정기 실패) — 틀림으로 세지 않는다. 다시 돌리면 캐시에 없는 것만 판정한다.
   - 후속 질문의 앞 질문(`-base`)·문항에 없는 id·문항을 고친 뒤 바뀐 질문 — 기록에 남기지 않고 수만 센다.
@@ -215,6 +216,16 @@ def first_failure(item: dict, stages: dict, label: str | None, answerable_in_wik
 
 # --- 결과 폴더 채점 ----------------------------------------------------------------------------
 
+def is_stale(item: dict, record: dict, context: dict) -> bool:
+    """날짜 넘김인가. 실행기가 표시한 `stale_date` 이거나, 일정 문항을 `context` 의 `asOf` 와 다른 날(`askedOn`)
+    물었다 — `schedules` 를 다시 돌려 `asOf`·일정 id 가 바뀌면 그 전에 받은 일정 답은 새 정답과 맞지 않는다.
+    `askedOn` 이 없는 예전 기록은 `stale_date` 만 본다."""
+    if record.get("stale_date"):
+        return True
+    asked = record.get("askedOn")
+    return bool(asked) and asked != context.get("asOf") and evalset.is_schedule_item(item)
+
+
 def _jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -293,7 +304,7 @@ def grade(out: Path, *, model: str | None, stages_only: bool = False) -> dict:
             continue
         trace = traces.get(str(record["questionId"])) if record.get("questionId") else None
         error = _is_error(record)
-        stale = bool(record.get("stale_date"))
+        stale = is_stale(item, record, context)
         missing = trace is None and not error and not stale
         # 정답 위치를 아직 안 적은 문항 — 「위키에 없음」으로 채점하면 모른다는 답이 +1 을 받는다. 점수에서 뺀다.
         gold_missing = not stale and not error and not missing and not wiki_gold.has_entry(item, gold)

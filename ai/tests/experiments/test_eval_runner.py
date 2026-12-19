@@ -195,3 +195,133 @@ def test_make_schedules_는_sameWeek_날짜를_context_에_적는다(monkeypatch
     assert context["schedules"]["retro"]["date"] == "2026-12-20"
     assert context["schedules"]["retro"]["day"] == "20"
     assert context["schedules"]["training"]["date"] == "2026-12-26"
+
+
+# --- C1: 평가 일정은 제목으로 찾아 지운다(앞선 실행이 남긴 것까지) ------------------------------------
+
+FIXTURE_TITLES = sorted({s["title"] for s in run_eval.evalset.load()["fixtures"]["schedules"]})
+
+
+class _StatusResponse(_FakeResponse):
+    def __init__(self, body: dict, status_code: int = 200):
+        super().__init__(body)
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class _ScheduleApi:
+    """일정 목록·생성·삭제를 기억하는 가짜 API. 목록은 받은 기간 인자를 남긴다."""
+
+    def __init__(self, existing: dict[str, dict] | None = None):
+        self.schedules = {k: dict(v) for k, v in (existing or {}).items()}
+        self.next_id = 1000
+        self.list_params: list[dict] = []
+        self.deleted: list[str] = []
+
+    def request(self, method, path, json=None, params=None, **kw):
+        if method == "GET" and path == "/api/v1/schedules":
+            self.list_params.append(params or {})
+            return _StatusResponse({"items": [{"scheduleId": sid, **s}
+                                              for sid, s in self.schedules.items()]})
+        if method == "POST" and path == "/api/v1/schedules":
+            self.next_id += 1
+            sid = str(self.next_id)
+            self.schedules[sid] = {"title": json["title"], "visibilityType": json["visibilityType"]}
+            return _StatusResponse({"scheduleId": int(sid), "status": "approved"}, 201)
+        if method == "DELETE" and path.startswith("/api/v1/schedules/"):
+            sid = path.rsplit("/", 1)[1]
+            if sid not in self.schedules:
+                return _StatusResponse({}, 404)
+            del self.schedules[sid]
+            self.deleted.append(sid)
+            return _StatusResponse({}, 204)
+        return _StatusResponse({})
+
+
+def _fixture_ids(api: _ScheduleApi) -> set[str]:
+    return {sid for sid, s in api.schedules.items() if s["title"] in FIXTURE_TITLES}
+
+
+def test_make_schedules_는_context_에_없는_평가_제목_일정도_지우고_다른_일정은_두다(monkeypatch):
+    monkeypatch.setattr(run_eval, "_space_keys", lambda base_url, context: {"dev": "D3"})
+    api = _ScheduleApi({
+        "7": {"title": FIXTURE_TITLES[0], "visibilityType": "all"},     # context 에 있는 지난 일정
+        "17": {"title": FIXTURE_TITLES[0], "visibilityType": "all"},    # 앞선 실행이 남긴 같은 제목
+        "18": {"title": FIXTURE_TITLES[1], "visibilityType": "space"},  # 공간 일정도
+        "50": {"title": "평가와 무관한 회의", "visibilityType": "all"},
+        "51": {"title": FIXTURE_TITLES[0], "visibilityType": "personal"},  # 개인 일정은 평가가 만들지 않는다
+    })
+    context = {"users": {}, "schedules": {"audit": {"scheduleId": "7"}}}
+    run_eval.make_schedules(api, "https://x", context, date(2026, 12, 19))
+    deleted = set(api.deleted)
+    assert {"7", "17", "18"} <= deleted
+    assert "50" in api.schedules and "51" in api.schedules
+    live = {sid for sid, s in api.schedules.items()
+            if s["title"] in FIXTURE_TITLES and s["visibilityType"] != "personal"}
+    assert live == {v["scheduleId"] for v in context["schedules"].values()}
+    assert len(live) == len(run_eval.evalset.load()["fixtures"]["schedules"])
+
+
+def test_평가_일정_목록은_실행_날_앞뒤_1년을_본다():
+    api = _ScheduleApi()
+    run_eval.fixture_schedules(api, date(2026, 12, 19))
+    windows = {(p["startDate"], p["endDate"]) for p in api.list_params}
+    assert windows == {("2025-12-19", "2026-12-19"), ("2026-12-19", "2027-12-19")}
+
+
+def _live_context(api: _ScheduleApi) -> dict:
+    return {"asOf": "2026-12-19", "users": {},
+            "schedules": {f"k{n}": {"scheduleId": sid} for n, sid in enumerate(sorted(_fixture_ids(api)))}}
+
+
+def test_일정_사전_점검은_context_와_같으면_통과한다():
+    api = _ScheduleApi({"7": {"title": FIXTURE_TITLES[0], "visibilityType": "all"},
+                        "50": {"title": "평가와 무관한 회의", "visibilityType": "all"}})
+    run_eval.check_schedules(api, _live_context(api))
+
+
+def test_일정_사전_점검은_남은_평가_일정이_있으면_멈춘다():
+    api = _ScheduleApi({"7": {"title": FIXTURE_TITLES[0], "visibilityType": "all"}})
+    context = _live_context(api)
+    api.schedules["17"] = {"title": FIXTURE_TITLES[0], "visibilityType": "all"}
+    with pytest.raises(SystemExit, match="17"):
+        run_eval.check_schedules(api, context)
+
+
+def test_일정_사전_점검은_context_의_일정이_없으면_멈춘다():
+    api = _ScheduleApi({"7": {"title": FIXTURE_TITLES[0], "visibilityType": "all"}})
+    context = _live_context(api)
+    context["schedules"]["gone"] = {"scheduleId": "9"}
+    with pytest.raises(SystemExit, match="9"):
+        run_eval.check_schedules(api, context)
+
+
+def test_chat_은_일정이_context_와_다르면_질문을_보내기_전에_멈춘다(tmp_path, monkeypatch):
+    api = _ScheduleApi({"7": {"title": FIXTURE_TITLES[0], "visibilityType": "all"}})
+    context = _live_context(api)
+    api.schedules["17"] = {"title": FIXTURE_TITLES[0], "visibilityType": "all"}
+    (tmp_path / "context.json").write_text(run_eval.json.dumps(context), encoding="utf-8")
+    monkeypatch.setattr(run_eval, "_admin", lambda base_url: api)
+    monkeypatch.setattr(run_eval, "current_snapshot", lambda api, wiki_dir: {})
+    monkeypatch.setattr(run_eval, "check_wiki", lambda snapshot, expected: None)
+    with pytest.raises(SystemExit):
+        run_eval.chat("https://x", tmp_path, 1, None, "dev")
+    assert not (tmp_path / "chat.jsonl").exists()
+
+
+def test_chat_시도_기본값은_4회다():
+    assert run_eval.parse_args(["chat", "--base-url", "https://x", "--out", "o", "--split", "dev"]).trials == 4
+
+
+# --- I1: 기록마다 물은 날(KST)을 남긴다 -------------------------------------------------------------
+
+def test_기록에는_물은_날이_남고_일정_문항만_날짜_넘김을_표시한다():
+    schedule_item = {"evidence": [{"schedule": "audit.day"}]}
+    plain_item = {"evidence": [{"doc": "a", "quote": "b"}]}
+    assert run_eval.date_marks(schedule_item, "2026-12-19", date(2026, 12, 19)) == {"askedOn": "2026-12-19"}
+    assert run_eval.date_marks(schedule_item, "2026-12-19", date(2026, 12, 20)) == {
+        "askedOn": "2026-12-20", "stale_date": True}
+    assert run_eval.date_marks(plain_item, "2026-12-19", date(2026, 12, 20)) == {"askedOn": "2026-12-20"}
