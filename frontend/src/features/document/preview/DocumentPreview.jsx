@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Modal, Spinner } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
+import { fileErrorText } from '../fileErrorText'
 import { PREVIEW_KIND, fileExtension } from './kind'
 import { useDocumentPreview } from './useDocumentPreview'
 
@@ -103,13 +104,10 @@ export default function DocumentPreview({
     }
 
     if (error) {
-      const forbidden = error?.response?.status === 403
-      return (
-        <Message
-          title={forbidden ? '이 문서를 볼 권한이 없습니다.' : '원본 파일을 불러오지 못했습니다.'}
-          detail={forbidden ? null : '잠시 후 다시 열거나 내려받아 확인해 주세요.'}
-        />
-      )
+      const fallback = '원본 파일을 불러오지 못했습니다.'
+      const title = fileErrorText(error, { forbidden: '이 문서를 볼 권한이 없습니다.', fallback })
+      // 까닭을 알면 다시 열어 봐도 같다. 까닭을 모를 때만 다시 열어 보라고 한다.
+      return <Message title={title} detail={title === fallback ? '잠시 후 다시 열거나 내려받아 확인해 주세요.' : null} />
     }
 
     if (!blob) {

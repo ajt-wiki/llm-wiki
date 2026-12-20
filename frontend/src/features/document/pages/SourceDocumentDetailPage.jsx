@@ -10,6 +10,7 @@ import { dayLabel } from '@/shared/lib/dateLabel'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { useAuth } from '@/hooks/useAuth'
 import { failureText } from '../failureText'
+import { fileErrorText } from '../fileErrorText'
 import { fetchDocumentFile } from '../api'
 import { useDocument } from '../queries'
 import { uploadStateOf } from '../uploadState'
@@ -65,8 +66,7 @@ export default function SourceDocumentDetailPage() {
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.response?.status === 403) toast.error('이 파일을 내려받을 권한이 없습니다.')
-      else toast.error('파일을 내려받지 못했습니다.')
+      toast.error(fileErrorText(error, { forbidden: '이 파일을 내려받을 권한이 없습니다.', fallback: '파일을 내려받지 못했습니다.' }))
     } finally {
       setDownloading(false)
     }
