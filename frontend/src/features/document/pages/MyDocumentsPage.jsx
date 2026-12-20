@@ -28,13 +28,16 @@ export default function MyDocumentsPage() {
   useSeeRejections()
 
   const mine = { uploaderId: user.userId }
-  const { data, isLoading } = useDocuments({
-    ...mine,
-    approvalStatus: approvalStatus || undefined,
-    keyword: keyword || undefined,
-    page,
-    size: 20,
-  })
+  const { data, isLoading } = useDocuments(
+    {
+      ...mine,
+      approvalStatus: approvalStatus || undefined,
+      keyword: keyword || undefined,
+      page,
+      size: 20,
+    },
+    { followReading: true },
+  )
   const all = useDocuments({ ...mine, page: 1, size: 1 })
   const pending = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.PENDING, page: 1, size: 1 })
   const rejected = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.REJECTED, page: 1, size: 1 })
