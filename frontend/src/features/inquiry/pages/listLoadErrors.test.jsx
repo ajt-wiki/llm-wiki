@@ -20,9 +20,13 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 }))
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: true }) }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
+// 떠나기 전에 묻는 것은 데이터 라우터에서만 된다. 여기서는 보지 않는다.
+vi.mock('@/components/ui/LeaveGuard', () => ({ default: () => null }))
 
 import EmployeeInquiriesPage from './EmployeeInquiriesPage'
 import InquiryManagementPage from './InquiryManagementPage'
+import InquiryDetailPage from './InquiryDetailPage'
+import { Route, Routes } from 'react-router-dom'
 
 const render = (element) => renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>)
 
@@ -62,6 +66,32 @@ describe('고른 문의를 불러오지 못했을 때', () => {
   it('거뒀거나 볼 수 없는 문의면 그 까닭만 알린다', () => {
     state.detail = failed({ status: 404, code: 'NOT_FOUND' })
     const html = render(<EmployeeInquiriesPage />)
+    expect(html).toContain('없거나 볼 수 없는 문의입니다.')
+    expect(html).not.toContain('다시 시도')
+  })
+})
+
+describe('담당 문의 한 건을 불러오지 못했을 때', () => {
+  const renderDetail = () =>
+    renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/admin/inquiries/9']}>
+        <Routes>
+          <Route path="/admin/inquiries/:inquiryId" element={<InquiryDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+  it('찾을 수 없다고 하지 않고 다시 시도하게 한다', () => {
+    state.detail = failed(FAILURE)
+    const html = renderDetail()
+    expect(html).toContain('문의를 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('문의를 찾을 수 없습니다')
+  })
+
+  it('없거나 볼 수 없는 문의면 그 까닭만 알린다', () => {
+    state.detail = failed({ status: 403, code: 'FORBIDDEN' })
+    const html = renderDetail()
     expect(html).toContain('없거나 볼 수 없는 문의입니다.')
     expect(html).not.toContain('다시 시도')
   })

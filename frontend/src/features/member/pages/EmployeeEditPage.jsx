@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
+import LoadError from '@/components/ui/LoadError'
 import Spinner from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
@@ -61,6 +62,23 @@ export default function EmployeeEditPage() {
 
   if (userQuery.isLoading) return <div className="flex justify-center py-24"><Spinner /></div>
   const employee = userQuery.data
+
+  // 직원 정보를 받지 못했는데 빈 칸을 보이면, 그대로 저장해 이름과 역할을 지울 수 있다.
+  if (!employee && userQuery.isError) {
+    return (
+      <section>
+        <SectionBar>
+          <BackLink to="/admin/users">직원</BackLink>
+        </SectionBar>
+        <LoadError
+          error={userQuery.error}
+          onRetry={userQuery.refetch}
+          title="직원 정보를 불러오지 못했습니다."
+          missingTitle="없거나 볼 수 없는 직원입니다."
+        />
+      </section>
+    )
+  }
 
   return (
     <section>

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button, EmptyState, Spinner } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import FactList from '@/components/ui/FactList'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { qk } from '@/shared/api/queryKeys'
@@ -50,6 +51,13 @@ export default function EmployeeDetailPage() {
             ]}
           />
         </div>
+      ) : query.isError ? (
+        <LoadError
+          error={query.error}
+          onRetry={query.refetch}
+          title="직원 정보를 불러오지 못했습니다."
+          missingTitle="없거나 볼 수 없는 직원입니다."
+        />
       ) : (
         <EmptyState title="직원 정보를 찾을 수 없습니다" />
       )}
