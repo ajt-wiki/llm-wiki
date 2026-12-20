@@ -278,6 +278,41 @@ class SpaceServiceTest {
                 .containsExactly(tuple("이구성 (member@ajt.com)", "공간 관리자"));
     }
 
+    @Test
+    @DisplayName("사람을 넣을 수 없는 사람에게는 넣으려던 사람이 있는지·활성인지 같은 오류로 가린다")
+    void putMemberDoesNotRevealPeopleToThoseWhoCannotAdd() {
+        Member pending = memberRepository.save(Member.signup(company, "pending@ajt.com", "신청자", "h"));
+        Member inactive = person("inactive", "최퇴사");
+        inactive.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(inactive);
+        List<Long> targets = List.of(outsider.getId(), pending.getId(), inactive.getId(), 999_999L);
+
+        for (Member caller : List.of(member, manager)) {
+            for (SpaceRole role : SpaceRole.values()) {
+                if (caller == manager && role == SpaceRole.MEMBER) {
+                    continue;  // 관리자는 구성원을 넣을 수 있다. 누구를 넣을 수 있는지는 사용자 목록에서도 보인다.
+                }
+                List<String> answers = targets.stream()
+                        .map(userId -> answerOf(() -> spaces.putMember(auth(caller), sales, userId, role)))
+                        .distinct()
+                        .toList();
+                assertThat(answers).as("%s 이(가) %s 로 넣을 때", caller.getName(), role)
+                        .singleElement().asString().startsWith("FORBIDDEN");
+            }
+        }
+    }
+
+    private static String answerOf(ThrowingCallable call) {
+        try {
+            call.call();
+            return "성공";
+        } catch (BusinessException exception) {
+            return exception.errorCode() + ": " + exception.getMessage();
+        } catch (Throwable other) {
+            return other.toString();
+        }
+    }
+
     private Member person(String id, String name) {
         return memberRepository.save(Member.approvedMember(company, id + "@ajt.com", name, "h", id));
     }
