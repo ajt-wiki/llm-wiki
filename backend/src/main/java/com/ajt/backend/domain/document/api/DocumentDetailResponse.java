@@ -28,7 +28,12 @@ public record DocumentDetailResponse(
         DocumentUploaderResponse uploadedBy,
         Instant uploadedAt,
         String downloadUrl,
-        List<RelatedWikiResponse> relatedWikis
+        List<RelatedWikiResponse> relatedWikis,
+        // 옮기기 전 공간의 위키에 이 자료 내용이 아직 남아 있는지. 「다시 시도」로 뺀다.
+        boolean removalPending,
+        // 그 공간. 보는 사람이 볼 수 없는 공간이면 있는지조차 알리지 않도록 키·이름 모두 null 이다.
+        String pendingRemovalScopeKey,
+        String pendingRemovalSpaceName
 ) {
 
     public record RelatedWikiResponse(

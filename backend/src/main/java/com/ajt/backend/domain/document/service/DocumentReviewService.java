@@ -59,9 +59,12 @@ public class DocumentReviewService {
         return DocumentReviewResponse.of(document, null);
     }
 
-    /** 두 관리자가 동시에 처리해도 먼저 처리한 결과만 남도록 잠근 뒤 상태를 봅니다. */
+    /**
+     * 두 관리자가 동시에 처리해도 먼저 처리한 결과만 남도록 잠근 뒤 상태를 봅니다.
+     * 승인 대기 자료는 AI 작업에 들어갈 수 없으므로, 늦은 쪽에는 AI 작업 중이라는 말 대신 이미 처리됐다고 알린다.
+     */
     private Document findPendingForUpdate(long documentId) {
-        Document document = management.findManageableForUpdate(documentId);
+        Document document = management.findManageableEvenInProgressForUpdate(documentId);
         if (!document.isClassified() || document.approval() != DocumentApproval.PENDING) {
             throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "승인을 기다리는 자료가 아닙니다.");
         }

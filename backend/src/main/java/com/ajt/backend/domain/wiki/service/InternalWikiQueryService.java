@@ -144,7 +144,7 @@ public class InternalWikiQueryService {
     public ParsedDocument parsedDocument(String scopeKey, long documentId) {
         requireScope(scopeKey);
         Document document = documentRepository.findById(documentId)
-                .filter(candidate -> scopeKey.equals(candidate.scopeKey()))
+                .filter(candidate -> scopeKey.equals(candidate.scopeKey()) && !candidate.isDeleted())
                 .filter(candidate -> candidate.parsedPath() != null && !candidate.parsedPath().isBlank())
                 .orElseThrow(() -> new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND));
         try {

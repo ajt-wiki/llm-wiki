@@ -18,16 +18,22 @@ export async function fetchWikis(filters = {}) {
   return data
 }
 
+// GET /api/v1/wiki-search?keyword&page&size — 읽을 수 있는 공간의 위키를 본문·제목으로 찾는다(AI 없이 곧바로).
+export async function searchWikis(params) {
+  const { data } = await apiClient.get('/wiki-search', { params })
+  return data
+}
+
 // GET /api/v1/wikis/:wikiId
 export async function fetchWiki(wikiId) {
   const { data } = await apiClient.get(`/wikis/${wikiId}`)
   return data
 }
 
-// GET /api/v1/wikis/:wikiId/chat-messages — 관리자 전용
-export async function fetchWikiChatMessages(wikiId) {
-  const { data } = await apiClient.get(`/wikis/${wikiId}/chat-messages`)
-  return data.items ?? []
+// GET /api/v1/wikis/:wikiId/chat-messages?page&size — 관리자 전용. 1쪽이 가장 최근이고 쪽 안은 시간순이다.
+export async function fetchWikiChatMessages(wikiId, params = {}) {
+  const { data } = await apiClient.get(`/wikis/${wikiId}/chat-messages`, { params })
+  return data
 }
 
 // POST /api/v1/wikis/:wikiId/chat-messages — 200 { adminMessage, agentMessage, updatedWiki }

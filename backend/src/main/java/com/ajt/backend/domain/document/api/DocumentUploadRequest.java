@@ -1,9 +1,9 @@
 package com.ajt.backend.domain.document.api;
 
+import com.ajt.backend.global.file.UploadFileType;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -28,11 +28,12 @@ public record DocumentUploadRequest(
     private static final int MAX_FILE_COUNT = 20;
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
     private static final long MAX_TOTAL_SIZE = 100L * 1024 * 1024;
-    private static final Map<String, Set<String>> ALLOWED_MIME_TYPES = Map.of(
-            "txt", Set.of("text/plain"),
-            "md", Set.of("text/markdown", "text/plain"),
-            "pdf", Set.of("application/pdf"),
-            "docx", Set.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    /** 확장자별로 받는 형식. 첫 값이 대표 형식이다(브라우저가 형식을 비워 보내면 이것으로 저장한다). */
+    private static final Map<String, List<String>> ALLOWED_MIME_TYPES = Map.of(
+            "txt", List.of("text/plain"),
+            "md", List.of("text/markdown", "text/plain"),
+            "pdf", List.of("application/pdf"),
+            "docx", List.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     );
 
     public static DocumentUploadRequest of(
@@ -40,8 +41,7 @@ public record DocumentUploadRequest(
             Long documentCategoryId,
             String scopeKey
     ) {
-        List<MultipartFile> copiedFiles = files == null ? List.of() : List.copyOf(files);
-        validateFiles(copiedFiles);
+        List<MultipartFile> copiedFiles = validateFiles(files == null ? List.of() : List.copyOf(files));
 
         boolean hasCategory = documentCategoryId != null;
         boolean hasScope = scopeKey != null && !scopeKey.isBlank();
@@ -64,7 +64,7 @@ public record DocumentUploadRequest(
         return new DocumentUploadRequest(copiedFiles, documentCategoryId, scopeKey.trim());
     }
 
-    private static void validateFiles(List<MultipartFile> files) {
+    private static List<MultipartFile> validateFiles(List<MultipartFile> files) {
         if (files.isEmpty()) {
             throw new DocumentUploadValidationException("파일을 하나 이상 업로드해야 합니다.");
         }
@@ -73,51 +73,35 @@ public record DocumentUploadRequest(
         }
 
         long totalSize = 0;
+        List<MultipartFile> checked = new ArrayList<>(files.size());
         for (MultipartFile file : files) {
-            validateSingleFile(file);
+            checked.add(validateSingleFile(file));
             totalSize += file.getSize();
             if (totalSize > MAX_TOTAL_SIZE) {
                 throw new DocumentUploadValidationException("요청 전체 파일 크기는 최대 100MB입니다.");
             }
         }
+        return List.copyOf(checked);
     }
 
     /**
      * 파일 교체(PUT /documents/{id}/file)용 단일 파일 검증.
      * 업로드와 동일한 형식·용량 규칙(빈 파일 불가, 20MB 이하, TXT/MD/PDF/DOCX)을 재사용한다.
+     *
+     * @return 형식을 대표 형식으로 맞춘 파일. 이후에는 이 파일을 쓴다.
      */
-    public static void validateReplacementFile(MultipartFile file) {
-        validateSingleFile(file);
+    public static MultipartFile validateReplacementFile(MultipartFile file) {
+        return validateSingleFile(file);
     }
 
-    private static void validateSingleFile(MultipartFile file) {
+    private static MultipartFile validateSingleFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new DocumentUploadValidationException("빈 파일은 업로드할 수 없습니다.");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new DocumentUploadValidationException("파일당 최대 크기는 20MB입니다.");
         }
-        validateFileType(file);
-    }
-
-    private static void validateFileType(MultipartFile file) {
-        String extension = extensionOf(file.getOriginalFilename());
-        String contentType = file.getContentType();
-        if (extension == null || contentType == null || !ALLOWED_MIME_TYPES
-                .getOrDefault(extension, Set.of())
-                .contains(contentType.toLowerCase(Locale.ROOT))) {
-            throw new DocumentUploadValidationException("TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.");
-        }
-    }
-
-    private static String extensionOf(String originalFileName) {
-        if (originalFileName == null) {
-            return null;
-        }
-        int extensionStart = originalFileName.lastIndexOf('.');
-        if (extensionStart < 1 || extensionStart == originalFileName.length() - 1) {
-            return null;
-        }
-        return originalFileName.substring(extensionStart + 1).toLowerCase(Locale.ROOT);
+        return UploadFileType.check(file, ALLOWED_MIME_TYPES).orElseThrow(() ->
+                new DocumentUploadValidationException("TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다."));
     }
 }

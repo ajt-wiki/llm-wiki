@@ -34,7 +34,12 @@ public record DocumentSummaryResponse(
         int versionNo,
         DocumentUploaderResponse uploadedBy,
         Instant uploadedAt,
-        Instant updatedAt
+        Instant updatedAt,
+        // 옮기기 전 공간의 위키에 이 자료 내용이 아직 남아 있는지
+        boolean removalPending,
+        // 그 공간. 보는 사람이 볼 수 없는 공간이면 키·이름 모두 null 이다.
+        String pendingRemovalScopeKey,
+        String pendingRemovalSpaceName
 ) {
 
     /**
@@ -46,6 +51,20 @@ public record DocumentSummaryResponse(
             String spaceName,
             List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
             DocumentUploaderResponse uploadedBy
+    ) {
+        return from(document, documentCategoryName, spaceName, relatedWikis, uploadedBy, false, null, null);
+    }
+
+    /** @param pendingRemovalScopeKey 옮기기 전 공간. 보는 사람이 볼 수 없으면 {@code null} 로 넘긴다 */
+    public static DocumentSummaryResponse from(
+            Document document,
+            String documentCategoryName,
+            String spaceName,
+            List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
+            DocumentUploaderResponse uploadedBy,
+            boolean removalPending,
+            String pendingRemovalScopeKey,
+            String pendingRemovalSpaceName
     ) {
         return new DocumentSummaryResponse(
                 String.valueOf(document.id()),
@@ -67,7 +86,10 @@ public record DocumentSummaryResponse(
                 document.versionNo(),
                 uploadedBy,
                 document.createdAt(),
-                document.updatedAt()
+                document.updatedAt(),
+                removalPending,
+                pendingRemovalScopeKey,
+                pendingRemovalSpaceName
         );
     }
 

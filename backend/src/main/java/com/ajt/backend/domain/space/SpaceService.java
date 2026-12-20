@@ -24,6 +24,8 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -88,12 +90,13 @@ public class SpaceService {
         List<WikiScope> spaces = access.isSuperAdmin()
                 ? spaceRepository.findAll()
                 : spaceRepository.findAllById(access.readableScopeKeys());
-        Map<String, List<SpaceMember>> members = spaceMemberRepository
-                .findAllByScopeKeyIn(spaces.stream().map(WikiScope::scopeKey).toList()).stream()
-                .collect(Collectors.groupingBy(SpaceMember::scopeKey));
+        List<SpaceMember> all = spaceMemberRepository
+                .findAllByScopeKeyIn(spaces.stream().map(WikiScope::scopeKey).toList());
+        Map<String, List<SpaceMember>> members = all.stream().collect(Collectors.groupingBy(SpaceMember::scopeKey));
+        Set<Long> activeIds = activeIds(all);
         return new SpaceListResponse(spaces.stream()
                 .sorted(ALL_FIRST)
-                .map(space -> toResponse(space, access, members.getOrDefault(space.scopeKey(), List.of())))
+                .map(space -> toResponse(space, access, members.getOrDefault(space.scopeKey(), List.of()), activeIds))
                 .toList());
     }
 
@@ -151,8 +154,10 @@ public class SpaceService {
         contentEraser.eraseAll(space);
         spaceRepository.delete(space);
         spaceRepository.flush();
-        managers.forEach(memberId ->
-                memberRepository.findByIdForUpdate(memberId).ifPresent(inquiryAssigneePolicy::requireNoOrphanedInquiry));
+        inquiryAssigneePolicy.requireNoOrphanedInquiry(managers.stream()
+                .map(memberRepository::findByIdForUpdate)
+                .flatMap(Optional::stream)
+                .toList());
     }
 
     public SpaceMemberListResponse findMembers(AuthenticatedMember loginMember, String scopeKey) {
@@ -259,13 +264,32 @@ public class SpaceService {
     }
 
     private SpaceResponse toResponse(WikiScope space, SpaceAccess access, List<SpaceMember> members) {
+        return toResponse(space, access, members, activeIds(members));
+    }
+
+    /**
+     * 관리자 수는 로그인할 수 있는 관리자만 센다. 막힌 계정을 세면 올라온 자료를 승인할 사람이 없는데도
+     * 「관리자가 없습니다」 안내가 뜨지 않는다.
+     */
+    private SpaceResponse toResponse(WikiScope space, SpaceAccess access, List<SpaceMember> members, Set<Long> activeIds) {
         return new SpaceResponse(
                 space.scopeKey(),
                 space.name(),
                 access.roleIn(space.scopeKey()).map(SpaceRole::apiValue).orElse(null),
                 access.canManage(space.scopeKey()),
                 members.size(),
-                members.stream().filter(SpaceMember::isManager).count());
+                members.stream()
+                        .filter(SpaceMember::isManager)
+                        .filter(spaceMember -> activeIds.contains(spaceMember.memberId()))
+                        .count());
+    }
+
+    /** 로그인할 수 있는(가입 승인 + 활성) 사람의 ID. */
+    private Set<Long> activeIds(Collection<SpaceMember> members) {
+        return memberRepository.findAllById(members.stream().map(SpaceMember::memberId).distinct().toList()).stream()
+                .filter(Member::isLoginAllowed)
+                .map(Member::getId)
+                .collect(Collectors.toSet());
     }
 
     private SpaceAccess access(AuthenticatedMember loginMember) {

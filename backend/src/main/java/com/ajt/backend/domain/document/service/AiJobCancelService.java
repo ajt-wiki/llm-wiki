@@ -33,13 +33,16 @@ public class AiJobCancelService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         accessPolicy.requireManageable(job);
         if (job.status() != AiJobStatus.WAITING && job.status() != AiJobStatus.PROCESSING) {
-            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.");
         }
         if (job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst())) {
             documentRepository.findByIdForUpdate(job.documentIds().getFirst())
                     .ifPresent(document -> document.cancelReplacement());
         } else {
+            // 다른 공간으로 옮겨 간 자료는 그 공간의 작업이 맡는다. 여기서 취소하면 그 작업이 깨진다.
+            // 옛 공간에서 빼는 일만 멈추므로 빼지 못했다고 적어 둔다. 작업이 옛 본문을 지우기 전에 적어야 한다.
             documentRepository.findAllById(job.documentIds()).stream()
+                    .filter(document -> !PendingRemovals.recordIfMovedAway(documentRepository, job, document))
                     .filter(document -> document.status() == DocumentStatus.UPLOADED)
                     .forEach(document -> document.cancel());
         }

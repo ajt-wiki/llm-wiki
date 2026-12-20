@@ -186,6 +186,7 @@ const publicFolders = [
           "JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.",
           "`role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.",
           "`spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.",
+          "15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.",
         ],
         response: [
           "`Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)",
@@ -196,7 +197,7 @@ const publicFolders = [
         errors: [
           "`400 Bad Request`: 이메일 또는 비밀번호 형식 오류",
           "`401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정",
-          "`429 Too Many Requests`: 로그인 요청 횟수 제한 초과",
+          "`429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
         ],
       }),
     }),
@@ -366,6 +367,7 @@ const publicFolders = [
         policy: [
           "인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.",
           "변경 완료 후 자동 로그인하지 않습니다.",
+          "변경 전에 발급한 인증 쿠키는 모두 `401`이 됩니다.",
         ],
         response: ["`204 No Content`: 비밀번호 변경 완료"],
         errors: [
@@ -400,6 +402,33 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "내 알림 수 조회",
+      method: "GET",
+      path: "/api/v1/me/notices",
+      description: docs({
+        summary: "메뉴에 띄울 새 답변과 새 반려 수를 조회합니다.",
+        usage: "메뉴의 「문의하기」「내 자료」 옆 숫자에 사용합니다. 1분마다, 그리고 창으로 돌아올 때 다시 조회합니다.",
+        policy: [
+          "답이 달리거나 고쳐진 뒤 작성자가 문의 상세를 열어 보지 않은 것을 새 답변으로 셉니다. 담당자가 여는 것은 치지 않습니다.",
+          "올린 자료가 반려된 뒤 「내 자료」를 보지 않은 것을 새 반려로 셉니다. 다시 검토되면 다시 셉니다.",
+        ],
+        response: ["`unreadAnswerCount`: 열어 보지 않은 답 수", "`newRejectionCount`: 보지 않은 반려 수"],
+        errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
+      }),
+    }),
+    request({
+      name: "반려 알림 읽음 처리",
+      method: "POST",
+      path: "/api/v1/me/notices/rejections/read",
+      description: docs({
+        summary: "내가 올린 자료의 지금까지의 반려를 본 것으로 적습니다.",
+        usage: "「내 자료」 화면을 열 때, 새 반려가 있으면 호출합니다.",
+        policy: ["자료의 수정 시각은 바뀌지 않습니다. 같은 요청을 다시 보내도 결과가 같습니다."],
+        response: ["`204 No Content`"],
+        errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
+      }),
+    }),
+    request({
       name: "내 비밀번호 변경",
       method: "PATCH",
       path: "/api/v1/me/password",
@@ -420,6 +449,7 @@ const publicFolders = [
           "현재 비밀번호가 일치해야 변경합니다.",
           "새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.",
           "관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.",
+          "변경에 성공하면 이 요청에 `AJT_ACCESS_TOKEN` 쿠키를 새로 내려 이 브라우저는 로그인 상태를 유지하고, 그 전에 발급한 다른 인증 쿠키는 모두 `401`이 됩니다.",
         ],
         response: ["성공 시 본문 없이 `204 No Content`를 반환합니다."],
         errors: [
@@ -526,7 +556,7 @@ const publicFolders = [
           "`400 Bad Request`: 필드값 또는 부서가 유효하지 않음",
           "`403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)",
           "`404 Not Found`: 존재하지 않는 사용자",
-          "`409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화, 답변하지 않은 문의가 남은 담당자 등)",
+          "`409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화 등), 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
         ],
       }),
     }),
@@ -627,7 +657,7 @@ const publicFolders = [
       description: docs({
         summary: "사용 가능한 전체 부서 목록을 조회합니다.",
         usage: "사용자 관리에서 소속 부서를 고를 때 사용합니다.",
-        response: ["`items`: 부서 ID와 이름"],
+        response: ["`items`: 부서 ID와 이름", "`items[].memberCount`: 그 부서에 소속된 사람 수. 가입 신청 중인 사람도 셉니다. 0이어야 부서를 지울 수 있습니다"],
         errors: ["`401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"],
       }),
     }),
@@ -701,6 +731,7 @@ const publicFolders = [
         ],
         response: [
           "`items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`",
+          "`managerCount`: 로그인할 수 있는(가입 승인·활성) 관리자 수. 막힌 계정은 자료를 승인하지 못하므로 세지 않습니다",
         ],
         errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
       }),
@@ -758,7 +789,7 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 최고관리자가 아님",
           "`404 Not Found`: 존재하지 않는 공간",
-          "`409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨",
+          "`409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그렇게 되는 사람 모두와 각자 남은 문의 수. 최고관리자가 들어가 있지 않은 공간까지 따져서 알려 줌)",
         ],
       }),
     }),
@@ -771,7 +802,10 @@ const publicFolders = [
         usage: "공간 구성원 관리 화면에서 사용합니다.",
         pathParams: ["`scopeKey`: 공간 키"],
         policy: ["그 공간에 들어가 있는 사람과 최고관리자가 조회합니다."],
-        response: ["`items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`"],
+        response: [
+          "`items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`, `accountStatus`(`active` 또는 `inactive`)",
+          "`accountStatus`가 `inactive`이면 로그인할 수 없는 계정입니다. 관리자여도 자료를 승인하지 못합니다",
+        ],
         errors: [
           "`404 Not Found`: 없거나 들어가 있지 않은 공간",
           "`409 Conflict`: 전체 공개 공간은 구성원을 따로 두지 않음(`SPACE_PROTECTED`)",
@@ -799,7 +833,7 @@ const publicFolders = [
           "`400 Bad Request`: 허용되지 않은 역할",
           "`403 Forbidden`: 권한 없음",
           "`404 Not Found`: 없거나 들어가 있지 않은 공간",
-          "`409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+          "`409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
         ],
       }),
     }),
@@ -816,7 +850,7 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 권한 없음",
           "`404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자",
-          "`409 Conflict`: 답변하지 않은 문의가 남은 담당자",
+          "`409 Conflict`: 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
         ],
       }),
     }),
@@ -928,7 +962,7 @@ const publicFolders = [
         queryParams: [
           "`scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 관리하는 모든 공간의 카테고리를 반환한다.",
         ],
-        response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey"],
+        response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey", "`items[].documentCount`: 그 카테고리의 문서 수. 승인 전 자료도 셉니다. 0이어야 카테고리를 지울 수 있습니다"],
         errors: [
           "`400 Bad Request`: scopeKey 형식 오류",
           "`403 Forbidden`: scopeKey 없이 조회하는 것은 공간을 관리하는 사람만 가능",
@@ -980,12 +1014,13 @@ const publicFolders = [
           "`name`: 변경할 이름",
           "`description`: 변경할 설명",
         ],
+        policy: ["`관리자 지시` 카테고리는 AI로 위키를 고칠 때 지시를 남기는 곳이라 이름을 바꿀 수 없습니다. 설명은 바꿀 수 있습니다."],
         response: ["수정된 카테고리 정보"],
         errors: [
           "`400 Bad Request`: 입력값 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 카테고리",
-          "`409 Conflict`: 중복 이름",
+          "`409 Conflict`: 중복 이름(`DOCUMENT_CATEGORY_NAME_DUPLICATED`) 또는 `관리자 지시` 카테고리의 이름 변경(`DOCUMENT_CATEGORY_RESERVED`)",
         ],
       }),
     }),
@@ -997,12 +1032,15 @@ const publicFolders = [
         summary: "관리자가 사용하지 않는 원본문서 카테고리를 하드 삭제합니다.",
         usage: "문서 카테고리 관리 화면에서 사용합니다.",
         pathParams: ["`categoryId`: 삭제할 카테고리 ID"],
-        policy: ["문서가 사용하는 카테고리는 삭제할 수 없습니다."],
+        policy: [
+          "문서가 사용하는 카테고리는 삭제할 수 없습니다.",
+          "`관리자 지시` 카테고리는 AI로 위키를 고칠 때 쓰므로 삭제할 수 없습니다.",
+        ],
         response: ["`204 No Content`: 삭제 완료"],
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 카테고리",
-          "`409 Conflict`: 문서에서 사용 중인 카테고리",
+          "`409 Conflict`: 문서에서 사용 중인 카테고리(`DOCUMENT_CATEGORY_IN_USE`) 또는 `관리자 지시` 카테고리(`DOCUMENT_CATEGORY_RESERVED`)",
         ],
       }),
     }),
@@ -1034,7 +1072,7 @@ const publicFolders = [
         summary: "Wiki 생성에 사용할 원본문서를 업로드합니다.",
         usage: "자료 올리기 화면에서 사용합니다.",
         requestBody: [
-          "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB",
+          "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.",
           "`documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.",
           "`scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.",
         ],
@@ -1044,7 +1082,8 @@ const publicFolders = [
           "카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.",
           "둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.",
           "둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.",
-          "업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.",
+          "공간 관리자가 공간을 정해 올리면 AI가 바로 읽습니다. 함께 올린 파일을 작업 하나로 만들어 시작하고 그 작업이 `jobId`입니다.",
+          "확정 전 업로드와 승인을 기다리는 파일은 AI 작업을 만들지 않습니다(`jobId=null`). 확정 전 업로드는 분류를 마친 뒤 `POST /api/v1/ai-jobs`로, 승인 대기 파일은 승인할 때 작업이 시작됩니다.",
         ],
         response: [
           "`202 Accepted`",
@@ -1052,6 +1091,7 @@ const publicFolders = [
           "`scopeKey`: 문서가 놓인 공간",
           "`approvalStatus`: `approved` 또는 `pending`",
           "`status`: 업로드된 문서 상태(`uploaded`), `createdAt`",
+          "`jobId`: AI가 바로 읽는 작업. 작업을 만들지 않았으면 `null`",
         ],
         errors: [
           "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우",
@@ -1094,9 +1134,9 @@ const publicFolders = [
           "`uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 새 버전의 파일을 올린 문서도 포함합니다. 볼 수 있는 문서 안에서만 좁혀집니다",
           "`uploadedFrom`, `uploadedTo`: 업로드 기간",
         ],
-        policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다."],
+        policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다. 지운 자료는 나오지 않습니다(`GET /api/v1/deleted-documents`)."],
         response: [
-          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt)",
+          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(removalPending·pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -1118,6 +1158,7 @@ const publicFolders = [
           "`approvalStatus`, `rejectionReason`, `reviewedBy`, `reviewedAt`: 승인 상태와 처리한 관리자",
           "`contentHash`: 파일 내용의 SHA-256. 승인 요청에 그대로 보내 확인한 파일이 맞는지 가립니다",
           "`relatedWikis`: 반영 완료된 연결 Wiki 목록",
+          "`removalPending`: 다른 공간으로 옮겼는데 옛 공간 Wiki에서 아직 이 문서 내용을 빼지 못했는지. `pendingRemovalScopeKey`, `pendingRemovalSpaceName`(nullable): 그 공간. 보는 사람이 볼 수 없는 공간이면 둘 다 null입니다(있는지조차 알리지 않음). 그 공간의 관리자가 재처리로 뺍니다",
           "`downloadUrl`: 권한 검증이 적용된 다운로드 URL",
         ],
         errors: [
@@ -1147,19 +1188,20 @@ const publicFolders = [
           "공간이 바뀌면 새 공간의 카테고리를 지정해야 합니다.",
           "승인된 문서는 지금 공간과 옮길 공간을 모두 관리하는 사람이 옮깁니다. 승인 전에는 올린 사람도 들어가 있는 공간으로 옮길 수 있고, 옮긴 공간의 승인을 다시 기다립니다.",
           "기존 공간과 새 공간의 Wiki를 각각 최신 문서 기준으로 재처리합니다.",
+          "옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 그 옛 공간으로만 되돌려 옮길 수 있습니다. 되돌리면 그 공간에 남은 옛 내용을 새 내용으로 바꾸는 작업(`document_replaced`)을 만들고, 성공하면 `removalPending`이 풀립니다.",
           "아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).",
         ],
         response: [
           "`202 Accepted`와 새 scope 재처리 `jobId`",
           "`jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.",
           "`reprocessJobs`: 공간이 바뀐 경우 이전·새 공간별 재처리 job 목록",
-          "수정된 문서 정보",
+          "`document`: 수정된 문서 정보(문서 상세 조회와 같은 모양). 최상위가 아니라 이 안에 있습니다.",
         ],
         errors: [
           "`400 Bad Request`: 카테고리와 공간 조합 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중인 문서이거나, 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`)",
+          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`), 옛 공간 Wiki에서 아직 빼지 못한 문서를 다른 공간으로 옮김(`DOCUMENT_REMOVAL_PENDING`)",
         ],
       }),
     }),
@@ -1197,7 +1239,7 @@ const publicFolders = [
         summary: "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.",
         usage: "원본문서 상세 관리 화면에서 사용합니다.",
         pathParams: ["`documentId`: 파일을 교체할 문서 ID"],
-        requestBody: ["`file`: 새 원본문서 파일"],
+        requestBody: ["`file`: 새 원본문서 파일. 형식 규칙은 업로드와 같습니다. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다."],
         policy: [
           "새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.",
           "반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.",
@@ -1209,7 +1251,7 @@ const publicFolders = [
           "`400 Bad Request`: 파일 형식 또는 용량 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 현재 파일이나 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)",
         ],
       }),
     }),
@@ -1310,7 +1352,7 @@ const publicFolders = [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 문서나 버전이 없음",
           "`410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)",
-          "`409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 현재 파일이나 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)",
         ],
       }),
     }),
@@ -1383,7 +1425,7 @@ const publicFolders = [
           "`400 Bad Request`: 같은 문서를 지정함",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`)",
+          "`409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)",
         ],
       }),
     }),
@@ -1392,31 +1434,92 @@ const publicFolders = [
       method: "DELETE",
       path: "/api/v1/documents/:documentId",
       description: docs({
-        summary: "Wiki 원본문서와 관련 파일을 하드 삭제합니다.",
+        summary: "Wiki 원본문서를 Wiki에서 빼고 「지운 자료」로 보냅니다. 30일 동안 되살릴 수 있습니다.",
         usage: "원본문서 상세 관리 화면에서 사용합니다.",
         pathParams: ["`documentId`: 삭제할 문서 ID"],
         policy: [
-          "**Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서 행과 파일이 지워집니다.",
-          "그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 즉시 지운 경우에만 `true`입니다.",
+          "**Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서가 「지운 자료」로 갑니다.",
+          "그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 바로 지운 경우에만 `true`입니다.",
           "걷어내기가 실패하면 문서는 `failed`로 남고 원본 파일도 그대로 유지됩니다. 관리자가 같은 삭제 요청을 다시 보내면 재시도됩니다 — 별도 재시도 API는 없습니다.",
-          "삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 즉시 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).",
+          "삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 바로 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).",
+          "공간에 들어간(승인된) 문서는 지운 뒤 30일 동안 「지운 자료」(`GET /api/v1/deleted-documents`)에 남습니다. 목록·검색·Wiki 근거·AI 어디에도 보이지 않고, 그 공간의 관리자가 되살릴 수 있습니다. 30일이 지나면 지난 버전까지 파일째 지웁니다.",
+          "승인 전 문서와 공간을 정하기 전 문서는 올린 사람이 거둬들인 것이라 바로 파일째 지웁니다.",
+          "「지운 자료」에 있는 동안에는 같은 파일을 그 공간에 다시 올릴 수 있습니다.",
           "삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.",
           "프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.",
-          "지난 버전의 파일도 함께 지웁니다. 삭제 복구는 제공하지 않습니다.",
           "승인 전 문서는 올린 사람도 지울 수 있습니다.",
+          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 먼저 재처리(`POST /api/v1/documents/{documentId}/retry`)로 빼야 지울 수 있습니다(`DOCUMENT_REMOVAL_PENDING`).",
         ],
         response: [
           "`202 Accepted`",
-          "`deleted`: **이 응답 시점에** 실제로 지워졌는지. 걷어낼 내용이 없어 즉시 지운 경우만 `true`",
+          "`deleted`: **이 응답 시점에** 지워졌는지(「지운 자료」로 갔거나 바로 지웠는지). 걷어낼 내용이 없어 바로 지운 경우만 `true`",
           "`reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부",
           "`jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.",
           "`scopeKey`: 삭제 대상 문서의 공간 키",
-          "`status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 즉시 지웠으면 `skipped`",
+          "`status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 바로 지웠으면 `skipped`",
         ],
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: 처리 중인 문서",
+          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 옛 공간 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`)",
+        ],
+      }),
+    }),
+    request({
+      name: "지운 자료 목록 조회",
+      method: "GET",
+      path: "/api/v1/deleted-documents",
+      description: docs({
+        summary: "지운 뒤 30일 동안 남아 있는 자료를 조회합니다.",
+        usage: "관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.",
+        policy: [
+          "관리하는 공간에서 지운 자료만 나옵니다. 최근에 지운 것이 먼저입니다.",
+          "공간 관리자가 아니면 `403`입니다.",
+        ],
+        response: [
+          "`200 OK`",
+          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 버전 번호(versionNo), 카테고리 이름(documentCategoryName), scopeKey, 공간 이름(spaceName), 지운 사람(deletedBy.userId·name), 지운 시각(deletedAt), 파일째 지워지는 시각(purgeAt)",
+        ],
+        errors: [
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`403 Forbidden`: 관리하는 공간이 없음",
+        ],
+      }),
+    }),
+    request({
+      name: "지운 자료 되살리기",
+      method: "POST",
+      path: "/api/v1/deleted-documents/:documentId/restore",
+      description: docs({
+        summary: "지운 자료를 되살리고 AI가 다시 읽어 Wiki에 넣게 합니다.",
+        usage: "관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.",
+        pathParams: ["`documentId`: 되살릴 문서 ID"],
+        policy: [
+          "지울 때 Wiki에서 뺐으므로 되살리면 AI 작업을 만들어 다시 반영합니다. 지난 버전은 그대로 남아 있습니다.",
+          "그사이 같은 공간에 내용이 같은 파일이 올라왔으면 되살리지 않습니다(`DUPLICATE_DOCUMENT`).",
+          "그 공간의 관리자만 되살릴 수 있습니다.",
+        ],
+        response: ["`202 Accepted`", "`documentId`, `jobId`, `status`"],
+        errors: [
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐",
+          "`409 Conflict`: 같은 공간에 내용이 같은 파일이 있음(`DUPLICATE_DOCUMENT`)",
+        ],
+      }),
+    }),
+    request({
+      name: "지운 자료 완전히 지우기",
+      method: "DELETE",
+      path: "/api/v1/deleted-documents/:documentId",
+      description: docs({
+        summary: "30일을 기다리지 않고 지운 자료를 지난 버전까지 파일째 지웁니다.",
+        usage: "관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.",
+        pathParams: ["`documentId`: 완전히 지울 문서 ID"],
+        policy: ["되돌릴 수 없습니다. 그 공간의 관리자만 지울 수 있습니다."],
+        response: ["`204 No Content`"],
+        errors: [
+          "`403 Forbidden`: 그 공간의 관리자가 아님",
+          "`404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐",
         ],
       }),
     }),
@@ -1426,10 +1529,12 @@ const publicFolders = [
       path: "/api/v1/documents/:documentId/retry",
       description: docs({
         summary: "파싱·AI 처리에 실패했거나 작업이 취소된 문서를 다시 처리합니다.",
-        usage: "관리자 작업 상태 화면에서 사용합니다.",
+        usage: "관리자 작업 상태 화면과 원본문서 상세 화면에서 사용합니다.",
         pathParams: ["`documentId`: 재처리할 실패 문서 ID"],
         policy: [
           "failed 또는 cancelled 상태인 문서만 재처리할 수 있습니다.",
+          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 빼지 못한 문서(`removalPending`)는 상태와 관계없이 그 공간에서 빼는 작업을 다시 만듭니다. 이 일은 그 옛 공간의 관리자(전체 공개는 최고관리자)만 합니다. 문서도 실패했고 문서의 공간도 관리하면 이어서 함께 재처리합니다.",
+          "옛 공간을 관리하지 않는 사람은 실패·취소된 문서만 재처리할 수 있고, 그렇지 않으면 `403 FORBIDDEN`입니다.",
           "정상 파싱 파일이 있으면 재사용하고 없으면 원본부터 다시 파싱합니다.",
           "재처리 시점의 최신 Wiki를 기준으로 분석합니다.",
         ],
@@ -1437,7 +1542,7 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: failed·cancelled 상태가 아니거나 이미 처리 중",
+          "`409 Conflict`: failed·cancelled 상태가 아니거나(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`)",
         ],
       }),
     }),
@@ -1465,7 +1570,7 @@ const publicFolders = [
           "`401 Unauthorized`: accessToken이 유효하지 않음",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 없거나 볼 수 없는 문서",
-          "`409 Conflict`: 승인되지 않았거나, 이미 처리 중이거나 처리가 끝난 문서",
+          "`409 Conflict`: 승인되지 않은 문서(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`), 이미 다른 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 이미 위키에 반영했거나 실패·중단된 문서(`DOCUMENT_ALREADY_PROCESSED`). 메시지에 어느 파일인지 적습니다.",
         ],
       }),
     }),
@@ -1615,7 +1720,7 @@ const publicFolders = [
         queryParams: [
           "`scopeKey`: 독립 Wiki 공간 필터",
           "`wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터",
-          "`keyword`: Wiki 제목과 본문 검색어",
+          "`keyword`: Wiki 제목과 요약 검색어. 본문까지 찾으려면 `GET /api/v1/wiki-search`를 씁니다",
           "`page`, `size`: 페이지네이션",
         ],
         policy: ["권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다."],
@@ -1626,6 +1731,41 @@ const publicFolders = [
         ],
         errors: [
           "`400 Bad Request`: 필터 또는 페이지값 오류",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 본문 검색",
+      method: "GET",
+      path: "/api/v1/wiki-search",
+      query: [
+        { key: "keyword", value: "연차 이월" },
+        { key: "page", value: "1", disabled: true },
+        { key: "size", value: "20", disabled: true },
+      ],
+      description: docs({
+        summary: "읽을 수 있는 모든 공간의 Wiki를 본문과 제목으로 찾습니다. AI를 부르지 않아 바로 답합니다.",
+        usage: "검색 화면에서 AI 답변보다 먼저 보여 주는 Wiki 결과에 사용합니다.",
+        queryParams: [
+          "`keyword`: 검색어. 글자·숫자 덩어리(어절)로 나눠 하나라도 든 Wiki를 찾습니다(최대 8어절). 어절이 없으면 빈 결과입니다",
+          "`page`: 1부터, 기본 1",
+          "`size`: 1~100, 기본 20",
+        ],
+        policy: [
+          "들어가 있지 않은 공간의 Wiki는 본문에 같은 말이 있어도 나오지 않습니다.",
+          "순서: 찾는 어절이 더 많이 든 Wiki → 제목에 든 어절이 많은 Wiki → 찾은 부분이 검색어와 더 닮은 Wiki → 최근에 고친 Wiki",
+          "영문은 대소문자를 가리지 않습니다(쓴 그대로·소문자·대문자·첫 글자 대문자 꼴로 찾습니다).",
+          "본문은 AI 검색과 같은 pg_bigm 색인(`wiki_search_chunk`)에서 찾습니다.",
+        ],
+        response: [
+          "`items[]`: wikiId, title, scopeKey, spaceName, section, snippet, updatedAt",
+          "`section`: 찾은 부분의 제목 경로(예: `이월`, `신청 > 기한`). Wiki 맨 앞이거나 제목에만 맞았으면 null",
+          "`snippet`: 찾은 말 둘레의 본문(마크다운 기호 없이 150자 안팎, 잘린 쪽은 `…`). 제목에만 맞았으면 Wiki 요약(없으면 null)",
+          "`page`, `size`, `totalCount`, `totalPages`",
+        ],
+        errors: [
+          "`400 Bad Request`: `INVALID_WIKI_FILTER` 페이지값 오류",
           "`401 Unauthorized`: accessToken이 유효하지 않음",
         ],
       }),
@@ -1669,16 +1809,29 @@ const publicFolders = [
       name: "Wiki 관리자 대화 조회",
       method: "GET",
       path: "/api/v1/wikis/:wikiId/chat-messages",
+      query: [
+        { key: "page", value: "1", disabled: true },
+        { key: "size", value: "30", disabled: true },
+      ],
       description: docs({
         summary: "관리자와 AI 에이전트가 Wiki에 관해 나눈 대화를 조회합니다.",
         usage: "Wiki 상세 화면의 관리자 수정 대화 영역에서 사용합니다.",
         pathParams: ["`wikiId`: 대화를 조회할 Wiki ID"],
-        policy: ["그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 시간순으로 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다."],
+        queryParams: [
+          "`page`: 1부터. **1쪽이 가장 최근 대화**이고, 2쪽부터 더 오래된 대화입니다. 기본 1",
+          "`size`: 한 쪽의 메시지 수. 1~100, 기본 30",
+        ],
+        policy: [
+          "그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다.",
+          "한 쪽 안의 `items`는 오래된 것부터 시간순입니다. 화면은 1쪽을 그린 뒤 더 오래된 쪽을 위에 붙입니다.",
+        ],
         response: [
           "`items`: messageId, senderType, content, createdAt, wikiId, wikiTitle",
           "`wikiId`·`wikiTitle`: 해당 메시지가 관계된 Wiki. 관리자 메시지는 보낸 시점에 보고 있던 Wiki, 에이전트 메시지는 그 지시로 실제 변경된 Wiki입니다(여러 Wiki가 바뀌었으면 첫 번째만). Wiki가 하드 삭제되었으면 wikiId는 null입니다.",
+          "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
+          "`400 Bad Request`: 페이지값 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 Wiki",
         ],
@@ -1696,7 +1849,7 @@ const publicFolders = [
         pathParams: ["`wikiId`: 수정할 Wiki ID"],
         requestBody: ["`content`: 자연어 수정 요청"],
         policy: [
-          "AI는 해당 Wiki, 연결 문서와 같은 공간의 기존 검수 대화 전체를 사용합니다.",
+          "AI는 해당 Wiki, 연결 문서와 같은 공간의 최근 대화 10개를 사용합니다. 다른 Wiki에서 나눈 말에는 그 Wiki 제목을 앞에 붙여 보냅니다.",
           "같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.",
           "백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.",
         ],
@@ -1809,7 +1962,7 @@ const publicFolders = [
         summary: "일정 추출에 사용할 원본문서를 업로드합니다.",
         usage: "관리자 일정 문서 업로드 화면에서 사용합니다.",
         requestBody: [
-          "`file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB",
+          "`file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.",
           "`visibilityType`: `all` 또는 `space`",
           "`scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다",
         ],
@@ -1855,10 +2008,12 @@ const publicFolders = [
           "공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.",
           "`status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.",
           "구성원에게 draft 일정은 노출되지 않습니다.",
+          "`startDate`·`endDate`는 회사 시간대(기본 한국 시간)의 날짜로 읽어, `startDate` 0시부터 `endDate` 다음 날 0시 전까지와 겹치는 일정을 반환합니다.",
         ],
         response: [
           "`items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치",
           "`items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.",
+          "`items[].sourceDocument`: 일정을 찾은 원본 파일명과 원본문서 조회 URL. 상세 조회와 같이 그 일정을 고칠 수 있는 사람에게만 주며, 수동·개인 일정이거나 고칠 수 없으면 null",
         ],
         errors: [
           "`400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.",
@@ -2044,11 +2199,12 @@ const publicFolders = [
         usage: "문의 작성 화면의 담당자 선택 영역에서 사용합니다.",
         queryParams: ["`keyword`: 관리자 이름 검색어"],
         policy: [
-          "문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.",
-          "담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.",
+          "문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.",
+          "누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.",
+          "최고관리자는 전체 공개 공간을 맨 앞에 둡니다.",
         ],
         response: [
-          "`items`: `assigneeId`, `name`, `department`(`departmentId`, `name`)",
+          "`items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)",
         ],
         errors: [
           "`400 Bad Request`: 검색어 형식 오류",
@@ -2081,14 +2237,14 @@ const publicFolders = [
         usage: "문의 작성 화면에서 사용합니다.",
         requestBody: [
           "`assigneeId`: 담당자 회원 ID",
-          "`title`: 문의 제목",
-          "`content`: 문의 내용",
+          "`title`: 문의 제목(100자 이하)",
+          "`content`: 문의 내용(2000자 이하)",
           "`priority`: `high`, `normal` 또는 `low`",
           "`attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB",
         ],
         policy: [
           "담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.",
-          "등록 후 담당자를 변경할 수 없습니다.",
+          "등록 후 담당자는 `PATCH /api/v1/inquiries/:inquiryId/assignee`로 바꿉니다.",
           "문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.",
         ],
         response: [
@@ -2138,6 +2294,7 @@ const publicFolders = [
         ],
         response: [
           "`items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각",
+          "`unreadAnswer`: 내가 쓴 문의에 온 답을 아직 열어 보지 않았으면 true. 남이 쓴 문의는 늘 false",
           "페이지 정보",
         ],
         errors: [
@@ -2154,6 +2311,7 @@ const publicFolders = [
         summary: "문의 내용, 이미지 첨부파일과 답변을 조회합니다.",
         usage: "문의 상세 화면에서 사용합니다.",
         pathParams: ["`inquiryId`: 조회할 문의 ID"],
+        policy: ["작성자가 답을 받은 문의를 열면 답을 읽은 것으로 적어 「새 답변」 알림을 지웁니다. 문의의 수정 시각은 바뀌지 않습니다."],
         response: [
           "문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태",
           "`attachments`: 이미지 파일 정보와 downloadUrl",
@@ -2166,12 +2324,38 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "문의 담당자 변경",
+      method: "PATCH",
+      path: "/api/v1/inquiries/:inquiryId/assignee",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ assigneeId: "8" }),
+      description: docs({
+        summary: "문의를 다른 담당자에게 넘깁니다.",
+        usage: "담당자를 잘못 고른 작성자, 다른 사람에게 넘길 담당자, 퇴사자를 정리하는 최고관리자가 사용합니다.",
+        pathParams: ["`inquiryId`: 넘길 문의 ID"],
+        requestBody: ["`assigneeId`: 넘겨받을 담당자 회원 ID"],
+        policy: [
+          "지금 담당자와 최고관리자는 언제든, 작성자는 답을 받기 전까지만 넘길 수 있습니다.",
+          "넘겨받을 사람은 최고관리자이거나 공간을 하나 이상 관리하는 활성 사용자여야 합니다.",
+          "넘긴 일은 활동 기록(`inquiry_reassigned`)에 남습니다. 같은 담당자로 보내면 아무것도 바꾸지 않습니다.",
+          "넘기는 사이 넘겨받을 사람을 비활성화하거나 관리자에서 빼면 한쪽이 기다렸다가 거절해, 답할 사람 없는 문의가 남지 않습니다.",
+        ],
+        response: ["바뀐 문의 상세"],
+        errors: [
+          "`400 Bad Request`: 담당자를 고르지 않았거나 ID 형식 오류",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`404 Not Found`: 문의가 없거나 넘길 권한이 없음",
+          "`409 Conflict`: 넘겨받을 사람이 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`), 또는 작성자가 답을 받은 뒤 넘기려 함(`INQUIRY_ALREADY_ANSWERED`)",
+        ],
+      }),
+    }),
+    request({
       name: "문의 삭제",
       method: "DELETE",
       path: "/api/v1/inquiries/:inquiryId",
       description: docs({
         summary: "문의와 첨부파일 및 답변을 하드 삭제합니다.",
-        usage: "문의 상세 화면에서 사용합니다.",
+        usage: "작성자가 답을 받기 전의 문의를 거둘 때 사용합니다.",
         pathParams: ["`inquiryId`: 삭제할 문의 ID"],
         policy: ["작성자 또는 지정 담당자만 삭제할 수 있습니다."],
         response: ["`204 No Content`: 삭제 완료"],
@@ -2213,6 +2397,7 @@ const publicFolders = [
         policy: [
           "문의당 답변은 한 건만 존재합니다.",
           "답변이 없으면 생성하고 이미 있으면 전체 교체합니다.",
+          "답을 달거나 고치면 작성자에게 「새 답변」으로 알립니다(`GET /api/v1/me/notices`).",
           "답변 임시 저장은 제공하지 않습니다.",
           "두 담당자가 거의 동시에 답변을 등록해 답변이 중복 생성되는 경우, 먼저 저장한 요청만 성공하고 나중 요청은 409로 거부합니다.",
         ],
@@ -2388,7 +2573,7 @@ const internalFolders = [
         auth: "`X-Internal-API-Key` 필요",
         requestBody: [
           "`wikiId`, `scopeKey`, `instruction`",
-          "`chatHistory`: 해당 Wiki 관리자 대화",
+          "`chatHistory`: 같은 공간의 최근 관리자 대화(최대 10개, 시간순). 다른 Wiki에서 나눈 말은 `content` 앞에 `(「제목」 위키에서)`가 붙습니다",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 수정 대상 본문을 전혀 읽지 못한 채 수정하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
           "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다. **필수 문자열입니다.**",
@@ -3251,6 +3436,9 @@ let publicCollectionEvent = [];
     "AI 작업 중단": [200, 202, 409],
     "실패 문서 재처리": [200, 202, 409],
     "Wiki 원본문서 삭제": [200, 202, 204],
+    "지운 자료 목록 조회": [200],
+    "지운 자료 되살리기": [202, 404, 409],
+    "지운 자료 완전히 지우기": [204, 404],
     // Wiki 및 질문 (AI 미가동 시 503만 정상 — 500이면 실패로 노출: 이슈 B/C)
     "Wiki 공간 목록 조회": [200],
     "Wiki 카테고리 목록 조회": [200],

@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { aiJobs, canManageSpace, findAiJobById, findDocumentById, issueJobId, session } from '../db'
+import { documentBusyError, mockError } from '../errors'
 
 function errorBody(status, code, message, path, fieldErrors = []) {
   return { timestamp: new Date().toISOString(), status, error: code, code, message, path, fieldErrors }
@@ -25,11 +26,16 @@ function advanceJob(job) {
   const stageIndex = STAGE_SEQUENCE.indexOf(current.currentStage)
   const nextStageIndex = stageIndex + 1
 
+  // 다른 공간으로 옮겨 간 자료를 옛 공간에서 빼는 작업은 자료의 상태를 건드리지 않는다(서버와 같다).
+  const doc = findDocumentById(current.documentId)
+  const ownsDocument = doc && doc.scopeKey === job.scopeKey
+
   if (nextStageIndex >= STAGE_SEQUENCE.length) {
     current.status = 'completed'
     current.summary = `${current.documentId}번 문서를 근거로 Wiki를 반영했습니다.`
-    const doc = findDocumentById(current.documentId)
-    if (doc) doc.status = 'completed'
+    if (ownsDocument) doc.status = 'completed'
+    // 옛 공간에서 빼기를 마쳤거나, 되돌려 옮긴 공간에 남은 옛 본문을 바꿨다. 그때에야 표시가 풀린다.
+    if (doc && doc.pendingRemovalScopeKey === job.scopeKey) doc.pendingRemovalScopeKey = null
 
     const remaining = job.documentResults.some((r) => !TERMINAL_DOC_STATUSES.has(r.status))
     if (!remaining) {
@@ -41,8 +47,7 @@ function advanceJob(job) {
 
   current.currentStage = STAGE_SEQUENCE[nextStageIndex]
   current.status = nextStageIndex === 0 ? 'parsing' : 'processing'
-  const doc = findDocumentById(current.documentId)
-  if (doc) doc.status = current.status
+  if (ownsDocument) doc.status = current.status
 }
 
 export const aiJobHandlers = [
@@ -83,10 +88,21 @@ export const aiJobHandlers = [
   http.post('/api/v1/ai-jobs', async ({ request }) => {
     // 화면은 실제 서버처럼 숫자로 보내고, 목 자료는 글자로 갖고 있다.
     const { documentIds } = await request.json()
-    const bySpace = Map.groupBy(
-      documentIds.map((documentId) => findDocumentById(String(documentId))),
-      (doc) => doc.scopeKey,
-    )
+    const docs = documentIds.map((documentId) => findDocumentById(String(documentId)))
+    // 서버처럼 어느 파일이 왜 시작할 수 없는지 알린다.
+    for (const doc of docs) {
+      const busy = documentBusyError(doc, { withName: true })
+      if (busy) return busy
+      if (doc.status === 'completed') {
+        return mockError(409, 'DOCUMENT_ALREADY_PROCESSED',
+          `이미 위키에 반영한 자료입니다: 「${doc.originalFileName}」. 다시 시작하지 않아도 됩니다.`)
+      }
+      if (doc.status !== 'uploaded') {
+        return mockError(409, 'DOCUMENT_ALREADY_PROCESSED',
+          `AI 작업이 실패했거나 멈춘 자료입니다: 「${doc.originalFileName}」. 그 자료의 「다시 시도」를 눌러 주세요.`)
+      }
+    }
+    const bySpace = Map.groupBy(docs, (doc) => doc.scopeKey)
     const jobs = [...bySpace].map(([scopeKey, docs]) => {
       const now = new Date().toISOString()
       const job = {
@@ -149,7 +165,7 @@ export const aiJobHandlers = [
     }
     if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return HttpResponse.json(
-        errorBody(409, 'AI_JOB_NOT_CANCELLABLE', '이미 종료되었거나 중단할 수 없는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
+        errorBody(409, 'RESOURCE_CONFLICT', '이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
         { status: 409 },
       )
     }

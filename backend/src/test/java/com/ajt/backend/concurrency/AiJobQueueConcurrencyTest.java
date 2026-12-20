@@ -412,7 +412,8 @@ class AiJobQueueConcurrencyTest {
         } finally {
             runner.stop();
         }
-        assertThat(documents.findById(deleting.id())).as("지우기로 한 문서는 지워진다").isEmpty();
+        assertThat(documents.findById(deleting.id()).orElseThrow().isDeleted()).as("지우기로 한 문서는 「지운 자료」로 간다")
+                .isTrue();
         assertThat(documents.findById(interrupted.id()).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
         assertThat(documents.findById(other.id()).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
     }

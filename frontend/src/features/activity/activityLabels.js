@@ -19,6 +19,9 @@ export const ACTIVITY_LABELS = {
   document_restored: '옛 버전으로 되돌림',
   document_moved: '자료 옮김',
   document_deleted: '자료 삭제',
+  document_undeleted: '지운 자료 되살림',
+  document_purged: '자료 완전히 지움',
   document_retention_changed: '자료 보관 바꿈',
   document_versions_cleaned: '옛 버전 정리',
+  inquiry_reassigned: '문의 넘김',
 }

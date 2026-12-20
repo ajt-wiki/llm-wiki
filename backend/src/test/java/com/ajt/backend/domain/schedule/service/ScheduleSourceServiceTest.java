@@ -239,6 +239,20 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
+    @DisplayName("브라우저가 형식을 비워 보낸 CSV 도 내용이 글이면 받고, AI 에는 CSV 로 알린다")
+    void acceptsCsvWithoutBrowserType() {
+        givenExtraction(1);
+        MultipartFile csv = new MockMultipartFile("file", "8월일정.csv", "application/octet-stream",
+                "날짜,일정\n2026-08-01,워크숍".getBytes(StandardCharsets.UTF_8));
+
+        service.upload(admin(), csv, "all", null);
+
+        ArgumentCaptor<SourceParseRequest> parse = ArgumentCaptor.forClass(SourceParseRequest.class);
+        verify(aiClient).parseSource(parse.capture());
+        assertThat(parse.getValue().mimeType()).isEqualTo("text/csv");
+    }
+
+    @Test
     @DisplayName("허용하지 않는 파일 형식은 거절한다")
     void rejectsUnsupportedFileType() {
         MultipartFile png = new MockMultipartFile("file", "일정.png", "image/png", "x".getBytes());

@@ -77,6 +77,8 @@ public class SpaceContentEraser {
 
         documentVersionRepository.deleteAllInScope(scopeKey);
         documentRepository.deleteAllByScopeKey(scopeKey);
+        // 이 공간에서 빼지 못했다고 적어 둔 다른 공간의 자료. 뺄 위키도 없어지므로 적어 둔 본문까지 비운다.
+        documentRepository.forgetRemovalsPendingIn(scopeKey);
         documentRepository.flush();
         documentCategoryRepository.deleteAllByScopeKey(scopeKey);
         documentCategoryRepository.flush();

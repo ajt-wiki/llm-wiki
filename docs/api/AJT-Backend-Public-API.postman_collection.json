@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "AJT Backend Public API",
-    "description": "Frontend → Spring Boot 공개 API입니다. 개발 계약 v2.0.0이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.",
+    "description": "Frontend → Spring Boot 공개 API입니다. 개발 계약 v2.1.0이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -47,7 +47,7 @@
     },
     {
       "key": "contractVersion",
-      "value": "2.0.0",
+      "value": "2.1.0",
       "type": "string"
     },
     {
@@ -240,6 +240,134 @@
           ]
         },
         {
+          "name": "내 알림 수 조회",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/me/notices",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "notices"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "메뉴에 띄울 새 답변과 새 반려 수를 조회합니다.\n메뉴의 「문의하기」「내 자료」 옆 숫자에 사용합니다. 1분마다, 그리고 창으로 돌아올 때 다시 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 답이 달리거나 고쳐진 뒤 작성자가 문의 상세를 열어 보지 않은 것을 새 답변으로 셉니다. 담당자가 여는 것은 치지 않습니다.\n- 올린 자료가 반려된 뒤 「내 자료」를 보지 않은 것을 새 반려로 셉니다. 다시 검토되면 다시 셉니다.\n\n### Response\n- `unreadAnswerCount`: 열어 보지 않은 답 수\n- `newRejectionCount`: 보지 않은 반려 수\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+          },
+          "response": [
+            {
+              "name": "200 OK - 성공",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/me/notices",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me",
+                    "notices"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "메뉴에 띄울 새 답변과 새 반려 수를 조회합니다.\n메뉴의 「문의하기」「내 자료」 옆 숫자에 사용합니다. 1분마다, 그리고 창으로 돌아올 때 다시 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 답이 달리거나 고쳐진 뒤 작성자가 문의 상세를 열어 보지 않은 것을 새 답변으로 셉니다. 담당자가 여는 것은 치지 않습니다.\n- 올린 자료가 반려된 뒤 「내 자료」를 보지 않은 것을 새 반려로 셉니다. 다시 검토되면 다시 셉니다.\n\n### Response\n- `unreadAnswerCount`: 열어 보지 않은 답 수\n- `newRejectionCount`: 보지 않은 반려 수\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"unreadAnswerCount\": 1,\n  \"newRejectionCount\": 0\n}"
+            },
+            {
+              "name": "401 Unauthorized - 대표 오류",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/me/notices",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me",
+                    "notices"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "메뉴에 띄울 새 답변과 새 반려 수를 조회합니다.\n메뉴의 「문의하기」「내 자료」 옆 숫자에 사용합니다. 1분마다, 그리고 창으로 돌아올 때 다시 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 답이 달리거나 고쳐진 뒤 작성자가 문의 상세를 열어 보지 않은 것을 새 답변으로 셉니다. 담당자가 여는 것은 치지 않습니다.\n- 올린 자료가 반려된 뒤 「내 자료」를 보지 않은 것을 새 반려로 셉니다. 다시 검토되면 다시 셉니다.\n\n### Response\n- `unreadAnswerCount`: 열어 보지 않은 답 수\n- `newRejectionCount`: 보지 않은 반려 수\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 401,\n  \"error\": \"Unauthorized\",\n  \"code\": \"INVALID_ACCESS_TOKEN\",\n  \"message\": \"로그인이 필요합니다.\",\n  \"path\": \"/api/v1/me/notices\",\n  \"fieldErrors\": []\n}"
+            }
+          ]
+        },
+        {
+          "name": "반려 알림 읽음 처리",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/me/notices/rejections/read",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me",
+                "notices",
+                "rejections",
+                "read"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "내가 올린 자료의 지금까지의 반려를 본 것으로 적습니다.\n「내 자료」 화면을 열 때, 새 반려가 있으면 호출합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 자료의 수정 시각은 바뀌지 않습니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+          },
+          "response": []
+        },
+        {
           "name": "내 비밀번호 변경",
           "request": {
             "method": "PATCH",
@@ -267,7 +395,7 @@
               "query": [],
               "variable": []
             },
-            "description": "로그인한 사용자가 현재 비밀번호를 확인한 뒤 본인 비밀번호를 변경합니다.\n마이페이지 비밀번호 변경 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `currentPassword`: 현재 비밀번호\n- `newPassword`: 새 비밀번호(8자 이상 64자 이하)\n\n### 정책\n- 인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.\n- 현재 비밀번호가 일치해야 변경합니다.\n- 새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.\n- 관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.\n\n### Response\n- 성공 시 본문 없이 `204 No Content`를 반환합니다.\n\n### Error\n- `400 Bad Request`: 새 비밀번호 형식 오류(`INVALID_REQUEST`), 현재 비밀번호 불일치(`INVALID_CURRENT_PASSWORD`), 또는 새 비밀번호가 현재와 동일(`NEW_PASSWORD_SAME_AS_CURRENT`)\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: CSRF 토큰이 없거나 올바르지 않음",
+            "description": "로그인한 사용자가 현재 비밀번호를 확인한 뒤 본인 비밀번호를 변경합니다.\n마이페이지 비밀번호 변경 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `currentPassword`: 현재 비밀번호\n- `newPassword`: 새 비밀번호(8자 이상 64자 이하)\n\n### 정책\n- 인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.\n- 현재 비밀번호가 일치해야 변경합니다.\n- 새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.\n- 관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.\n- 변경에 성공하면 이 요청에 `AJT_ACCESS_TOKEN` 쿠키를 새로 내려 이 브라우저는 로그인 상태를 유지하고, 그 전에 발급한 다른 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- 성공 시 본문 없이 `204 No Content`를 반환합니다.\n\n### Error\n- `400 Bad Request`: 새 비밀번호 형식 오류(`INVALID_REQUEST`), 현재 비밀번호 불일치(`INVALID_CURRENT_PASSWORD`), 또는 새 비밀번호가 현재와 동일(`NEW_PASSWORD_SAME_AS_CURRENT`)\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: CSRF 토큰이 없거나 올바르지 않음",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"currentPassword\": \"oldPassword123!\",\n  \"newPassword\": \"newPassword123!\"\n}",
@@ -611,7 +739,7 @@
                 }
               ]
             },
-            "description": "최고관리자가 사용자 이름, 역할, 소속 부서와 계정 상태를 수정합니다.\n사용자 관리 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `userId`: 수정할 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `role`: `member` 또는 `super_admin`\n- `departmentId`: 변경할 부서 ID\n- `accountStatus`: `active` 또는 `inactive`\n\n### 정책\n- 최고관리자만 수정할 수 있습니다. 최고관리자는 여러 명일 수 있습니다.\n- 전달하지 않은 필드는 변경하지 않습니다.\n- 사용자는 삭제하지 않고 비활성화합니다.\n- 답변하지 않은 문의가 남은 담당자를 비활성화하거나, 문의를 받을 수 없는 역할로 바꿀 수 없습니다.\n- 자기 자신을 최고관리자에서 해제하거나 비활성화할 수 없습니다. 두 최고관리자가 동시에 서로를 해제해도 한쪽만 되므로 최고관리자는 항상 한 명 이상 남습니다.\n- 부서는 소속 정보일 뿐이라 바꿔도 볼 수 있는 자료가 달라지지 않습니다. 볼 수 있는 자료는 공간 구성원 API로 바꿉니다.\n- 역할과 계정 상태를 바꾼 사람과 내용은 활동 기록에 남습니다.\n- 사용자 비밀번호는 이 API에서 변경하지 않고 이메일 재설정으로만 변경합니다.\n\n### Response\n- 수정된 사용자 전체 정보(`spaces` 포함).\n\n### Error\n- `400 Bad Request`: 필드값 또는 부서가 유효하지 않음\n- `403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)\n- `404 Not Found`: 존재하지 않는 사용자\n- `409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화, 답변하지 않은 문의가 남은 담당자 등)",
+            "description": "최고관리자가 사용자 이름, 역할, 소속 부서와 계정 상태를 수정합니다.\n사용자 관리 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `userId`: 수정할 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `role`: `member` 또는 `super_admin`\n- `departmentId`: 변경할 부서 ID\n- `accountStatus`: `active` 또는 `inactive`\n\n### 정책\n- 최고관리자만 수정할 수 있습니다. 최고관리자는 여러 명일 수 있습니다.\n- 전달하지 않은 필드는 변경하지 않습니다.\n- 사용자는 삭제하지 않고 비활성화합니다.\n- 답변하지 않은 문의가 남은 담당자를 비활성화하거나, 문의를 받을 수 없는 역할로 바꿀 수 없습니다.\n- 자기 자신을 최고관리자에서 해제하거나 비활성화할 수 없습니다. 두 최고관리자가 동시에 서로를 해제해도 한쪽만 되므로 최고관리자는 항상 한 명 이상 남습니다.\n- 부서는 소속 정보일 뿐이라 바꿔도 볼 수 있는 자료가 달라지지 않습니다. 볼 수 있는 자료는 공간 구성원 API로 바꿉니다.\n- 역할과 계정 상태를 바꾼 사람과 내용은 활동 기록에 남습니다.\n- 사용자 비밀번호는 이 API에서 변경하지 않고 이메일 재설정으로만 변경합니다.\n\n### Response\n- 수정된 사용자 전체 정보(`spaces` 포함).\n\n### Error\n- `400 Bad Request`: 필드값 또는 부서가 유효하지 않음\n- `403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)\n- `404 Not Found`: 존재하지 않는 사용자\n- `409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화 등), 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"홍길동\",\n  \"role\": \"member\",\n  \"departmentId\": \"2\",\n  \"accountStatus\": \"active\"\n}",
@@ -963,7 +1091,7 @@
               "query": [],
               "variable": []
             },
-            "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
+            "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n- `items[].memberCount`: 그 부서에 소속된 사람 수. 가입 신청 중인 사람도 셉니다. 0이어야 부서를 지울 수 있습니다\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
           },
           "response": [
             {
@@ -984,7 +1112,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
+                "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n- `items[].memberCount`: 그 부서에 소속된 사람 수. 가입 신청 중인 사람도 셉니다. 0이어야 부서를 지울 수 있습니다\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -1020,7 +1148,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
+                "description": "사용 가능한 전체 부서 목록을 조회합니다.\n사용자 관리에서 소속 부서를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 부서 ID와 이름\n- `items[].memberCount`: 그 부서에 소속된 사람 수. 가입 신청 중인 사람도 셉니다. 0이어야 부서를 지울 수 있습니다\n\n### Error\n- `401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"
               },
               "status": "Unauthorized",
               "code": 401,
@@ -1247,7 +1375,7 @@
               "query": [],
               "variable": []
             },
-            "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n- `managerCount`: 로그인할 수 있는(가입 승인·활성) 관리자 수. 막힌 계정은 자료를 승인하지 못하므로 세지 않습니다\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -1268,7 +1396,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n- `managerCount`: 로그인할 수 있는(가입 승인·활성) 관리자 수. 막힌 계정은 자료를 승인하지 못하므로 세지 않습니다\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -1304,7 +1432,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "들어가 있는 공간을 조회합니다. 최고관리자는 모든 공간을 봅니다.\n공간 관리 화면과 자료를 올릴 공간을 고르는 곳에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 최고관리자가 공간 이름과 인원을 본다고 그 안의 자료까지 보는 것은 아닙니다. 자료는 들어가 있는 사람만 봅니다.\n\n### Response\n- `items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`\n- `managerCount`: 로그인할 수 있는(가입 승인·활성) 관리자 수. 막힌 계정은 자료를 승인하지 못하므로 세지 않습니다\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Unauthorized",
               "code": 401,
@@ -1441,7 +1569,7 @@
                 }
               ]
             },
-            "description": "최고관리자가 공간과 그 안의 자료·Wiki·일정을 지웁니다.\n공간 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 지울 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 여러 공간에 걸친 일정은 남은 공간에서 계속 보입니다.\n- 지우는 동안 들어온 업로드·승인은 먼저 시작한 쪽만 됩니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 최고관리자가 아님\n- `404 Not Found`: 존재하지 않는 공간\n- `409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨"
+            "description": "최고관리자가 공간과 그 안의 자료·Wiki·일정을 지웁니다.\n공간 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 지울 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 여러 공간에 걸친 일정은 남은 공간에서 계속 보입니다.\n- 지우는 동안 들어온 업로드·승인은 먼저 시작한 쪽만 됩니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 최고관리자가 아님\n- `404 Not Found`: 존재하지 않는 공간\n- `409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그렇게 되는 사람 모두와 각자 남은 문의 수. 최고관리자가 들어가 있지 않은 공간까지 따져서 알려 줌)"
           },
           "response": []
         },
@@ -1471,7 +1599,7 @@
                 }
               ]
             },
-            "description": "공간에 들어가 있는 사람과 역할을 조회합니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간에 들어가 있는 사람과 최고관리자가 조회합니다.\n\n### Response\n- `items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`\n\n### Error\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 전체 공개 공간은 구성원을 따로 두지 않음(`SPACE_PROTECTED`)"
+            "description": "공간에 들어가 있는 사람과 역할을 조회합니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간에 들어가 있는 사람과 최고관리자가 조회합니다.\n\n### Response\n- `items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`, `accountStatus`(`active` 또는 `inactive`)\n- `accountStatus`가 `inactive`이면 로그인할 수 없는 계정입니다. 관리자여도 자료를 승인하지 못합니다\n\n### Error\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 전체 공개 공간은 구성원을 따로 두지 않음(`SPACE_PROTECTED`)"
           },
           "response": []
         },
@@ -1516,7 +1644,7 @@
                 }
               ]
             },
-            "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+            "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"member\"\n}",
@@ -1569,7 +1697,7 @@
                     }
                   ]
                 },
-                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"role\": \"member\"\n}",
@@ -1594,7 +1722,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"userId\": \"1\",\n  \"name\": \"홍길동\",\n  \"email\": \"employee@ajt.com\",\n  \"department\": {\n    \"departmentId\": \"1\",\n    \"name\": \"개발부\"\n  },\n  \"role\": \"member\",\n  \"joinedAt\": \"2026-07-27T09:00:00Z\"\n}"
+              "body": "{\n  \"userId\": \"1\",\n  \"name\": \"홍길동\",\n  \"email\": \"employee@ajt.com\",\n  \"department\": {\n    \"departmentId\": \"1\",\n    \"name\": \"개발부\"\n  },\n  \"role\": \"member\",\n  \"joinedAt\": \"2026-07-27T09:00:00Z\",\n  \"accountStatus\": \"active\"\n}"
             },
             {
               "name": "409 Conflict - 대표 오류",
@@ -1637,7 +1765,7 @@
                     }
                   ]
                 },
-                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"role\": \"member\"\n}",
@@ -1703,7 +1831,7 @@
                 }
               ]
             },
-            "description": "사람을 공간에서 뺍니다. 자기 자신이면 공간에서 나갑니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 뺀 순간부터 그 공간의 자료·Wiki·일정을 볼 수 없습니다. 그 사람이 올린 자료는 남습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자\n- `409 Conflict`: 답변하지 않은 문의가 남은 담당자"
+            "description": "사람을 공간에서 뺍니다. 자기 자신이면 공간에서 나갑니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 뺀 순간부터 그 공간의 자료·Wiki·일정을 볼 수 없습니다. 그 사람이 올린 자료는 남습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자\n- `409 Conflict`: 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)"
           },
           "response": []
         }
@@ -2251,7 +2379,7 @@
               ],
               "variable": []
             },
-            "description": "원본문서 카테고리 목록을 조회합니다.\n원본문서 업로드(scopeKey 지정)와 카테고리 관리 화면(scopeKey 생략)에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 관리하는 모든 공간의 카테고리를 반환한다.\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 카테고리 ID, 이름, 설명, scopeKey\n\n### Error\n- `400 Bad Request`: scopeKey 형식 오류\n- `403 Forbidden`: scopeKey 없이 조회하는 것은 공간을 관리하는 사람만 가능\n- `404 Not Found`: (scopeKey 지정 시) 존재하지 않거나 접근할 수 없는 Wiki 공간"
+            "description": "원본문서 카테고리 목록을 조회합니다.\n원본문서 업로드(scopeKey 지정)와 카테고리 관리 화면(scopeKey 생략)에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 관리하는 모든 공간의 카테고리를 반환한다.\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: 카테고리 ID, 이름, 설명, scopeKey\n- `items[].documentCount`: 그 카테고리의 문서 수. 승인 전 자료도 셉니다. 0이어야 카테고리를 지울 수 있습니다\n\n### Error\n- `400 Bad Request`: scopeKey 형식 오류\n- `403 Forbidden`: scopeKey 없이 조회하는 것은 공간을 관리하는 사람만 가능\n- `404 Not Found`: (scopeKey 지정 시) 존재하지 않거나 접근할 수 없는 Wiki 공간"
           },
           "response": [],
           "event": [
@@ -2376,7 +2504,7 @@
                 }
               ]
             },
-            "description": "관리자가 원본문서 카테고리 이름과 설명을 수정합니다.\n문서 카테고리 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `categoryId`: 수정할 카테고리 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `description`: 변경할 설명\n\n### 정책\n없음\n\n### Response\n- 수정된 카테고리 정보\n\n### Error\n- `400 Bad Request`: 입력값 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 카테고리\n- `409 Conflict`: 중복 이름",
+            "description": "관리자가 원본문서 카테고리 이름과 설명을 수정합니다.\n문서 카테고리 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `categoryId`: 수정할 카테고리 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `description`: 변경할 설명\n\n### 정책\n- `관리자 지시` 카테고리는 AI로 위키를 고칠 때 지시를 남기는 곳이라 이름을 바꿀 수 없습니다. 설명은 바꿀 수 있습니다.\n\n### Response\n- 수정된 카테고리 정보\n\n### Error\n- `400 Bad Request`: 입력값 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 카테고리\n- `409 Conflict`: 중복 이름(`DOCUMENT_CATEGORY_NAME_DUPLICATED`) 또는 `관리자 지시` 카테고리의 이름 변경(`DOCUMENT_CATEGORY_RESERVED`)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"취업 규정\",\n  \"description\": \"최신 취업 규정\"\n}",
@@ -2432,7 +2560,7 @@
                 }
               ]
             },
-            "description": "관리자가 사용하지 않는 원본문서 카테고리를 하드 삭제합니다.\n문서 카테고리 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `categoryId`: 삭제할 카테고리 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 문서가 사용하는 카테고리는 삭제할 수 없습니다.\n\n### Response\n- `204 No Content`: 삭제 완료\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 카테고리\n- `409 Conflict`: 문서에서 사용 중인 카테고리"
+            "description": "관리자가 사용하지 않는 원본문서 카테고리를 하드 삭제합니다.\n문서 카테고리 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `categoryId`: 삭제할 카테고리 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 문서가 사용하는 카테고리는 삭제할 수 없습니다.\n- `관리자 지시` 카테고리는 AI로 위키를 고칠 때 쓰므로 삭제할 수 없습니다.\n\n### Response\n- `204 No Content`: 삭제 완료\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 카테고리\n- `409 Conflict`: 문서에서 사용 중인 카테고리(`DOCUMENT_CATEGORY_IN_USE`) 또는 `관리자 지시` 카테고리(`DOCUMENT_CATEGORY_RESERVED`)"
           },
           "response": [],
           "event": [
@@ -2478,7 +2606,7 @@
               "query": [],
               "variable": []
             },
-            "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
+            "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 공간 관리자가 공간을 정해 올리면 AI가 바로 읽습니다. 함께 올린 파일을 작업 하나로 만들어 시작하고 그 작업이 `jobId`입니다.\n- 확정 전 업로드와 승인을 기다리는 파일은 AI 작업을 만들지 않습니다(`jobId=null`). 확정 전 업로드는 분류를 마친 뒤 `POST /api/v1/ai-jobs`로, 승인 대기 파일은 승인할 때 작업이 시작됩니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n- `jobId`: AI가 바로 읽는 작업. 작업을 만들지 않았으면 `null`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -2530,7 +2658,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
+                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 공간 관리자가 공간을 정해 올리면 AI가 바로 읽습니다. 함께 올린 파일을 작업 하나로 만들어 시작하고 그 작업이 `jobId`입니다.\n- 확정 전 업로드와 승인을 기다리는 파일은 AI 작업을 만들지 않습니다(`jobId=null`). 확정 전 업로드는 분류를 마친 뒤 `POST /api/v1/ai-jobs`로, 승인 대기 파일은 승인할 때 작업이 시작됩니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n- `jobId`: AI가 바로 읽는 작업. 작업을 만들지 않았으면 `null`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -2572,7 +2700,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"documentIds\": [\n    \"15\",\n    \"16\"\n  ],\n  \"scopeKey\": \"S4f1c2a\",\n  \"status\": \"uploaded\",\n  \"approvalStatus\": \"pending\",\n  \"createdAt\": \"2026-07-27T09:00:00Z\"\n}"
+              "body": "{\n  \"documentIds\": [\n    \"15\",\n    \"16\"\n  ],\n  \"scopeKey\": \"S4f1c2a\",\n  \"status\": \"uploaded\",\n  \"approvalStatus\": \"pending\",\n  \"createdAt\": \"2026-07-27T09:00:00Z\",\n  \"jobId\": null\n}"
             },
             {
               "name": "400 Bad Request - 대표 오류",
@@ -2597,7 +2725,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
+                "description": "Wiki 생성에 사용할 원본문서를 업로드합니다.\n자료 올리기 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.\n- `scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.\n\n### 정책\n- 공간에 들어가 있으면 누구나 올릴 수 있습니다. 그 공간의 관리자가 올리면 바로 승인되고, 구성원이 올리면 승인을 기다립니다(`approvalStatus=pending`).\n- 승인 전 자료는 올린 사람과 공간 관리자만 보며 AI가 읽지 않습니다.\n- 카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.\n- 둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.\n- 둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.\n- 공간 관리자가 공간을 정해 올리면 AI가 바로 읽습니다. 함께 올린 파일을 작업 하나로 만들어 시작하고 그 작업이 `jobId`입니다.\n- 확정 전 업로드와 승인을 기다리는 파일은 AI 작업을 만들지 않습니다(`jobId=null`). 확정 전 업로드는 분류를 마친 뒤 `POST /api/v1/ai-jobs`로, 승인 대기 파일은 승인할 때 작업이 시작됩니다.\n\n### Response\n- `202 Accepted`\n- `documentIds`: 생성된 문서 ID 목록\n- `scopeKey`: 문서가 놓인 공간\n- `approvalStatus`: `approved` 또는 `pending`\n- `status`: 업로드된 문서 상태(`uploaded`), `createdAt`\n- `jobId`: AI가 바로 읽는 작업. 작업을 만들지 않았으면 `null`\n\n### Error\n- `400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 공간을 정해 올렸는데 그 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`). 승인을 기다리는 파일과 같으면 이름을 알리지 않습니다. 함께 올린 파일도 모두 저장하지 않습니다.",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -2747,7 +2875,7 @@
               ],
               "variable": []
             },
-            "description": "사용자가 접근 가능한 Wiki 원본문서 목록을 조회합니다.\n문서 목록과 관리자 문서 처리 현황 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `scopeKey`: Wiki 공간 필터\n- `categoryId`: 문서 카테고리 필터\n- `status`: 문서 처리 상태 필터\n- `classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다.\n- `keyword`: 파일명 또는 문서 검색어\n- `fileType`: txt, md, pdf 또는 docx\n- `approvalStatus`: `pending`, `approved` 또는 `rejected`. 공간 관리자의 승인 대기 목록이 `pending`으로 조회합니다\n- `uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 새 버전의 파일을 올린 문서도 포함합니다. 볼 수 있는 문서 안에서만 좁혀집니다\n- `uploadedFrom`, `uploadedTo`: 업로드 기간\n- `sort`: `createdAt`(기본), `updatedAt`, `originalFileName` 가운데 하나와 `asc`·`desc`. 예: `updatedAt,desc`\n\n### Request Body\n없음\n\n### 정책\n- 들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다.\n\n### Response\n- `items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 이 문서를 근거로 쓰는 Wiki 수(wikiCount)와 ID·제목(relatedWikis), 버전 번호(versionNo), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 바뀐 시각(updatedAt)\n- `page`, `size`, `totalCount`, `totalPages`\n\n### Error\n- `400 Bad Request`: 페이지 또는 필터값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "사용자가 접근 가능한 Wiki 원본문서 목록을 조회합니다.\n문서 목록과 관리자 문서 처리 현황 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `scopeKey`: Wiki 공간 필터\n- `categoryId`: 문서 카테고리 필터\n- `status`: 문서 처리 상태 필터\n- `classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다.\n- `keyword`: 파일명 또는 문서 검색어\n- `fileType`: txt, md, pdf 또는 docx\n- `approvalStatus`: `pending`, `approved` 또는 `rejected`. 공간 관리자의 승인 대기 목록이 `pending`으로 조회합니다\n- `uploaderId`: 올린 사람 ID 필터. 「내 자료」 화면이 본인 ID로 조회합니다. 새 버전의 파일을 올린 문서도 포함합니다. 볼 수 있는 문서 안에서만 좁혀집니다\n- `uploadedFrom`, `uploadedTo`: 업로드 기간\n\n### Request Body\n없음\n\n### 정책\n- 들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다. 지운 자료는 나오지 않습니다(`GET /api/v1/deleted-documents`).\n\n### Response\n- `items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(removalPending·pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)\n- `page`, `size`, `totalCount`, `totalPages`\n\n### Error\n- `400 Bad Request`: 페이지 또는 필터값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [],
           "event": [
@@ -2789,7 +2917,7 @@
                 }
               ]
             },
-            "description": "Wiki 원본문서의 상세 정보와 연결 Wiki를 조회합니다.\n원본문서 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 조회할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문서 메타데이터(mimeType·fileSize·versionNo·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공간(scopeKey·spaceName)과 처리 상태\n- `approvalStatus`, `rejectionReason`, `reviewedBy`, `reviewedAt`: 승인 상태와 처리한 관리자\n- `contentHash`: 파일 내용의 SHA-256. 승인 요청에 그대로 보내 확인한 파일이 맞는지 가립니다\n- `relatedWikis`: 반영 완료된 연결 Wiki 목록\n- `downloadUrl`: 권한 검증이 적용된 다운로드 URL\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문서가 없거나 접근 권한이 없음"
+            "description": "Wiki 원본문서의 상세 정보와 연결 Wiki를 조회합니다.\n원본문서 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 조회할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문서 메타데이터(mimeType·fileSize·versionNo·uploadedBy·uploadedAt), 카테고리(documentCategoryId·documentCategoryName), 공간(scopeKey·spaceName)과 처리 상태\n- `approvalStatus`, `rejectionReason`, `reviewedBy`, `reviewedAt`: 승인 상태와 처리한 관리자\n- `contentHash`: 파일 내용의 SHA-256. 승인 요청에 그대로 보내 확인한 파일이 맞는지 가립니다\n- `relatedWikis`: 반영 완료된 연결 Wiki 목록\n- `removalPending`: 다른 공간으로 옮겼는데 옛 공간 Wiki에서 아직 이 문서 내용을 빼지 못했는지. `pendingRemovalScopeKey`, `pendingRemovalSpaceName`(nullable): 그 공간. 보는 사람이 볼 수 없는 공간이면 둘 다 null입니다(있는지조차 알리지 않음). 그 공간의 관리자가 재처리로 뺍니다\n- `downloadUrl`: 권한 검증이 적용된 다운로드 URL\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문서가 없거나 접근 권한이 없음"
           },
           "response": [],
           "event": [
@@ -2840,7 +2968,7 @@
                 }
               ]
             },
-            "description": "문서 카테고리 또는 공간을 바꿉니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 수정할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `documentCategoryId`: 새 카테고리 ID\n- `scopeKey`: 문서를 둘 공간\n\n### 정책\n- 공간이 바뀌면 새 공간의 카테고리를 지정해야 합니다.\n- 승인된 문서는 지금 공간과 옮길 공간을 모두 관리하는 사람이 옮깁니다. 승인 전에는 올린 사람도 들어가 있는 공간으로 옮길 수 있고, 옮긴 공간의 승인을 다시 기다립니다.\n- 기존 공간과 새 공간의 Wiki를 각각 최신 문서 기준으로 재처리합니다.\n- 아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).\n\n### Response\n- `202 Accepted`와 새 scope 재처리 `jobId`\n- `jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.\n- `reprocessJobs`: 공간이 바뀐 경우 이전·새 공간별 재처리 job 목록\n- 수정된 문서 정보\n\n### Error\n- `400 Bad Request`: 카테고리와 공간 조합 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서이거나, 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`)",
+            "description": "문서 카테고리 또는 공간을 바꿉니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 수정할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `documentCategoryId`: 새 카테고리 ID\n- `scopeKey`: 문서를 둘 공간\n\n### 정책\n- 공간이 바뀌면 새 공간의 카테고리를 지정해야 합니다.\n- 승인된 문서는 지금 공간과 옮길 공간을 모두 관리하는 사람이 옮깁니다. 승인 전에는 올린 사람도 들어가 있는 공간으로 옮길 수 있고, 옮긴 공간의 승인을 다시 기다립니다.\n- 기존 공간과 새 공간의 Wiki를 각각 최신 문서 기준으로 재처리합니다.\n- 옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 그 옛 공간으로만 되돌려 옮길 수 있습니다. 되돌리면 그 공간에 남은 옛 내용을 새 내용으로 바꾸는 작업(`document_replaced`)을 만들고, 성공하면 `removalPending`이 풀립니다.\n- 아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).\n\n### Response\n- `202 Accepted`와 새 scope 재처리 `jobId`\n- `jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.\n- `reprocessJobs`: 공간이 바뀐 경우 이전·새 공간별 재처리 job 목록\n- `document`: 수정된 문서 정보(문서 상세 조회와 같은 모양). 최상위가 아니라 이 안에 있습니다.\n\n### Error\n- `400 Bad Request`: 카테고리와 공간 조합 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`), 옛 공간 Wiki에서 아직 빼지 못한 문서를 다른 공간으로 옮김(`DOCUMENT_REMOVAL_PENDING`)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"documentCategoryId\": \"{{allCategoryId}}\",\n  \"scopeKey\": \"ALL\"\n}",
@@ -2940,7 +3068,7 @@
                 }
               ]
             },
-            "description": "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 파일을 교체할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `file`: 새 원본문서 파일\n\n### 정책\n- 새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.\n- 반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.\n- 교체 후 해당 scopeKey의 최신 Wiki 기준으로 재처리합니다.\n- 승인 전 문서는 AI 작업 없이 바로 파일을 바꾸고 다시 승인을 기다립니다(`jobId`는 null). 올린 사람도 바꿀 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `400 Bad Request`: 파일 형식 또는 용량 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)",
+            "description": "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 파일을 교체할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `file`: 새 원본문서 파일. 형식 규칙은 업로드와 같습니다. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n\n### 정책\n- 새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.\n- 반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.\n- 교체 후 해당 scopeKey의 최신 Wiki 기준으로 재처리합니다.\n- 승인 전 문서는 AI 작업 없이 바로 파일을 바꾸고 다시 승인을 기다립니다(`jobId`는 null). 올린 사람도 바꿀 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `400 Bad Request`: 파일 형식 또는 용량 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 현재 파일이나 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -3324,7 +3452,7 @@
                 }
               ]
             },
-            "description": "파싱·AI 처리에 실패했거나 작업이 취소된 문서를 다시 처리합니다.\n관리자 작업 상태 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 재처리할 실패 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- failed 또는 cancelled 상태인 문서만 재처리할 수 있습니다.\n- 정상 파싱 파일이 있으면 재사용하고 없으면 원본부터 다시 파싱합니다.\n- 재처리 시점의 최신 Wiki를 기준으로 분석합니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: failed·cancelled 상태가 아니거나 이미 처리 중"
+            "description": "파싱·AI 처리에 실패했거나 작업이 취소된 문서를 다시 처리합니다.\n관리자 작업 상태 화면과 원본문서 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 재처리할 실패 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- failed 또는 cancelled 상태인 문서만 재처리할 수 있습니다.\n- 다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 빼지 못한 문서(`removalPending`)는 상태와 관계없이 그 공간에서 빼는 작업을 다시 만듭니다. 이 일은 그 옛 공간의 관리자(전체 공개는 최고관리자)만 합니다. 문서도 실패했고 문서의 공간도 관리하면 이어서 함께 재처리합니다.\n- 옛 공간을 관리하지 않는 사람은 실패·취소된 문서만 재처리할 수 있고, 그렇지 않으면 `403 FORBIDDEN`입니다.\n- 정상 파싱 파일이 있으면 재사용하고 없으면 원본부터 다시 파싱합니다.\n- 재처리 시점의 최신 Wiki를 기준으로 분석합니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: failed·cancelled 상태가 아니거나(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`)"
           },
           "response": [],
           "event": [
@@ -3371,7 +3499,7 @@
                 }
               ]
             },
-            "description": "Wiki 원본문서와 관련 파일을 하드 삭제합니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 삭제할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- **Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서 행과 파일이 지워집니다.\n- 그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 즉시 지운 경우에만 `true`입니다.\n- 걷어내기가 실패하면 문서는 `failed`로 남고 원본 파일도 그대로 유지됩니다. 관리자가 같은 삭제 요청을 다시 보내면 재시도됩니다 — 별도 재시도 API는 없습니다.\n- 삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 즉시 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).\n- 삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.\n- 프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.\n- 지난 버전의 파일도 함께 지웁니다. 삭제 복구는 제공하지 않습니다.\n- 승인 전 문서는 올린 사람도 지울 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `deleted`: **이 응답 시점에** 실제로 지워졌는지. 걷어낼 내용이 없어 즉시 지운 경우만 `true`\n- `reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부\n- `jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.\n- `scopeKey`: 삭제 대상 문서의 공간 키\n- `status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 즉시 지웠으면 `skipped`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중인 문서"
+            "description": "Wiki 원본문서를 Wiki에서 빼고 「지운 자료」로 보냅니다. 30일 동안 되살릴 수 있습니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 삭제할 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- **Wiki 걷어내기가 끝난 뒤에 지웁니다.** 이 문서를 근거로 쓴 Wiki가 있으면 문서를 `deleting` 상태로 두고 걷어내기 작업을 만든 뒤 응답합니다. 작업이 성공해야 문서가 「지운 자료」로 갑니다.\n- 그래서 이 응답의 `deleted`는 **항상 `true`가 아닙니다.** 걷어낼 내용이 없어 바로 지운 경우에만 `true`입니다.\n- 걷어내기가 실패하면 문서는 `failed`로 남고 원본 파일도 그대로 유지됩니다. 관리자가 같은 삭제 요청을 다시 보내면 재시도됩니다 — 별도 재시도 API는 없습니다.\n- 삭제한 문서에 파싱 본문이 없거나 Wiki에 반영된 적이 없어 걷어낼 내용이 없으면 작업을 만들지 않고 바로 지운 뒤 `deleted=true`·`reprocessRequired=false`·`jobId=null`·`status=skipped`로 응답합니다(정상).\n- 공간에 들어간(승인된) 문서는 지운 뒤 30일 동안 「지운 자료」(`GET /api/v1/deleted-documents`)에 남습니다. 목록·검색·Wiki 근거·AI 어디에도 보이지 않고, 그 공간의 관리자가 되살릴 수 있습니다. 30일이 지나면 지난 버전까지 파일째 지웁니다.\n- 승인 전 문서와 공간을 정하기 전 문서는 올린 사람이 거둬들인 것이라 바로 파일째 지웁니다.\n- 「지운 자료」에 있는 동안에는 같은 파일을 그 공간에 다시 올릴 수 있습니다.\n- 삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.\n- 프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.\n- 승인 전 문서는 올린 사람도 지울 수 있습니다.\n- 다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 먼저 재처리(`POST /api/v1/documents/{documentId}/retry`)로 빼야 지울 수 있습니다(`DOCUMENT_REMOVAL_PENDING`).\n\n### Response\n- `202 Accepted`\n- `deleted`: **이 응답 시점에** 지워졌는지(「지운 자료」로 갔거나 바로 지웠는지). 걷어낼 내용이 없어 바로 지운 경우만 `true`\n- `reprocessRequired`: 삭제로 Wiki 걷어내기 작업이 필요/생성됐는지 여부\n- `jobId`(nullable): 걷어내기 작업 ID. `reprocessRequired=false`이면 `null`이 정상입니다.\n- `scopeKey`: 삭제 대상 문서의 공간 키\n- `status`: 걷어내기 작업이 생성되면 `deleting`, 걷어낼 내용이 없어 바로 지웠으면 `skipped`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 옛 공간 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`)"
           },
           "response": [],
           "event": [
@@ -3865,7 +3993,7 @@
                 }
               ]
             },
-            "description": "지난 버전의 파일을 새 버전으로 다시 올립니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 문서 ID\n- `versionNo`: 되돌릴 버전 번호\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 기록을 지우지 않습니다. 3번째 버전에서 1번째로 되돌리면 4번째 버전이 생깁니다.\n- 파일 교체와 같은 작업이 만들어지고, 반영되면 Wiki도 그 내용으로 맞춰집니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 문서나 버전이 없음\n- `410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)\n- `409 Conflict`: 처리 중인 문서이거나, 현재 파일 또는 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`)"
+            "description": "지난 버전의 파일을 새 버전으로 다시 올립니다.\n원본문서 상세 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 문서 ID\n- `versionNo`: 되돌릴 버전 번호\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 기록을 지우지 않습니다. 3번째 버전에서 1번째로 되돌리면 4번째 버전이 생깁니다.\n- 파일 교체와 같은 작업이 만들어지고, 반영되면 Wiki도 그 내용으로 맞춰집니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`, `status`\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 문서나 버전이 없음\n- `410 Gone`: 보관 설정에 따라 파일을 정리한 버전(`VERSION_FILE_REMOVED`)\n- `409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 현재 파일이나 같은 공간의 다른 문서와 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)"
           },
           "response": [],
           "event": [
@@ -4137,7 +4265,7 @@
                 }
               ]
             },
-            "description": "따로 올린 문서를 기존 문서의 새 버전으로 만들고, 올린 문서는 없앱니다.\n비슷한 원본문서 안내에서 「새 버전으로」를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 남길 기존 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `uploadedDocumentId`: 합쳐져 사라질 문서 ID\n- `contentHash`: 다른 사람이 올린 승인 전 문서를 합칠 때 필수. 화면에서 본 문서 상세의 값\n\n### 정책\n- 아직 Wiki에 반영하지 않은 문서만 승인된 문서에 합칠 수 있습니다. 구성원이 올린 문서를 합치는 것은 승인을 겸합니다.\n- 누가 올린 문서를 합쳤는지 활동 기록에 남습니다.\n- 파일 교체와 같은 작업이 만들어집니다. 작업이 실패하면 기존 문서에서 재처리할 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`(남는 문서), `status`\n\n### Error\n- `400 Bad Request`: 같은 문서를 지정함\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`)",
+            "description": "따로 올린 문서를 기존 문서의 새 버전으로 만들고, 올린 문서는 없앱니다.\n비슷한 원본문서 안내에서 「새 버전으로」를 고를 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 남길 기존 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n- `uploadedDocumentId`: 합쳐져 사라질 문서 ID\n- `contentHash`: 다른 사람이 올린 승인 전 문서를 합칠 때 필수. 화면에서 본 문서 상세의 값\n\n### 정책\n- 아직 Wiki에 반영하지 않은 문서만 승인된 문서에 합칠 수 있습니다. 구성원이 올린 문서를 합치는 것은 승인을 겸합니다.\n- 누가 올린 문서를 합쳤는지 활동 기록에 남습니다.\n- 파일 교체와 같은 작업이 만들어집니다. 작업이 실패하면 기존 문서에서 재처리할 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `jobId`, `documentId`(남는 문서), `status`\n\n### Error\n- `400 Bad Request`: 같은 문서를 지정함\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 문서\n- `409 Conflict`: 처리 중이거나 이미 Wiki에 반영한 문서, 내용이 같은 파일(`DUPLICATE_DOCUMENT`), 또는 본 뒤에 파일이 바뀜(`DOCUMENT_CHANGED`), 옮기기 전 공간의 Wiki에서 아직 빼지 못한 문서(`DOCUMENT_REMOVAL_PENDING`, 먼저 다시 시도해야 함)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"uploadedDocumentId\": \"16\",\n  \"contentHash\": \"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"\n}",
@@ -4157,6 +4285,403 @@
                 "exec": [
                   "pm.test(\"올린 문서를 기존 문서의 새 버전으로 합치기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"202/404/409\" + ')', function () {",
                   "  pm.expect([202,404,409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "지운 자료 목록 조회",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/deleted-documents",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "deleted-documents"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "지운 뒤 30일 동안 남아 있는 자료를 조회합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 관리하는 공간에서 지운 자료만 나옵니다. 최근에 지운 것이 먼저입니다.\n- 공간 관리자가 아니면 `403`입니다.\n\n### Response\n- `200 OK`\n- `items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 버전 번호(versionNo), 카테고리 이름(documentCategoryName), scopeKey, 공간 이름(spaceName), 지운 사람(deletedBy.userId·name), 지운 시각(deletedAt), 파일째 지워지는 시각(purgeAt)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리하는 공간이 없음"
+          },
+          "response": [
+            {
+              "name": "200 OK - 성공",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "지운 뒤 30일 동안 남아 있는 자료를 조회합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 관리하는 공간에서 지운 자료만 나옵니다. 최근에 지운 것이 먼저입니다.\n- 공간 관리자가 아니면 `403`입니다.\n\n### Response\n- `200 OK`\n- `items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 버전 번호(versionNo), 카테고리 이름(documentCategoryName), scopeKey, 공간 이름(spaceName), 지운 사람(deletedBy.userId·name), 지운 시각(deletedAt), 파일째 지워지는 시각(purgeAt)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리하는 공간이 없음"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"items\": [\n    {\n      \"documentId\": \"15\",\n      \"originalFileName\": \"취업규칙.pdf\",\n      \"mimeType\": \"application/pdf\",\n      \"fileSize\": 204800,\n      \"versionNo\": 2,\n      \"documentCategoryName\": \"사내 규정\",\n      \"scopeKey\": \"S4f1c2a\",\n      \"spaceName\": \"신제품 준비\",\n      \"deletedBy\": {\n        \"userId\": \"1\",\n        \"name\": \"김관리\"\n      },\n      \"deletedAt\": \"2026-07-27T09:00:00Z\",\n      \"purgeAt\": \"2026-08-26T09:00:00Z\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "403 Forbidden - 대표 오류",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "지운 뒤 30일 동안 남아 있는 자료를 조회합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 관리하는 공간에서 지운 자료만 나옵니다. 최근에 지운 것이 먼저입니다.\n- 공간 관리자가 아니면 `403`입니다.\n\n### Response\n- `200 OK`\n- `items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 버전 번호(versionNo), 카테고리 이름(documentCategoryName), scopeKey, 공간 이름(spaceName), 지운 사람(deletedBy.userId·name), 지운 시각(deletedAt), 파일째 지워지는 시각(purgeAt)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리하는 공간이 없음"
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 403,\n  \"error\": \"Forbidden\",\n  \"code\": \"FORBIDDEN\",\n  \"message\": \"접근 권한이 없습니다.\",\n  \"path\": \"/api/v1/deleted-documents\",\n  \"fieldErrors\": []\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"지운 자료 목록 조회\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"200\" + ')', function () {",
+                  "  pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "지운 자료 되살리기",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId/restore",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "deleted-documents",
+                ":documentId",
+                "restore"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                }
+              ]
+            },
+            "description": "지운 자료를 되살리고 AI가 다시 읽어 Wiki에 넣게 합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 되살릴 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 지울 때 Wiki에서 뺐으므로 되살리면 AI 작업을 만들어 다시 반영합니다. 지난 버전은 그대로 남아 있습니다.\n- 그사이 같은 공간에 내용이 같은 파일이 올라왔으면 되살리지 않습니다(`DUPLICATE_DOCUMENT`).\n- 그 공간의 관리자만 되살릴 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `documentId`, `jobId`, `status`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐\n- `409 Conflict`: 같은 공간에 내용이 같은 파일이 있음(`DUPLICATE_DOCUMENT`)"
+          },
+          "response": [
+            {
+              "name": "202 Accepted - 성공",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId/restore",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents",
+                    ":documentId",
+                    "restore"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "documentId",
+                      "value": "{{documentId}}",
+                      "description": "documentId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "지운 자료를 되살리고 AI가 다시 읽어 Wiki에 넣게 합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 되살릴 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 지울 때 Wiki에서 뺐으므로 되살리면 AI 작업을 만들어 다시 반영합니다. 지난 버전은 그대로 남아 있습니다.\n- 그사이 같은 공간에 내용이 같은 파일이 올라왔으면 되살리지 않습니다(`DUPLICATE_DOCUMENT`).\n- 그 공간의 관리자만 되살릴 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `documentId`, `jobId`, `status`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐\n- `409 Conflict`: 같은 공간에 내용이 같은 파일이 있음(`DUPLICATE_DOCUMENT`)"
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"documentId\": \"15\",\n  \"jobId\": \"42\",\n  \"status\": \"waiting\"\n}"
+            },
+            {
+              "name": "409 Conflict - 대표 오류",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId/restore",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents",
+                    ":documentId",
+                    "restore"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "documentId",
+                      "value": "{{documentId}}",
+                      "description": "documentId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "지운 자료를 되살리고 AI가 다시 읽어 Wiki에 넣게 합니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 되살릴 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 지울 때 Wiki에서 뺐으므로 되살리면 AI 작업을 만들어 다시 반영합니다. 지난 버전은 그대로 남아 있습니다.\n- 그사이 같은 공간에 내용이 같은 파일이 올라왔으면 되살리지 않습니다(`DUPLICATE_DOCUMENT`).\n- 그 공간의 관리자만 되살릴 수 있습니다.\n\n### Response\n- `202 Accepted`\n- `documentId`, `jobId`, `status`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐\n- `409 Conflict`: 같은 공간에 내용이 같은 파일이 있음(`DUPLICATE_DOCUMENT`)"
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"code\": \"DUPLICATE_DOCUMENT\",\n  \"message\": \"'취업규칙.pdf' 은(는) 이 공간에 이미 있는 '취업규칙_최종.pdf' 와(과) 내용이 같습니다.\",\n  \"path\": \"/api/v1/deleted-documents/:documentId/restore\",\n  \"fieldErrors\": []\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"지운 자료 되살리기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"202/404/409\" + ')', function () {",
+                  "  pm.expect([202,404,409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "지운 자료 완전히 지우기",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "deleted-documents",
+                ":documentId"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "documentId",
+                  "value": "{{documentId}}",
+                  "description": "documentId 경로 변수"
+                }
+              ]
+            },
+            "description": "30일을 기다리지 않고 지운 자료를 지난 버전까지 파일째 지웁니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 완전히 지울 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 그 공간의 관리자만 지울 수 있습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐"
+          },
+          "response": [
+            {
+              "name": "204 undefined - 성공",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents",
+                    ":documentId"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "documentId",
+                      "value": "{{documentId}}",
+                      "description": "documentId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "30일을 기다리지 않고 지운 자료를 지난 버전까지 파일째 지웁니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 완전히 지울 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 그 공간의 관리자만 지울 수 있습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐"
+              },
+              "code": 204,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": []
+            },
+            {
+              "name": "404 Not Found - 대표 오류",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/deleted-documents/:documentId",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "deleted-documents",
+                    ":documentId"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "documentId",
+                      "value": "{{documentId}}",
+                      "description": "documentId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "30일을 기다리지 않고 지운 자료를 지난 버전까지 파일째 지웁니다.\n관리자 문서 관리의 「지운 자료」 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `documentId`: 완전히 지울 문서 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 그 공간의 관리자만 지울 수 있습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 그 공간의 관리자가 아님\n- `404 Not Found`: 지운 자료가 없거나 이미 파일째 지워짐"
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 404,\n  \"error\": \"Not Found\",\n  \"code\": \"NOT_FOUND\",\n  \"message\": \"요청한 리소스를 찾을 수 없습니다.\",\n  \"path\": \"/api/v1/deleted-documents/:documentId\",\n  \"fieldErrors\": []\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"지운 자료 완전히 지우기\" + ' 상태 ' + pm.response.code + ' (기대 ' + \"204/404\" + ')', function () {",
+                  "  pm.expect([204,404]).to.include(pm.response.code);",
                   "});"
                 ]
               }
@@ -4186,7 +4711,7 @@
               "query": [],
               "variable": []
             },
-            "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않았거나, 이미 처리 중이거나 처리가 끝난 문서",
+            "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않은 문서(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`), 이미 다른 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 이미 위키에 반영했거나 실패·중단된 문서(`DOCUMENT_ALREADY_PROCESSED`). 메시지에 어느 파일인지 적습니다.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"documentIds\": [\n    \"15\",\n    \"16\"\n  ]\n}",
@@ -4221,7 +4746,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않았거나, 이미 처리 중이거나 처리가 끝난 문서",
+                "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않은 문서(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`), 이미 다른 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 이미 위키에 반영했거나 실패·중단된 문서(`DOCUMENT_ALREADY_PROCESSED`). 메시지에 어느 파일인지 적습니다.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"documentIds\": [\n    \"15\",\n    \"16\"\n  ]\n}",
@@ -4271,7 +4796,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않았거나, 이미 처리 중이거나 처리가 끝난 문서",
+                "description": "분류가 끝난 문서들로 AI 작업을 만들고 바로 시작합니다.\n관리자 문서 관리의 「AI 작업 시작」에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `documentIds`: 대기 목록에서 분류를 확정한 문서 ID 목록\n\n### 정책\n- 업로드는 작업을 만들지 않습니다(`POST /api/v1/documents`). 이 API가 작업 생성과 시작을 함께 합니다.\n- 작업은 scopeKey 하나에 묶이므로, 공간이 섞여 오면 공간별로 작업을 나눠 만듭니다. 프론트가 미리 묶어 보낼 필요는 없습니다.\n- 카테고리가 지정되지 않은 문서(확정 전 업로드)가 섞여 있으면 아무 작업도 만들지 않고 `400`입니다.\n- 관리하는 공간의 승인된 문서만 넣을 수 있고, 볼 수 없는 문서는 존재를 숨겨 `404`입니다.\n\n### Response\n- `202 Accepted`\n- `jobs[]`: 공간별로 만들어진 작업. `jobId`, `scopeKey`, `status`(`processing`), `documentIds`\n\n### Error\n- `400 Bad Request`: documentIds가 비었거나, 카테고리가 없는 문서가 섞인 경우\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 없거나 볼 수 없는 문서\n- `409 Conflict`: 승인되지 않은 문서(`INVALID_DOCUMENT_STATUS`), AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`), 이미 다른 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 이미 위키에 반영했거나 실패·중단된 문서(`DOCUMENT_ALREADY_PROCESSED`). 메시지에 어느 파일인지 적습니다.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"documentIds\": [\n    \"15\",\n    \"16\"\n  ]\n}",
@@ -4709,7 +5234,7 @@
               ],
               "variable": []
             },
-            "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어. 본문까지 찾으려면 `GET /api/v1/wiki-search`를 씁니다\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -4756,7 +5281,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어. 본문까지 찾으려면 `GET /api/v1/wiki-search`를 씁니다\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -4818,7 +5343,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 접근 가능한 Wiki 목록을 검색합니다.\nWiki 목록과 검색 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `scopeKey`: 독립 Wiki 공간 필터\n- `wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터\n- `keyword`: Wiki 제목과 요약 검색어. 본문까지 찾으려면 `GET /api/v1/wiki-search`를 씁니다\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n- 권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다.\n\n### Response\n- `items`: Wiki ID, 제목, 요약, 카테고리, scopeKey, 수정 시각\n- `items[].pageKey`: 본문 파일명(확장자 제외). 본문 내부 링크 `pages/{pageKey}.md` 를 wikiId 로 되돌릴 때 씁니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Bad Request",
               "code": 400,
@@ -4861,6 +5386,43 @@
               }
             }
           ]
+        },
+        {
+          "name": "Wiki 본문 검색",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/wiki-search?keyword=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "wiki-search"
+              ],
+              "query": [
+                {
+                  "key": "keyword",
+                  "value": "연차 이월"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "disabled": true
+                }
+              ],
+              "variable": []
+            },
+            "description": "읽을 수 있는 모든 공간의 Wiki를 본문과 제목으로 찾습니다. AI를 부르지 않아 바로 답합니다.\n검색 화면에서 AI 답변보다 먼저 보여 주는 Wiki 결과에 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 검색어. 글자·숫자 덩어리(어절)로 나눠 하나라도 든 Wiki를 찾습니다(최대 8어절). 어절이 없으면 빈 결과입니다\n- `page`: 1부터, 기본 1\n- `size`: 1~100, 기본 20\n\n### Request Body\n없음\n\n### 정책\n- 들어가 있지 않은 공간의 Wiki는 본문에 같은 말이 있어도 나오지 않습니다.\n- 순서: 찾는 어절이 더 많이 든 Wiki → 제목에 든 어절이 많은 Wiki → 찾은 부분이 검색어와 더 닮은 Wiki → 최근에 고친 Wiki\n- 영문은 대소문자를 가리지 않습니다(쓴 그대로·소문자·대문자·첫 글자 대문자 꼴로 찾습니다).\n- 본문은 AI 검색과 같은 pg_bigm 색인(`wiki_search_chunk`)에서 찾습니다.\n\n### Response\n- `items[]`: wikiId, title, scopeKey, spaceName, section, snippet, updatedAt\n- `section`: 찾은 부분의 제목 경로(예: `이월`, `신청 > 기한`). Wiki 맨 앞이거나 제목에만 맞았으면 null\n- `snippet`: 찾은 말 둘레의 본문(마크다운 기호 없이 150자 안팎, 잘린 쪽은 `…`). 제목에만 맞았으면 Wiki 요약(없으면 null)\n- `page`, `size`, `totalCount`, `totalPages`\n\n### Error\n- `400 Bad Request`: `INVALID_WIKI_FILTER` 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+          },
+          "response": []
         },
         {
           "name": "Wiki 상세 조회",
@@ -5051,7 +5613,18 @@
                 ":wikiId",
                 "chat-messages"
               ],
-              "query": [],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "30",
+                  "disabled": true
+                }
+              ],
               "variable": [
                 {
                   "key": "wikiId",
@@ -5060,7 +5633,7 @@
                 }
               ]
             },
-            "description": "관리자와 AI 에이전트가 Wiki에 관해 나눈 대화를 조회합니다.\nWiki 상세 화면의 관리자 수정 대화 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 대화를 조회할 Wiki ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 시간순으로 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다.\n\n### Response\n- `items`: messageId, senderType, content, createdAt, wikiId, wikiTitle\n- `wikiId`·`wikiTitle`: 해당 메시지가 관계된 Wiki. 관리자 메시지는 보낸 시점에 보고 있던 Wiki, 에이전트 메시지는 그 지시로 실제 변경된 Wiki입니다(여러 Wiki가 바뀌었으면 첫 번째만). Wiki가 하드 삭제되었으면 wikiId는 null입니다.\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki"
+            "description": "관리자와 AI 에이전트가 Wiki에 관해 나눈 대화를 조회합니다.\nWiki 상세 화면의 관리자 수정 대화 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 대화를 조회할 Wiki ID\n\n### Query Params\n- `page`: 1부터. **1쪽이 가장 최근 대화**이고, 2쪽부터 더 오래된 대화입니다. 기본 1\n- `size`: 한 쪽의 메시지 수. 1~100, 기본 30\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다.\n- 한 쪽 안의 `items`는 오래된 것부터 시간순입니다. 화면은 1쪽을 그린 뒤 더 오래된 쪽을 위에 붙입니다.\n\n### Response\n- `items`: messageId, senderType, content, createdAt, wikiId, wikiTitle\n- `wikiId`·`wikiTitle`: 해당 메시지가 관계된 Wiki. 관리자 메시지는 보낸 시점에 보고 있던 Wiki, 에이전트 메시지는 그 지시로 실제 변경된 Wiki입니다(여러 Wiki가 바뀌었으면 첫 번째만). Wiki가 하드 삭제되었으면 wikiId는 null입니다.\n- `page`, `size`, `totalCount`, `totalPages`\n\n### Error\n- `400 Bad Request`: 페이지값 오류\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki"
           },
           "response": [],
           "event": [
@@ -5112,7 +5685,7 @@
                 }
               ]
             },
-            "description": "관리자가 AI 에이전트에게 Wiki 수정 지시를 전송합니다.\nWiki 상세 화면의 관리자 대화 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 수정할 Wiki ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 자연어 수정 요청\n\n### 정책\n- AI는 해당 Wiki, 연결 문서와 같은 공간의 기존 검수 대화 전체를 사용합니다.\n- 같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.\n- 백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.\n\n### Response\n- `200 OK`\n- `adminMessage`, `agentMessage`(각각 wikiId·wikiTitle 포함), `updatedWiki`\n\n### Error\n- `400 Bad Request`: 내용이 비어 있음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki\n- `409 Conflict`: 동일 Wiki 수정 작업이 처리 중",
+            "description": "관리자가 AI 에이전트에게 Wiki 수정 지시를 전송합니다.\nWiki 상세 화면의 관리자 대화 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 수정할 Wiki ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 자연어 수정 요청\n\n### 정책\n- AI는 해당 Wiki, 연결 문서와 같은 공간의 최근 대화 10개를 사용합니다. 다른 Wiki에서 나눈 말에는 그 Wiki 제목을 앞에 붙여 보냅니다.\n- 같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.\n- 백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.\n\n### Response\n- `200 OK`\n- `adminMessage`, `agentMessage`(각각 wikiId·wikiTitle 포함), `updatedWiki`\n\n### Error\n- `400 Bad Request`: 내용이 비어 있음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki\n- `409 Conflict`: 동일 Wiki 수정 작업이 처리 중",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"content\": \"중복된 휴가 규정을 하나로 정리해줘.\"\n}",
@@ -5500,7 +6073,7 @@
               "query": [],
               "variable": []
             },
-            "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
+            "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -5552,7 +6125,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
+                "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -5619,7 +6192,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
+                "description": "일정 추출에 사용할 원본문서를 업로드합니다.\n관리자 일정 문서 업로드 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.\n- `visibilityType`: `all` 또는 `space`\n- `scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다\n\n### 정책\n- 일정 원본문서는 Wiki와 일반 문서 검색에 사용하지 않습니다.\n- 파싱과 추출을 최대 180초 동안 동기로 처리합니다.\n- 추출된 일정은 각각 별도 draft로 저장합니다.\n- 일정이 없으면 원본·파싱 파일을 삭제하고 no_schedule을 반환합니다.\n\n### Response\n- `201 Created`: sourceGroupKey와 생성된 draftSchedules\n- `200 OK`: status가 no_schedule이고 draftSchedules는 빈 배열\n\n### Error\n- `400 Bad Request`: 파일 형식, 용량 또는 공개 범위 오류\n- `403 Forbidden`: 관리자 권한 없음",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -5720,7 +6293,7 @@
               ],
               "variable": []
             },
-            "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n- `startDate`·`endDate`는 회사 시간대(기본 한국 시간)의 날짜로 읽어, `startDate` 0시부터 `endDate` 다음 날 0시 전까지와 겹치는 일정을 반환합니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n- `items[].sourceDocument`: 일정을 찾은 원본 파일명과 원본문서 조회 URL. 상세 조회와 같이 그 일정을 고칠 수 있는 사람에게만 주며, 수동·개인 일정이거나 고칠 수 없으면 null\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -5765,7 +6338,7 @@
                   ],
                   "variable": []
                 },
-                "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n- `startDate`·`endDate`는 회사 시간대(기본 한국 시간)의 날짜로 읽어, `startDate` 0시부터 `endDate` 다음 날 0시 전까지와 겹치는 일정을 반환합니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n- `items[].sourceDocument`: 일정을 찾은 원본 파일명과 원본문서 조회 URL. 상세 조회와 같이 그 일정을 고칠 수 있는 사람에게만 주며, 수동·개인 일정이거나 고칠 수 없으면 null\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -5825,7 +6398,7 @@
                   ],
                   "variable": []
                 },
-                "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "기간과 공개 범위에 맞는 일정 목록을 조회합니다.\n달력과 관리자 일정 검수 화면에서 사용합니다. 예: `GET /api/v1/schedules?status=draft`는 관리자 승인 대기 초안 전체를 조회합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `startDate`, `endDate`: 조회 기간, 최대 1년. 단, 관리자 `status=draft` 조회에서는 생략할 수 있으며 생략 시 전체 draft 목록을 반환합니다.\n- `status`: 관리자의 `draft` 또는 `approved` 필터\n- `visibilityType`: `all`, `space`, `personal`\n- `scopeKey`: 한 공간의 일정만 조회\n\n### Request Body\n없음\n\n### 정책\n- 승인된 전체 일정, 들어가 있는 공간의 일정과 본인 개인 일정을 반환합니다.\n- 공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.\n- `status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.\n- 구성원에게 draft 일정은 노출되지 않습니다.\n- `startDate`·`endDate`는 회사 시간대(기본 한국 시간)의 날짜로 읽어, `startDate` 0시부터 `endDate` 다음 날 0시 전까지와 겹치는 일정을 반환합니다.\n\n### Response\n- `items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치\n- `items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.\n- `items[].sourceDocument`: 일정을 찾은 원본 파일명과 원본문서 조회 URL. 상세 조회와 같이 그 일정을 고칠 수 있는 사람에게만 주며, 수동·개인 일정이거나 고칠 수 없으면 null\n\n### Error\n- `400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Bad Request",
               "code": 400,
@@ -6452,7 +7025,7 @@
               ],
               "variable": []
             },
-            "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.\n- 담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -6479,7 +7052,7 @@
                   ],
                   "variable": []
                 },
-                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.\n- 담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -6495,7 +7068,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"items\": [\n    {\n      \"assigneeId\": \"7\",\n      \"name\": \"김관리\",\n      \"department\": {\n        \"departmentId\": \"2\",\n        \"name\": \"인사부\"\n      }\n    }\n  ]\n}"
+              "body": "{\n  \"items\": [\n    {\n      \"assigneeId\": \"7\",\n      \"name\": \"김관리\",\n      \"department\": {\n        \"departmentId\": \"2\",\n        \"name\": \"인사부\"\n      },\n      \"superAdmin\": false,\n      \"managedSpaces\": [\n        {\n          \"scopeKey\": \"S4f1c2a\",\n          \"name\": \"신제품 준비\"\n        }\n      ]\n    }\n  ]\n}"
             },
             {
               "name": "401 Unauthorized - 대표 오류",
@@ -6521,7 +7094,7 @@
                   ],
                   "variable": []
                 },
-                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.\n- 담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Unauthorized",
               "code": 401,
@@ -6589,7 +7162,7 @@
               "query": [],
               "variable": []
             },
-            "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목\n- `content`: 문의 내용\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자를 변경할 수 없습니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
+            "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목(100자 이하)\n- `content`: 문의 내용(2000자 이하)\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자는 `PATCH /api/v1/inquiries/:inquiryId/assignee`로 바꿉니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -6655,7 +7228,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목\n- `content`: 문의 내용\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자를 변경할 수 없습니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
+                "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목(100자 이하)\n- `content`: 문의 내용(2000자 이하)\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자는 `PATCH /api/v1/inquiries/:inquiryId/assignee`로 바꿉니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -6736,7 +7309,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목\n- `content`: 문의 내용\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자를 변경할 수 없습니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
+                "description": "담당자 1명을 골라 문의를 등록합니다.\n문의 작성 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 담당자 회원 ID\n- `title`: 문의 제목(100자 이하)\n- `content`: 문의 내용(2000자 이하)\n- `priority`: `high`, `normal` 또는 `low`\n- `attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB\n\n### 정책\n- 담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.\n- 등록 후 담당자는 `PATCH /api/v1/inquiries/:inquiryId/assignee`로 바꿉니다.\n- 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.\n\n### Response\n- `201 Created`\n- `inquiryId`, `priority`, `status`, `createdAt`\n- `author`: 작성자 ID, 이름과 소속 부서\n- `assignee`: 담당자 ID, 이름과 소속 부서\n\n### Error\n- `400 Bad Request`: 제목, 내용, 담당자 또는 이미지 파일 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `409 Conflict`: 선택한 회원이 현재 지정 가능한 담당자가 아님",
                 "body": {
                   "mode": "formdata",
                   "formdata": [
@@ -6888,7 +7461,7 @@
               ],
               "variable": []
             },
-            "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- `unreadAnswer`: 내가 쓴 문의에 온 답을 아직 열어 보지 않았으면 true. 남이 쓴 문의는 늘 false\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -6960,7 +7533,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- `unreadAnswer`: 내가 쓴 문의에 온 답을 아직 열어 보지 않았으면 true. 남이 쓴 문의는 늘 false\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -6976,7 +7549,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"items\": [\n    {\n      \"inquiryId\": \"55\",\n      \"title\": \"연차 문의\",\n      \"author\": {\n        \"userId\": \"1\",\n        \"name\": \"홍길동\",\n        \"department\": {\n          \"departmentId\": \"1\",\n          \"name\": \"개발부\"\n        }\n      },\n      \"assignee\": {\n        \"assigneeId\": \"7\",\n        \"name\": \"김관리\",\n        \"department\": {\n          \"departmentId\": \"2\",\n          \"name\": \"인사부\"\n        }\n      },\n      \"priority\": \"normal\",\n      \"status\": \"pending\",\n      \"createdAt\": \"2026-07-27T09:00:00Z\"\n    }\n  ],\n  \"page\": 1,\n  \"size\": 20,\n  \"totalCount\": 1,\n  \"totalPages\": 1\n}"
+              "body": "{\n  \"items\": [\n    {\n      \"inquiryId\": \"55\",\n      \"title\": \"연차 문의\",\n      \"author\": {\n        \"userId\": \"1\",\n        \"name\": \"홍길동\",\n        \"department\": {\n          \"departmentId\": \"1\",\n          \"name\": \"개발부\"\n        }\n      },\n      \"assignee\": {\n        \"assigneeId\": \"7\",\n        \"name\": \"김관리\",\n        \"department\": {\n          \"departmentId\": \"2\",\n          \"name\": \"인사부\"\n        }\n      },\n      \"priority\": \"normal\",\n      \"status\": \"pending\",\n      \"createdAt\": \"2026-07-27T09:00:00Z\",\n      \"unreadAnswer\": false\n    }\n  ],\n  \"page\": 1,\n  \"size\": 20,\n  \"totalCount\": 1,\n  \"totalPages\": 1\n}"
             },
             {
               "name": "400 Bad Request - 대표 오류",
@@ -7047,7 +7620,7 @@
                   ],
                   "variable": []
                 },
-                "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "사용자가 조회할 수 있는 문의 목록을 조회합니다.\n내 문의와 관리자 문의 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `page`, `size`: 페이지네이션\n- `status`: 답변 대기 또는 답변 완료\n- `priority`: high, normal 또는 low\n- `memberId`: 등록자 ID 필터\n- `assigneeId`: 담당자 ID 필터. 공간 관리자가 맡은 문의만 볼 때 본인 ID로 조회합니다\n- `createdFrom`, `createdTo`: 등록 기간\n- `sort`: 정렬 필드와 방향. 기본값 `createdAt,desc`\n- `keyword`: 문의 제목 또는 요청자 이름 검색어. 대소문자 구분 없이 부분 일치합니다\n\n### Request Body\n없음\n\n### 정책\n- 본인이 등록한 문의와 본인이 담당자로 지정된 문의를 조회합니다. 최고관리자는 전체 문의를 조회합니다.\n\n### Response\n- `items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각\n- `unreadAnswer`: 내가 쓴 문의에 온 답을 아직 열어 보지 않았으면 true. 남이 쓴 문의는 늘 false\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Bad Request",
               "code": 400,
@@ -7105,7 +7678,7 @@
                 }
               ]
             },
-            "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
+            "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작성자가 답을 받은 문의를 열면 답을 읽은 것으로 적어 「새 답변」 알림을 지웁니다. 문의의 수정 시각은 바뀌지 않습니다.\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
           },
           "response": [
             {
@@ -7133,7 +7706,7 @@
                     }
                   ]
                 },
-                "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
+                "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작성자가 답을 받은 문의를 열면 답을 읽은 것으로 적어 「새 답변」 알림을 지웁니다. 문의의 수정 시각은 바뀌지 않습니다.\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
               },
               "status": "OK",
               "code": 200,
@@ -7176,7 +7749,7 @@
                     }
                   ]
                 },
-                "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
+                "description": "문의 내용, 이미지 첨부파일과 답변을 조회합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 조회할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작성자가 답을 받은 문의를 열면 답을 읽은 것으로 적어 「새 답변」 알림을 지웁니다. 문의의 수정 시각은 바뀌지 않습니다.\n\n### Response\n- 문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태\n- `attachments`: 이미지 파일 정보와 downloadUrl\n- `answer`: 답변 내용, 관리자와 답변 시각. 미답변이면 null\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 조회 권한이 없음"
               },
               "status": "Not Found",
               "code": 404,
@@ -7304,7 +7877,7 @@
                 }
               ]
             },
-            "description": "지정된 담당자가 문의 답변을 작성하거나 수정합니다.\n관리자 문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 답변할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 답변 내용\n\n### 정책\n- 문의당 답변은 한 건만 존재합니다.\n- 답변이 없으면 생성하고 이미 있으면 전체 교체합니다.\n- 답변 임시 저장은 제공하지 않습니다.\n- 두 담당자가 거의 동시에 답변을 등록해 답변이 중복 생성되는 경우, 먼저 저장한 요청만 성공하고 나중 요청은 409로 거부합니다.\n\n### Response\n- 답변 ID, 내용, 관리자 ID와 답변 시각\n\n### Error\n- `400 Bad Request`: 답변 내용이 비어 있음\n- `403 Forbidden`: 지정된 담당자가 아님\n- `404 Not Found`: 존재하지 않는 문의\n- `409 Conflict`: 이미 답변이 등록된 문의(동시 등록 충돌, `INQUIRY_ANSWER_ALREADY_EXISTS`)",
+            "description": "지정된 담당자가 문의 답변을 작성하거나 수정합니다.\n관리자 문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 답변할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 답변 내용\n\n### 정책\n- 문의당 답변은 한 건만 존재합니다.\n- 답변이 없으면 생성하고 이미 있으면 전체 교체합니다.\n- 답을 달거나 고치면 작성자에게 「새 답변」으로 알립니다(`GET /api/v1/me/notices`).\n- 답변 임시 저장은 제공하지 않습니다.\n- 두 담당자가 거의 동시에 답변을 등록해 답변이 중복 생성되는 경우, 먼저 저장한 요청만 성공하고 나중 요청은 409로 거부합니다.\n\n### Response\n- 답변 ID, 내용, 관리자 ID와 답변 시각\n\n### Error\n- `400 Bad Request`: 답변 내용이 비어 있음\n- `403 Forbidden`: 지정된 담당자가 아님\n- `404 Not Found`: 존재하지 않는 문의\n- `409 Conflict`: 이미 답변이 등록된 문의(동시 등록 충돌, `INQUIRY_ANSWER_ALREADY_EXISTS`)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"content\": \"연차는 사내 규정에 따라 사용할 수 있습니다.\"\n}",
@@ -7408,7 +7981,7 @@
                 }
               ]
             },
-            "description": "문의와 첨부파일 및 답변을 하드 삭제합니다.\n문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 삭제할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작성자 또는 지정 담당자만 삭제할 수 있습니다.\n\n### Response\n- `204 No Content`: 삭제 완료\n\n### Error\n- `403 Forbidden`: 삭제 권한 없음\n- `404 Not Found`: 존재하지 않는 문의"
+            "description": "문의와 첨부파일 및 답변을 하드 삭제합니다.\n작성자가 답을 받기 전의 문의를 거둘 때 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 삭제할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 작성자 또는 지정 담당자만 삭제할 수 있습니다.\n\n### Response\n- `204 No Content`: 삭제 완료\n\n### Error\n- `403 Forbidden`: 삭제 권한 없음\n- `404 Not Found`: 존재하지 않는 문의"
           },
           "response": [],
           "event": [
@@ -7422,6 +7995,179 @@
                   "});"
                 ]
               }
+            }
+          ]
+        },
+        {
+          "name": "문의 담당자 변경",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-XSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{backendBaseUrl}}/api/v1/inquiries/:inquiryId/assignee",
+              "host": [
+                "{{backendBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inquiries",
+                ":inquiryId",
+                "assignee"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "inquiryId",
+                  "value": "{{inquiryId}}",
+                  "description": "inquiryId 경로 변수"
+                }
+              ]
+            },
+            "description": "문의를 다른 담당자에게 넘깁니다.\n담당자를 잘못 고른 작성자, 다른 사람에게 넘길 담당자, 퇴사자를 정리하는 최고관리자가 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 넘길 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 넘겨받을 담당자 회원 ID\n\n### 정책\n- 지금 담당자와 최고관리자는 언제든, 작성자는 답을 받기 전까지만 넘길 수 있습니다.\n- 넘겨받을 사람은 최고관리자이거나 공간을 하나 이상 관리하는 활성 사용자여야 합니다.\n- 넘긴 일은 활동 기록(`inquiry_reassigned`)에 남습니다. 같은 담당자로 보내면 아무것도 바꾸지 않습니다.\n- 넘기는 사이 넘겨받을 사람을 비활성화하거나 관리자에서 빼면 한쪽이 기다렸다가 거절해, 답할 사람 없는 문의가 남지 않습니다.\n\n### Response\n- 바뀐 문의 상세\n\n### Error\n- `400 Bad Request`: 담당자를 고르지 않았거나 ID 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 넘길 권한이 없음\n- `409 Conflict`: 넘겨받을 사람이 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`), 또는 작성자가 답을 받은 뒤 넘기려 함(`INQUIRY_ALREADY_ANSWERED`)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigneeId\": \"8\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK - 성공",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/inquiries/:inquiryId/assignee",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "inquiries",
+                    ":inquiryId",
+                    "assignee"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "inquiryId",
+                      "value": "{{inquiryId}}",
+                      "description": "inquiryId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "문의를 다른 담당자에게 넘깁니다.\n담당자를 잘못 고른 작성자, 다른 사람에게 넘길 담당자, 퇴사자를 정리하는 최고관리자가 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 넘길 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 넘겨받을 담당자 회원 ID\n\n### 정책\n- 지금 담당자와 최고관리자는 언제든, 작성자는 답을 받기 전까지만 넘길 수 있습니다.\n- 넘겨받을 사람은 최고관리자이거나 공간을 하나 이상 관리하는 활성 사용자여야 합니다.\n- 넘긴 일은 활동 기록(`inquiry_reassigned`)에 남습니다. 같은 담당자로 보내면 아무것도 바꾸지 않습니다.\n- 넘기는 사이 넘겨받을 사람을 비활성화하거나 관리자에서 빼면 한쪽이 기다렸다가 거절해, 답할 사람 없는 문의가 남지 않습니다.\n\n### Response\n- 바뀐 문의 상세\n\n### Error\n- `400 Bad Request`: 담당자를 고르지 않았거나 ID 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 넘길 권한이 없음\n- `409 Conflict`: 넘겨받을 사람이 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`), 또는 작성자가 답을 받은 뒤 넘기려 함(`INQUIRY_ALREADY_ANSWERED`)",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assigneeId\": \"8\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"inquiryId\": \"55\",\n  \"title\": \"연차 문의\",\n  \"content\": \"연차 사용 기준이 궁금합니다.\",\n  \"priority\": \"normal\",\n  \"status\": \"pending\",\n  \"author\": {\n    \"userId\": \"1\",\n    \"name\": \"홍길동\",\n    \"department\": {\n      \"departmentId\": \"1\",\n      \"name\": \"개발부\"\n    }\n  },\n  \"assignee\": {\n    \"assigneeId\": \"8\",\n    \"name\": \"이관리\",\n    \"department\": {\n      \"departmentId\": \"1\",\n      \"name\": \"개발부\"\n    }\n  },\n  \"attachments\": [],\n  \"answer\": null,\n  \"createdAt\": \"2026-07-27T09:00:00Z\"\n}"
+            },
+            {
+              "name": "409 Conflict - 대표 오류",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-XSRF-TOKEN",
+                    "value": "{{csrfToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/api/v1/inquiries/:inquiryId/assignee",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "inquiries",
+                    ":inquiryId",
+                    "assignee"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "inquiryId",
+                      "value": "{{inquiryId}}",
+                      "description": "inquiryId 경로 변수"
+                    }
+                  ]
+                },
+                "description": "문의를 다른 담당자에게 넘깁니다.\n담당자를 잘못 고른 작성자, 다른 사람에게 넘길 담당자, 퇴사자를 정리하는 최고관리자가 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 넘길 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n- `assigneeId`: 넘겨받을 담당자 회원 ID\n\n### 정책\n- 지금 담당자와 최고관리자는 언제든, 작성자는 답을 받기 전까지만 넘길 수 있습니다.\n- 넘겨받을 사람은 최고관리자이거나 공간을 하나 이상 관리하는 활성 사용자여야 합니다.\n- 넘긴 일은 활동 기록(`inquiry_reassigned`)에 남습니다. 같은 담당자로 보내면 아무것도 바꾸지 않습니다.\n- 넘기는 사이 넘겨받을 사람을 비활성화하거나 관리자에서 빼면 한쪽이 기다렸다가 거절해, 답할 사람 없는 문의가 남지 않습니다.\n\n### Response\n- 바뀐 문의 상세\n\n### Error\n- `400 Bad Request`: 담당자를 고르지 않았거나 ID 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 문의가 없거나 넘길 권한이 없음\n- `409 Conflict`: 넘겨받을 사람이 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`), 또는 작성자가 답을 받은 뒤 넘기려 함(`INQUIRY_ALREADY_ANSWERED`)",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assigneeId\": \"8\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-Request-Id",
+                  "value": "01KABCDEF123456789"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"timestamp\": \"2026-07-27T09:00:00Z\",\n  \"status\": 409,\n  \"error\": \"Conflict\",\n  \"code\": \"INQUIRY_ALREADY_ANSWERED\",\n  \"message\": \"답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요.\",\n  \"path\": \"/api/v1/inquiries/:inquiryId/assignee\",\n  \"fieldErrors\": []\n}"
             }
           ]
         }
@@ -7887,7 +8633,7 @@
               "query": [],
               "variable": []
             },
-            "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 로그인 요청 횟수 제한 초과",
+            "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
             "auth": {
               "type": "noauth"
             },
@@ -7930,7 +8676,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 로그인 요청 횟수 제한 초과",
+                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
                 "auth": {
                   "type": "noauth"
                 },
@@ -7992,7 +8738,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 로그인 요청 횟수 제한 초과",
+                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
                 "auth": {
                   "type": "noauth"
                 },
@@ -8179,7 +8925,7 @@
               "query": [],
               "variable": []
             },
-            "description": "이메일로 받은 인증번호로 새 비밀번호를 설정합니다.\n비밀번호 재설정(새 비밀번호 입력) 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 재설정할 계정 이메일\n- `code`: 이메일로 받은 6자리 인증번호\n- `newPassword`: 새 비밀번호\n\n### 정책\n- 인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.\n- 변경 완료 후 자동 로그인하지 않습니다.\n\n### Response\n- `204 No Content`: 비밀번호 변경 완료\n\n### Error\n- `400 Bad Request`: 새 비밀번호 정책 위반\n- `400 Bad Request`: `INVALID_OR_EXPIRED_RESET_CODE`",
+            "description": "이메일로 받은 인증번호로 새 비밀번호를 설정합니다.\n비밀번호 재설정(새 비밀번호 입력) 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 재설정할 계정 이메일\n- `code`: 이메일로 받은 6자리 인증번호\n- `newPassword`: 새 비밀번호\n\n### 정책\n- 인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.\n- 변경 완료 후 자동 로그인하지 않습니다.\n- 변경 전에 발급한 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- `204 No Content`: 비밀번호 변경 완료\n\n### Error\n- `400 Bad Request`: 새 비밀번호 정책 위반\n- `400 Bad Request`: `INVALID_OR_EXPIRED_RESET_CODE`",
             "auth": {
               "type": "noauth"
             },

@@ -20,18 +20,20 @@ const MEMBER_ITEMS = [
   { to: '/', label: '홈', icon: Home, end: true },
   { to: '/wiki', label: '위키', icon: BookOpen },
   { to: '/calendar', label: '달력', icon: Calendar },
-  { to: '/my-documents', label: '내 자료', icon: FolderOpen },
+  { to: '/my-documents', label: '내 자료', icon: FolderOpen, badgeLabel: '반려된 자료' },
   { to: '/spaces', label: '공간', icon: Layers },
-  { to: '/inquiries', label: '문의하기', icon: MessageSquare },
+  { to: '/inquiries', label: '문의하기', icon: MessageSquare, badgeLabel: '새 답변' },
 ]
 
 // 공간을 하나라도 관리하면 보이는 메뉴. 자주 처리할 일을 위에 둔다.
+// superAdminOnly: 최고관리자에게만 보인다. 직원 목록은 공간 관리자에게는 누를 것이 없는 목록이었다 —
+// 공간에 사람을 넣는 일은 「공간」 화면의 「사람 넣기」에서 찾아 넣는다.
 const MANAGER_ITEMS = [
   { to: '/admin/reviews', label: '자료 승인', icon: ClipboardCheck },
   { to: '/admin/documents', label: '문서 관리', icon: FileText },
   { to: '/admin/schedules', label: '일정 관리', icon: CalendarDays },
   { to: '/admin/inquiries', label: '담당 문의', icon: Inbox },
-  { to: '/admin/users', label: '직원', icon: Users, activePaths: ['/admin/signup-requests'] },
+  { to: '/admin/users', label: '직원', icon: Users, activePaths: ['/admin/signup-requests'], superAdminOnly: true },
   { to: '/admin/activity', label: '활동 기록', icon: History },
 ]
 
@@ -44,7 +46,7 @@ const SUPER_ADMIN_ITEMS = [
 export function navGroupsFor({ isSuperAdmin, managesAnySpace }) {
   const groups = [{ label: null, items: MEMBER_ITEMS }]
   if (managesAnySpace) {
-    groups.push({ label: '관리', items: MANAGER_ITEMS })
+    groups.push({ label: '관리', items: MANAGER_ITEMS.filter((item) => isSuperAdmin || !item.superAdminOnly) })
     if (isSuperAdmin) groups.push({ label: '회사 설정', items: SUPER_ADMIN_ITEMS })
   }
   return groups

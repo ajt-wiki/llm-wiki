@@ -8,6 +8,7 @@ import {
   findDocumentById,
   buildWikiSpaces,
   canReadSpace,
+  spaces,
   issueWikiChatMessageId,
 } from '../db'
 
@@ -33,7 +34,8 @@ function toDetail(wiki) {
   const evidenceDocuments = wiki.evidenceDocumentIds
     .map((documentId) => {
       const doc = findDocumentById(documentId)
-      if (!doc) return null
+      // 서버처럼 그 위키 공간에 있는 자료만 근거로 보인다. 옮겼거나 지운 자료는 뺀다.
+      if (!doc || doc.deletedAt || doc.scopeKey !== wiki.scopeKey) return null
       return { documentId: doc.documentId, originalFileName: doc.originalFileName, downloadUrl: `/api/v1/documents/${doc.documentId}/file` }
     })
     .filter(Boolean)
@@ -56,7 +58,65 @@ function toDetail(wiki) {
   }
 }
 
+// 본문 검색(GET /wiki-search)을 서버와 같은 모양으로 흉내 낸다. 찾은 말이 많이 든 것 → 제목에 든 것 → 최근 것.
+function searchMatch(wiki, words) {
+  const title = wiki.title.toLowerCase()
+  const lines = String(wiki.contentMarkdown ?? '').split('\n')
+  let heading = null
+  let hitLine = null
+  for (const line of lines) {
+    if (/^#{1,6}\s/.test(line)) {
+      heading = line.replace(/^#{1,6}\s+/, '')
+      continue
+    }
+    if (hitLine === null && words.some((word) => line.toLowerCase().includes(word))) hitLine = { line, heading }
+  }
+  const body = String(wiki.contentMarkdown ?? '').toLowerCase()
+  const terms = words.filter((word) => title.includes(word) || body.includes(word)).length
+  if (terms === 0) return null
+  const plain = hitLine?.line.replace(/\[\^[^\]]+\]:?\s*/g, '').replace(/[*`#>|]/g, '').trim()
+  return {
+    terms,
+    titleTerms: words.filter((word) => title.includes(word)).length,
+    item: {
+      wikiId: wiki.wikiId,
+      title: wiki.title,
+      scopeKey: wiki.scopeKey,
+      spaceName: spaces.find((space) => space.scopeKey === wiki.scopeKey)?.name ?? null,
+      section: hitLine?.heading && hitLine.heading !== wiki.title ? hitLine.heading : null,
+      snippet: plain || wiki.summary || null,
+      updatedAt: wiki.updatedAt,
+    },
+  }
+}
+
 export const wikiHandlers = [
+  http.get('/api/v1/wiki-search', ({ request }) => {
+    const url = new URL(request.url)
+    const page = Number(url.searchParams.get('page') ?? '1')
+    const size = Number(url.searchParams.get('size') ?? '20')
+    const words = [...new Set((url.searchParams.get('keyword') ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])]
+    const found = words.length
+      ? wikis
+          .filter((wiki) => canReadSpace(wiki.scopeKey))
+          .map((wiki) => searchMatch(wiki, words))
+          .filter(Boolean)
+          .sort(
+            (left, right) =>
+              right.terms - left.terms ||
+              right.titleTerms - left.titleTerms ||
+              right.item.updatedAt.localeCompare(left.item.updatedAt),
+          )
+      : []
+    return HttpResponse.json({
+      items: found.slice((page - 1) * size, page * size).map((match) => match.item),
+      page,
+      size,
+      totalCount: found.length,
+      totalPages: Math.ceil(found.length / size),
+    })
+  }),
+
   http.get('/api/v1/wiki-spaces', () => HttpResponse.json({ items: buildWikiSpaces() })),
 
   http.get('/api/v1/wiki-categories', ({ request }) => {
@@ -109,7 +169,8 @@ export const wikiHandlers = [
   }),
 
   // TODO(BE): 실제 응답 확인 후 필드명 수정("작업 상태" 필드 미확정이라 우선 생략)
-  http.get('/api/v1/wikis/:wikiId/chat-messages', ({ params }) => {
+  // 1쪽이 가장 최근이고, 한 쪽 안에서는 시간순이다(서버와 같다).
+  http.get('/api/v1/wikis/:wikiId/chat-messages', ({ request, params }) => {
     const wiki = findWikiById(params.wikiId)
     if (!wiki || !canReadSpace(wiki.scopeKey)) {
       return HttpResponse.json(
@@ -117,7 +178,18 @@ export const wikiHandlers = [
         { status: 404 },
       )
     }
-    return HttpResponse.json({ items: wikiChatMessages[wiki.wikiId] ?? [] })
+    const query = new URL(request.url).searchParams
+    const page = Number(query.get('page') ?? 1)
+    const size = Number(query.get('size') ?? 30)
+    const all = wikiChatMessages[wiki.wikiId] ?? []
+    const end = Math.max(all.length - (page - 1) * size, 0)
+    return HttpResponse.json({
+      items: all.slice(Math.max(end - size, 0), end),
+      page,
+      size,
+      totalCount: all.length,
+      totalPages: Math.ceil(all.length / size),
+    })
   }),
 
   http.post('/api/v1/wikis/:wikiId/chat-messages', async ({ request, params }) => {

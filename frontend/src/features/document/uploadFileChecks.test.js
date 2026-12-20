@@ -30,6 +30,18 @@ describe('올릴 파일 고르기', () => {
     expect(errorMessage).toBeNull()
   })
 
+  it('브라우저가 형식을 모르는 MD·CSV 파일은 이름의 형식으로 담는다', async () => {
+    const markdown = new File(['# 연차'], '연차.md', { type: '' })
+    const csv = new File(['날짜,일정'], '일정.csv', { type: 'application/octet-stream' })
+    const { accepted, errorMessage } = await checkUploadFiles([markdown, csv], { accept: [...WIKI, 'csv'] })
+    expect(errorMessage).toBeNull()
+    expect(accepted.map((item) => [item.name, item.type])).toEqual([
+      ['연차.md', 'text/markdown'],
+      ['일정.csv', 'text/csv'],
+    ])
+    expect(await accepted[0].text()).toBe('# 연차')
+  })
+
   it('이름이 같아도 내용이 바뀐 파일이면 담는다', async () => {
     const { accepted } = await check([file('가.pdf', { lastModified: 2 })], { queued: [file('가.pdf')] })
     expect(accepted).toHaveLength(1)
