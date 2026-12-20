@@ -96,6 +96,8 @@ export default function EmployeeListPage() {
         rows={query.data?.items ?? []}
         rowKey="userId"
         loading={query.isLoading}
+        error={query.error}
+        onRetry={query.refetch}
         tableClassName="min-w-[720px]"
         emptyState={<EmptyState title="조건에 맞는 직원이 없습니다" />}
       />

@@ -10,7 +10,7 @@ const NO_ITEMS = []
 // 지운 자료. 30일 동안 남아 있고, 그 공간의 관리자가 되살리거나 바로 완전히 지울 수 있다.
 export default function DeletedDocumentsPage() {
   const toast = useToast()
-  const { data, isLoading } = useDeletedDocuments()
+  const { data, isLoading, error, refetch } = useDeletedDocuments()
   const restoreMutation = useRestoreDeletedDocument()
   const eraseMutation = useEraseDeletedDocument()
   const [erasing, setErasing] = useState(null)
@@ -91,6 +91,8 @@ export default function DeletedDocumentsPage() {
         rows={data?.items ?? NO_ITEMS}
         rowKey="documentId"
         loading={isLoading}
+        error={error}
+        onRetry={refetch}
         emptyState={<EmptyState title="지운 자료가 없습니다" description="자료를 지우면 30일 동안 여기서 되살릴 수 있습니다." />}
       />
       <ConfirmDialog

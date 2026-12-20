@@ -47,7 +47,7 @@ export default function ActivityLogPage() {
   const [scopeKey, setScopeKey] = useState('')
   const [page, setPage] = useState(1)
   const params = { page, size: PAGE_SIZE, scopeKey: scopeKey || undefined }
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: qk.activityLogs.list(params),
     queryFn: () => fetchActivityLogs(params),
     // 방금 한 일이 바로 보여야 한다.
@@ -82,6 +82,8 @@ export default function ActivityLogPage() {
         rows={data?.items ?? []}
         rowKey="activityId"
         loading={isLoading}
+        error={error}
+        onRetry={refetch}
         tableClassName="min-w-[900px]"
         emptyState={<EmptyState title="아직 기록이 없습니다" />}
       />

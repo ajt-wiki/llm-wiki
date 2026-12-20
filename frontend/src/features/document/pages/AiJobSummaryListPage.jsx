@@ -20,7 +20,7 @@ export default function AiJobSummaryListPage() {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
   // 진행 중인 작업이 있으면 짧게 다시 읽고, 모두 끝나면 멈춘다(useAiJobs).
-  const { data, isLoading } = useAiJobs({ page, size: 20 })
+  const { data, isLoading, error, refetch } = useAiJobs({ page, size: 20 })
   const retryMutation = useRetryDocument()
 
   const jobs = data?.items ?? NO_ITEMS
@@ -61,6 +61,8 @@ export default function AiJobSummaryListPage() {
         rows={rows}
         docById={docById}
         loading={isLoading}
+        error={error}
+        onRetry={refetch}
         onOpen={setSelected}
         emptyState={
           <EmptyState title="끝난 AI 작업이 없습니다" description="자료를 올리면 AI가 읽은 결과가 여기에 남습니다." />
