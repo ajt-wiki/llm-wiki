@@ -24,8 +24,7 @@ import {
 } from '../queries'
 import { memberActionsFor } from '../memberActions'
 import HandOverInquiriesDialog from '@/features/inquiry/components/HandOverInquiriesDialog'
-import { isPendingAssigneeError, managersLeftWithoutDuty } from '@/features/inquiry/handOver'
-import { fetchInquiryAssignees } from '@/features/inquiry/api'
+import { blockedAssignees } from '@/features/inquiry/handOver'
 import AddMemberDialog from '../components/AddMemberDialog'
 import DeleteSpaceDialog from '../components/DeleteSpaceDialog'
 import SpaceNameDialog from '../components/SpaceNameDialog'
@@ -42,7 +41,7 @@ export default function SpaceDetailPage() {
   const [removing, setRemoving] = useState(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  // 답하지 않은 문의를 맡은 사람이라 막혔으면 그 문의를 넘긴 뒤 하려던 일을 이어서 한다. { people, retry }
+  // 답하지 않은 문의를 맡은 사람이라 막혔으면 그 문의를 넘긴 뒤 하려던 일을 이어서 한다. { people, retry, keepOutIds }
   const [handOver, setHandOver] = useState(null)
   const putMutation = usePutSpaceMember()
   const removeMutation = useRemoveSpaceMember()
@@ -54,9 +53,11 @@ export default function SpaceDetailPage() {
   const removingSelf = removing && String(removing.userId) === String(user.userId)
   const onError = (error) => toast.error(error?.message ?? '처리하지 못했습니다. 다시 시도해주세요.')
   // 문의는 맡은 본인이나 최고관리자만 넘길 수 있다. 그 밖에는 서버가 알려 주는 대로 안내만 한다.
-  const failWith = (people, retry) => (error) => {
+  // 넘길 사람은 서버가 막힌 까닭으로 알려 준 사람들이다(없으면 하려던 일의 대상).
+  const failWith = (target, retry) => (error) => {
+    const people = blockedAssignees(error, [target])
     const canHandOver = isSuperAdmin || people.every((person) => String(person.userId) === String(user.userId))
-    if (isPendingAssigneeError(error) && canHandOver) setHandOver({ people, retry })
+    if (people.length > 0 && canHandOver) setHandOver({ people, retry })
     else onError(error)
   }
 
@@ -76,7 +77,7 @@ export default function SpaceDetailPage() {
   function putMember(member, role, message) {
     putMutation.mutate(
       { scopeKey, userId: member.userId, role },
-      { onSuccess: () => toast.success(message), onError: failWith([member], () => putMember(member, role, message)) },
+      { onSuccess: () => toast.success(message), onError: failWith(member, () => putMember(member, role, message)) },
     )
   }
 
@@ -89,7 +90,7 @@ export default function SpaceDetailPage() {
           toast.success(self ? '공간에서 나왔습니다.' : `${member.name} 님을 공간에서 뺐습니다.`)
           if (self && !isSuperAdmin) navigate('/spaces')
         },
-        onError: failWith([member], () => remove(member)),
+        onError: failWith(member, () => remove(member)),
         onSettled: () => setRemoving(null),
       },
     )
@@ -114,15 +115,14 @@ export default function SpaceDetailPage() {
         toast.success('공간을 지웠습니다.')
         navigate('/spaces')
       },
-      onError: async (error) => {
-        if (!isPendingAssigneeError(error)) return onError(error)
-        // 이 공간만 관리하던 사람은 공간이 사라지면 문의를 맡을 수 없다. 그 사람들의 문의를 넘긴다.
-        const people = await fetchInquiryAssignees()
-          .then((candidates) => managersLeftWithoutDuty(candidates.items, scopeKey))
-          .catch(() => [])
+      onError: (error) => {
+        // 공간이 사라지면 문의를 맡을 수 없게 되는 사람을 서버가 모두 알려 준다. 그 사람들의 문의만 넘긴다.
+        // 이 공간의 관리자에게 넘기면 다시 막힐 수 있어 넘겨받을 사람에서 뺀다.
+        const people = blockedAssignees(error)
         if (people.length === 0) return onError(error)
+        const keepOutIds = members.filter((member) => member.role === SPACE_ROLES.MANAGER).map((member) => member.userId)
         setDeleting(false)
-        setHandOver({ people, retry: deleteSpace })
+        setHandOver({ people, retry: deleteSpace, keepOutIds })
       },
     })
   }
@@ -285,6 +285,7 @@ export default function SpaceDetailPage() {
       {handOver && (
         <HandOverInquiriesDialog
           people={handOver.people}
+          keepOutIds={handOver.keepOutIds}
           onClose={() => setHandOver(null)}
           onDone={() => {
             setHandOver(null)

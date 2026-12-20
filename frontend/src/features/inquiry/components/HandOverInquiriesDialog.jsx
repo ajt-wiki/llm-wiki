@@ -8,16 +8,18 @@ import { handOverOptions, handOverPending } from '../handOver'
 /**
  * 답하지 않은 문의를 맡은 사람이라 비활성화·관리자 해제·공간 삭제가 막혔을 때 연다.
  * 그 사람들의 문의를 고른 담당자에게 모두 넘긴 뒤 onDone 으로 하려던 일을 이어서 한다.
- * people = [{ userId, name }]
+ * people = [{ userId, name, pendingCount? }] — 서버가 막힌 까닭으로 알려 준 사람들(blockedAssignees).
+ * keepOutIds = 하려던 일 때문에 문의를 맡지 못하게 될 수 있어 넘겨받을 사람에서 뺄 사람.
  */
-export default function HandOverInquiriesDialog({ people, onClose, onDone }) {
+export default function HandOverInquiriesDialog({ people, keepOutIds = [], onClose, onDone }) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const [toId, setToId] = useState('')
   const [tried, setTried] = useState(false)
   const { data } = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
   const fromIds = people.map((person) => String(person.userId))
-  const options = handOverOptions(data?.items ?? [], fromIds)
+  const options = handOverOptions(data?.items ?? [], fromIds, keepOutIds.map(String))
+  const pendingCount = people.reduce((sum, person) => sum + (person.pendingCount ?? 0), 0)
 
   const mutation = useMutation({
     mutationFn: () => handOverPending({ fromIds, toId, fetchPage: fetchInquiries, change: changeInquiryAssignee }),
@@ -40,7 +42,7 @@ export default function HandOverInquiriesDialog({ people, onClose, onDone }) {
       onClose={onClose}
       onConfirm={confirm}
       title="맡은 문의를 넘길까요?"
-      description={`${people.map((person) => person.name).join(', ')} 님이 아직 답하지 않은 문의를 넘긴 뒤 하던 일을 이어서 합니다.`}
+      description={`${people.map((person) => person.name).join(', ')} 님이 아직 답하지 않은 문의${pendingCount > 0 ? ` ${pendingCount}건을` : '를'} 넘긴 뒤 하던 일을 이어서 합니다.`}
       confirmLabel="넘기고 계속"
       loading={mutation.isPending}
     >

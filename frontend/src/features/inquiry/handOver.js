@@ -9,25 +9,32 @@ export function isPendingAssigneeError(error) {
   return error?.code === 'INQUIRY_ASSIGNEE_HAS_PENDING'
 }
 
-/** 넘겨받을 사람 고르기. 넘기는 사람은 뺀다. */
-export function handOverOptions(candidates, excludedIds) {
+/**
+ * 넘겨받을 사람 고르기. 넘기는 사람은 뺀다.
+ * keepOutIds 는 하려던 일 때문에 문의를 맡지 못하게 될 수 있는 사람(지우는 공간의 관리자)이다.
+ * 그 사람에게 넘기면 다시 막히므로 빼되, 최고관리자는 공간이 없어도 문의를 맡으므로 남긴다.
+ */
+export function handOverOptions(candidates, excludedIds, keepOutIds = []) {
   return candidates
     .filter((candidate) => !excludedIds.includes(candidate.assigneeId))
+    .filter((candidate) => candidate.superAdmin || !keepOutIds.includes(candidate.assigneeId))
     .map((candidate) => ({ value: candidate.assigneeId, label: assigneeLabel(candidate) }))
 }
 
 /**
- * 공간을 지우면 맡을 공간이 하나도 남지 않는 관리자. 최고관리자는 공간이 없어도 문의를 맡는다.
- * 이 사람들이 답하지 않은 문의를 맡고 있으면 공간을 지울 수 없다.
+ * 맡은 문의 때문에 막혔으면 문의를 넘길 사람들: [{ userId, name, pendingCount }].
+ * 서버가 막힌 사람을 모두 알려 주므로 그대로 쓴다. 담당자 후보 목록은 묻는 사람이 볼 수 있는 공간만
+ * 알려 주므로, 그것으로 누가 막혔는지 짐작하면 엉뚱한 사람의 문의를 넘긴다.
+ * 서버가 사람을 싣지 않았으면 fallback(하려던 일의 대상)을 쓰고, 다른 까닭으로 막혔으면 [] 이다.
  */
-export function managersLeftWithoutDuty(candidates, scopeKey) {
-  return candidates
-    .filter((candidate) => !candidate.superAdmin)
-    .filter((candidate) => {
-      const spaces = (candidate.managedSpaces ?? []).map((space) => space.scopeKey)
-      return spaces.includes(scopeKey) && spaces.every((key) => key === scopeKey)
-    })
-    .map((candidate) => ({ userId: candidate.assigneeId, name: candidate.name }))
+export function blockedAssignees(error, fallback = []) {
+  if (!isPendingAssigneeError(error)) return []
+  const people = (error.pendingAssignees ?? []).map(({ userId, name, pendingCount }) => ({
+    userId: String(userId),
+    name,
+    pendingCount,
+  }))
+  return people.length > 0 ? people : fallback
 }
 
 /**

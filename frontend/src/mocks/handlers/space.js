@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { ALL_SCOPE_KEY, SPACE_ROLES } from '@/shared/constants/enums'
 import {
   activityLogs,
+  blockedByPendingInquiries,
   canManageSpace,
   canReadSpace,
   currentUser,
@@ -19,7 +20,7 @@ import {
   spaces,
   wikis,
 } from '../db'
-import { forbidden, mockError } from '../errors'
+import { forbidden, mockError, pendingAssigneeError } from '../errors'
 
 const nameOf = (user) => `${user.name} (${user.email})`
 const notFound = () => mockError(404, 'SPACE_NOT_FOUND', '존재하지 않거나 접근할 수 없는 공간입니다.')
@@ -103,8 +104,14 @@ export const spaceHandlers = [
     if (isProtected(params.scopeKey)) return protectedError()
     const space = findSpace(params.scopeKey)
     if (!space) return notFound()
-    recordActivity('space_deleted', { scopeKey: space.scopeKey, target: space.name })
     const inSpace = (item) => item.scopeKey === space.scopeKey
+    // 이 공간만 관리하던 사람은 문의를 맡을 수 없게 된다. 묻는 사람이 그 사람의 다른 공간을 못 봐도 서버는 안다.
+    const managers = spaceMembers
+      .filter((item) => inSpace(item) && item.role === SPACE_ROLES.MANAGER)
+      .map((item) => findUserById(item.userId))
+    const blocked = blockedByPendingInquiries(managers, inSpace)
+    if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${space.scopeKey}`)
+    recordActivity('space_deleted', { scopeKey: space.scopeKey, target: space.name })
     ;[documents, documentCategories, wikis, spaceMembers, spaces].forEach((items) => removeWhere(items, inSpace))
     return new HttpResponse(null, { status: 204 })
   }),
@@ -129,6 +136,10 @@ export const spaceHandlers = [
         touchesManager ? '공간 관리자는 최고관리자만 정할 수 있습니다.' : '공간 관리자만 사람을 넣을 수 있습니다.',
       )
     }
+    if (existing && role !== SPACE_ROLES.MANAGER) {
+      const blocked = blockedByPendingInquiries([findUserById(userId)], (item) => item === existing)
+      if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${scopeKey}/members/${userId}`)
+    }
     const member = existing ?? { scopeKey, userId, joinedAt: new Date().toISOString() }
     member.role = role
     if (!existing) spaceMembers.push(member)
@@ -151,6 +162,8 @@ export const spaceHandlers = [
       || isSuperAdmin(currentUser())
       || (canManageSpace(scopeKey) && member.role !== SPACE_ROLES.MANAGER)
     if (!allowed) return forbidden()
+    const blocked = blockedByPendingInquiries([findUserById(userId)], (item) => item === member)
+    if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${scopeKey}/members/${userId}`)
     recordActivity('space_member_removed', {
       scopeKey,
       target: nameOf(findUserById(userId)),
