@@ -30,10 +30,21 @@ describe('AI 작업 종료 알림 레지스트리', () => {
     expect(takeTerminalAiJobNotifications([{ jobId: '20', status: 'completed' }, { jobId: '21', status: 'failed' }, { jobId: '22', status: 'cancelled' }])).toHaveLength(3)
   })
   it('완료 문서와 실패 문서가 섞이면 일부 실패 알림을 만든다', () => {
-    expect(aiJobNotificationFor({ status: 'completed', documentResults: [{ status: 'completed' }, { status: 'completed' }, { status: 'failed' }] })).toEqual({ tone: 'error', title: 'AI 작업 일부 실패', description: '완료 2건 · 실패 1건' })
+    expect(aiJobNotificationFor({ status: 'completed', documentResults: [{ status: 'completed' }, { status: 'completed' }, { status: 'failed' }] })).toMatchObject({ tone: 'error', title: 'AI 작업 일부 실패', description: '완료 2건 · 실패 1건' })
   })
   it('모든 문서가 완료된 경우에만 완료 알림을 만든다', () => {
-    expect(aiJobNotificationFor({ status: 'completed', documentResults: [{ status: 'completed' }, { status: 'completed' }] })).toEqual({ tone: 'success', title: 'AI 작업이 완료되었습니다. (2건)' })
+    expect(aiJobNotificationFor({ status: 'completed', documentResults: [{ status: 'completed' }, { status: 'completed' }] })).toMatchObject({ tone: 'success', title: 'AI 작업이 완료되었습니다. (2건)' })
+  })
+  it.each([
+    ['다 읽었을 때', { status: 'completed', documentResults: [{ status: 'completed' }] }],
+    ['일부만 읽었을 때', { status: 'completed', documentResults: [{ status: 'completed' }, { status: 'failed' }] }],
+    ['다 실패했을 때', { status: 'failed', documentResults: [{ status: 'failed' }] }],
+    ['멈췄을 때', { status: 'cancelled', documentResults: [{ status: 'cancelled' }] }],
+  ])('%s 그 작업의 결과로 바로 가는 「결과 보기」를 단다', (_, job) => {
+    expect(aiJobNotificationFor({ jobId: '17', ...job }).action).toEqual({
+      label: '결과 보기',
+      to: '/admin/documents/jobs/17/summary',
+    })
   })
   it('모두 실패하면 이유를 볼 수 있는 화면 이름을 알려 준다', () => {
     const { description } = aiJobNotificationFor({ status: 'failed', documentResults: [{ status: 'failed' }] })
