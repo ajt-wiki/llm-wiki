@@ -22,6 +22,13 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Query("select d from Document d where d.id in :ids order by d.id")
     List<Document> findAllByIdForUpdate(@Param("ids") List<Long> ids);
 
+    /**
+     * 지울 문서 행을 잠급니다. 지우는 행이라 공간 삭제({@code SpaceDeletionLock})처럼 {@code FOR UPDATE} 로 잠근다.
+     * 이미 지워졌으면 비어 있다.
+     */
+    @Query(value = "select document_id from document where document_id = :id for update", nativeQuery = true)
+    Optional<Long> lockForDeletion(@Param("id") long id);
+
     /** 올린 사람이 아직 보지 않은 반려 수. 「내 자료」 메뉴에 띄운다. */
     @Query("select count(d) from Document d where d.uploaderId = :uploaderId"
             + " and d.approval = com.ajt.backend.domain.document.model.DocumentApproval.REJECTED"

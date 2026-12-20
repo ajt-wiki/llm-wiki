@@ -130,14 +130,18 @@ public class AdminInstructionDocumentService {
      * 고치지 못한 지시의 자료를 지웁니다. 위키의 근거 목록에서 걷어내고 행을 지우며, 파일은 정리 목록에 적은 뒤
      * 커밋되면 지운다. 이미 지워졌으면 아무것도 하지 않는다.
      *
-     * <p>위키 반영과 같은 공간 행을 먼저 잠근다. 근거 목록을 통째로 다시 쓰므로, 그사이 반영된 근거를 덮어쓰지 않게 한다.
+     * <p>지울 문서 행을 먼저, 공간 행을 나중에 잠근다. 공간 삭제와 같은 순서(문서 → 카테고리 → 공간)다. 거꾸로 잠그면
+     * 공간 삭제가 이 문서를 잠근 채 공간을 기다리고 이쪽은 공간을 잠근 채 문서를 기다려 둘 다 멈춘다.
+     *
+     * <p>공간 행은 잠가야 한다. 지시 자료는 AI 를 부르기 전에 이미 위키 근거 목록에 들어가 있어({@link #create}) 걷어내야
+     * 하는데, 근거 목록을 통째로 다시 쓰므로 위키 반영이 그사이 더한 근거를 덮어쓰지 않게 반영과 같은 공간 행을 잠근다.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void discard(long documentId) {
-        Document document = documentRepository.findById(documentId).orElse(null);
-        if (document == null) {
+        if (documentRepository.lockForDeletion(documentId).isEmpty()) {
             return;
         }
+        Document document = documentRepository.findById(documentId).orElseThrow();
         wikiScopeRepository.findCurrentVersionForUpdate(document.scopeKey());
         wikiRepository.findAllByScopeKey(document.scopeKey()).stream()
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
