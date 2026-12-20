@@ -57,6 +57,12 @@ const inquiryAssignee = {
   },
 };
 
+const inquiryAssigneeCandidate = {
+  ...inquiryAssignee,
+  superAdmin: false,
+  managedSpaces: [{ scopeKey: "S4f1c2a", name: "신제품 준비" }],
+};
+
 const inquiry = {
   inquiryId: "55",
   title: "연차 문의",
@@ -268,6 +274,7 @@ const contracts = {
         department,
         role: "member",
         joinedAt: timestamp,
+        accountStatus: "active",
       },
     },
     error: {
@@ -801,7 +808,7 @@ const contracts = {
     success: {
       httpStatus: 200,
       body: {
-        items: [inquiryAssignee],
+        items: [inquiryAssigneeCandidate],
       },
     },
     error: {
@@ -833,6 +840,7 @@ const contracts = {
           priority: inquiry.priority,
           status: inquiry.status,
           createdAt: inquiry.createdAt,
+          unreadAnswer: false,
         },
       ]),
     },
@@ -851,6 +859,31 @@ const contracts = {
       httpStatus: 404,
       errorCode: "INQUIRY_NOT_FOUND",
       message: "문의가 없거나 조회할 수 없습니다.",
+    },
+  },
+  "PATCH /api/v1/inquiries/:inquiryId/assignee": {
+    success: {
+      httpStatus: 200,
+      body: {
+        ...inquiry,
+        assignee: { assigneeId: "8", name: "이관리", department },
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "INQUIRY_ALREADY_ANSWERED",
+      message: "답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요.",
+    },
+  },
+  "GET /api/v1/me/notices": {
+    success: {
+      httpStatus: 200,
+      body: { unreadAnswerCount: 1, newRejectionCount: 0 },
+    },
+    error: {
+      httpStatus: 401,
+      errorCode: "INVALID_ACCESS_TOKEN",
+      message: "로그인이 필요합니다.",
     },
   },
   "POST /internal/v1/source-parses": {

@@ -402,6 +402,33 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "내 알림 수 조회",
+      method: "GET",
+      path: "/api/v1/me/notices",
+      description: docs({
+        summary: "메뉴에 띄울 새 답변과 새 반려 수를 조회합니다.",
+        usage: "메뉴의 「문의하기」「내 자료」 옆 숫자에 사용합니다. 1분마다, 그리고 창으로 돌아올 때 다시 조회합니다.",
+        policy: [
+          "답이 달리거나 고쳐진 뒤 작성자가 문의 상세를 열어 보지 않은 것을 새 답변으로 셉니다. 담당자가 여는 것은 치지 않습니다.",
+          "올린 자료가 반려된 뒤 「내 자료」를 보지 않은 것을 새 반려로 셉니다. 다시 검토되면 다시 셉니다.",
+        ],
+        response: ["`unreadAnswerCount`: 열어 보지 않은 답 수", "`newRejectionCount`: 보지 않은 반려 수"],
+        errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
+      }),
+    }),
+    request({
+      name: "반려 알림 읽음 처리",
+      method: "POST",
+      path: "/api/v1/me/notices/rejections/read",
+      description: docs({
+        summary: "내가 올린 자료의 지금까지의 반려를 본 것으로 적습니다.",
+        usage: "「내 자료」 화면을 열 때, 새 반려가 있으면 호출합니다.",
+        policy: ["자료의 수정 시각은 바뀌지 않습니다. 같은 요청을 다시 보내도 결과가 같습니다."],
+        response: ["`204 No Content`"],
+        errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
+      }),
+    }),
+    request({
       name: "내 비밀번호 변경",
       method: "PATCH",
       path: "/api/v1/me/password",
@@ -704,6 +731,7 @@ const publicFolders = [
         ],
         response: [
           "`items`: `scopeKey`, `name`, 내 역할 `myRole`(들어가 있지 않으면 null), 자료를 고칠 수 있는지 `canManage`, `memberCount`, `managerCount`",
+          "`managerCount`: 로그인할 수 있는(가입 승인·활성) 관리자 수. 막힌 계정은 자료를 승인하지 못하므로 세지 않습니다",
         ],
         errors: ["`401 Unauthorized`: accessToken이 유효하지 않음"],
       }),
@@ -761,7 +789,7 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 최고관리자가 아님",
           "`404 Not Found`: 존재하지 않는 공간",
-          "`409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨",
+          "`409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨(`INQUIRY_ASSIGNEE_HAS_PENDING`, 누구의 문의가 몇 건인지 메시지에 적음)",
         ],
       }),
     }),
@@ -774,7 +802,10 @@ const publicFolders = [
         usage: "공간 구성원 관리 화면에서 사용합니다.",
         pathParams: ["`scopeKey`: 공간 키"],
         policy: ["그 공간에 들어가 있는 사람과 최고관리자가 조회합니다."],
-        response: ["`items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`"],
+        response: [
+          "`items`: `userId`, `name`, `email`, `department`, `role`(`manager` 또는 `member`), `joinedAt`, `accountStatus`(`active` 또는 `inactive`)",
+          "`accountStatus`가 `inactive`이면 로그인할 수 없는 계정입니다. 관리자여도 자료를 승인하지 못합니다",
+        ],
         errors: [
           "`404 Not Found`: 없거나 들어가 있지 않은 공간",
           "`409 Conflict`: 전체 공개 공간은 구성원을 따로 두지 않음(`SPACE_PROTECTED`)",
@@ -802,7 +833,7 @@ const publicFolders = [
           "`400 Bad Request`: 허용되지 않은 역할",
           "`403 Forbidden`: 권한 없음",
           "`404 Not Found`: 없거나 들어가 있지 않은 공간",
-          "`409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함",
+          "`409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`)",
         ],
       }),
     }),
@@ -819,7 +850,7 @@ const publicFolders = [
         errors: [
           "`403 Forbidden`: 권한 없음",
           "`404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자",
-          "`409 Conflict`: 답변하지 않은 문의가 남은 담당자",
+          "`409 Conflict`: 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`)",
         ],
       }),
     }),
@@ -2101,11 +2132,12 @@ const publicFolders = [
         usage: "문의 작성 화면의 담당자 선택 영역에서 사용합니다.",
         queryParams: ["`keyword`: 관리자 이름 검색어"],
         policy: [
-          "문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 반환합니다.",
-          "담당자 이름과 해당 회원의 소속 부서를 함께 보여줍니다.",
+          "문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.",
+          "누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.",
+          "최고관리자는 전체 공개 공간을 맨 앞에 둡니다.",
         ],
         response: [
-          "`items`: `assigneeId`, `name`, `department`(`departmentId`, `name`)",
+          "`items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)",
         ],
         errors: [
           "`400 Bad Request`: 검색어 형식 오류",
@@ -2138,14 +2170,14 @@ const publicFolders = [
         usage: "문의 작성 화면에서 사용합니다.",
         requestBody: [
           "`assigneeId`: 담당자 회원 ID",
-          "`title`: 문의 제목",
-          "`content`: 문의 내용",
+          "`title`: 문의 제목(100자 이하)",
+          "`content`: 문의 내용(2000자 이하)",
           "`priority`: `high`, `normal` 또는 `low`",
           "`attachments`: PNG, JPG, JPEG 이미지 최대 5개, 파일당 20MB, 총 100MB",
         ],
         policy: [
           "담당자는 최고관리자이거나 공간을 하나 이상 관리하는 사람이어야 합니다.",
-          "등록 후 담당자를 변경할 수 없습니다.",
+          "등록 후 담당자는 `PATCH /api/v1/inquiries/:inquiryId/assignee`로 바꿉니다.",
           "문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.",
         ],
         response: [
@@ -2195,6 +2227,7 @@ const publicFolders = [
         ],
         response: [
           "`items`: 문의 ID, 제목, 작성자 이름·부서, 담당자 이름·부서, 우선순위, 상태와 생성 시각",
+          "`unreadAnswer`: 내가 쓴 문의에 온 답을 아직 열어 보지 않았으면 true. 남이 쓴 문의는 늘 false",
           "페이지 정보",
         ],
         errors: [
@@ -2211,6 +2244,7 @@ const publicFolders = [
         summary: "문의 내용, 이미지 첨부파일과 답변을 조회합니다.",
         usage: "문의 상세 화면에서 사용합니다.",
         pathParams: ["`inquiryId`: 조회할 문의 ID"],
+        policy: ["작성자가 답을 받은 문의를 열면 답을 읽은 것으로 적어 「새 답변」 알림을 지웁니다. 문의의 수정 시각은 바뀌지 않습니다."],
         response: [
           "문의 제목, 내용, 작성자 이름·부서, 담당자 이름·부서와 상태",
           "`attachments`: 이미지 파일 정보와 downloadUrl",
@@ -2223,12 +2257,38 @@ const publicFolders = [
       }),
     }),
     request({
+      name: "문의 담당자 변경",
+      method: "PATCH",
+      path: "/api/v1/inquiries/:inquiryId/assignee",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ assigneeId: "8" }),
+      description: docs({
+        summary: "문의를 다른 담당자에게 넘깁니다.",
+        usage: "담당자를 잘못 고른 작성자, 다른 사람에게 넘길 담당자, 퇴사자를 정리하는 최고관리자가 사용합니다.",
+        pathParams: ["`inquiryId`: 넘길 문의 ID"],
+        requestBody: ["`assigneeId`: 넘겨받을 담당자 회원 ID"],
+        policy: [
+          "지금 담당자와 최고관리자는 언제든, 작성자는 답을 받기 전까지만 넘길 수 있습니다.",
+          "넘겨받을 사람은 최고관리자이거나 공간을 하나 이상 관리하는 활성 사용자여야 합니다.",
+          "넘긴 일은 활동 기록(`inquiry_reassigned`)에 남습니다. 같은 담당자로 보내면 아무것도 바꾸지 않습니다.",
+          "넘기는 사이 넘겨받을 사람을 비활성화하거나 관리자에서 빼면 한쪽이 기다렸다가 거절해, 답할 사람 없는 문의가 남지 않습니다.",
+        ],
+        response: ["바뀐 문의 상세"],
+        errors: [
+          "`400 Bad Request`: 담당자를 고르지 않았거나 ID 형식 오류",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+          "`404 Not Found`: 문의가 없거나 넘길 권한이 없음",
+          "`409 Conflict`: 넘겨받을 사람이 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`), 또는 작성자가 답을 받은 뒤 넘기려 함(`INQUIRY_ALREADY_ANSWERED`)",
+        ],
+      }),
+    }),
+    request({
       name: "문의 삭제",
       method: "DELETE",
       path: "/api/v1/inquiries/:inquiryId",
       description: docs({
         summary: "문의와 첨부파일 및 답변을 하드 삭제합니다.",
-        usage: "문의 상세 화면에서 사용합니다.",
+        usage: "작성자가 답을 받기 전의 문의를 거둘 때 사용합니다.",
         pathParams: ["`inquiryId`: 삭제할 문의 ID"],
         policy: ["작성자 또는 지정 담당자만 삭제할 수 있습니다."],
         response: ["`204 No Content`: 삭제 완료"],
@@ -2270,6 +2330,7 @@ const publicFolders = [
         policy: [
           "문의당 답변은 한 건만 존재합니다.",
           "답변이 없으면 생성하고 이미 있으면 전체 교체합니다.",
+          "답을 달거나 고치면 작성자에게 「새 답변」으로 알립니다(`GET /api/v1/me/notices`).",
           "답변 임시 저장은 제공하지 않습니다.",
           "두 담당자가 거의 동시에 답변을 등록해 답변이 중복 생성되는 경우, 먼저 저장한 요청만 성공하고 나중 요청은 409로 거부합니다.",
         ],
