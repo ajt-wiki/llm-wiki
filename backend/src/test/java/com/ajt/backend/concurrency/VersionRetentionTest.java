@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
@@ -196,6 +197,22 @@ class VersionRetentionTest {
         assertThat(versionText(id, 4)).isEqualTo("취업규칙 4");
         assertThat(storedFiles()).as("원본과 읽어 둔 본문을 함께 지운다").hasSize(filesBefore - 4);
         assertThat(cleanup.cleanUp()).as("두 번째에는 지울 것이 없다").isZero();
+    }
+
+    @Test
+    @DisplayName("받으려는 사이 그 버전이 정리되면, 파일이 없다고 하지 않고 보관 기간이 지나 정리됐다고 알린다")
+    void downloadRacingCleanupSaysVersionWasCleaned() throws Exception {
+        long id = documentWithOldVersions("취업규칙", 2);
+        allReplacedAgo(OLD);
+        retention.change(SUPER_ADMIN, 1);
+        // 버전을 찾은 뒤 파일을 열기 직전에 정리가 끝난다.
+        doAnswer(invocation -> {
+            assertThat(threads.submit(cleanup::cleanUp).get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            return invocation.callRealMethod();
+        }).when(fileStorage).load(anyString());
+
+        assertThatThrownBy(() -> versions.downloadVersion(id, 1))
+                .isInstanceOfSatisfying(BusinessException.class, VersionRetentionTest::assertRemoved);
     }
 
     @Test
