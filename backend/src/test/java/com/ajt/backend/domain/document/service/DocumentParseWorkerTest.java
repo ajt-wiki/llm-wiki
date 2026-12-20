@@ -524,7 +524,7 @@ class DocumentParseWorkerTest {
     }
 
     @Test
-    @DisplayName("삭제 대기 문서는 걷어내기가 성공한 뒤에 행과 파일을 지운다")
+    @DisplayName("삭제 대기 문서는 걷어내기가 성공한 뒤에 「지운 자료」로 보내고, 파일은 30일 동안 남긴다")
     void deletesTheRowAndFilesOnlyAfterTheRemovalSucceeds() throws Exception {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
@@ -545,10 +545,14 @@ class DocumentParseWorkerTest {
         worker.parse(job);
 
         // 걷어내기가 끝난 뒤에야 지운다 — 되돌릴 수 없는 일이 마지막이다 (S15P11B106-195).
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository, fileStorage);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository);
         order.verify(transactionService).applyRemovedDocument(anyLong(), anyString(), any());
-        order.verify(documentRepository).delete(document);
-        order.verify(fileStorage).delete(document.originalPath());
+        order.verify(documentRepository).save(document);
+        assertThat(document.isDeleted()).isTrue();
+        assertThat(document.deletedBy()).as("작업을 건 사람이 지운 사람이다").isEqualTo(10L);
+        assertThat(document.documentWikiRefs()).isEmpty();
+        org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never()).delete(any(Document.class));
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).delete(anyString());
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -681,7 +685,7 @@ class DocumentParseWorkerTest {
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
-        org.mockito.Mockito.verify(documentRepository).delete(document);
+        assertThat(document.isDeleted()).isTrue();
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -705,7 +709,7 @@ class DocumentParseWorkerTest {
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
-        org.mockito.Mockito.verify(documentRepository).delete(document);
+        assertThat(document.isDeleted()).isTrue();
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
         assertThat(job.documentResults().get(0).summary())
                 .contains("AJT 정보보안 기본 정책")

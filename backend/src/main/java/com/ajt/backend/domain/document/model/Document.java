@@ -19,6 +19,9 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "document")
 public class Document {
 
+    /** 지운 자료를 되살릴 수 있는 날 수입니다. 지나면 지난 버전까지 파일째 지운다. */
+    public static final int TRASH_DAYS = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "document_id")
@@ -74,6 +77,13 @@ public class Document {
      */
     @Column(name = "pending_removal_scope_key", length = 255, updatable = false)
     private String pendingRemovalScopeKey;
+
+    /** 지운 때입니다. 지운 자료는 이때부터 {@link #TRASH_DAYS}일 동안 되살릴 수 있다. 지우지 않았으면 {@code null}. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
@@ -176,6 +186,9 @@ public class Document {
     }
 
     public void startParsing() {
+        if (isDeleted()) {
+            throw new IllegalStateException("지운 자료는 처리할 수 없습니다.");
+        }
         if (!isApproved()) {
             throw new IllegalStateException("승인된 자료만 처리할 수 있습니다.");
         }
@@ -304,6 +317,48 @@ public class Document {
         }
         this.failureReason = failureReason;
         this.status = DocumentStatus.FAILED;
+    }
+
+    /**
+     * 위키에서 뺀 자료를 「지운 자료」로 옮깁니다. 위키에 반영되지 않은 자료로 돌아가므로, 되살리면 AI 가 다시 읽는다.
+     *
+     * @param memberId 지운 사람
+     */
+    public void moveToTrash(long memberId, Instant now) {
+        if (status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            throw new IllegalStateException("처리 중인 문서는 지울 수 없습니다.");
+        }
+        this.status = DocumentStatus.UPLOADED;
+        this.failureReason = null;
+        this.documentWikiRefs = List.of();
+        this.deletedAt = now;
+        this.deletedBy = memberId;
+    }
+
+    /** 「지운 자료」에서 꺼냅니다. 위키에 넣으려면 AI 가 다시 읽어야 한다. */
+    public void restoreFromTrash() {
+        if (!isDeleted()) {
+            throw new IllegalStateException("지운 자료가 아닙니다.");
+        }
+        this.deletedAt = null;
+        this.deletedBy = null;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public Instant deletedAt() {
+        return deletedAt;
+    }
+
+    public Long deletedBy() {
+        return deletedBy;
+    }
+
+    /** 이때가 지나면 지운 자료를 파일째 지웁니다. 지우지 않았으면 {@code null}. */
+    public Instant purgeAt() {
+        return deletedAt == null ? null : deletedAt.plus(java.time.Duration.ofDays(TRASH_DAYS));
     }
 
     public void retryParsing() {

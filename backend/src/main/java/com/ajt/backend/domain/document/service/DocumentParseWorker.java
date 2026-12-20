@@ -18,6 +18,7 @@ import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -401,13 +402,19 @@ public class DocumentParseWorker {
     /**
      * 걷어내기가 끝난 문서를 마무리합니다.
      *
-     * <p>지우려던 문서({@code DELETING})는 행과 파일을 지운다(S15P11B106-195, DR-014). 다른 공간으로 옮긴 문서는
+     * <p>지우려던 문서({@code DELETING})는 「지운 자료」로 보낸다. 30일 동안 되살릴 수 있고 그 뒤에 파일째 지운다
+     * (S15P11B106-195 의 하드 삭제를 미뤘다). 공간에 들어가지 않은 자료는 그대로 지운다. 다른 공간으로 옮긴 문서는
      * 새 공간 작업이 상태를 관리하므로 건드리지 않고, 예전에 이 공간에서 빼지 못했다고 적어 둔 것만 지운다.
      */
     private void finishRemoval(AiJob job, long documentId) {
         documentRepository.findById(documentId).ifPresent(document -> {
             if (document.status() == DocumentStatus.DELETING) {
-                eraser.erase(document);
+                if (DocumentManagementService.keepsInTrash(document)) {
+                    document.moveToTrash(job.requesterId(), Instant.now());
+                    documentRepository.save(document);
+                } else {
+                    eraser.erase(document);
+                }
                 return;
             }
             documentRepository.clearRemovalPending(documentId, job.scopeKey());

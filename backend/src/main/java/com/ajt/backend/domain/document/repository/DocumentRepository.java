@@ -3,6 +3,7 @@ package com.ajt.backend.domain.document.repository;
 import com.ajt.backend.domain.document.model.Document;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -47,6 +48,20 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
 
     boolean existsByDocumentCategoryId(long documentCategoryId);
 
+    boolean existsByDocumentCategoryIdAndDeletedAtIsNull(long documentCategoryId);
+
+    /** 이 공간들에서 지운 자료입니다. 최근에 지운 것이 먼저다. */
+    @Query("""
+            select d from Document d
+            where d.deletedAt is not null and d.scopeKey in :scopeKeys
+            order by d.deletedAt desc, d.id desc
+            """)
+    List<Document> findDeletedIn(@Param("scopeKeys") Collection<String> scopeKeys);
+
+    /** 이때보다 먼저 지운 자료입니다. */
+    @Query("select d.id from Document d where d.deletedAt < :deletedBefore order by d.id")
+    List<Long> findIdsDeletedBefore(@Param("deletedBefore") Instant deletedBefore);
+
     boolean existsByOriginalPathOrParsedPath(String originalPath, String parsedPath);
 
     List<Document> findByScopeKey(String scopeKey);
@@ -60,6 +75,7 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
             where d.scopeKey = :scopeKey and d.contentHash = :contentHash and d.id <> :exceptId
               and d.documentCategoryId is not null
               and d.approval <> com.ajt.backend.domain.document.model.DocumentApproval.REJECTED
+              and d.deletedAt is null
             """)
     Optional<Document> findSameContent(
             @Param("scopeKey") String scopeKey,

@@ -788,7 +788,13 @@ public class DocumentManagementService {
         }
 
         // 걷어낼 근거가 없는 문서(파싱 전이거나 파싱에 실패해 Wiki 에 반영된 적이 없다)는 Wiki 를
-        // 건드리지 않으므로 미룰 이유가 없다. 지금처럼 즉시 지운다.
+        // 건드리지 않으므로 미룰 이유가 없다. 공간에 들어간 자료는 바로 「지운 자료」로 보내고, 승인 전이거나 공간을
+        // 정하기 전인 자료는 올린 사람이 거둬들인 것이라 바로 지운다.
+        if (keepsInTrash(document)) {
+            document.moveToTrash(admin.memberId(), Instant.now());
+            documentRepository.save(document);
+            return new DocumentDeleteResponse(true, false, null, scopeKey, "skipped");
+        }
         log.info("파싱 본문이 없어 Wiki 걷어내기를 건너뛰고 즉시 삭제합니다: documentId={}, scopeKey={}",
                 documentId, scopeKey);
         eraser.erase(document);
@@ -844,6 +850,11 @@ public class DocumentManagementService {
                 .stream()
                 .flatMap(job -> job.documentIds().stream())
                 .collect(Collectors.toSet());
+    }
+
+    /** 공간에 들어간 자료는 지워도 30일 동안 「지운 자료」에 남깁니다. */
+    static boolean keepsInTrash(Document document) {
+        return document.isClassified() && document.isApproved();
     }
 
     private void ensureNotInProgress(Document document) {
@@ -1191,6 +1202,9 @@ public class DocumentManagementService {
      * 공간을 정하기 전에는 올린 사람만 봅니다. {@link #visibleTo} 와 같은 기준이어야 합니다.
      */
     private boolean isReadable(CurrentMember member, SpaceAccess access, Document document) {
+        if (document.isDeleted()) {
+            return false;
+        }
         boolean uploader = document.uploaderId() == member.memberId();
         if (!document.isClassified()) {
             return uploader;
@@ -1200,13 +1214,15 @@ public class DocumentManagementService {
     }
 
     private static Specification<Document> visibleTo(CurrentMember member, SpaceAccess access) {
-        return (root, query, builder) -> builder.or(
-                builder.equal(root.get("uploaderId"), member.memberId()),
-                builder.and(
-                        builder.isNotNull(root.get("documentCategoryId")),
-                        builder.or(
-                                builder.equal(root.get("approval"), DocumentApproval.APPROVED),
-                                root.get("scopeKey").in(access.managedScopeKeys()))));
+        return (root, query, builder) -> builder.and(
+                builder.isNull(root.get("deletedAt")),
+                builder.or(
+                        builder.equal(root.get("uploaderId"), member.memberId()),
+                        builder.and(
+                                builder.isNotNull(root.get("documentCategoryId")),
+                                builder.or(
+                                        builder.equal(root.get("approval"), DocumentApproval.APPROVED),
+                                        root.get("scopeKey").in(access.managedScopeKeys())))));
     }
 
     /** 자료를 볼 수 있는 공간인지 확인합니다. 볼 수 없으면 있는지조차 알리지 않는다. */
@@ -1254,8 +1270,10 @@ public class DocumentManagementService {
         }
     }
 
+    /** 지운 자료는 「지운 자료」에서만 다룬다. 여기서는 없는 자료로 본다. */
     private Document findDocumentForUpdate(long documentId) {
         return documentRepository.findByIdForUpdate(documentId)
+                .filter(document -> !document.isDeleted())
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 }
