@@ -32,9 +32,10 @@ function finishReading(documentId) {
   findDocumentById(documentId).status = 'completed'
 }
 
+// 파일마다 본문을 달리한다. 같은 공간에 같은 내용이 있으면 서버처럼 되살리기를 거절한다.
 const upload = async (userId, name) => {
   const form = new FormData()
-  form.append('files', new File(['본문'], name, { type: 'text/markdown' }))
+  form.append('files', new File([`${name} 본문`], name, { type: 'text/markdown' }))
   form.append('documentCategoryId', '1')
   form.append('scopeKey', 'S-dev')
   return (await call(userId, 'POST', '/documents', form)).body.documentIds[0]
@@ -242,6 +243,68 @@ describe('목 서버의 공간 권한', () => {
     } finally {
       spaceMembers.splice(spaceMembers.indexOf(membership), 1)
     }
+  })
+
+  it('옛 공간에서 빼는 작업이 끝나야 표시가 풀리고, 그 전에는 서버처럼 옮기기·지우기·바꾸기·합치기를 막는다', async () => {
+    const membership = { scopeKey: 'S-dev', userId: SUPER_ADMIN, role: SPACE_ROLES.MANAGER }
+    spaceMembers.push(membership)
+    try {
+      const id = await upload(SUPER_ADMIN, '배포 가이드.md')
+      finishReading(id)
+      const doc = findDocumentById(id)
+      doc.pendingRemovalScopeKey = 'S-hr'
+      const other = await upload(SUPER_ADMIN, '배포 가이드 초안.md')
+
+      const replacement = new FormData()
+      replacement.append('file', new File(['새 본문'], '배포 가이드 v2.md', { type: 'text/markdown' }))
+      for (const refused of [
+        await call(SUPER_ADMIN, 'PATCH', `/documents/${id}`, { documentCategoryId: '4', scopeKey: 'ALL' }),
+        await call(SUPER_ADMIN, 'DELETE', `/documents/${id}`),
+        await call(SUPER_ADMIN, 'PUT', `/documents/${id}/file`, replacement),
+        await call(SUPER_ADMIN, 'POST', `/documents/${id}/versions`, { uploadedDocumentId: other }),
+      ]) {
+        expect(refused.status).toBe(409)
+        expect(refused.body.code).toBe('DOCUMENT_REMOVAL_PENDING')
+        expect(refused.body.message).toContain('「인사 규정」')
+      }
+
+      const { body: retried } = await call(SUPER_ADMIN, 'POST', `/documents/${id}/retry`)
+      expect((await call(SUPER_ADMIN, 'GET', `/documents/${id}`)).body.removalPending).toBe(true)
+      for (let poll = 0; poll < 10; poll++) await call(SUPER_ADMIN, 'GET', `/ai-jobs/${retried.jobId}`)
+      const { body: after } = await call(SUPER_ADMIN, 'GET', `/documents/${id}`)
+      expect(after).toMatchObject({ removalPending: false, status: 'completed' })
+
+      doc.documentWikiRefs = ['1']
+      const { status, body: moved } = await call(SUPER_ADMIN, 'PATCH', `/documents/${id}`, {
+        documentCategoryId: '4',
+        scopeKey: 'ALL',
+      })
+      expect(status).toBe(202)
+      expect(moved.reprocessJobs.map((job) => job.scopeKey)).toEqual(['S-dev', 'ALL'])
+      expect(moved.jobId).toBe(moved.reprocessJobs[1].jobId)
+    } finally {
+      spaceMembers.splice(spaceMembers.indexOf(membership), 1)
+    }
+  })
+
+  it('지운 자료와 내용이 같은 파일이 그 공간에 이미 있으면 서버처럼 되살리지 않는다', async () => {
+    const form = (name) => {
+      const body = new FormData()
+      body.append('files', new File(['같은 본문'], name, { type: 'text/markdown' }))
+      body.append('documentCategoryId', '3')
+      body.append('scopeKey', 'S-dev')
+      return body
+    }
+    const id = (await call(DEV_MANAGER, 'POST', '/documents', form('장애 대응.md'))).body.documentIds[0]
+    finishReading(id)
+    await call(DEV_MANAGER, 'DELETE', `/documents/${id}`)
+    const again = (await call(DEV_MANAGER, 'POST', '/documents', form('장애 대응 사본.md'))).body.documentIds[0]
+    finishReading(again)
+
+    const restored = await call(DEV_MANAGER, 'POST', `/deleted-documents/${id}/restore`)
+    expect(restored.status).toBe(409)
+    expect(restored.body.code).toBe('DUPLICATE_DOCUMENT')
+    expect(restored.body.message).toContain("'장애 대응 사본.md'")
   })
 
   it('승인 전에 거둬들인 자료는 지운 자료에 남지 않는다', async () => {

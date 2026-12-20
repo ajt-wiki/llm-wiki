@@ -128,7 +128,8 @@ function createJob(docOrDocs, { changeType = 'document_added' } = {}) {
       originalFileName: doc.originalFileName,
       changeType,
       order: index + 1,
-      status: doc.status,
+      // 옮겨 간 자료를 옛 공간에서 빼는 일은 자료의 상태와 따로 진행된다.
+      status: changeType === 'document_removed' ? 'uploaded' : doc.status,
       currentStage: null,
       summary: null,
       failureReason: null,
@@ -168,9 +169,41 @@ function toListItem(doc) {
   }
 }
 
+// 옮겨 나온 공간 가운데 위키에서 아직 빼지 못한 곳. 그 공간으로 되돌려 옮겼으면 자료 자신의 작업이 맞춘다.
+const leftSpaceOf = (doc) =>
+  doc.pendingRemovalScopeKey && doc.pendingRemovalScopeKey !== doc.scopeKey ? doc.pendingRemovalScopeKey : null
+
+// 서버(requireNoPendingRemoval)와 같다. 볼 수 없는 공간은 이름을 대지 않고, 뺄 수 없는 사람에게는 누가 할 수 있는지 알린다.
+function removalPendingError(doc, exceptScopeKey = null) {
+  const pending = doc.pendingRemovalScopeKey
+  if (!pending || pending === exceptScopeKey) return null
+  if (pending === doc.scopeKey) {
+    return mockError(
+      409,
+      'DOCUMENT_REMOVAL_PENDING',
+      '되돌려 옮긴 이 자료의 옛 내용이 아직 위키에 남아 있습니다. 먼저 「다시 시도」를 눌러 주세요.',
+    )
+  }
+  const where = canReadSpace(pending)
+    ? `옮기기 전 공간 「${findSpace(pending)?.name ?? pending}」의 위키`
+    : '옮기기 전 공간의 위키'
+  const next = canManageSpace(pending)
+    ? '먼저 「다시 시도」를 눌러 주세요.'
+    : '그 공간의 관리자나 최고관리자가 먼저 「다시 시도」를 눌러야 합니다.'
+  return mockError(409, 'DOCUMENT_REMOVAL_PENDING', `${where}에서 이 자료를 아직 빼지 못했습니다. ${next}`)
+}
+
+// 같은 내용인지 가리는 값. 서버의 contentHash 를 대신한다(목의 contentHash 는 자료마다 다르다).
+async function contentKeyOf(file) {
+  const text = await file.text()
+  let hash = 0
+  for (let index = 0; index < text.length; index += 1) hash = (hash * 31 + text.charCodeAt(index)) | 0
+  return `${file.size}:${hash}`
+}
+
 // 옮기기 전 공간의 위키에서 아직 빼지 못했으면 그 공간. 서버와 같이 볼 수 없는 공간은 키도 이름도 알리지 않는다.
 function pendingRemovalOf(doc) {
-  const pending = doc.pendingRemovalScopeKey ?? null
+  const pending = leftSpaceOf(doc)
   const visible = pending && canReadSpace(pending) ? pending : null
   return {
     removalPending: Boolean(pending),
@@ -256,7 +289,8 @@ export const documentHandlers = [
     const approvalStatus =
       scopeKey && canManageSpace(scopeKey) ? DOCUMENT_APPROVAL.APPROVED : DOCUMENT_APPROVAL.PENDING
     const createdAt = new Date().toISOString()
-    const documentIds = files.map((file) => {
+    const contentKeys = await Promise.all(files.map(contentKeyOf))
+    const documentIds = files.map((file, index) => {
       const documentId = issueDocumentId()
       documents.push({
         documentId,
@@ -264,6 +298,7 @@ export const documentHandlers = [
         originalFileName: file.name?.normalize('NFC') ?? `문서-${documentId}`,
         mimeType: mimeTypeOf(file),
         fileSize: file.size ?? 0,
+        contentKey: contentKeys[index],
         documentCategoryId,
         scopeKey: scopeKey ?? ALL_SCOPE_KEY,
         status: 'uploaded',
@@ -338,14 +373,38 @@ export const documentHandlers = [
     if (moved && !canManageSpace(scopeKey)) return forbidden()
     const busy = documentBusyError(doc)
     if (busy) return busy
+    // 옛 공간에서 빼지 못한 자료는 그 공간으로만 되돌려 옮길 수 있다(서버와 같다).
+    const pending = moved && removalPendingError(doc, scopeKey)
+    if (pending) return pending
 
+    // 서버처럼 AI가 한 번도 읽지 않은 자료는 분류와 파일 자리만 맞추고 작업을 만들지 않는다.
+    const unprocessed = doc.status === 'uploaded' && !(doc.documentWikiRefs ?? []).length
+    const previousScopeKey = doc.scopeKey
+    const hadWiki = (doc.documentWikiRefs ?? []).length > 0
     Object.assign(doc, { documentCategoryId, scopeKey })
     if (first && canManageSpace(scopeKey)) doc.approvalStatus = DOCUMENT_APPROVAL.APPROVED
     if (moved) recordActivity('document_moved', { scopeKey, target: doc.originalFileName })
-    const jobId = moved && isApproved(doc) ? createJob(doc, { changeType: 'document_moved' }) : null
+    let jobId = null
+    const reprocessJobs = []
+    if (!unprocessed) {
+      // 옛 공간에서 빼는 작업과 새 공간에서 읽는 작업이 함께 돈다. 옛 공간 위키는 더는 이 자료를 근거로 삼지 않는다.
+      if (moved && hadWiki) {
+        reprocessJobs.push({
+          scopeKey: previousScopeKey,
+          jobId: createJob({ ...doc, scopeKey: previousScopeKey }, { changeType: 'document_removed' }),
+        })
+        doc.documentWikiRefs = []
+      }
+      // 빼지 못한 공간으로 되돌려 옮기면 그 공간에 남은 옛 본문을 바꾼다.
+      const movingBack = moved && doc.pendingRemovalScopeKey === scopeKey
+      doc.status = 'uploaded'
+      doc.failureReason = null
+      jobId = createJob(doc, { changeType: movingBack ? 'document_replaced' : 'document_added' })
+      if (moved) reprocessJobs.push({ scopeKey, jobId })
+    }
     // 서버(DocumentUpdateResponse)처럼 수정된 문서는 document 안에 담는다.
     return HttpResponse.json(
-      { jobId, status: jobId ? 'waiting' : null, reprocessJobs: [], document: toDetail(doc) },
+      { jobId, status: jobId ? 'waiting' : null, reprocessJobs, document: toDetail(doc) },
       { status: 202 },
     )
   }),
@@ -414,7 +473,7 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
-    const busy = documentBusyError(doc)
+    const busy = documentBusyError(doc) ?? removalPendingError(doc)
     if (busy) return busy
     const file = (await request.formData()).get('file')
     if (!mimeTypeOf(file)) return unsupportedFile()
@@ -423,6 +482,7 @@ export const documentHandlers = [
       originalFileName: file.name.normalize('NFC'),
       mimeType: mimeTypeOf(file),
       fileSize: file.size,
+      contentKey: await contentKeyOf(file),
       fileRevision: (doc.fileRevision ?? 0) + 1,
       status: 'uploaded',
     })
@@ -532,6 +592,8 @@ export const documentHandlers = [
     const uploaded = findReadable(uploadedDocumentId)
     if (!doc || !uploaded) return notFound()
     if (!canManageSpace(doc.scopeKey)) return forbidden()
+    const pending = removalPendingError(doc)
+    if (pending) return pending
     if (!isApproved(uploaded) && uploaded.uploaderId !== session.userId && contentHash !== contentHashOf(uploaded)) {
       return mockError(409, 'DOCUMENT_CHANGED', '확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요.')
     }
@@ -544,6 +606,7 @@ export const documentHandlers = [
       originalFileName: uploaded.originalFileName,
       mimeType: uploaded.mimeType,
       fileSize: uploaded.fileSize,
+      contentKey: uploaded.contentKey,
       fileRevision: (doc.fileRevision ?? 0) + 1,
       versionNo: (doc.versionNo ?? 1) + 1,
       uploaderId: uploaded.uploaderId,
@@ -559,7 +622,7 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
-    const busy = documentBusyError(doc)
+    const busy = documentBusyError(doc) ?? removalPendingError(doc)
     if (busy) return busy
     if (doc.uploaderId !== session.userId || isApproved(doc)) {
       recordActivity('document_deleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
@@ -650,6 +713,19 @@ export const documentHandlers = [
     const doc = findDeleted(params.documentId)
     if (!doc) return notFound()
     if (!canManageSpace(doc.scopeKey)) return canReadSpace(doc.scopeKey) ? forbidden() : notFound()
+    // 그 사이 같은 내용의 파일이 그 공간에 올라왔으면 되살리지 않는다(서버와 같다).
+    const same = doc.contentKey
+      && documents.find((other) =>
+        other !== doc && !other.deletedAt && other.scopeKey === doc.scopeKey && other.contentKey === doc.contentKey)
+    if (same) {
+      return mockError(
+        409,
+        'DUPLICATE_DOCUMENT',
+        isApproved(same)
+          ? `'${doc.originalFileName}' 은(는) 이 공간에 이미 있는 '${same.originalFileName}' 와(과) 내용이 같습니다.`
+          : `'${doc.originalFileName}' 와(과) 내용이 같은 파일이 이 공간에서 승인을 기다리고 있습니다.`,
+      )
+    }
     doc.deletedAt = null
     doc.deletedBy = null
     recordActivity('document_undeleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
@@ -676,23 +752,32 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     // 옛 공간에서 빼는 일은 그 공간을 관리하는 사람이 한다(서버와 같다).
-    const removesPending = Boolean(doc.pendingRemovalScopeKey) && canManageSpace(doc.pendingRemovalScopeKey)
-    if (!removesPending && !canManageSpace(doc.scopeKey)) return forbidden()
-    if (doc.pendingRemovalScopeKey && !removesPending && doc.status !== 'failed' && doc.status !== 'cancelled') {
+    const left = leftSpaceOf(doc)
+    const removesPending = Boolean(left) && canManageSpace(left)
+    const managesDocument = canManageSpace(doc.scopeKey)
+    if (!removesPending && !managesDocument) return forbidden()
+    const busy = documentBusyError(doc)
+    if (busy) return busy
+    const retryable = doc.status === 'failed' || doc.status === 'cancelled'
+    if (left && !removesPending && !retryable) {
       return mockError(403, 'FORBIDDEN', '옮기기 전 공간의 위키에서 이 자료를 빼는 일은 그 공간의 관리자나 최고관리자만 할 수 있습니다.')
     }
+    // 표시는 빼는 작업이 끝날 때 풀린다(aiJob 목의 advanceJob). 자료도 실패했으면 이어서 함께 다시 한다.
     if (removesPending) {
-      const scopeKey = doc.pendingRemovalScopeKey
-      doc.pendingRemovalScopeKey = null
-      const jobId = createJob({ ...doc, scopeKey }, { changeType: 'document_removed' })
-      return HttpResponse.json({ jobId, documentId: doc.documentId, status: 'waiting' }, { status: 202 })
+      const jobId = createJob({ ...doc, scopeKey: left }, { changeType: 'document_removed' })
+      if (!retryable || !managesDocument) {
+        return HttpResponse.json({ jobId, documentId: doc.documentId, status: 'waiting' }, { status: 202 })
+      }
     }
-    if (doc.status !== 'failed' && doc.status !== 'cancelled') {
+    if (!retryable) {
       return mockError(409, 'DOCUMENT_NOT_RETRYABLE', 'failed 또는 cancelled 상태만 재처리할 수 있습니다.')
     }
     doc.status = 'parsing'
     doc.failureReason = null
-    return HttpResponse.json({ jobId: createJob(doc), documentId: doc.documentId, status: doc.status }, { status: 202 })
+    // 빼지 못한 공간으로 되돌려 옮겼다가 실패했으면 그 공간에 남은 옛 본문을 바꾼다.
+    const movedBack = doc.pendingRemovalScopeKey === doc.scopeKey
+    const jobId = createJob(doc, { changeType: movedBack ? 'document_replaced' : 'document_added' })
+    return HttpResponse.json({ jobId, documentId: doc.documentId, status: doc.status }, { status: 202 })
   }),
 
   // ── 원본문서 카테고리 ──────────────────────────────────────────
