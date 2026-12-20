@@ -12,7 +12,7 @@ const NO_ITEMS = []
 export default function SpaceListPage() {
   const toast = useToast()
   const { isSuperAdmin } = useAuth()
-  const { data: spaces = NO_ITEMS, isLoading } = useSpaces()
+  const { data: spaces = NO_ITEMS, isLoading, error, refetch } = useSpaces()
   const [creating, setCreating] = useState(false)
   const createMutation = useCreateSpace()
 
@@ -28,7 +28,7 @@ export default function SpaceListPage() {
           </Button>
         )}
       </div>
-      <SpaceTable spaces={spaces} loading={isLoading} />
+      <SpaceTable spaces={spaces} loading={isLoading} error={error} onRetry={refetch} />
 
       {creating && (
         <SpaceNameDialog

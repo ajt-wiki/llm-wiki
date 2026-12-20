@@ -244,6 +244,8 @@ export default function DocumentListPage() {
         <DocumentTable
           documents={waitingDocuments}
           loading={approvedQuery.isLoading || unclassifiedQuery.isLoading}
+          error={approvedQuery.error ?? unclassifiedQuery.error}
+          onRetry={() => Promise.all([approvedQuery.refetch(), unclassifiedQuery.refetch()])}
           // 서버에 있는 문서는 지정 즉시 PATCH로 저장한다 — 그래야 새로고침해도 남는다.
           // 일정 파일은 아직 로컬 대기라 화면 상태만 바꾼다.
           // 지정값은 화면 오버레이에 담는다. 서버 저장은 필드 컴포넌트가 한다 —

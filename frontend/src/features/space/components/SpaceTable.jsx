@@ -7,8 +7,18 @@ import { ALL_SCOPE_KEY, SPACE_ROLE_LABELS, SPACE_ROLES } from '@/shared/constant
 const isAll = (space) => space.scopeKey === ALL_SCOPE_KEY
 
 // 공간 목록. 이름을 누르면 구성원을 본다. 이름 바꾸기와 지우기는 그 화면에 있다.
-export default function SpaceTable({ spaces, loading }) {
-  return <DataTable columns={COLUMNS} rows={spaces} rowKey="scopeKey" loading={loading} tableClassName="min-w-[640px]" />
+export default function SpaceTable({ spaces, loading, error, onRetry }) {
+  return (
+    <DataTable
+      columns={COLUMNS}
+      rows={spaces}
+      rowKey="scopeKey"
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      tableClassName="min-w-[640px]"
+    />
+  )
 }
 
 const COLUMNS = [

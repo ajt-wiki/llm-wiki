@@ -9,6 +9,7 @@ import { ADMIN_INSTRUCTION_CATEGORY } from '@/shared/constants/enums'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
 
 const CATEGORY_NAME_MAX_LENGTH = 20
+const NO_ITEMS = []
 
 // Figma 4-8R — 원본문서 카테고리 관리.
 // 카테고리는 공간마다 따로 둔다. 관리하는 공간의 것만 보인다.
@@ -20,8 +21,12 @@ export default function DocumentCategoryPage() {
   const [deleting, setDeleting] = useState(null)
 
   // 볼 수 있는 모든 공간의 카테고리를 한 번에 받아, 고칠 수 있는 공간의 것만 보여준다.
-  const { data: allCategories = [], isLoading } = useAllDocumentCategories()
-  const { data: spaces } = useManagedSpaces()
+  const categoriesQuery = useAllDocumentCategories()
+  const { data: allCategories = NO_ITEMS, isLoading } = categoriesQuery
+  // 어느 공간을 관리하는지 모르면 카테고리를 하나도 보이지 못한다. 그것도 불러오지 못한 것으로 본다.
+  const spacesQuery = useManagedSpaces()
+  const spaces = spacesQuery.data
+  const loadError = categoriesQuery.error ?? (spacesQuery.isError ? spacesQuery.error : null)
   // 관리하는 공간이 하나뿐이면 고를 것이 없다.
   const newScopeKey = pickedScopeKey || (spaces.length === 1 ? spaces[0].scopeKey : '')
   const createMutation = useCreateDocumentCategory()
@@ -176,6 +181,8 @@ export default function DocumentCategoryPage() {
         rows={filteredCategories}
         rowKey="documentCategoryId"
         loading={isLoading}
+        error={loadError}
+        onRetry={() => Promise.all([categoriesQuery.refetch(), spacesQuery.refetch()])}
         tableClassName="min-w-[560px]"
         emptyState={<EmptyState title="카테고리가 없습니다" />}
       />

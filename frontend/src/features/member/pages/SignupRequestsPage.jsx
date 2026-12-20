@@ -100,6 +100,8 @@ export default function SignupRequestsPage() {
         rows={query.data?.items ?? []}
         rowKey="userId"
         loading={query.isLoading}
+        error={query.error}
+        onRetry={query.refetch}
         tableClassName="min-w-[680px]"
         emptyState={<EmptyState title="가입 신청이 없습니다" />}
       />
