@@ -201,6 +201,8 @@ export const spaceHandlers = [
         touchesManager ? '공간 관리자는 최고관리자만 정할 수 있습니다.' : '공간 관리자만 사람을 넣을 수 있습니다.',
       )
     }
+    // 서버처럼 바뀐 것이 없으면 기록을 남기지 않는다. 같은 요청을 두 번 보내도 기록은 한 번이다.
+    if (existing?.role === role) return HttpResponse.json(toMember(existing))
     if (existing && role !== SPACE_ROLES.MANAGER) {
       const blocked = blockedByPendingInquiries([findUserById(userId)], (item) => item === existing)
       if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${scopeKey}/members/${userId}`)
