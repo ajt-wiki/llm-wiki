@@ -95,13 +95,17 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
      * 자료 전체를 저장하지 않고 이 칸만 고친다.
      */
     @Modifying(flushAutomatically = true)
-    @Query("update Document d set d.pendingRemovalScopeKey = :scopeKey where d.id = :id")
-    int markRemovalPending(@Param("id") long id, @Param("scopeKey") String scopeKey);
+    @Query("""
+            update Document d set d.pendingRemovalScopeKey = :scopeKey, d.pendingRemovalMarkdown = :markdown
+            where d.id = :id
+            """)
+    int markRemovalPending(
+            @Param("id") long id, @Param("scopeKey") String scopeKey, @Param("markdown") String markdown);
 
     /** 그 공간에서 빼기를 마쳤으면 적어 둔 것을 지웁니다. 다른 공간이 적혀 있으면 그대로 둔다. */
     @Modifying(flushAutomatically = true)
     @Query("""
-            update Document d set d.pendingRemovalScopeKey = null
+            update Document d set d.pendingRemovalScopeKey = null, d.pendingRemovalMarkdown = null
             where d.id = :id and d.pendingRemovalScopeKey = :scopeKey
             """)
     int clearRemovalPending(@Param("id") long id, @Param("scopeKey") String scopeKey);
