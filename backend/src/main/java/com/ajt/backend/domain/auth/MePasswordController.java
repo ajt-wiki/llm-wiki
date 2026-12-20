@@ -1,8 +1,11 @@
 package com.ajt.backend.domain.auth;
 
 import com.ajt.backend.domain.auth.dto.ChangePasswordRequest;
+import com.ajt.backend.global.auth.AuthCookieService;
 import com.ajt.backend.global.auth.AuthenticatedMember;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -21,21 +24,29 @@ import org.springframework.web.bind.annotation.RestController;
 public class MePasswordController {
 
     private final AuthService authService;
+    private final AuthCookieService authCookieService;
 
-    public MePasswordController(AuthService authService) {
+    public MePasswordController(AuthService authService, AuthCookieService authCookieService) {
         this.authService = authService;
+        this.authCookieService = authCookieService;
     }
 
     /**
      * PATCH /api/v1/me/password
      * 현재 비밀번호 확인 후 로그인한 본인의 비밀번호를 변경합니다. 성공 시 본문 없이 204를 반환합니다.
+     * 다른 곳의 로그인은 끊기고, 이 브라우저는 새로 내린 인증 쿠키로 계속 씁니다.
      */
     @PatchMapping("/api/v1/me/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changeMyPassword(
             @AuthenticationPrincipal AuthenticatedMember loginMember,
-            @Valid @RequestBody ChangePasswordRequest request
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletResponse response
     ) {
-        authService.changeMyPassword(loginMember, request);
+        String accessToken = authService.changeMyPassword(loginMember, request);
+        response.addHeader(
+                HttpHeaders.SET_COOKIE,
+                authCookieService.createAccessTokenCookie(accessToken).toString()
+        );
     }
 }

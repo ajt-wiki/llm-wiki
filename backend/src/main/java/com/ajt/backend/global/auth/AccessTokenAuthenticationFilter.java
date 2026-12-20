@@ -60,8 +60,11 @@ public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
             // 수정(S15P11B106-198): 발급된 토큰이라도 매 요청마다 최신 계정 상태를 DB에서 확인한다.
             //   로그인 후 관리자가 계정을 비활성화(INACTIVE)·미승인/거부(PENDING/REJECTED) 처리했거나 회원이
             //   삭제된 경우, 남아 있는 쿠키만으로는 접근하지 못하도록 인증 실패로 처리한다.
+            // 비밀번호를 바꾸거나 새로 정하기 전에 받은 쿠키도 받지 않는다. 그렇지 않으면 새어 나간 쿠키가
+            //   비밀번호를 바꾼 뒤에도 활동할 때마다 갱신되며 계속 통한다.
             Member member = memberRepository.findById(tokenData.memberId())
                     .filter(Member::isLoginAllowed)
+                    .filter(found -> found.getCredentialVersion() == tokenData.credentialVersion())
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_ACCESS_TOKEN));
             // 수정(S15P11B106-198): 인증 객체와 권한(GrantedAuthority)을 토큰이 아니라 DB의 최신 회원 기준으로 만든다.
             //   로그인 후 최고관리자가 역할을 잃으면, 기존 토큰에 super_admin이 남아 있어도 다음 요청부터

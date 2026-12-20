@@ -31,6 +31,8 @@ CREATE TABLE member (
     email VARCHAR(255) NOT NULL,
     name VARCHAR(50) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    -- 비밀번호를 바꿀 때마다 1씩 올린다. 로그인 쿠키에 발급 당시 값을 담아, 바뀌기 전 쿠키는 받지 않는다.
+    credential_version INT NOT NULL DEFAULT 0,
     employee_no VARCHAR(20) NULL,
     role VARCHAR(30) NOT NULL,
     signup_status VARCHAR(30) NOT NULL,

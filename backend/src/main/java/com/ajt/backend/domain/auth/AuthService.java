@@ -105,9 +105,12 @@ public class AuthService {
      * FR-USR-013 로그인 상태 비밀번호 변경입니다(S15P11B106-98).
      * 인증된 본인 계정에만 적용한다(대상 userId를 받지 않아 타인 계정 변경이 구조적으로 불가능하다).
      * 현재 비밀번호가 일치해야 하며, 새 비밀번호가 현재와 같으면 거절하고, 새 비밀번호는 암호화해 저장한다.
+     *
+     * <p>바꾸면 그 전에 받은 로그인 쿠키는 모두 통하지 않는다. 바꾼 브라우저는 계속 쓰도록 새 번호로 만든
+     * accessToken을 돌려주고, 컨트롤러가 쿠키로 다시 내린다.
      */
     @Transactional
-    public void changeMyPassword(AuthenticatedMember loginMember, ChangePasswordRequest request) {
+    public String changeMyPassword(AuthenticatedMember loginMember, ChangePasswordRequest request) {
         Member member = memberRepository.findById(loginMember.memberId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
@@ -119,6 +122,7 @@ public class AuthService {
         }
 
         member.changePassword(passwordEncoder.encode(request.newPassword()));
+        return accessTokenService.createAccessToken(member);
     }
 
     /**
@@ -156,6 +160,7 @@ public class AuthService {
     /**
      * AUTH-06 비밀번호 재설정입니다.
      * 수정: 인증번호가 유효하면 새 비밀번호로 바꾸고, 사용한 인증번호는 즉시 폐기한다.
+     * 바꾸면 그 전에 받은 로그인 쿠키는 모두 통하지 않는다(누가 쓰고 있던 세션도 끊긴다).
      */
     @Transactional
     public void resetPassword(PasswordResetConfirmRequest request) {

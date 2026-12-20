@@ -103,14 +103,15 @@ export const handlers = [
     const credentialEntry = Object.entries(credentials).find(([, account]) => account.userId === session.userId)
     if (!credentialEntry || credentialEntry[1].password !== body.currentPassword) {
       return HttpResponse.json(
-        errorBody(401, 'INVALID_CURRENT_PASSWORD', '현재 비밀번호가 올바르지 않습니다.', '/api/v1/me/password'),
-        { status: 401 },
+        errorBody(400, 'INVALID_CURRENT_PASSWORD', '현재 비밀번호가 올바르지 않습니다.', '/api/v1/me/password'),
+        { status: 400 },
       )
     }
     credentialEntry[1].password = body.newPassword
     const user = findUserById(session.userId)
     if (user) user.updatedAt = new Date().toISOString()
-    return HttpResponse.json({ message: '비밀번호가 변경되었습니다.' })
+    // 실제 서버는 이 브라우저에 새 인증 쿠키를 내리고 다른 곳의 로그인을 끊는다. 목은 세션 하나라 그대로 둔다.
+    return new HttpResponse(null, { status: 204 })
   }),
 
   http.get('/api/v1/signup-departments', () =>
