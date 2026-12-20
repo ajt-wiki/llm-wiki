@@ -31,6 +31,10 @@ spring:
       mail.smtp.ssl.enable: true
 
 ajt:
+  company:
+    # 날짜만 받는 조회(이번 주 일정, 달력, 자료·문의의 등록 기간)를 어느 시간대의 하루로 읽을지 정한다.
+    # 시각은 UTC 로 저장하지만 사용자는 이 시간대로 날짜를 말한다(CompanyTime).
+    time-zone: ${AJT_COMPANY_TIME_ZONE:Asia/Seoul}
   auth:
     access-token-secret: ${AJT_ACCESS_TOKEN_SECRET:local-dev-access-token-secret}
     access-token-expiration: ${AJT_ACCESS_TOKEN_EXPIRATION:1h}
@@ -63,6 +67,11 @@ ajt:
       root-path: ${INQUIRY_STORAGE_ROOT:build/ajt-inquiries}
 
 server:
+  # 운영에서는 모든 요청이 프론트 nginx 를 거쳐 들어와 백엔드가 보는 주소가 nginx 하나뿐이다.
+  # nginx 가 붙인 X-Forwarded-For 로 사용자 주소를 알아야 로그인·비밀번호 재설정 시도 제한이
+  # 한 사람이 아니라 회사 전체를 막는 일이 없다(LoginClientAddressTest). Tomcat 은 사설망·localhost
+  # 에서 온 요청의 헤더만 믿으므로, 바깥에서 백엔드로 바로 보낸 헤더로 주소를 속일 수는 없다.
+  forward-headers-strategy: native
   tomcat:
     # 업로드 용량 초과(413) 시 Tomcat이 미판독 요청 본문을 삼켜 연결을 유지하도록 한다.
     # 설정이 없으면(기본 2MB) 초과분을 못 삼켜 연결을 끊고 Tomcat 기본 HTML 오류를 반환하여

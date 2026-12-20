@@ -15,6 +15,8 @@ import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
+import com.ajt.backend.domain.document.service.DocumentEraser;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
@@ -54,6 +56,10 @@ class AdminInstructionDocumentServiceTest {
     private DocumentCategoryRepository documentCategoryRepository;
     @Mock
     private DocumentFileStorage fileStorage;
+    @Mock
+    private WikiScopeRepository wikiScopeRepository;
+    @Mock
+    private DocumentEraser documentEraser;
 
     private AdminInstructionDocumentService service;
     private Wiki wiki;
@@ -64,7 +70,9 @@ class AdminInstructionDocumentServiceTest {
                 wikiRepository,
                 documentRepository,
                 documentCategoryRepository,
-                fileStorage
+                fileStorage,
+                wikiScopeRepository,
+                documentEraser
         );
         wiki = Wiki.create("ALL", 3L, "휴가 정책");
         assignId(wiki, WIKI_ID);

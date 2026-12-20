@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PenLine } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, EmptyState, Pagination, Spinner } from '@/components/ui'
@@ -13,15 +13,14 @@ import { fetchInquiries, fetchInquiry } from '../api'
 import { resolveSelectedInquiryId } from '../inquirySelection'
 import { INQUIRY_STATUS_FILTER, toInquiryStatusParam } from '../statusFilter'
 import { useInquiryTabs } from '../useInquiryTabs'
-import InquiryAttachments from '../components/InquiryAttachments'
-import { InquiryStatus } from '../components/InquiryLabels'
-import { personLabel } from '../personLabel'
+import MyInquiryArticle from '../components/MyInquiryArticle'
 
 const NO_ITEMS = []
 
 // 내가 보낸 문의. 왼쪽에서 고르고 오른쪽에서 답변을 읽는다.
 export default function EmployeeInquiriesPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuth()
   // 문의 작성 완료 후 넘어온 경우, 방금 작성한 문의를 선택 상태로 연다.
   const location = useLocation()
@@ -45,6 +44,16 @@ export default function EmployeeInquiriesPage() {
     queryFn: () => fetchInquiry(selectedId),
     enabled: Boolean(selectedId),
   })
+
+  // 새 답을 열어 보면 서버가 읽음으로 적는다. 목록의 「새 답변」과 메뉴 숫자를 다시 받아 지운다.
+  const openedUnread = Boolean(detailQuery.data) && inquiries.some(
+    (item) => item.inquiryId === detailQuery.data.inquiryId && item.unreadAnswer,
+  )
+  useEffect(() => {
+    if (!openedUnread) return
+    queryClient.invalidateQueries({ queryKey: qk.notices })
+    queryClient.invalidateQueries({ queryKey: qk.inquiries.all, refetchType: 'active' })
+  }, [openedUnread, queryClient])
 
   return (
     <section>
@@ -86,7 +95,11 @@ export default function EmployeeInquiriesPage() {
                   detail: (
                     <>
                       <span className="min-w-0 truncate">
-                        {INQUIRY_STATUS_LABELS[inquiry.status]}
+                        {inquiry.unreadAnswer ? (
+                          <strong className="font-bold text-primary-700">새 답변</strong>
+                        ) : (
+                          INQUIRY_STATUS_LABELS[inquiry.status]
+                        )}
                         {inquiry.assignee?.name && `, 담당 ${inquiry.assignee.name}`}
                       </span>
                       <span className="ml-auto shrink-0 tabular-nums">{dayLabel(inquiry.createdAt)}</span>
@@ -99,7 +112,7 @@ export default function EmployeeInquiriesPage() {
           }
         >
           {detailQuery.data ? (
-            <InquiryArticle inquiry={detailQuery.data} />
+            <MyInquiryArticle inquiry={detailQuery.data} onWithdrawn={() => setSelectedId(null)} />
           ) : (
             <div className="flex justify-center py-24">
               <Spinner />
@@ -108,41 +121,5 @@ export default function EmployeeInquiriesPage() {
         </SplitView>
       )}
     </section>
-  )
-}
-
-function InquiryArticle({ inquiry }) {
-  const { answer } = inquiry
-  const assignee = personLabel(inquiry.assignee)
-  return (
-    <article className="max-w-3xl px-6 py-6">
-      <h2 className="text-xl font-bold tracking-tight text-slate-900">{inquiry.title}</h2>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
-        <InquiryStatus status={inquiry.status} />
-        <span>{dayLabel(inquiry.createdAt)}에 보냄</span>
-        {assignee && <span>담당 {assignee}</span>}
-      </div>
-      <p className="mt-6 text-[0.9375rem] leading-7 break-words whitespace-pre-line text-slate-900">{inquiry.content}</p>
-      <InquiryAttachments attachments={inquiry.attachments} />
-
-      <section className="mt-8 border-t border-slate-200 pt-6">
-        {answer?.content ? (
-          <>
-            <h3 className="text-sm font-bold text-slate-900">
-              {answer.adminName ?? inquiry.assignee?.name ?? '담당자'} 님의 답변
-              <span className="ml-2.5 font-normal text-slate-600">
-                {dayLabel(answer.createdAt)}
-                {answer.updatedAt && answer.updatedAt !== answer.createdAt && ', 고침'}
-              </span>
-            </h3>
-            <p className="mt-2.5 text-[0.9375rem] leading-7 break-words whitespace-pre-line text-slate-900">
-              {answer.content}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-slate-600">아직 답변이 없습니다. 담당자가 답하면 여기에 나타납니다.</p>
-        )}
-      </section>
-    </article>
   )
 }

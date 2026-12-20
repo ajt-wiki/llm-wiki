@@ -29,6 +29,8 @@ const IDLE = 'rounded-lg font-medium text-slate-700 hover:bg-white/60 hover:text
 
 function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
   const Icon = item.icon
+  // 관리자 메뉴의 숫자는 기다리는 일, 직원 메뉴의 숫자는 새 답변·반려된 자료처럼 메뉴마다 뜻을 적는다.
+  const badge = item.badgeLabel ?? '기다리는 일'
   const { pathname } = useLocation()
   const isRelatedPath = item.activePaths?.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
@@ -46,7 +48,7 @@ function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
       end={item.end}
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? `${item.label}${waiting > 0 ? `, 기다리는 일 ${waiting}` : ''}` : undefined}
+      aria-label={collapsed ? `${item.label}${waiting > 0 ? `, ${badge} ${waiting}` : ''}` : undefined}
       className={({ isActive }) =>
         cn(
           ITEM,
@@ -66,7 +68,7 @@ function NavItem({ item, waiting = 0, collapsed, onNavigate }) {
       {!collapsed && <span className="truncate">{item.label}</span>}
       {!collapsed && waiting > 0 && (
         <>
-          <span className="sr-only">, 기다리는 일</span>
+          <span className="sr-only">, {badge}</span>
           <span className="ml-auto rounded-full bg-primary-600 px-1.5 text-xs leading-[18px] font-bold text-white tabular-nums">
             {waiting}
           </span>

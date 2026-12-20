@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
 import {
   fetchWikiSpaces,
@@ -8,6 +8,9 @@ import {
   fetchWikiChatMessages,
   sendWikiChatMessage,
 } from './api'
+import { appendToNewest, olderChatPage } from './chatPages'
+
+const CHAT_PAGE_SIZE = 30
 
 export function useWikiSpaces() {
   return useQuery({
@@ -41,10 +44,13 @@ export function useWiki(wikiId) {
 }
 
 // 그 공간의 관리자 전용(FR-AI-004). 화면(WikiPage)이 관리자에게만 이 패널을 그린다.
+// 오래 쓴 공간은 대화가 길어 최근 쪽만 받고, 더 오래된 쪽은 누를 때 받는다(chatPages.js).
 export function useWikiChatMessages(wikiId) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: qk.wikis.chat(wikiId),
-    queryFn: () => fetchWikiChatMessages(wikiId),
+    queryFn: ({ pageParam }) => fetchWikiChatMessages(wikiId, { page: pageParam, size: CHAT_PAGE_SIZE }),
+    initialPageParam: 1,
+    getNextPageParam: olderChatPage,
     enabled: Boolean(wikiId),
   })
 }
@@ -67,11 +73,12 @@ export function useSendWikiChatMessage(wikiId) {
         content,
         createdAt: new Date().toISOString(),
       }
-      queryClient.setQueryData(chatKey, (current = []) => [...current, optimisticMessage])
+      queryClient.setQueryData(chatKey, (current) => appendToNewest(current, optimisticMessage))
       return { previousMessages }
     },
     onError: (error, content, context) => {
       if (context?.previousMessages) queryClient.setQueryData(chatKey, context.previousMessages)
+      else queryClient.invalidateQueries({ queryKey: chatKey })
     },
     onSuccess: (reply) => {
       queryClient.setQueryData(qk.wikis.detail(wikiId), reply.updatedWiki)

@@ -3,16 +3,19 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, CalendarDays, RotateCw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
+import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import WikiSourcePreviewModal from '@/features/wiki/components/WikiSourcePreviewModal'
 import { useWiki, useWikiSpaces } from '@/features/wiki/queries'
+import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { cn } from '@/shared/lib/cn'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { useListConditions } from '@/shared/lib/listAddress'
 import BigSearch from '../components/BigSearch'
-import { useAnswer, useSearchHits } from '../queries'
+import { useAnswer, useDocumentHits, useWikiMatches } from '../queries'
 import { isQuestion, markTerms, searchTerms } from '../searchTerms'
 
-// 찾은 결과. 물어본 말이면 AI의 답과 근거가 먼저, 그 아래에 낱말로 찾은 위키와 원본 문서가 온다.
+// 찾은 결과. 위키 본문에서 찾은 것을 곧바로 보여 주고, 원본 문서가 뒤따른다. AI에게 묻는 것은 그다음 단계다 —
+// 느리고 돈이 들어, 찾은 위키로 모자랄 때만 누른다. 물어보면 답과 근거가 찾은 목록 위에 온다.
 export default function SearchPage() {
   const [params] = useSearchParams()
   const query = (params.get('q') ?? '').trim()
@@ -24,7 +27,7 @@ export default function SearchPage() {
       </div>
     )
   }
-  // 다른 말로 다시 찾으면 고른 탭과 「물어보기」를 누른 상태까지 새로 시작한다.
+  // 다른 말로 다시 찾으면 탭과 쪽을 새로 시작한다(찾기 칸은 `q`만 담은 주소로 보낸다).
   return <Results key={query} query={query} />
 }
 
@@ -33,14 +36,17 @@ const useSpaceName = () => {
   return (scopeKey) => spaces.find((space) => space.scopeKey === scopeKey)?.name
 }
 
+// 고른 탭과 「물어보기」를 누른 것을 주소에 둔다. 찾은 위키를 보고 뒤로 왔을 때 그대로다(답은 캐시에서 다시 그린다).
+const CONDITIONS = { tab: 'all', ask: '' }
+
 function Results({ query }) {
-  const [asked, setAsked] = useState(() => isQuestion(query))
+  const [conditions, change] = useListConditions(CONDITIONS)
 
   return (
     <div className="mx-auto w-full max-w-[780px] pt-2">
       <h2 className="text-2xl leading-snug font-bold tracking-tight text-slate-900">{query}</h2>
-      <Answer query={query} asked={asked} onAsk={() => setAsked(true)} />
-      <Hits query={query} />
+      <Answer query={query} asked={conditions.ask === '1'} onAsk={() => change({ ask: '1' })} />
+      <Hits query={query} tab={conditions.tab} onTab={(tab) => change({ tab })} />
     </div>
   )
 }
@@ -50,10 +56,13 @@ function Answer({ query, asked, onAsk }) {
 
   if (!asked) {
     return (
-      <Button variant="outline" onClick={onAsk} className="mt-4">
-        <Sparkles className="size-4 text-primary-600" />
-        AI에게 물어보기
-      </Button>
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button variant={isQuestion(query) ? 'primary' : 'outline'} onClick={onAsk}>
+          <Sparkles className="size-4" />
+          AI에게 물어보기
+        </Button>
+        <span className="text-sm text-slate-500">아래 위키로 모자라면 AI가 읽고 답을 정리해 줍니다.</span>
+      </div>
     )
   }
   if (data) {
@@ -64,20 +73,22 @@ function Answer({ query, asked, onAsk }) {
           <ChatMarkdown markdown={data.answer} tone="agent" />
         </div>
         {sources.length > 0 ? (
-          <div className="mt-3.5 flex gap-3 text-sm text-slate-500">
-            <span className="shrink-0 pt-1.5">근거</span>
-            <ul className="min-w-0 space-y-2">
-              {sources.map((source) => (
-                <Source key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} />
-              ))}
-            </ul>
-          </div>
+          <>
+            <div className="mt-3.5 flex gap-3 text-sm text-slate-500">
+              <span className="shrink-0 pt-1.5">근거</span>
+              <ul className="min-w-0 space-y-2">
+                {sources.map((source) => (
+                  <Source key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} />
+                ))}
+              </ul>
+            </div>
+            <p className="mt-3 text-sm text-slate-500">
+              답이 부족하면 <AskPersonLink query={query} />
+            </p>
+          </>
         ) : (
           <p className="mt-3 text-sm text-slate-500">
-            근거로 삼은 위키가 없습니다.{' '}
-            <Link to="/inquiries/new" className="font-semibold text-primary-700 hover:underline">
-              담당자에게 문의하기
-            </Link>
+            근거로 삼은 위키가 없습니다. <AskPersonLink query={query} />
           </p>
         )}
       </div>
@@ -105,6 +116,19 @@ function Answer({ query, asked, onAsk }) {
   )
 }
 
+// 물어본 말을 문의 쓰기 화면에 채워 넘긴다. 같은 말을 다시 적지 않게 한다.
+function AskPersonLink({ query }) {
+  return (
+    <Link
+      to="/inquiries/new"
+      state={inquiryDraftState(draftFromQuestion(query))}
+      className="focus-ring rounded-sm font-semibold text-primary-700 hover:underline"
+    >
+      담당자에게 문의하기
+    </Link>
+  )
+}
+
 const CHIP =
   'focus-ring inline-flex max-w-full items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 transition-colors hover:border-primary-400 hover:bg-primary-50'
 
@@ -124,26 +148,53 @@ function Source({ source }) {
       <span>
         {isWiki ? [spaceName && `${spaceName} 공간`, changed && `${changed}에 바뀜`].filter(Boolean).join(', ') : '일정'}
       </span>
+      {isWiki && <SourceDocuments documents={source.evidenceDocuments} className="w-full" />}
     </li>
   )
 }
 
-// 찾은 자료를 보고 뒤로 왔을 때 보던 탭이 그대로이게 주소에 둔다.
-const CONDITIONS = { tab: 'all' }
 const TABS = [
   { value: 'all', label: '전체' },
   { value: 'wiki', label: '위키' },
   { value: 'document', label: '원본 문서' },
 ]
 
-function Hits({ query }) {
+const fromMatch = (match) => ({
+  kind: 'wiki',
+  id: match.wikiId,
+  title: match.title,
+  text: match.snippet,
+  section: match.section,
+  spaceName: match.spaceName,
+  scopeKey: match.scopeKey,
+  at: match.updatedAt,
+})
+
+function Hits({ query, tab, onTab }) {
   const terms = searchTerms(query)
-  const { hits, isLoading, isError, truncated } = useSearchHits(terms)
-  const [{ tab }, change] = useListConditions(CONDITIONS)
+  const wikis = useWikiMatches(terms.join(' '))
+  const documents = useDocumentHits(terms)
   const [preview, setPreview] = useState(null)
   const nameOf = useSpaceName()
-  const of = (value) => (value === 'all' ? hits : hits.filter((hit) => hit.kind === value))
-  const shown = of(tab)
+
+  const wikiHits = (wikis.data?.pages ?? []).flatMap((page) => page.items.map(fromMatch))
+  const wikiCount = wikis.data?.pages?.[0]?.totalCount ?? wikiHits.length
+  const counts = { all: wikiCount + documents.hits.length, wiki: wikiCount, document: documents.hits.length }
+  const showWikis = tab !== 'document'
+  const showDocuments = tab !== 'wiki'
+  const isLoading = (showWikis && wikis.isLoading) || (showDocuments && documents.isLoading)
+  const isError = (!showWikis || wikis.isError) && (!showDocuments || documents.isError)
+  const shownWikis = showWikis ? wikiHits : []
+  const shownDocuments = showDocuments ? documents.hits : []
+  const item = (hit) => (
+    <Hit
+      key={`${hit.kind}-${hit.id}`}
+      hit={hit}
+      terms={terms}
+      spaceName={hit.spaceName ?? nameOf(hit.scopeKey)}
+      onPreview={setPreview}
+    />
+  )
 
   return (
     <section aria-label="찾은 자료" className="mt-9">
@@ -153,13 +204,13 @@ function Hits({ query }) {
             key={value}
             type="button"
             aria-pressed={tab === value}
-            onClick={() => change({ tab: value })}
+            onClick={() => onTab(value)}
             className={cn(
               'focus-ring -mb-px border-b-2 py-2.5 font-semibold transition-colors',
               tab === value ? 'border-primary-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900',
             )}
           >
-            {`${label} ${isLoading ? '' : of(value).length}`.trim()}
+            {`${label} ${wikis.isLoading || documents.isLoading ? '' : counts[value]}`.trim()}
           </button>
         ))}
       </div>
@@ -173,7 +224,7 @@ function Hits({ query }) {
             </div>
           ))}
         </div>
-      ) : shown.length === 0 ? (
+      ) : shownWikis.length + shownDocuments.length === 0 ? (
         <div className="py-8 text-sm leading-6 text-slate-600">
           <p className="font-semibold text-slate-900">
             {isError ? '자료를 찾는 중에 문제가 생겼습니다' : '찾은 자료가 없습니다'}
@@ -184,24 +235,31 @@ function Hits({ query }) {
               : '낱말을 줄이거나 다른 말로 찾아 보세요. 들어가 있는 공간에서만 찾습니다.'}
           </p>
           {!isError && (
-            <Link
-              to="/inquiries/new"
-              className="focus-ring mt-2 inline-block rounded-sm font-semibold text-primary-700 hover:underline"
-            >
-              담당자에게 문의하기
-            </Link>
+            <p className="mt-2">
+              <AskPersonLink query={query} />
+            </p>
           )}
         </div>
       ) : (
-        <ul>
-          {shown.map((hit) => (
-            <Hit key={`${hit.kind}-${hit.id}`} hit={hit} terms={terms} spaceName={nameOf(hit.scopeKey)} onPreview={setPreview} />
-          ))}
-        </ul>
+        <>
+          {shownWikis.length > 0 && <ul>{shownWikis.map(item)}</ul>}
+          {showWikis && wikis.hasNextPage && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => wikis.fetchNextPage()}
+              loading={wikis.isFetchingNextPage}
+              className="mt-3"
+            >
+              위키 더 보기
+            </Button>
+          )}
+          {shownDocuments.length > 0 && <ul className={cn(shownWikis.length > 0 && 'mt-3')}>{shownDocuments.map(item)}</ul>}
+        </>
       )}
-      {truncated && !isLoading && (
+      {showDocuments && documents.truncated && !isLoading && (
         <p className="pt-4 text-xs text-slate-500">
-          찾은 자료가 많아 낱말마다 최근 것부터 50개씩만 보여 줍니다. 낱말을 더 적으면 줄어듭니다.
+          원본 문서가 많아 낱말마다 최근 것부터 50개씩만 보여 줍니다. 낱말을 더 적으면 줄어듭니다.
         </p>
       )}
 
@@ -237,7 +295,9 @@ function Hit({ hit, terms, spaceName, onPreview }) {
         </p>
       )}
       <p className="mt-0.5 text-xs text-slate-500">
-        {[isWiki ? '위키' : '원본 문서', spaceName, dayLabel(hit.at)].filter(Boolean).join(', ')}
+        {[isWiki ? '위키' : '원본 문서', spaceName, hit.section && `「${hit.section}」 부분`, dayLabel(hit.at)]
+          .filter(Boolean)
+          .join(', ')}
       </p>
     </li>
   )

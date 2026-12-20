@@ -1,6 +1,7 @@
 package com.ajt.backend.global.error;
 
 import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
+import com.ajt.backend.domain.inquiry.InquiryAssigneeHasPendingException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -46,6 +47,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity
                 .status(errorCode.status())
                 .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI()));
+    }
+
+    /** 막힌 사람을 모두 싣는다. 화면이 그 사람들의 문의만 넘기고 같은 일을 다시 한다. */
+    @ExceptionHandler(InquiryAssigneeHasPendingException.class)
+    ResponseEntity<ErrorResponse> handleInquiryAssigneeHasPending(
+            InquiryAssigneeHasPendingException exception,
+            HttpServletRequest request
+    ) {
+        ErrorCode errorCode = exception.errorCode();
+        return ResponseEntity
+                .status(errorCode.status())
+                .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI())
+                        .withPendingAssignees(exception.pendingAssignees()));
     }
 
     @ExceptionHandler(DocumentUploadValidationException.class)

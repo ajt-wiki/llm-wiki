@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { qk } from '@/shared/api/queryKeys'
-import { hasUnsettledWork, invalidateAfterAiJob } from './queries'
+import { hasUnsettledWork, invalidateAfterAiJob, pollWhileReading } from './queries'
 
 // 요약 목록의 폴링 중단 판정 (S15P11B106-244).
 // 화면 배지는 작업 상태가 아니라 문서 결과 상태를 그리므로, 둘 다 종료돼야 멈춘다.
@@ -51,5 +51,20 @@ describe('invalidateAfterAiJob', () => {
     // spaces·categories 는 `wikis` 접두 밖이라 따로 지우지 않으면 트리가 옛 구조로 남는다.
     expect(keys).toContainEqual(qk.wikis.spaces)
     expect(keys).toContainEqual(qk.wikis.categoriesAll)
+  })
+})
+
+describe('pollWhileReading', () => {
+  const page = (...statuses) => ({ items: statuses.map((status, index) => ({ documentId: String(index), status })) })
+
+  it('AI가 읽는 중인 자료가 있으면 5초마다 다시 읽는다', () => {
+    expect(pollWhileReading(page('completed', 'parsing'))).toBe(5000)
+    expect(pollWhileReading(page('processing'))).toBe(5000)
+  })
+
+  it('다 읽었거나 기다리는 자료만 있으면 멈춘다 — 영원히 읽지 않는다', () => {
+    expect(pollWhileReading(page('completed', 'failed', 'uploaded'))).toBe(false)
+    expect(pollWhileReading(page())).toBe(false)
+    expect(pollWhileReading(undefined)).toBe(false)
   })
 })

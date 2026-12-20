@@ -93,6 +93,23 @@ class MemberServiceApprovalRetryTest {
     }
 
     @Test
+    @DisplayName("새해 아침에 승인하면 사번의 연도는 한국 날짜로 새해다")
+    void employeeNoYearFollowsCompanyTimeZone() {
+        // 2027년 1월 1일 0시 30분 KST = 2026년 12월 31일 15시 30분 UTC.
+        Clock newYearMorning = Clock.fixed(Instant.parse("2026-12-31T15:30:00Z"), ZoneOffset.UTC);
+        MemberService service = new MemberService(
+                memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
+                activityLog, newYearMorning, selfProvider);
+        when(selfProvider.getObject()).thenReturn(service);
+        when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
+        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+
+        SignupApprovalResponse response = service.approveSignupRequest(admin(), 1L, List.of("D1"));
+
+        assertThat(response.employeeNo()).isEqualTo("AJT-2027-0001");
+    }
+
+    @Test
     @DisplayName("사번 충돌이 최대 시도 횟수만큼 계속되면 409로 실패한다")
     void failsWithConflictAfterMaxAttempts() {
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));

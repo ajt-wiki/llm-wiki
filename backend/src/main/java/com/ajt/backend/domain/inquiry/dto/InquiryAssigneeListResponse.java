@@ -1,6 +1,5 @@
 package com.ajt.backend.domain.inquiry.dto;
 
-import com.ajt.backend.domain.member.Member;
 import java.util.List;
 
 /**
@@ -8,11 +7,6 @@ import java.util.List;
  * 후보 수가 많지 않아 페이지네이션 없이 items 배열로 반환합니다.
  */
 public record InquiryAssigneeListResponse(
-        List<InquiryAssigneeResponse> items
+        List<InquiryAssigneeCandidateResponse> items
 ) {
-    public static InquiryAssigneeListResponse from(List<Member> members) {
-        return new InquiryAssigneeListResponse(
-                members.stream().map(InquiryAssigneeResponse::from).toList()
-        );
-    }
 }

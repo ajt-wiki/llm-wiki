@@ -413,6 +413,8 @@ class DocumentReviewConcurrencyTest {
     @DisplayName("승인된 자료를 다른 공간으로 옮기면 옮기기 전 공간의 관리자도 어디로 갔는지 본다")
     void movedDocumentIsRecordedInBothSpaces() {
         long id = upload(KIM_MANAGER, "영업 규정.md", "본문");
+        // 관리자가 올린 자료는 AI 가 바로 읽는다. 다 읽은 뒤에 옮긴다.
+        jdbc.update("update ai_job set status = 'COMPLETED', finished_at = now()");
         String sales = space;
         openSpace("신제품");
 

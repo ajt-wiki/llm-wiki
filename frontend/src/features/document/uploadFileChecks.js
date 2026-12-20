@@ -22,6 +22,14 @@ const HOW_TO_CONVERT = {
   xlsx: '엑셀에서 PDF로 저장해 올려 주세요.',
 }
 
+const UNKNOWN_TYPE = 'application/octet-stream'
+
+// 형식을 이름의 형식으로 맞춘 같은 파일. 그대로 보내면 서버가 형식을 알 수 없다.
+function withTypeOf(file, type) {
+  if (!type || !(file instanceof Blob)) return file
+  return new File([file], file.name, { type, lastModified: file.lastModified })
+}
+
 const sameFile = (left, right) =>
   left.name === right.name && left.size === right.size && left.lastModified === right.lastModified
 
@@ -53,10 +61,11 @@ export async function checkUploadFiles(
       reject(HOW_TO_CONVERT[extension] ?? `${formatNames(accept)} 파일만 올릴 수 있습니다.`)
       continue
     }
-    // 확장자만 바꿔치기한 파일 걸러내기. 브라우저가 type을 비워 보내는 경우가 있어
-    // 값이 있을 때만 대조한다(비었으면 백엔드 검증에 맡긴다).
+    // 확장자만 바꿔치기한 파일 걸러내기. 브라우저는 .md·.csv처럼 운영체제가 모르는 형식을
+    // 비우거나 application/octet-stream으로 알리므로, 그때는 내용 검사에 맡긴다.
     const allowedMimeTypes = FILE_MIME_TYPES[extension] ?? []
-    if (file.type && !allowedMimeTypes.includes(file.type)) {
+    const unknownType = !file.type || file.type === UNKNOWN_TYPE
+    if (!unknownType && !allowedMimeTypes.includes(file.type)) {
       reject('이름에 적힌 형식과 실제 형식이 다릅니다. 원래 프로그램에서 다시 저장해 주세요.')
       continue
     }
@@ -78,7 +87,7 @@ export async function checkUploadFiles(
     }
     runningCount += 1
     runningBytes += file.size
-    accepted.push(file)
+    accepted.push(unknownType ? withTypeOf(file, allowedMimeTypes[0]) : file)
   }
 
   if (rejected.length === 0) return { accepted, errorMessage: null }

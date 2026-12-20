@@ -23,7 +23,7 @@ export default function MyProfilePage() {
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      toast.success('비밀번호를 바꿨습니다.')
+      toast.success('비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해 주세요.')
     },
     onError: (error) => toast.error(error.message ?? '비밀번호를 바꾸지 못했습니다.'),
   })

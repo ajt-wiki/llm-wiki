@@ -14,6 +14,7 @@ export default function DocumentSectionTabs() {
         { to: '/admin/documents', label: '올리기', end: true },
         { to: '/admin/documents/source', label: '원본 문서', count: sources?.totalCount },
         { to: '/admin/documents/summaries', label: '요약 목록' },
+        { to: '/admin/documents/deleted', label: '지운 자료' },
       ]}
     >
       <NavLink

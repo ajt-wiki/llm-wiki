@@ -1,4 +1,4 @@
-export const publicContractVersion = "2.0.0";
+export const publicContractVersion = "2.1.0";
 export const internalContractVersion = "1.15.3";
 
 const timestamp = "2026-07-27T09:00:00Z";
@@ -55,6 +55,12 @@ const inquiryAssignee = {
     departmentId: "2",
     name: "인사부",
   },
+};
+
+const inquiryAssigneeCandidate = {
+  ...inquiryAssignee,
+  superAdmin: false,
+  managedSpaces: [{ scopeKey: "S4f1c2a", name: "신제품 준비" }],
 };
 
 const inquiry = {
@@ -268,6 +274,7 @@ const contracts = {
         department,
         role: "member",
         joinedAt: timestamp,
+        accountStatus: "active",
       },
     },
     error: {
@@ -353,6 +360,56 @@ const contracts = {
       message: "접근 권한이 없습니다.",
     },
   },
+  "GET /api/v1/deleted-documents": {
+    success: {
+      httpStatus: 200,
+      body: {
+        items: [
+          {
+            documentId: "15",
+            originalFileName: "취업규칙.pdf",
+            mimeType: "application/pdf",
+            fileSize: 204800,
+            versionNo: 2,
+            documentCategoryName: "사내 규정",
+            scopeKey: "S4f1c2a",
+            spaceName: "신제품 준비",
+            deletedBy: { userId: "1", name: "김관리" },
+            deletedAt: timestamp,
+            purgeAt: "2026-08-26T09:00:00Z",
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 403,
+      errorCode: "FORBIDDEN",
+      message: "접근 권한이 없습니다.",
+    },
+  },
+  "POST /api/v1/deleted-documents/:documentId/restore": {
+    success: {
+      httpStatus: 202,
+      body: {
+        documentId: "15",
+        jobId: "42",
+        status: "waiting",
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "DUPLICATE_DOCUMENT",
+      message: "'취업규칙.pdf' 은(는) 이 공간에 이미 있는 '취업규칙_최종.pdf' 와(과) 내용이 같습니다.",
+    },
+  },
+  "DELETE /api/v1/deleted-documents/:documentId": {
+    success: { httpStatus: 204 },
+    error: {
+      httpStatus: 404,
+      errorCode: "NOT_FOUND",
+      message: "요청한 리소스를 찾을 수 없습니다.",
+    },
+  },
   "POST /api/v1/documents/:documentId/approve": {
     success: {
       httpStatus: 202,
@@ -394,6 +451,7 @@ const contracts = {
         status: "uploaded",
         approvalStatus: "pending",
         createdAt: timestamp,
+        jobId: null,
       },
     },
     error: {
@@ -801,7 +859,7 @@ const contracts = {
     success: {
       httpStatus: 200,
       body: {
-        items: [inquiryAssignee],
+        items: [inquiryAssigneeCandidate],
       },
     },
     error: {
@@ -833,6 +891,7 @@ const contracts = {
           priority: inquiry.priority,
           status: inquiry.status,
           createdAt: inquiry.createdAt,
+          unreadAnswer: false,
         },
       ]),
     },
@@ -851,6 +910,31 @@ const contracts = {
       httpStatus: 404,
       errorCode: "INQUIRY_NOT_FOUND",
       message: "문의가 없거나 조회할 수 없습니다.",
+    },
+  },
+  "PATCH /api/v1/inquiries/:inquiryId/assignee": {
+    success: {
+      httpStatus: 200,
+      body: {
+        ...inquiry,
+        assignee: { assigneeId: "8", name: "이관리", department },
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "INQUIRY_ALREADY_ANSWERED",
+      message: "답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요.",
+    },
+  },
+  "GET /api/v1/me/notices": {
+    success: {
+      httpStatus: 200,
+      body: { unreadAnswerCount: 1, newRejectionCount: 0 },
+    },
+    error: {
+      httpStatus: 401,
+      errorCode: "INVALID_ACCESS_TOKEN",
+      message: "로그인이 필요합니다.",
     },
   },
   "POST /internal/v1/source-parses": {

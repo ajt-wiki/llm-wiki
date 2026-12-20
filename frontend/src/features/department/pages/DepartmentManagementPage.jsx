@@ -4,13 +4,7 @@ import { Button, ConfirmDialog, DataTable, EmptyState, Input, Modal, useToast } 
 import AddNameForm from '@/components/ui/AddNameForm'
 import { qk } from '@/shared/api/queryKeys'
 import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
-import {
-  createDepartment,
-  deleteDepartment,
-  fetchDepartmentMembers,
-  fetchDepartments,
-  updateDepartment,
-} from '../api'
+import { createDepartment, deleteDepartment, fetchDepartments, updateDepartment } from '../api'
 import { isDefaultDepartment } from '../defaultDepartment'
 
 const DEPARTMENT_NAME_MAX_LENGTH = 20
@@ -26,10 +20,6 @@ export default function DepartmentManagementPage() {
     queryKey: qk.departments.list,
     queryFn: fetchDepartments,
   })
-  const membersQuery = useQuery({
-    queryKey: qk.users.list({ departmentManagement: true }),
-    queryFn: fetchDepartmentMembers,
-  })
 
   // 기본 부서('미지정')를 맨 위에 둔다 (S15P11B106-250). 부서 없는 사람이 모이는 자리라
   // 가장 먼저 확인해야 하고, 다른 부서와 성격이 달라 섞여 있으면 눈에 띄지 않는다.
@@ -41,14 +31,6 @@ export default function DepartmentManagementPage() {
       ...visible.filter((department) => !isDefaultDepartment(department)),
     ]
   }, [departmentsQuery.data])
-  const memberCounts = useMemo(() => {
-    const counts = {}
-    ;(membersQuery.data ?? []).forEach((member) => {
-      const id = member.department?.departmentId
-      if (id) counts[id] = (counts[id] ?? 0) + 1
-    })
-    return counts
-  }, [membersQuery.data])
 
   const refresh = async () => {
     await Promise.all([
@@ -105,7 +87,8 @@ export default function DepartmentManagementPage() {
       key: 'members',
       header: '사람',
       className: 'tabular-nums',
-      render: (department) => `${memberCounts[department.departmentId] ?? 0}명`,
+      // 서버가 센 수다(memberCount). 지울 수 있는지와 같은 기준이라 가입 신청 중인 사람도 들어간다.
+      render: (department) => `${department.memberCount ?? 0}명`,
     },
     {
       key: 'actions',
@@ -116,7 +99,7 @@ export default function DepartmentManagementPage() {
         if (isDefaultDepartment(department)) {
           return <span className="ml-auto px-3 py-1.5 text-xs text-slate-500">기본 부서</span>
         }
-        const count = memberCounts[department.departmentId] ?? 0
+        const count = department.memberCount ?? 0
         return (
           <div className="ml-auto flex gap-1">
             <Button size="sm" variant="ghost" onClick={() => openEditModal(department)}>
@@ -154,7 +137,7 @@ export default function DepartmentManagementPage() {
         columns={columns}
         rows={departments}
         rowKey="departmentId"
-        loading={departmentsQuery.isLoading || membersQuery.isLoading}
+        loading={departmentsQuery.isLoading}
         tableClassName="min-w-[420px]"
         emptyState={<EmptyState title="부서가 없습니다" />}
       />

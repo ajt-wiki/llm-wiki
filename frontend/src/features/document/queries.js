@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
+import { pollingQueryFn } from '@/shared/api/queryClient'
 import {
   uploadDocuments,
   uploadScheduleSource,
@@ -19,6 +20,9 @@ import {
   approveDocument,
   rejectDocument,
   deleteDocument,
+  eraseDeletedDocument,
+  fetchDeletedDocuments,
+  restoreDeletedDocument,
   retryDocument,
   fetchDocumentCategories,
   createDocumentCategory,
@@ -44,11 +48,28 @@ export function invalidateAfterAiJob(queryClient) {
   queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll })
 }
 
-export function useDocuments(filters, { enabled = true } = {}) {
+const READING_STATUSES = new Set(['parsing', 'processing'])
+const READING_POLL_MS = 5000
+
+// 목록에 AI가 읽는 중인 자료가 있으면 5초마다 다시 읽고, 없으면 멈춘다.
+// 다시 읽지 않으면 다 읽은 뒤에도 새로고침 전까지 「AI가 읽는 중」으로 남는다.
+export function pollWhileReading(data) {
+  return data?.items?.some((item) => READING_STATUSES.has(item.status)) ? READING_POLL_MS : false
+}
+
+// polling: 저절로 다시 묻는 조회(메뉴 숫자)면 true. 다시 묻는 요청이 로그인을 늘리지 않게 한다.
+/** @param {{enabled?: boolean, polling?: boolean, followReading?: boolean}} options followReading: AI가 읽는 동안 저절로 새로 읽는다 */
+export function useDocuments(filters, { enabled = true, polling = false, followReading = false, ...options } = {}) {
   return useQuery({
     queryKey: qk.documents.list(filters),
-    queryFn: () => fetchDocuments(filters),
+    // 「내 자료」를 5초마다 다시 읽는 것도 저절로 묻는 조회라 로그인을 늘리지 않는다.
+    queryFn:
+      polling || followReading
+        ? pollingQueryFn((config) => fetchDocuments(filters, config))
+        : () => fetchDocuments(filters),
     enabled,
+    refetchInterval: followReading ? (query) => pollWhileReading(query.state.data) : false,
+    ...options,
   })
 }
 
@@ -64,8 +85,11 @@ export function useUploadDocuments() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: uploadDocuments,
-    onSuccess: () => {
+    // 공간 관리자가 공간을 정해 올리면 AI가 바로 읽는다(jobId). 다 읽으면 알림을 띄우도록 지켜본다.
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      if (response?.jobId) queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
 }
@@ -85,9 +109,11 @@ export function useUpdateDocument(documentId) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload) => updateDocument(documentId, payload),
-    onSuccess: (updatedDocument) => {
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
       // PATCH 응답에는 수정된 문서 정보가 함께 오므로 목록에 즉시 반영한다.
       // invalidateQueries의 재조회만 기다리면 드롭다운 라벨이 한동안 이전 값으로 남는다.
+      const updatedDocument = response?.document
       if (updatedDocument?.documentId) {
         queryClient.setQueriesData({ queryKey: qk.documents.all }, (current) => {
           if (!current?.items) return current
@@ -239,6 +265,32 @@ export function useDeleteDocument() {
   })
 }
 
+// 「지운 자료」 목록.
+export function useDeletedDocuments() {
+  return useQuery({ queryKey: qk.documents.deleted, queryFn: fetchDeletedDocuments })
+}
+
+// 되살리면 AI 가 다시 읽는다. 목록과 AI 작업을 함께 새로 읽는다.
+export function useRestoreDeletedDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: restoreDeletedDocument,
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+export function useEraseDeletedDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: eraseDeletedDocument,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documents.deleted }),
+  })
+}
+
 export function useRetryDocument() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -246,6 +298,7 @@ export function useRetryDocument() {
     onSuccess: (response, documentId) => {
       trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
@@ -342,7 +395,7 @@ export function useAiJobs(filters = {}) {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: qk.aiJobs.list(filters),
-    queryFn: () => fetchAiJobs(filters),
+    queryFn: pollingQueryFn((config) => fetchAiJobs(filters, config)),
     refetchInterval: (query) =>
       hasUnsettledWork(query.state.data?.items ?? []) ? RUNNING_JOB_POLL_MS : false,
     ...LIVE_QUERY_OPTIONS,

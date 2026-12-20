@@ -19,3 +19,10 @@ describe('알림', () => {
     expect(list.map((toast) => toast.id)).toEqual([2])
   })
 })
+
+describe('누를 단추가 있는 알림', () => {
+  it('단추가 있으면 누를 틈이 있게 더 오래 남긴다', () => {
+    expect(durationOf('success', { hasAction: true })).toBeGreaterThan(durationOf('success'))
+    expect(durationOf('error', { hasAction: true })).toBe(0)
+  })
+})

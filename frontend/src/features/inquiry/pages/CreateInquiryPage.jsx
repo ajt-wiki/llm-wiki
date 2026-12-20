@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, Field, Input, Select, Textarea, useToast } from '@/components/ui'
 import DropArea from '@/components/ui/DropArea'
 import LeaveGuard from '@/components/ui/LeaveGuard'
@@ -14,8 +14,9 @@ import {
 import { qk } from '@/shared/api/queryKeys'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { createInquiry, fetchInquiryAssignees } from '../api'
+import { assigneeLabel, managerOf } from '../assignees'
+import { readDraft } from '../inquiryDraft'
 import { INQUIRY_CONTENT_MAX_LENGTH, INQUIRY_TITLE_MAX_LENGTH, inquiryErrors } from '../inquiryForm'
-import { personLabel } from '../personLabel'
 
 const MAX_TOTAL_SIZE = 100 * 1024 * 1024
 const NO_ITEMS = []
@@ -39,13 +40,22 @@ export default function CreateInquiryPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const toast = useToast()
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
+  // AI 답·찾은 결과·위키에서 왔으면 물어본 말과 보던 위키가 채워져 있다(inquiryDraft).
+  const location = useLocation()
+  const [draft] = useState(() => readDraft(location.state))
+  const [title, setTitle] = useState(draft.title)
+  const [content, setContent] = useState(draft.content)
   const [assigneeId, setAssigneeId] = useState('')
   const [attachments, setAttachments] = useState([])
   const [tried, setTried] = useState(false)
   const { data } = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
   const assignees = data?.items ?? NO_ITEMS
+
+  // 위키에서 왔으면 그 공간의 관리자를 골라 둔다. 사람이 이미 골랐으면 건드리지 않는다.
+  const suggested = managerOf(assignees, draft.scopeKey)
+  useEffect(() => {
+    if (suggested) setAssigneeId((current) => current || suggested)
+  }, [suggested])
 
   const mutation = useMutation({
     mutationFn: () => createInquiry({ assigneeId, title: title.trim(), content: content.trim(), attachments }),
@@ -97,9 +107,10 @@ export default function CreateInquiryPage() {
           required
           error={shown.assigneeId}
           placeholder="누구에게 물어볼까요?"
+          hint="찾던 자료가 있는 공간의 관리자에게 물으면 답이 빠릅니다."
           value={assigneeId}
           onChange={(event) => setAssigneeId(event.target.value)}
-          options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: personLabel(assignee) }))}
+          options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: assigneeLabel(assignee) }))}
         />
         <Input
           label="제목"
@@ -158,7 +169,9 @@ export default function CreateInquiryPage() {
           </Button>
         </div>
       </form>
-      <LeaveGuard dirty={Boolean(title.trim() || content.trim() || attachments.length)} />
+      <LeaveGuard
+        dirty={title.trim() !== draft.title.trim() || content.trim() !== draft.content.trim() || attachments.length > 0}
+      />
     </section>
   )
 }

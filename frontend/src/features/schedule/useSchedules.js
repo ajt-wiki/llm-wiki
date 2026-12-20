@@ -7,6 +7,7 @@ import {
   approveSchedule,
 } from '@/api/schedules'
 import { qk } from '@/shared/api/queryKeys'
+import { pollingQueryFn } from '@/shared/api/queryClient'
 
 // API 일정 → 캘린더 이벤트로 변환한다(문자열 시각을 Date로).
 export function toCalendarEvent(schedule) {
@@ -33,12 +34,14 @@ export const DRAFT_SCHEDULES = { status: 'draft' }
 
 // 기간·필터로 일정을 조회하고 캘린더 이벤트로 매핑한다.
 // params: { startDate, endDate, status, visibilityType, scopeKey }
-export function useSchedules(params = {}, { enabled = true } = {}) {
+// polling: 저절로 다시 묻는 조회(메뉴 숫자)면 true. 다시 묻는 요청이 로그인을 늘리지 않게 한다.
+export function useSchedules(params = {}, { enabled = true, polling = false, ...options } = {}) {
   return useQuery({
     queryKey: qk.schedules.list(params),
-    queryFn: () => fetchSchedules(params),
+    queryFn: polling ? pollingQueryFn((config) => fetchSchedules(params, config)) : () => fetchSchedules(params),
     select: (items) => items.map(toCalendarEvent),
     enabled,
+    ...options,
   })
 }
 

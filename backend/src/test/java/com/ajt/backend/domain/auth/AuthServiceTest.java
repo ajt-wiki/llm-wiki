@@ -141,7 +141,7 @@ class AuthServiceTest {
                 "AJT-2026-0001"
         ));
 
-        LoginResult response = authService.login(new LoginRequest("employee@ajt.com", "password123!"));
+        LoginResult response = authService.login(new LoginRequest("employee@ajt.com", "password123!"), "127.0.0.1");
 
         assertThat(response.accessToken()).isNotBlank();
         assertThat(response.expiresIn()).isEqualTo(3600);
@@ -161,7 +161,7 @@ class AuthServiceTest {
         WikiScope space = spaceRepository.save(WikiScope.create("신제품 출시"));
         spaceMemberRepository.saveAndFlush(SpaceMember.of(space.scopeKey(), admin.getId(), SpaceRole.MEMBER));
 
-        LoginResult response = authService.login(new LoginRequest("admin@ajt.com", "password123!"));
+        LoginResult response = authService.login(new LoginRequest("admin@ajt.com", "password123!"), "127.0.0.1");
 
         assertThat(response.user().role()).isEqualTo("super_admin");
         assertThat(response.user().spaces()).extracting("name", "role")
@@ -248,7 +248,7 @@ class AuthServiceTest {
                 passwordEncoder.encode("password123!")
         ));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("employee@ajt.com", "password123!")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("employee@ajt.com", "password123!"), "127.0.0.1"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_CREDENTIALS);

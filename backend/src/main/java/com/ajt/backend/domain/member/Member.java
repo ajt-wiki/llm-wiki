@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import lombok.Getter;
+import org.hibernate.annotations.ColumnDefault;
 
 /**
  * 회원 계정 엔티티입니다.
@@ -45,6 +46,14 @@ public class Member {
 
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
+
+    /**
+     * 비밀번호를 바꿀 때마다 1씩 올리는 번호입니다.
+     * 로그인 쿠키에 발급 당시 값을 담아, 비밀번호가 바뀌기 전에 받은 쿠키는 더 이상 받지 않습니다.
+     */
+    @ColumnDefault("0")
+    @Column(name = "credential_version", nullable = false)
+    private int credentialVersion;
 
     @Column(name = "employee_no", unique = true, length = 20)
     private String employeeNo;
@@ -155,8 +164,14 @@ public class Member {
         this.employeeNo = null;
     }
 
+    /**
+     * 비밀번호를 바꾸고, 그 전에 발급한 로그인 쿠키가 모두 쓸 수 없게 번호를 올립니다.
+     * 새어 나간 쿠키가 비밀번호를 바꾼 뒤에도 계속 통하지 않게 하기 위해서입니다.
+     */
     public void changePassword(String passwordHash) {
         this.passwordHash = requirePasswordHash(passwordHash);
+        this.credentialVersion++;
+        touch();
     }
 
     public void rejectSignup() {

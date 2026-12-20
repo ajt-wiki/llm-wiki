@@ -71,7 +71,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
       ? differenceInCalendarDays(endDate, startDate) + 1
       : 1
 
-  // 출처 문서는 관리자 상세 응답(sourceDocument)에만 실린다.
+  // 찾은 파일(sourceDocument)은 그 일정을 고칠 수 있는 사람에게만 목록·상세 응답에 실린다.
   const sourceDocument = draft.raw?.sourceDocument ?? null
 
   const onApprove = async (values) => {
