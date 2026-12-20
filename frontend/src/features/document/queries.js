@@ -94,9 +94,11 @@ export function useUpdateDocument(documentId) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload) => updateDocument(documentId, payload),
-    onSuccess: (updatedDocument) => {
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
       // PATCH 응답에는 수정된 문서 정보가 함께 오므로 목록에 즉시 반영한다.
       // invalidateQueries의 재조회만 기다리면 드롭다운 라벨이 한동안 이전 값으로 남는다.
+      const updatedDocument = response?.document
       if (updatedDocument?.documentId) {
         queryClient.setQueriesData({ queryKey: qk.documents.all }, (current) => {
           if (!current?.items) return current

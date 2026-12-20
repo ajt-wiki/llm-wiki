@@ -334,7 +334,11 @@ export const documentHandlers = [
     if (first && canManageSpace(scopeKey)) doc.approvalStatus = DOCUMENT_APPROVAL.APPROVED
     if (moved) recordActivity('document_moved', { scopeKey, target: doc.originalFileName })
     const jobId = moved && isApproved(doc) ? createJob(doc, { changeType: 'document_moved' }) : null
-    return HttpResponse.json({ jobId, ...toDetail(doc) }, { status: 202 })
+    // 서버(DocumentUpdateResponse)처럼 수정된 문서는 document 안에 담는다.
+    return HttpResponse.json(
+      { jobId, status: jobId ? 'waiting' : null, reprocessJobs: [], document: toDetail(doc) },
+      { status: 202 },
+    )
   }),
 
   // POST /documents/:documentId/approve — 본 파일의 contentHash가 지금 파일과 같아야 한다.
