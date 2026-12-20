@@ -25,7 +25,6 @@ import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.storage.DocumentFileMutation;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
@@ -620,42 +619,31 @@ public class DocumentManagementService {
             AiJob job = reprocessDocument(admin.memberId(), document);
             return new DocumentUpdateResponse(String.valueOf(job.id()), job.status().name().toLowerCase(), List.of(), toDetail(document, category));
         }
-        // 파일을 옮기기 전에 옛 파싱 본문을 읽어 둔다. 걷어내기 요청의 removedParsedMarkdown은
-        // 계약의 필수 값인데, 이동 뒤에는 옛 경로에서 읽을 수 없다.
+        // 옛 파싱 본문을 읽어 둔다. 걷어내기 요청의 removedParsedMarkdown은 계약의 필수 값이다.
         String removedParsedMarkdown = readParsedMarkdownQuietly(document);
-        try {
-            DocumentFileMutation fileMutation = documentFileStorage.moveToScope(
-                    document.originalPath(), document.parsedPath(), newScopeKey, document.id());
-            try {
-                document.changeCategoryScopeAndPaths(request.documentCategoryId(), newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
-                duplicates.saveAndFlush(document);
-                AiJob oldJob = removeDocumentFromScope(
-                        admin.memberId(), document, oldScopeKey, removedParsedMarkdown);
-                // 빼지 못한 옛 공간으로 되돌려 옮기면 그 공간의 위키에 옛 본문이 남아 있다. 또 더하면 같은 내용이
-                // 두 번 들어가므로 그 본문을 바꾸게 한다. 적어 둔 것은 이 작업이 성공하면 작업자가 지운다.
-                AiJob newJob = newScopeKey.equals(document.pendingRemovalScopeKey())
-                        ? reprocessDocument(admin.memberId(), document,
-                                DocumentReprocessPlan.replaced(document.id(), document.pendingRemovalMarkdown()))
-                        : reprocessDocument(admin.memberId(), document);
-                registerFileRollback(fileMutation);
-                List<com.ajt.backend.domain.document.api.ReprocessJobResponse> reprocessJobs = new ArrayList<>();
-                if (oldJob != null) {
-                    reprocessJobs.add(new com.ajt.backend.domain.document.api.ReprocessJobResponse(
-                            oldScopeKey, String.valueOf(oldJob.id())));
-                }
-                reprocessJobs.add(new com.ajt.backend.domain.document.api.ReprocessJobResponse(
-                        newScopeKey, String.valueOf(newJob.id())));
-                return new DocumentUpdateResponse(
-                        String.valueOf(newJob.id()), newJob.status().name().toLowerCase(),
-                        reprocessJobs,
-                        toDetail(document, category));
-            } catch (RuntimeException exception) {
-                rollbackFileMutation(fileMutation, exception);
-                throw exception;
-            }
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
+        CopiedFiles copied = copyToScope(document, newScopeKey);
+        document.changeCategoryScopeAndPaths(request.documentCategoryId(), newScopeKey, copied.originalPath(), copied.parsedPath());
+        duplicates.saveAndFlush(document);
+        eraser.retire(copied.replacedPaths());
+        AiJob oldJob = removeDocumentFromScope(
+                admin.memberId(), document, oldScopeKey, removedParsedMarkdown);
+        // 빼지 못한 옛 공간으로 되돌려 옮기면 그 공간의 위키에 옛 본문이 남아 있다. 또 더하면 같은 내용이
+        // 두 번 들어가므로 그 본문을 바꾸게 한다. 적어 둔 것은 이 작업이 성공하면 작업자가 지운다.
+        AiJob newJob = newScopeKey.equals(document.pendingRemovalScopeKey())
+                ? reprocessDocument(admin.memberId(), document,
+                        DocumentReprocessPlan.replaced(document.id(), document.pendingRemovalMarkdown()))
+                : reprocessDocument(admin.memberId(), document);
+        List<com.ajt.backend.domain.document.api.ReprocessJobResponse> reprocessJobs = new ArrayList<>();
+        if (oldJob != null) {
+            reprocessJobs.add(new com.ajt.backend.domain.document.api.ReprocessJobResponse(
+                    oldScopeKey, String.valueOf(oldJob.id())));
         }
+        reprocessJobs.add(new com.ajt.backend.domain.document.api.ReprocessJobResponse(
+                newScopeKey, String.valueOf(newJob.id())));
+        return new DocumentUpdateResponse(
+                String.valueOf(newJob.id()), newJob.status().name().toLowerCase(),
+                reprocessJobs,
+                toDetail(document, category));
     }
 
     /** 옮긴 일을 양쪽 공간에 남깁니다. 기록은 그 공간의 관리자만 보므로, 옮기기 전 공간에도 어디로 갔는지 적는다. */
@@ -768,43 +756,38 @@ public class DocumentManagementService {
             duplicates.saveAndFlush(document);
             return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
         }
-        try {
-            DocumentFileMutation fileMutation = documentFileStorage.moveToScope(
-                    document.originalPath(), document.parsedPath(), newScopeKey, document.id());
-            try {
-                document.changeCategoryScopeAndPaths(
-                        documentCategoryId, newScopeKey, fileMutation.originalPath(), fileMutation.parsedPath());
-                renewApproval(member, document, wasInSpace);
-                duplicates.saveAndFlush(document);
-                registerFileRollback(fileMutation);
-            } catch (RuntimeException exception) {
-                rollbackFileMutation(fileMutation, exception);
-                throw exception;
-            }
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+        CopiedFiles copied = copyToScope(document, newScopeKey);
+        document.changeCategoryScopeAndPaths(documentCategoryId, newScopeKey, copied.originalPath(), copied.parsedPath());
+        renewApproval(member, document, wasInSpace);
+        duplicates.saveAndFlush(document);
+        eraser.retire(copied.replacedPaths());
         return new DocumentUpdateResponse(null, null, List.of(), toDetail(document, category));
     }
 
-    private void registerFileRollback(DocumentFileMutation fileMutation) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            fileMutation.discardBackup();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_COMMITTED) fileMutation.discardBackup();
-                else rollbackFileMutation(fileMutation, null);
+    /**
+     * 자료 파일을 새 공간의 새 경로로 복사합니다. 옮기지 않는다 — 커밋 전까지는 DB 가 옛 경로를 가리켜, 그사이
+     * 내려받거나 읽는 요청이 그 파일을 연다. 커밋되면 옛 파일은 정리 목록에 적혀 나중에 지워지고, 되돌려지면 복사본을
+     * 지운다. 파일을 바꿀 때와 같은 방식이다.
+     */
+    private CopiedFiles copyToScope(Document document, String scopeKey) {
+        try {
+            String original = documentFileStorage.copyAsReplacement(scopeKey, document.id(), document.originalPath());
+            registerCandidateRollback(original);
+            String parsed = null;
+            if (document.parsedPath() != null && !document.parsedPath().isBlank()) {
+                parsed = DocumentReplacement.parsedPathOf(original);
+                documentFileStorage.writeText(parsed, documentFileStorage.readText(document.parsedPath()));
             }
-        });
+            return new CopiedFiles(original, parsed, document.originalPath(), document.parsedPath());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
-    private void rollbackFileMutation(DocumentFileMutation fileMutation, RuntimeException original) {
-        try { fileMutation.rollback(); }
-        catch (IOException exception) {
-            if (original != null) original.addSuppressed(exception);
-            else throw new UncheckedIOException(exception);
+    /** 새 경로에 복사한 파일과, 커밋되면 더는 쓰지 않을 옛 파일입니다. */
+    private record CopiedFiles(String originalPath, String parsedPath, String oldOriginalPath, String oldParsedPath) {
+        List<String> replacedPaths() {
+            return java.util.Arrays.asList(oldOriginalPath, oldParsedPath);
         }
     }
 
