@@ -85,10 +85,12 @@ class AiJobCancelServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findByIdForUpdate(42L)).willReturn(Optional.of(job));
 
+        // 화면은 이 말을 그대로 알림에 띄운다. 「리소스 상태와 충돌」 같은 말은 사용자가 알아듣지 못한다.
         assertThatThrownBy(() -> service.cancel(42L))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+                    assertThat(exception.getMessage()).isEqualTo("이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.");
+                });
     }
 
     private AiJob job(long id, Long... documentIds) throws Exception {
