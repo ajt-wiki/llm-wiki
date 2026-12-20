@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, Spinner } from '@/components/ui'
+import { Button, Spinner, useToast } from '@/components/ui'
 import { RotateCcw } from 'lucide-react'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
@@ -21,6 +21,7 @@ const RETRYABLE = new Set(['failed', 'cancelled'])
 export default function AiJobSummaryPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const { data: job, isLoading } = useAiJob(jobId)
   const retryMutation = useRetryDocument()
 
@@ -40,6 +41,7 @@ export default function AiJobSummaryPage() {
       onSuccess: (data) => {
         if (data?.jobId) navigate(`/admin/documents/jobs/${data.jobId}/progress`)
       },
+      onError: (error) => toast.error(error?.message ?? '다시 읽지 못했습니다.'),
     })
   }
 
