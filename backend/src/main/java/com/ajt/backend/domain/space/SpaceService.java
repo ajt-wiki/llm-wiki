@@ -20,6 +20,7 @@ import com.ajt.backend.domain.space.dto.SpaceResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -48,6 +49,7 @@ public class SpaceService {
 
     private final WikiScopeRepository spaceRepository;
     private final SpaceMemberRepository spaceMemberRepository;
+    private final SpaceJoinRequestRepository joinRequestRepository;
     private final MemberRepository memberRepository;
     private final ScheduleService scheduleService;
     private final AiJobRepository aiJobRepository;
@@ -61,6 +63,7 @@ public class SpaceService {
     public SpaceService(
             WikiScopeRepository spaceRepository,
             SpaceMemberRepository spaceMemberRepository,
+            SpaceJoinRequestRepository joinRequestRepository,
             MemberRepository memberRepository,
             ScheduleService scheduleService,
             AiJobRepository aiJobRepository,
@@ -73,6 +76,7 @@ public class SpaceService {
     ) {
         this.spaceRepository = spaceRepository;
         this.spaceMemberRepository = spaceMemberRepository;
+        this.joinRequestRepository = joinRequestRepository;
         this.memberRepository = memberRepository;
         this.scheduleService = scheduleService;
         this.aiJobRepository = aiJobRepository;
@@ -94,9 +98,11 @@ public class SpaceService {
                 .findAllByScopeKeyIn(spaces.stream().map(WikiScope::scopeKey).toList());
         Map<String, List<SpaceMember>> members = all.stream().collect(Collectors.groupingBy(SpaceMember::scopeKey));
         Set<Long> activeIds = activeIds(all);
+        Map<String, Long> requests = pendingRequestCounts(spaces.stream().map(WikiScope::scopeKey).toList());
         return new SpaceListResponse(spaces.stream()
                 .sorted(ALL_FIRST)
-                .map(space -> toResponse(space, access, members.getOrDefault(space.scopeKey(), List.of()), activeIds))
+                .map(space -> toResponse(space, access, members.getOrDefault(space.scopeKey(), List.of()), activeIds,
+                        requests.getOrDefault(space.scopeKey(), 0L)))
                 .toList());
     }
 
@@ -131,6 +137,26 @@ public class SpaceService {
         return toResponse(space, access(loginMember), spaceMemberRepository.findAllByScopeKey(scopeKey));
     }
 
+    /**
+     * 들어가 있지 않은 직원의 「공간 찾기」에서 숨기거나 다시 보이게 합니다. 그 공간의 관리자와 최고관리자가 한다.
+     * 숨겨도 이미 온 요청은 남아 관리자가 처리한다.
+     */
+    @Transactional
+    public SpaceResponse changeVisibility(AuthenticatedMember loginMember, String scopeKey, boolean hidden) {
+        SpaceAccess access = access(loginMember);
+        WikiScope space = findChangeable(scopeKey);
+        requireVisible(access, scopeKey);
+        if (!access.isSuperAdmin() && !access.canManage(scopeKey)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "공간 관리자만 공간 찾기에서 숨길 수 있습니다.");
+        }
+        if (space.changeHidden(hidden)) {
+            spaceRepository.saveAndFlush(space);
+            activityLog.record(loginMember.memberId(), ActivityAction.SPACE_VISIBILITY_CHANGED, scopeKey, space.name(),
+                    hidden ? "다른 직원에게 보이지 않음" : "다른 직원에게 보임");
+        }
+        return toResponse(space, access, spaceMemberRepository.findAllByScopeKey(scopeKey));
+    }
+
     /** 공간에 든 문서와 위키까지 지웁니다. 되돌릴 수 없다. */
     @Transactional
     public void delete(AuthenticatedMember loginMember, String scopeKey) {
@@ -150,6 +176,7 @@ public class SpaceService {
                 .toList();
         activityLog.record(loginMember.memberId(), ActivityAction.SPACE_DELETED, scopeKey, space.name(), null);
         scheduleService.removeSpace(scopeKey);
+        joinRequestRepository.deleteAllInScope(scopeKey);
         spaceMemberRepository.deleteAllInScope(scopeKey);
         contentEraser.eraseAll(space);
         spaceRepository.delete(space);
@@ -195,6 +222,12 @@ public class SpaceService {
         }
         SpaceMember saved;
         if (existing == null) {
+            // 들어가기를 기다리던 사람이면 요청도 들어간 것으로 끝낸다. 넣은 사람이 승인한 것으로 남는다.
+            // 넣기 전에 요청부터 잠근다. 공간 삭제는 요청을 공간보다 먼저 잠그는데, 구성원을 넣어 외래 키로 공간을 잡은
+            // 뒤에 요청을 기다리면 서로를 기다린다. 기다리는 사이 공간이 지워졌으면 요청도 없다.
+            joinRequestRepository.findByScopeKeyAndMemberIdForUpdate(scopeKey, memberId)
+                    .filter(SpaceJoinRequest::isPending)
+                    .ifPresent(request -> request.approve(loginMember.memberId(), Instant.now()));
             // 같은 사람을 겹쳐 넣는 일은 위의 잠금이 막는다. 여기서 걸리면 그사이 공간이 지워진 것이다.
             saved = rejectingRace(ErrorCode.SPACE_NOT_FOUND, () ->
                     spaceMemberRepository.saveAndFlush(SpaceMember.of(scopeKey, memberId, role)));
@@ -237,6 +270,12 @@ public class SpaceService {
                 ActivityLogService.nameOf(member), self ? "스스로 나감" : null);
     }
 
+    /** 계정을 막을 때 그 사람이 기다리던 들어가기 요청을 지웁니다. 사람 행은 부르는 쪽이 잠근다. */
+    @Transactional
+    public void dropPendingJoinRequestsOf(long memberId) {
+        joinRequestRepository.deletePendingOf(memberId);
+    }
+
     /** 가입을 승인하면서 공간에 넣습니다. 승인한 사람이 최고관리자인지는 부르는 쪽에서 확인합니다. */
     @Transactional
     public void joinAll(long approverId, Member member, Collection<String> scopeKeys) {
@@ -264,14 +303,18 @@ public class SpaceService {
     }
 
     private SpaceResponse toResponse(WikiScope space, SpaceAccess access, List<SpaceMember> members) {
-        return toResponse(space, access, members, activeIds(members));
+        return toResponse(space, access, members, activeIds(members),
+                pendingRequestCounts(List.of(space.scopeKey())).getOrDefault(space.scopeKey(), 0L));
     }
 
     /**
      * 관리자 수는 로그인할 수 있는 관리자만 센다. 막힌 계정을 세면 올라온 자료를 승인할 사람이 없는데도
      * 「관리자가 없습니다」 안내가 뜨지 않는다.
      */
-    private SpaceResponse toResponse(WikiScope space, SpaceAccess access, List<SpaceMember> members, Set<Long> activeIds) {
+    private SpaceResponse toResponse(
+            WikiScope space, SpaceAccess access, List<SpaceMember> members, Set<Long> activeIds, long pendingRequests
+    ) {
+        boolean decides = access.isSuperAdmin() || access.canManage(space.scopeKey());
         return new SpaceResponse(
                 space.scopeKey(),
                 space.name(),
@@ -281,7 +324,18 @@ public class SpaceService {
                 members.stream()
                         .filter(SpaceMember::isManager)
                         .filter(spaceMember -> activeIds.contains(spaceMember.memberId()))
-                        .count());
+                        .count(),
+                space.isHidden(),
+                decides ? pendingRequests : 0);
+    }
+
+    /** 공간마다 기다리는 들어가기 요청 수. */
+    private Map<String, Long> pendingRequestCounts(Collection<String> scopeKeys) {
+        if (scopeKeys.isEmpty()) {
+            return Map.of();
+        }
+        return joinRequestRepository.countPendingByScopeKey(scopeKeys).stream()
+                .collect(Collectors.toMap(row -> (String) row[0], row -> ((Number) row[1]).longValue()));
     }
 
     /** 로그인할 수 있는(가입 승인 + 활성) 사람의 ID. */

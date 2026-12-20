@@ -192,6 +192,11 @@ public class MemberService {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
                     ActivityLogService.nameOf(member), member.getRole() == Role.SUPER_ADMIN ? "최고관리자로 지정" : "최고관리자 해제");
         }
+        if (member.getAccountStatus() != oldStatus && member.getAccountStatus() == AccountStatus.INACTIVE) {
+            // 막힌 사람은 들어와도 로그인하지 못한다. 관리자가 처리할 요청으로 남겨 두지 않는다. 사람 행을 잠근 뒤라
+            // 같은 사람의 요청·승인과 겹치지 않는다.
+            spaceService.dropPendingJoinRequestsOf(member.getId());
+        }
         if (member.getAccountStatus() != oldStatus) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_STATUS_CHANGED, null,
                     ActivityLogService.nameOf(member), member.getAccountStatus() == AccountStatus.ACTIVE ? "활성화" : "비활성화");

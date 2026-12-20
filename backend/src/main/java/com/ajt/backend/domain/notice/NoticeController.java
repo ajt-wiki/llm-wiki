@@ -17,10 +17,17 @@ public class NoticeController {
         this.noticeService = noticeService;
     }
 
-    /** GET /api/v1/me/notices — 메뉴에 띄울 새 답변·새 반려 수. */
+    /** GET /api/v1/me/notices — 메뉴에 띄울 새 답변·새 반려·들어가기 요청 수. */
     @GetMapping("/api/v1/me/notices")
     public NoticeResponse find(@AuthenticationPrincipal AuthenticatedMember loginMember) {
         return noticeService.find(loginMember);
+    }
+
+    /** POST /api/v1/me/notices/join-requests/read — 「공간 찾기」를 열었을 때 들어가기 요청 결과 알림을 지운다. */
+    @PostMapping("/api/v1/me/notices/join-requests/read")
+    public ResponseEntity<Void> markJoinRequestResultsSeen(@AuthenticationPrincipal AuthenticatedMember loginMember) {
+        noticeService.markJoinRequestResultsSeen(loginMember);
+        return ResponseEntity.noContent().build();
     }
 
     /** POST /api/v1/me/notices/rejections/read — 「내 자료」를 열었을 때 반려 알림을 지운다. */
