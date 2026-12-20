@@ -71,6 +71,8 @@ export default function DocumentListPage() {
     size: 100,
   })
   const unclassifiedQuery = useDocuments({ status: 'uploaded', classified: false, size: 100 })
+  // 공간을 정하지 않은 자료는 올린 지 30일이 지나면 서버가 알리지 않고 지운다.
+  const unclassifiedCount = unclassifiedQuery.data?.items?.length ?? 0
   const pendingDocuments = [
     ...(unclassifiedQuery.data?.items ?? []),
     ...(approvedQuery.data?.items ?? []),
@@ -232,7 +234,11 @@ export default function DocumentListPage() {
             </h2>
             <p className={`mt-0.5 text-sm ${unassignedCount ? 'text-amber-700' : 'text-slate-600'}`}>
               {unassignedCount
-                ? `${unassignedCount}개는 아직 공간이나 카테고리를 고르지 않았습니다. 모두 골라야 시작할 수 있습니다.`
+                ? `${unassignedCount}개는 아직 공간이나 카테고리를 고르지 않았습니다. ${
+                    unclassifiedCount
+                      ? '30일 안에 공간을 정하지 않으면 지워집니다.'
+                      : '모두 골라야 시작할 수 있습니다.'
+                  }`
                 : '올린 파일의 공간과 카테고리를 고르고 시작하면 AI가 읽고 위키에 반영합니다.'}
             </p>
           </div>

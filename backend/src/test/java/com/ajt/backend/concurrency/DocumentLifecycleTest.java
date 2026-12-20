@@ -289,6 +289,26 @@ class DocumentLifecycleTest {
     }
 
     @Test
+    @DisplayName("공간을 정하지 않고 올린 지 30일이 지난 자료는 매일 정리할 때 파일째 지운다")
+    void unclassifiedUploadsExpireAfterThirtyDays() throws Exception {
+        long forgotten = unclassified("연차규정.md", "연차는 3일 전에 신청");
+        long recent = unclassified("휴가규정.md", "휴가는 팀장 승인");
+        long classified = waitingForAi("출장규정.md", "출장은 하루 전에 신청");
+        String forgottenPath = documents.findById(forgotten).orElseThrow().originalPath();
+        jdbc.update("update document set created_at = created_at - interval '31 days' where document_id in (?, ?)",
+                forgotten, classified);
+        jdbc.update("update document set created_at = created_at - interval '29 days' where document_id = ?", recent);
+
+        assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
+
+        assertThat(documents.findById(forgotten)).isEmpty();
+        assertThat(documents.findById(recent)).isPresent();
+        assertThat(documents.findById(classified)).isPresent();
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/" + forgotten + "/"));
+        assertThat(retiredPaths()).as("다른 자료처럼 정리 목록에 적는다").contains(forgottenPath);
+    }
+
+    @Test
     @DisplayName("옛 공간에서 빼지 못한 자료는 그 사이 본문 파일이 바뀌어도 옛 공간에 있던 본문으로 빼고, 빼기 전에는 파일을 바꾸거나 되돌리거나 합칠 수 없다")
     void retryRemovesTheTextThatWasInTheOldSpace() throws Exception {
         long moved = processed("연차규정.md", "연차는 3일 전에 신청");
@@ -582,6 +602,12 @@ class DocumentLifecycleTest {
 
     private long upload(String name, String text) {
         return Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "ALL"))
+                .documentIds().getFirst());
+    }
+
+    /** 문서 관리에서 하듯 공간을 정하지 않고 올립니다. */
+    private long unclassified(String name, String text) {
+        return Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), null, null))
                 .documentIds().getFirst());
     }
 
