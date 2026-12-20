@@ -36,7 +36,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class AdminInstructionDocumentService {
 
     private static final Logger log = LoggerFactory.getLogger(AdminInstructionDocumentService.class);
-    private static final String CATEGORY_NAME = "관리자 지시";
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter FILE_TIMESTAMP_FORMATTER =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
@@ -71,7 +70,7 @@ public class AdminInstructionDocumentService {
         Wiki wiki = wikiRepository.findById(wikiId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         DocumentCategory category = documentCategoryRepository
-                .findByScopeKeyAndName(wiki.scopeKey(), CATEGORY_NAME)
+                .findByScopeKeyAndName(wiki.scopeKey(), DocumentCategory.ADMIN_INSTRUCTION)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
         var timestamp = Instant.now().atZone(KST);

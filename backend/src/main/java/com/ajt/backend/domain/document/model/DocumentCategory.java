@@ -18,6 +18,12 @@ import jakarta.persistence.UniqueConstraint;
 })
 public class DocumentCategory {
 
+    /**
+     * AI 로 위키를 고칠 때 관리자의 지시를 근거 자료로 남기는 카테고리입니다. 공간마다 하나씩 기본으로 만들고,
+     * 이 이름으로 찾으므로 이름을 바꾸거나 지울 수 없다.
+     */
+    public static final String ADMIN_INSTRUCTION = "관리자 지시";
+
     private static final int SCOPE_KEY_MAX_LENGTH = 255;
     private static final int NAME_MAX_LENGTH = 50;
     private static final int DESCRIPTION_MAX_LENGTH = 1000;
@@ -47,6 +53,11 @@ public class DocumentCategory {
 
     public static DocumentCategory create(String scopeKey, String name, String description) {
         return new DocumentCategory(scopeKey, name, description);
+    }
+
+    /** AI 고치기가 쓰는 카테고리인지. 이름을 바꾸거나 지울 수 없다. */
+    public boolean isAdminInstruction() {
+        return ADMIN_INSTRUCTION.equals(name);
     }
 
     /**

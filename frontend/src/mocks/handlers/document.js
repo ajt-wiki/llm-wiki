@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { ALL_SCOPE_KEY, DOCUMENT_APPROVAL } from '@/shared/constants/enums'
+import { ADMIN_INSTRUCTION_CATEGORY, ALL_SCOPE_KEY, DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import {
   documents,
   documentCategories,
@@ -29,6 +29,13 @@ function withDocumentCount(category) {
     documentCount: documents.filter((document) => document.documentCategoryId === category.documentCategoryId).length,
   }
 }
+
+const reservedCategory = () =>
+  mockError(
+    409,
+    'DOCUMENT_CATEGORY_RESERVED',
+    '「관리자 지시」 카테고리는 AI로 위키를 고칠 때 지시를 남기는 곳이라 이름을 바꾸거나 지울 수 없습니다.',
+  )
 
 // 미리보기 렌더러를 목 모드에서도 실제로 돌려 보기 위한 파일 본문.
 // txt·md·csv·pdf 는 실제로 파싱 가능한 바이트를 내려준다.
@@ -593,6 +600,9 @@ export const documentHandlers = [
     if (!category) return mockError(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.')
     if (!canManageSpace(category.scopeKey)) return forbidden()
     const body = await request.json()
+    if (category.name === ADMIN_INSTRUCTION_CATEGORY && body.name !== undefined && body.name !== category.name) {
+      return reservedCategory()
+    }
     if (body.name !== undefined) category.name = body.name
     if (body.description !== undefined) category.description = body.description
     return HttpResponse.json(withDocumentCount(category))
@@ -603,6 +613,7 @@ export const documentHandlers = [
     if (index === -1) {
       return mockError(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.')
     }
+    if (documentCategories[index].name === ADMIN_INSTRUCTION_CATEGORY) return reservedCategory()
     if (withDocumentCount(documentCategories[index]).documentCount > 0) {
       return mockError(409, 'CATEGORY_IN_USE', '문서에서 사용 중인 카테고리입니다.')
     }
