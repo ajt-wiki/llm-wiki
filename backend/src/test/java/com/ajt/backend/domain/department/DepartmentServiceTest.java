@@ -2,6 +2,7 @@ package com.ajt.backend.domain.department;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.ajt.backend.domain.department.dto.DepartmentNameRequest;
 import com.ajt.backend.domain.department.dto.DepartmentResponse;
@@ -47,6 +48,22 @@ class DepartmentServiceTest {
         assertThat(departmentService.findDepartments().items())
                 .extracting(DepartmentResponse::name)
                 .containsExactly("개발부", Department.DEFAULT_NAME, "영업부");
+    }
+
+    @Test
+    @DisplayName("목록은 부서마다 소속된 사람 수를 준다 — 지울 수 있는지와 같게 가입 신청 중인 사람도 센다")
+    void findDepartmentsCountsMembersLikeDeleteRule() {
+        Department sales = departmentRepository.save(new Department("영업부"));
+        Department dev = departmentRepository.save(new Department("개발부"));
+        departmentRepository.save(new Department("기획부"));
+        memberRepository.save(Member.approvedMember(sales, "s1@ajt.com", "영업사원", "hash", "AJT-2026-0001"));
+        memberRepository.save(Member.signup(sales, "s2@ajt.com", "신입사원", "hash"));
+        memberRepository.save(Member.approvedMember(dev, "d1@ajt.com", "개발자", "hash", "AJT-2026-0002"));
+
+        assertThat(departmentService.findDepartments().items())
+                .extracting(DepartmentResponse::name, DepartmentResponse::memberCount)
+                .containsExactly(tuple("개발부", 1L), tuple("기획부", 0L), tuple("영업부", 2L));
+        assertError(ErrorCode.DEPARTMENT_IN_USE, () -> departmentService.deleteDepartment(SUPER_ADMIN, sales.getId()));
     }
 
     @Test

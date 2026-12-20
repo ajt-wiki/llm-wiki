@@ -4,12 +4,7 @@ import AddNameForm from '@/components/ui/AddNameForm'
 import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useManagedSpaces } from '@/features/space/queries'
-import {
-  useAllDocumentCategories,
-  useCreateDocumentCategory,
-  useDeleteDocumentCategory,
-  useDocuments,
-} from '../queries'
+import { useAllDocumentCategories, useCreateDocumentCategory, useDeleteDocumentCategory } from '../queries'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
 
 const CATEGORY_NAME_MAX_LENGTH = 20
@@ -25,23 +20,11 @@ export default function DocumentCategoryPage() {
 
   // 볼 수 있는 모든 공간의 카테고리를 한 번에 받아, 고칠 수 있는 공간의 것만 보여준다.
   const { data: allCategories = [], isLoading } = useAllDocumentCategories()
-  const { data: documentData } = useDocuments({ page: 1, size: 100 })
   const { data: spaces } = useManagedSpaces()
   // 관리하는 공간이 하나뿐이면 고를 것이 없다.
   const newScopeKey = pickedScopeKey || (spaces.length === 1 ? spaces[0].scopeKey : '')
   const createMutation = useCreateDocumentCategory()
   const deleteMutation = useDeleteDocumentCategory()
-  const documents = useMemo(() => documentData?.items ?? [], [documentData])
-
-  const documentCounts = useMemo(
-    () =>
-      documents.reduce((counts, document) => {
-        const key = document.documentCategoryId
-        counts[key] = (counts[key] ?? 0) + 1
-        return counts
-      }, {}),
-    [documents],
-  )
 
   const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.scopeKey, space.name])), [spaces])
   const categories = useMemo(
@@ -112,14 +95,15 @@ export default function DocumentCategoryPage() {
       key: 'documents',
       header: '문서',
       className: 'tabular-nums',
-      render: (category) => `${documentCounts[category.documentCategoryId] ?? 0}개`,
+      // 서버가 센 수다(documentCount). 지울 수 있는지와 같은 기준이라 승인 전 자료도 들어간다.
+      render: (category) => `${category.documentCount ?? 0}개`,
     },
     {
       key: 'actions',
       header: '',
       className: 'py-1.5',
       render: (category) => {
-        const count = documentCounts[category.documentCategoryId] ?? 0
+        const count = category.documentCount ?? 0
         return (
           <div className="ml-auto flex gap-1">
             <Button size="sm" variant="ghost" onClick={() => setEditing(category)}>
