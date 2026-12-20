@@ -212,6 +212,59 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("같은 이메일로 비밀번호를 5번 틀리면 429로 몇 분 뒤에 다시 하라고 알리고, 맞는 비밀번호도 그동안 받지 않는다")
+    void loginLocksAfterRepeatedFailures() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        memberRepository.save(Member.approvedMember(
+                department, "locked@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+
+        for (int i = 0; i < 4; i++) {
+            login("locked@ajt.com", "wrong-password", "198.51.100.10")
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        }
+        login("locked@ajt.com", "wrong-password", "198.51.100.10")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_LOGIN_ATTEMPTS"))
+                .andExpect(jsonPath("$.message").value("로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요."));
+        login("locked@ajt.com", "password123!", "198.51.100.11")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    @Test
+    @DisplayName("로그인에 성공하면 그 전에 틀린 횟수는 다시 0부터 센다")
+    void successfulLoginResetsFailures() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        memberRepository.save(Member.approvedMember(
+                department, "typo@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+
+        for (int i = 0; i < 4; i++) {
+            login("typo@ajt.com", "wrong-password", "198.51.100.20").andExpect(status().isUnauthorized());
+        }
+        login("typo@ajt.com", "password123!", "198.51.100.20").andExpect(status().isOk());
+        for (int i = 0; i < 4; i++) {
+            login("typo@ajt.com", "wrong-password", "198.51.100.20").andExpect(status().isUnauthorized());
+        }
+        login("typo@ajt.com", "password123!", "198.51.100.20").andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions login(String email, String password, String clientIp)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login")
+                .with(request -> {
+                    request.setRemoteAddr(clientIp);
+                    return request;
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "password": "%s"}
+                        """.formatted(email, password)));
+    }
+
+    @Test
     @DisplayName("GET /api/v1/auth/csrf 요청은 XSRF-TOKEN 쿠키를 발급한다")
     void csrfReturnsReadableCookie() throws Exception {
         mockMvc.perform(get("/api/v1/auth/csrf"))

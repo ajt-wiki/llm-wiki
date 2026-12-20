@@ -71,6 +71,8 @@ public enum ErrorCode {
     NEW_PASSWORD_SAME_AS_CURRENT(HttpStatus.BAD_REQUEST, "새 비밀번호는 현재 비밀번호와 다르게 설정해주세요."),
     // 수정: 재설정 요청 rate limit 초과용 429 코드 신규 추가.
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."),
+    // 로그인을 여러 번 틀려 잠시 막은 경우의 429. 실제 응답에는 몇 분 뒤에 다시 할 수 있는지 담는다.
+    TOO_MANY_LOGIN_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤에 다시 시도해 주세요."),
     CSRF_TOKEN_INVALID(HttpStatus.FORBIDDEN, "CSRF 토큰이 올바르지 않습니다."),
     CSRF_TOKEN_ISSUE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "CSRF 토큰을 발급하지 못했습니다."),
 

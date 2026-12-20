@@ -25,6 +25,22 @@ import { spaceHandlers } from './handlers/space'
 const inquiryAttachmentFiles = new Map()
 const questionHistory = []
 
+// 실제 서버처럼 같은 이메일로 5번 틀리면 5분 동안 로그인을 막는다(LoginAttemptLimiter).
+const LOGIN_MAX_FAILURES = 5
+const LOGIN_LOCKOUT_MS = 5 * 60 * 1000
+const loginFailures = new Map()
+
+function loginLockedResponse(email) {
+  const lockedUntil = loginFailures.get(email)?.lockedUntil ?? 0
+  const remaining = lockedUntil - Date.now()
+  if (remaining <= 0) return null
+  const minutes = Math.max(1, Math.ceil(remaining / 60000))
+  return HttpResponse.json(
+    errorBody(429, 'TOO_MANY_LOGIN_ATTEMPTS', `로그인 시도가 너무 많습니다. ${minutes}분 뒤에 다시 시도해 주세요.`, '/api/v1/auth/login'),
+    { status: 429 },
+  )
+}
+
 // 일정 목 저장소(런타임 변경 가능). 생성 ID용 시퀀스.
 let scheduleSeq = 100
 
@@ -70,13 +86,21 @@ export const handlers = [
 
   http.post('/api/v1/auth/login', async ({ request }) => {
     const { email, password } = await request.json()
+    const locked = loginLockedResponse(email)
+    if (locked) return locked
     const account = credentials[email]
     if (!account || account.password !== password) {
-      return HttpResponse.json(
+      const failures = (loginFailures.get(email)?.count ?? 0) + 1
+      loginFailures.set(email, {
+        count: failures >= LOGIN_MAX_FAILURES ? 0 : failures,
+        lockedUntil: failures >= LOGIN_MAX_FAILURES ? Date.now() + LOGIN_LOCKOUT_MS : 0,
+      })
+      return loginLockedResponse(email) ?? HttpResponse.json(
         errorBody(401, 'INVALID_CREDENTIALS', '이메일 또는 비밀번호가 올바르지 않습니다.', '/api/v1/auth/login'),
         { status: 401 },
       )
     }
+    loginFailures.delete(email)
     session.userId = account.userId
     const user = findUserById(session.userId)
     return HttpResponse.json({ expiresIn: 3600, user: toUserResponse(user) })
