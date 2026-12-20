@@ -13,6 +13,8 @@ public enum ErrorCode {
     DOCUMENT_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 문서 카테고리입니다."),
     DOCUMENT_CATEGORY_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 존재하는 문서 카테고리명입니다."),
     DOCUMENT_CATEGORY_IN_USE(HttpStatus.CONFLICT, "사용 중인 문서 카테고리는 삭제할 수 없습니다."),
+    DOCUMENT_CATEGORY_RESERVED(HttpStatus.CONFLICT,
+            "「관리자 지시」 카테고리는 AI로 위키를 고칠 때 지시를 남기는 곳이라 이름을 바꾸거나 지울 수 없습니다."),
     INVALID_SCOPE_KEY(HttpStatus.BAD_REQUEST, "scopeKey 형식이 올바르지 않습니다."),
     WIKI_SCOPE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않거나 접근할 수 없는 Wiki 공간입니다."),
     WIKI_NOT_FOUND(HttpStatus.NOT_FOUND, "Wiki가 없거나 접근할 수 없습니다."),

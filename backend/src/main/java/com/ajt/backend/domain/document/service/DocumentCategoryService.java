@@ -87,6 +87,7 @@ public class DocumentCategoryService {
     /**
      * CAT-03 문서 카테고리 수정 기능입니다.
      * 이름은 보낸 경우에만 바꾸고, 설명은 null을 보내면 비우는 값으로 처리합니다.
+     * 「관리자 지시」 카테고리는 AI 고치기가 이름으로 찾으므로 이름을 바꾸지 못한다.
      */
     @Transactional
     public DocumentCategoryResponse updateCategory(
@@ -99,6 +100,9 @@ public class DocumentCategoryService {
 
         if (request.name() != null) {
             String name = normalizeName(request.name());
+            if (category.isAdminInstruction() && !name.equals(category.name())) {
+                throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
+            }
             validateDuplicateName(category.scopeKey(), name, category.id());
             category.changeName(name);
         }
@@ -111,11 +115,15 @@ public class DocumentCategoryService {
     /**
      * CAT-04 문서 카테고리 삭제 기능입니다.
      * 이미 문서가 사용 중인 카테고리는 문서 분류가 깨지지 않도록 삭제하지 않습니다.
+     * 「관리자 지시」 카테고리도 AI 고치기가 쓰므로 지우지 못한다.
      */
     @Transactional
     public void deleteCategory(AuthenticatedMember loginMember, Long categoryId) {
         DocumentCategory category = findCategory(categoryId);
         requireManageableScope(loginMember, category.scopeKey(), ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND);
+        if (category.isAdminInstruction()) {
+            throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
+        }
         if (documentRepository.existsByDocumentCategoryId(category.id())) {
             throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_IN_USE);
         }

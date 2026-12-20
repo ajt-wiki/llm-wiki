@@ -5,6 +5,7 @@ import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useManagedSpaces } from '@/features/space/queries'
 import { useAllDocumentCategories, useCreateDocumentCategory, useDeleteDocumentCategory } from '../queries'
+import { ADMIN_INSTRUCTION_CATEGORY } from '@/shared/constants/enums'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
 
 const CATEGORY_NAME_MAX_LENGTH = 20
@@ -66,7 +67,7 @@ export default function DocumentCategoryPage() {
       },
       onError: (error) => {
         if (error?.status === 409) {
-          toast.error('문서가 있는 카테고리는 지울 수 없습니다.')
+          toast.error(error.message ?? '문서가 있는 카테고리는 지울 수 없습니다.')
         } else {
           toast.error('카테고리를 지우지 못했습니다.')
         }
@@ -104,16 +105,19 @@ export default function DocumentCategoryPage() {
       className: 'py-1.5',
       render: (category) => {
         const count = category.documentCount ?? 0
+        // AI 로 위키를 고칠 때 지시를 남기는 카테고리다. 서버가 이 이름으로 찾으므로 바꾸거나 지우지 못한다.
+        const locked = category.name === ADMIN_INSTRUCTION_CATEGORY
+        const lockedReason = locked ? 'AI로 위키를 고칠 때 쓰는 카테고리라 바꾸거나 지울 수 없습니다.' : undefined
         return (
           <div className="ml-auto flex gap-1">
-            <Button size="sm" variant="ghost" onClick={() => setEditing(category)}>
+            <Button size="sm" variant="ghost" disabled={locked} title={lockedReason} onClick={() => setEditing(category)}>
               고치기
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              disabled={count > 0}
-              title={count > 0 ? `문서 ${count}개가 있어 지울 수 없습니다.` : undefined}
+              disabled={locked || count > 0}
+              title={lockedReason ?? (count > 0 ? `문서 ${count}개가 있어 지울 수 없습니다.` : undefined)}
               onClick={() => setDeleting(category)}
             >
               지우기

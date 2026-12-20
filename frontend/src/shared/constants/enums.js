@@ -15,6 +15,8 @@ export const SPACE_ROLES = Object.freeze({
 
 // 전체 공개 공간의 키. 모든 직원이 보고 최고관리자만 고친다. 구성원 목록이 없다.
 export const ALL_SCOPE_KEY = 'ALL'
+// 공간마다 하나씩 있는, AI로 위키를 고칠 때 지시를 남기는 문서 카테고리. 바꾸거나 지울 수 없다.
+export const ADMIN_INSTRUCTION_CATEGORY = '관리자 지시'
 
 // member.account_status
 export const ACCOUNT_STATUS = Object.freeze({
