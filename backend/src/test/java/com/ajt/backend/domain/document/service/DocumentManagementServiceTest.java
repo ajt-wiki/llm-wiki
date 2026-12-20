@@ -524,9 +524,10 @@ class DocumentManagementServiceTest {
 
         assertThatThrownBy(() -> service.replaceFile(15L,
                 new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes())))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS);
+                    assertThat(error.getMessage()).isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS.message());
+                });
     }
 
     @Test
@@ -831,7 +832,7 @@ class DocumentManagementServiceTest {
         assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "ALL")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS);
     }
 
     @Test
@@ -1127,7 +1128,7 @@ class DocumentManagementServiceTest {
         assertThatThrownBy(() -> service.delete(15L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isEqualTo(ErrorCode.DOCUMENT_ALREADY_IN_JOB);
         // 지우지 않았으므로 파일도 그대로다.
         verify(documentRepository, never()).delete(any(Document.class));
     }

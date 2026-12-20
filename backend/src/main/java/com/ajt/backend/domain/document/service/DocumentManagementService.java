@@ -180,7 +180,7 @@ public class DocumentManagementService {
         if (lastJob.filter(previous -> DocumentReplacement.isReplacement(previous, documentId)).isPresent()) {
             String candidatePath = lastJob.orElseThrow().workspacePath();
             if (candidatePath.equals(document.originalPath())) {
-                throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS);
+                throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "바꾼 파일이 이미 반영돼 다시 시도할 것이 없습니다.");
             }
             requireCandidateStillNew(document, candidatePath);
             try {
@@ -859,12 +859,11 @@ public class DocumentManagementService {
 
     private void ensureNotInProgress(Document document) {
         if (document.isInProgress()) {
-            throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS);
+            throw new BusinessException(ErrorCode.DOCUMENT_IN_PROGRESS);
         }
-        // 작업에 들어간 문서는 아직 UPLOADED 여도 지울 수 없다 — 지우면 그 작업이 깨진다.
+        // 작업에 들어간 문서는 아직 UPLOADED 여도 바꾸거나 지울 수 없다 — 그 작업이 깨진다.
         if (documentIdsInActiveJobs().contains(document.id())) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_DOCUMENT_STATUS, "AI 작업이 진행 중인 문서는 지울 수 없습니다.");
+            throw new BusinessException(ErrorCode.DOCUMENT_ALREADY_IN_JOB);
         }
     }
 

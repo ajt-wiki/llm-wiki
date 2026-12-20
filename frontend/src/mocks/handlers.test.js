@@ -1,7 +1,7 @@
 import { getResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { handlers } from './handlers'
-import { inquiries, session } from './db'
+import { aiJobs, findDocumentById, inquiries, session } from './db'
 import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
 
 const BASE_URL = 'http://localhost'
@@ -23,6 +23,12 @@ async function call(userId, method, path, body) {
   )
   const text = await response.text()
   return { status: response.status, body: text ? JSON.parse(text) : null }
+}
+
+// 작업자가 없는 목에서 AI가 다 읽은 것으로 친다. 작업에 들어 있는 동안은 바꾸거나 지울 수 없다.
+function finishReading(documentId) {
+  aiJobs.filter((job) => job.documentIds.includes(documentId)).forEach((job) => (job.status = 'completed'))
+  findDocumentById(documentId).status = 'completed'
 }
 
 const upload = async (userId, name) => {
@@ -74,6 +80,7 @@ describe('목 서버의 공간 권한', () => {
 
   it('위키에 반영된 자료를 새 파일로 바꾸면 몇 번째 버전에서 바뀌었는지 활동 기록에 남는다', async () => {
     const id = await upload(DEV_MANAGER, '장애 대응.md')
+    finishReading(id)
     const form = new FormData()
     form.append('file', new File(['새 본문'], '장애 대응_개정.md', { type: 'text/markdown' }))
 
@@ -108,6 +115,7 @@ describe('목 서버의 공간 권한', () => {
 
   it('공간에 들어간 자료를 지우면 30일 동안 지운 자료에 남고, 그 공간 관리자가 되살리거나 완전히 지운다', async () => {
     const id = await upload(DEV_MANAGER, '출장 규정.md')
+    finishReading(id)
     expect((await call(DEV_MANAGER, 'DELETE', `/documents/${id}`)).body).toMatchObject({ deleted: true })
 
     expect((await call(DEV_MANAGER, 'GET', `/documents/${id}`)).status).toBe(404)
@@ -127,6 +135,7 @@ describe('목 서버의 공간 권한', () => {
     expect((await call(DEV_MANAGER, 'GET', `/documents/${id}`)).status).toBe(200)
     expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_undeleted')
 
+    finishReading(id)
     await call(DEV_MANAGER, 'DELETE', `/documents/${id}`)
     expect((await call(DEV_MANAGER, 'DELETE', `/deleted-documents/${id}`)).status).toBe(204)
     expect((await call(DEV_MANAGER, 'GET', '/deleted-documents')).body.items.map((entry) => entry.documentId))
@@ -151,6 +160,24 @@ describe('목 서버의 공간 권한', () => {
     memberForm.append('documentCategoryId', '1')
     memberForm.append('scopeKey', 'S-dev')
     expect((await call(MEMBER, 'POST', '/documents', memberForm)).body.jobId).toBeNull()
+  })
+
+  it('AI 작업에 들어간 자료는 다시 시작하거나 지울 수 없고, 서버처럼 이유와 파일 이름을 알린다', async () => {
+    const form = new FormData()
+    form.append('files', new File(['본문'], '출장 규정.md', { type: 'text/markdown' }))
+    form.append('documentCategoryId', '1')
+    form.append('scopeKey', 'S-dev')
+    const { body: uploaded } = await call(DEV_MANAGER, 'POST', '/documents', form)
+    const documentId = uploaded.documentIds[0]
+
+    const started = await call(DEV_MANAGER, 'POST', '/ai-jobs', { documentIds: [Number(documentId)] })
+    expect(started.status).toBe(409)
+    expect(started.body.code).toBe('DOCUMENT_ALREADY_IN_JOB')
+    expect(started.body.message).toContain('「출장 규정.md」')
+
+    const removed = await call(DEV_MANAGER, 'DELETE', `/documents/${documentId}`)
+    expect(removed.status).toBe(409)
+    expect(removed.body.code).toBe('DOCUMENT_ALREADY_IN_JOB')
   })
 
   it('형식을 모르는 MD 파일은 MD로 받고, 올릴 수 없는 형식은 서버처럼 거절한다', async () => {

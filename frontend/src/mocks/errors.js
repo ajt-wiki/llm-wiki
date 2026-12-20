@@ -1,4 +1,5 @@
 import { HttpResponse } from 'msw'
+import { aiJobs } from './db'
 
 // 백엔드 ApiErrorResponse와 같은 모양의 오류 응답.
 export function mockError(status, code, message, path = '') {
@@ -30,4 +31,33 @@ export function pendingAssigneeError(people, path = '') {
     },
     { status: 409 },
   )
+}
+
+const IN_PROGRESS = new Set(['parsing', 'processing', 'deleting'])
+const ACTIVE_JOB = new Set(['waiting', 'processing'])
+
+// 서버의 ensureNotInProgress와 같다. AI가 읽는 중이거나 작업을 기다리는 자료는 바꾸거나 지울 수 없다.
+// 없으면 null. withName이면 AI 작업 시작처럼 여러 자료를 한꺼번에 다룰 때 어느 파일인지 적는다.
+export function documentBusyError(doc, { withName = false } = {}) {
+  const name = `「${doc.originalFileName}」`
+  if (IN_PROGRESS.has(doc.status)) {
+    return mockError(
+      409,
+      'DOCUMENT_IN_PROGRESS',
+      withName
+        ? `AI가 읽는 중인 자료입니다: ${name}. 다 읽은 뒤에 다시 시작해 주세요.`
+        : 'AI가 이 자료를 읽는 중입니다. 다 읽은 뒤에 다시 해 주세요.',
+    )
+  }
+  const inJob = aiJobs.some((job) => ACTIVE_JOB.has(job.status) && job.documentIds.includes(doc.documentId))
+  if (inJob) {
+    return mockError(
+      409,
+      'DOCUMENT_ALREADY_IN_JOB',
+      withName
+        ? `AI 작업을 기다리는 자료입니다: ${name}. 그 작업이 끝난 뒤에 다시 시작해 주세요.`
+        : 'AI 작업을 기다리는 자료입니다. 그 작업이 끝나거나 취소된 뒤에 다시 해 주세요.',
+    )
+  }
+  return null
 }
