@@ -251,7 +251,8 @@ export const documentHandlers = [
       const documentId = issueDocumentId()
       documents.push({
         documentId,
-        originalFileName: file.name ?? `문서-${documentId}`,
+        // 서버처럼 자모로 풀린 한글 이름(맥)을 붙인 꼴로 저장한다.
+        originalFileName: file.name?.normalize('NFC') ?? `문서-${documentId}`,
         mimeType: mimeTypeOf(file),
         fileSize: file.size ?? 0,
         documentCategoryId,
@@ -402,7 +403,7 @@ export const documentHandlers = [
     if (!mimeTypeOf(file)) return unsupportedFile()
     const previous = { name: doc.originalFileName, versionNo: doc.versionNo ?? 1 }
     Object.assign(doc, {
-      originalFileName: file.name,
+      originalFileName: file.name.normalize('NFC'),
       mimeType: mimeTypeOf(file),
       fileSize: file.size,
       fileRevision: (doc.fileRevision ?? 0) + 1,

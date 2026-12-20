@@ -519,7 +519,7 @@ export const handlers = [
       inquiryAttachmentFiles.set(attachmentId, file)
       return {
         attachmentId,
-        fileName: file.name,
+        fileName: file.name.normalize('NFC'),
         mimeType: file.type,
         downloadUrl: `/api/v1/inquiries/${nextId}/attachments/${attachmentId}`,
       }
