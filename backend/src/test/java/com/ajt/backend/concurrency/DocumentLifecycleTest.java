@@ -54,6 +54,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -65,6 +66,7 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -97,6 +99,7 @@ class DocumentLifecycleTest {
     @Autowired private WikiCategoryRepository wikiCategories;
     @Autowired private WikiFileStorage wikiFiles;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactions;
 
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private SpaceAccessPolicy scopePolicy;
@@ -482,6 +485,32 @@ class DocumentLifecycleTest {
     }
 
     @Test
+    @DisplayName("올린 자료의 공간을 정하는 일이 커밋되기 전에는 옛 파일을 그대로 읽고, 되돌려지면 새로 만든 파일만 지운다")
+    void choosingSpaceKeepsOldFileUntilCommit() throws IOException {
+        long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("연차규정.md", "연차는 3일 전에 신청")), null, null)).documentIds().getFirst());
+        String before = documents.findById(id).orElseThrow().originalPath();
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+            management.update(id, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+            // 아직 커밋 전이다. 다른 요청은 DB 에서 옛 경로를 읽어 그 파일을 연다.
+            assertThat(root.resolve(before)).as("커밋 전 옛 파일").hasContent("연차는 3일 전에 신청");
+            throw new IllegalStateException("되돌린다");
+        })).hasMessage("되돌린다");
+        assertThat(documents.findById(id).orElseThrow().originalPath()).isEqualTo(before);
+        assertThat(storedFiles()).containsExactly(root.resolve(before).toString());
+
+        management.update(id, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+
+        String after = documents.findById(id).orElseThrow().originalPath();
+        assertThat(after).startsWith("wiki/D1/sources/" + id + "/");
+        assertThat(root.resolve(after)).hasContent("연차는 3일 전에 신청");
+        // 옛 파일은 바로 지우지 않는다. 옛 경로를 읽던 요청이 끝날 시간을 준 뒤 정리 작업이 지운다.
+        assertThat(root.resolve(before)).exists();
+        assertThat(retiredPaths()).contains(before);
+    }
+
+    @Test
     @DisplayName("승인 상태를 적지 않고 넣은 자료는 승인 전이 되고, 바꾸는 스크립트는 있던 자료를 건드리지 않는다")
     void approvalDefaultsToPending() throws IOException {
         String insert = """
@@ -511,6 +540,21 @@ class DocumentLifecycleTest {
 
         assertThat(jdbc.queryForList("select approval_status from document order by document_id", String.class))
                 .containsExactly("PENDING", "APPROVED", "PENDING");
+    }
+
+    /** 정리 작업이 나중에 지우도록 적어 둔 파일입니다. */
+    private List<String> retiredPaths() throws IOException {
+        Path queue = root.resolve(".retired-publications");
+        if (!Files.exists(queue)) {
+            return List.of();
+        }
+        try (var entries = Files.list(queue)) {
+            List<String> paths = new ArrayList<>();
+            for (Path entry : entries.toList()) {
+                paths.addAll(Files.readAllLines(entry));
+            }
+            return paths;
+        }
     }
 
     private List<String> listedDocuments() {
