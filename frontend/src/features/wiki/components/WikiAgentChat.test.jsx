@@ -48,4 +48,12 @@ describe('AI로 고치기 대화', () => {
     expect(html).toContain('이전 대화 보기')
     expect(html.indexOf('이전 대화 보기')).toBeLessThan(html.indexOf('첫 번째'))
   })
+
+  it('지난 대화를 불러오지 못했으면 처음인 것처럼 예를 보이지 않고 다시 시도하게 한다', () => {
+    state.chat = { isLoading: false, isError: true, error: { status: 500 }, data: undefined, refetch: async () => {} }
+    const html = render()
+    expect(html).toContain('지난 대화를 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('신청 기한을 3일 전에서')
+  })
 })

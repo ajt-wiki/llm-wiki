@@ -165,4 +165,13 @@ describe('SearchPage', () => {
   it('찾을 말이 없으면 큰 찾기 칸을 보여 준다', () => {
     expect(render('')).toContain('볼 수 있는 모든 공간에서 찾습니다')
   })
+
+  it('위키 찾기가 실패하고 원본 문서도 없으면 찾은 것이 없다고 하지 않고 다시 찾게 한다', () => {
+    state.documents = { hits: [], isLoading: false, truncated: false, refetch: async () => {} }
+    state.wikis = { data: undefined, isLoading: false, isError: true, refetch: async () => {} }
+    const html = render('연차')
+    expect(html).not.toContain('찾은 자료가 없습니다')
+    expect(html).toContain('자료를 찾는 중에 문제가 생겼습니다')
+    expect(html).toContain('다시 시도')
+  })
 })
