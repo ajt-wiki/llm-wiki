@@ -240,3 +240,76 @@ body {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+
+/* 위키 한 쪽을 종이나 PDF로 남길 때(「인쇄·PDF로 저장」). data-print-root 를 단 칸과 그 바깥 틀만 남기고
+   메뉴·옆 목록·대화 칸은 찍지 않는다. 그 칸 안의 단추와 화면에서만 쓰는 안내는 각 화면이 print:hidden 으로 숨긴다. */
+@media print {
+  @page {
+    margin: 16mm 15mm;
+  }
+
+  body:has([data-print-root]) {
+    background: #fff !important;
+  }
+
+  body:has([data-print-root]) :not([data-print-root], [data-print-root] *, :has([data-print-root])) {
+    display: none !important;
+  }
+
+  /* 화면 높이에 맞춰 안쪽만 스크롤하던 틀을 풀어, 긴 글이 잘리지 않고 여러 장으로 이어지게 한다. */
+  body:has([data-print-root]) :has([data-print-root]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    box-shadow: none !important;
+  }
+
+  [data-print-root] {
+    font-size: 11pt;
+    line-height: 1.6;
+  }
+
+  /* 흰 바탕에 검은 글씨. 칠한 근거 문장과 코드 칸의 어두운 바탕도 지우고, 잘리던 것은 다 보인다. */
+  [data-print-root] * {
+    color: #000 !important;
+    background: transparent !important;
+    border-color: #999 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  /* 링크는 글자만 남긴다. 종이에서는 누를 수 없다. */
+  [data-print-root] a {
+    text-decoration: none !important;
+  }
+
+  [data-print-root] .truncate {
+    white-space: normal !important;
+    text-overflow: clip !important;
+  }
+
+  [data-print-root] pre {
+    white-space: pre-wrap !important;
+  }
+
+  [data-print-root] [role='tooltip'] {
+    display: none !important;
+  }
+
+  [data-print-root] :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+
+  [data-print-root] :is(li, tr, pre, blockquote, figure, img, svg) {
+    break-inside: avoid;
+  }
+}
