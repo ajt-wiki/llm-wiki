@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { aiJobs, canManageSpace, findAiJobById, findDocumentById, issueJobId, session } from '../db'
+import { documentBusyError, mockError } from '../errors'
 
 function errorBody(status, code, message, path, fieldErrors = []) {
   return { timestamp: new Date().toISOString(), status, error: code, code, message, path, fieldErrors }
@@ -83,10 +84,21 @@ export const aiJobHandlers = [
   http.post('/api/v1/ai-jobs', async ({ request }) => {
     // 화면은 실제 서버처럼 숫자로 보내고, 목 자료는 글자로 갖고 있다.
     const { documentIds } = await request.json()
-    const bySpace = Map.groupBy(
-      documentIds.map((documentId) => findDocumentById(String(documentId))),
-      (doc) => doc.scopeKey,
-    )
+    const docs = documentIds.map((documentId) => findDocumentById(String(documentId)))
+    // 서버처럼 어느 파일이 왜 시작할 수 없는지 알린다.
+    for (const doc of docs) {
+      const busy = documentBusyError(doc, { withName: true })
+      if (busy) return busy
+      if (doc.status === 'completed') {
+        return mockError(409, 'DOCUMENT_ALREADY_PROCESSED',
+          `이미 위키에 반영한 자료입니다: 「${doc.originalFileName}」. 다시 시작하지 않아도 됩니다.`)
+      }
+      if (doc.status !== 'uploaded') {
+        return mockError(409, 'DOCUMENT_ALREADY_PROCESSED',
+          `AI 작업이 실패했거나 멈춘 자료입니다: 「${doc.originalFileName}」. 그 자료의 「다시 시도」를 눌러 주세요.`)
+      }
+    }
+    const bySpace = Map.groupBy(docs, (doc) => doc.scopeKey)
     const jobs = [...bySpace].map(([scopeKey, docs]) => {
       const now = new Date().toISOString()
       const job = {
