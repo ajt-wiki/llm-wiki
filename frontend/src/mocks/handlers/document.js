@@ -797,7 +797,7 @@ export const documentHandlers = [
     if (!canManageSpace(body.scopeKey)) return forbidden()
     const duplicate = documentCategories.some((c) => c.scopeKey === body.scopeKey && c.name === body.name)
     if (duplicate) {
-      return mockError(409, 'DUPLICATE_CATEGORY_NAME', '같은 공간에 동일한 이름의 카테고리가 있습니다.')
+      return mockError(409, 'DOCUMENT_CATEGORY_NAME_DUPLICATED', '같은 공간에 동일한 이름의 카테고리가 있습니다.')
     }
     const category = {
       documentCategoryId: issueCategoryId(),

@@ -7,6 +7,7 @@ import { useManagedSpaces } from '@/features/space/queries'
 import { useAllDocumentCategories, useCreateDocumentCategory, useDeleteDocumentCategory } from '../queries'
 import { ADMIN_INSTRUCTION_CATEGORY } from '@/shared/constants/enums'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
+import { categoryErrorText } from '../categoryErrorText'
 
 const CATEGORY_NAME_MAX_LENGTH = 20
 const NO_ITEMS = []
@@ -55,10 +56,7 @@ export default function DocumentCategoryPage() {
           reset()
           toast.success('카테고리를 추가했습니다.')
         },
-        onError: (error) => {
-          if (error?.status === 409) toast.error('같은 이름의 카테고리가 이미 있습니다.')
-          else toast.error('카테고리를 추가하지 못했습니다.')
-        },
+        onError: (error) => toast.error(categoryErrorText(error, '카테고리를 추가하지 못했습니다.')),
       },
     )
   }
@@ -71,11 +69,7 @@ export default function DocumentCategoryPage() {
         toast.success('카테고리를 지웠습니다.')
       },
       onError: (error) => {
-        if (error?.status === 409) {
-          toast.error(error.message ?? '문서가 있는 카테고리는 지울 수 없습니다.')
-        } else {
-          toast.error('카테고리를 지우지 못했습니다.')
-        }
+        toast.error(categoryErrorText(error, '카테고리를 지우지 못했습니다.'))
         setDeleting(null)
       },
     })

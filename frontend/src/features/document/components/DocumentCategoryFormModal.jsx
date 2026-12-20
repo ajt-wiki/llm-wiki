@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Modal, Button, Field, Input, Textarea, useToast } from '@/components/ui'
+import { categoryErrorText } from '../categoryErrorText'
 import { useCreateDocumentCategory, useUpdateDocumentCategory } from '../queries'
 
 // 추가 화면과 같은 이름 제한(20자)에 맞춘다. 설명은 DB(VARCHAR 1000) 안에서 넉넉히 200자로 막는다.
@@ -40,10 +41,7 @@ export default function DocumentCategoryFormModal({
       onSaved?.()
       onClose?.()
     }
-    const onError = (error) => {
-      if (error?.status === 409) toast.error('같은 이름의 카테고리가 있습니다.')
-      else toast.error('저장에 실패했습니다.')
-    }
+    const onError = (error) => toast.error(categoryErrorText(error, '카테고리를 저장하지 못했습니다.'))
 
     if (mode === 'edit') {
       updateMutation.mutate(
