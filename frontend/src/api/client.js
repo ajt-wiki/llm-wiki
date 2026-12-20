@@ -8,6 +8,14 @@ export const UNAUTHORIZED_EVENT = 'ajt:unauthorized'
 // 프론트는 토큰을 직접 저장하지 않고, withCredentials로 브라우저가 쿠키를 자동 전송하게 한다.
 const baseURL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 
+// 사람이 누르지 않았는데 화면이 저절로 다시 묻는 요청(메뉴 숫자·알림·AI 작업 진행 확인)에 다는 표시.
+// 서버는 이 요청을 인증만 하고 로그인 시간을 늘려 주지 않는다. 켜 두기만 한 창이 영영 로그아웃되지 않는 것을 막는다.
+export const BACKGROUND_HEADER = 'X-AJT-Background'
+
+export function backgroundRequest() {
+  return { headers: { [BACKGROUND_HEADER]: '1' } }
+}
+
 const CSRF_COOKIE = 'XSRF-TOKEN'
 const CSRF_HEADER = 'X-XSRF-TOKEN'
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete'])

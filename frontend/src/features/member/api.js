@@ -31,8 +31,8 @@ export const PENDING_SIGNUPS = { status: SIGNUP_STATUS.PENDING, page: 1, size: 1
 
 // 가입 신청 목록의 각 항목은 userId, name, email, department,
 // signupStatus, requestedAt을 백엔드 JSON으로 전달받습니다.
-export async function fetchSignupRequests(params = {}) {
-  const { data } = await apiClient.get('/signup-requests', { params })
+export async function fetchSignupRequests(params = {}, config = {}) {
+  const { data } = await apiClient.get('/signup-requests', { ...config, params })
   return data
 }
 

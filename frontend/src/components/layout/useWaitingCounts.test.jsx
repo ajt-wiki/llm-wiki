@@ -10,10 +10,22 @@ vi.mock('@tanstack/react-query', () => ({
     return { data: answers[options.queryKey.join('/')] }
   },
 }))
+// 서버로 나간 요청과 그 설정. 메뉴 숫자는 켜 둔 창에서 저절로 다시 묻는 요청이라 표시를 단다.
+const sent = vi.hoisted(() => [])
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal()),
+  default: {
+    get: async (url, config) => {
+      sent.push({ url, config })
+      return { data: { items: [], totalCount: 0 } }
+    },
+  },
+}))
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { userId: '3' }, isSuperAdmin: true, managesAnySpace: true, canManageSpace: () => true }),
 }))
 
+import { BACKGROUND_HEADER } from '@/api/client'
 import { useWaitingCounts } from './useWaitingCounts'
 
 function Probe({ onCounts }) {
@@ -35,6 +47,23 @@ describe('useWaitingCounts', () => {
     expect(asked.length).toBeGreaterThanOrEqual(5)
     for (const options of asked) {
       expect(options, String(options.queryKey)).toMatchObject({ refetchInterval: 60_000, refetchOnWindowFocus: true })
+    }
+  })
+
+  it('이미 받은 숫자를 다시 묻는 요청에는 저절로 묻는다는 표시를 달아 로그인을 늘리지 않게 한다', async () => {
+    asked.length = 0
+    renderToStaticMarkup(<Probe onCounts={() => {}} />)
+    const cached = { getQueryState: () => ({ data: {} }) }
+    const empty = { getQueryState: () => undefined }
+    for (const options of asked) {
+      sent.length = 0
+      await options.queryFn({ client: cached, queryKey: options.queryKey })
+      expect(sent[0]?.config?.headers?.[BACKGROUND_HEADER], String(options.queryKey)).toBe('1')
+
+      // 처음 여는 것은 사람이 화면을 연 것이라 보통 요청이다.
+      sent.length = 0
+      await options.queryFn({ client: empty, queryKey: options.queryKey })
+      expect(sent[0]?.config?.headers?.[BACKGROUND_HEADER], String(options.queryKey)).toBeUndefined()
     }
   })
 })

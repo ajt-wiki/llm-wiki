@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
+import { pollingQueryFn } from '@/shared/api/queryClient'
 import {
   uploadDocuments,
   uploadScheduleSource,
@@ -44,10 +45,11 @@ export function invalidateAfterAiJob(queryClient) {
   queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll })
 }
 
-export function useDocuments(filters, { enabled = true, ...options } = {}) {
+// polling: 저절로 다시 묻는 조회(메뉴 숫자)면 true. 다시 묻는 요청이 로그인을 늘리지 않게 한다.
+export function useDocuments(filters, { enabled = true, polling = false, ...options } = {}) {
   return useQuery({
     queryKey: qk.documents.list(filters),
-    queryFn: () => fetchDocuments(filters),
+    queryFn: polling ? pollingQueryFn((config) => fetchDocuments(filters, config)) : () => fetchDocuments(filters),
     enabled,
     ...options,
   })
@@ -343,7 +345,7 @@ export function useAiJobs(filters = {}) {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: qk.aiJobs.list(filters),
-    queryFn: () => fetchAiJobs(filters),
+    queryFn: pollingQueryFn((config) => fetchAiJobs(filters, config)),
     refetchInterval: (query) =>
       hasUnsettledWork(query.state.data?.items ?? []) ? RUNNING_JOB_POLL_MS : false,
     ...LIVE_QUERY_OPTIONS,

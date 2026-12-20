@@ -1,8 +1,9 @@
 import apiClient from '@/api/client'
 
 // 메뉴에 띄울 알림 수: unreadAnswerCount(열어 보지 않은 답), newRejectionCount(「내 자료」를 본 뒤 반려된 자료)
-export async function fetchNotices() {
-  const { data } = await apiClient.get('/me/notices')
+// config: axios 설정. 메뉴 숫자를 다시 물을 때는 저절로 묻는다는 표시를 싣는다(pollingQueryFn).
+export async function fetchNotices(config) {
+  const { data } = await apiClient.get('/me/notices', config)
   return data
 }
 

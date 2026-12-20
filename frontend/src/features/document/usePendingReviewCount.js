@@ -9,6 +9,6 @@ export const PENDING_REVIEWS = { approvalStatus: DOCUMENT_APPROVAL.PENDING, size
 /** 내가 승인할 수 있는 자료가 몇 개 기다리는지. 관리하는 공간이 없으면 묻지 않고 0이다. */
 export function usePendingReviewCount() {
   const { managesAnySpace, canManageSpace } = useAuth()
-  const { data } = useDocuments(PENDING_REVIEWS, { enabled: managesAnySpace, ...BADGE_REFRESH })
+  const { data } = useDocuments(PENDING_REVIEWS, { enabled: managesAnySpace, polling: true, ...BADGE_REFRESH })
   return (data?.items ?? []).filter((document) => canManageSpace(document.scopeKey)).length
 }
