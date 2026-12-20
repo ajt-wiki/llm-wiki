@@ -1,5 +1,5 @@
 import { getResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { handlers } from './handlers'
 import { inquiries, session } from './db'
 import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
@@ -121,7 +121,7 @@ describe('목 서버의 공간 권한', () => {
 describe('목 서버의 로그인', () => {
   const login = (email, password) => call(null, 'POST', '/auth/login', { email, password })
 
-  it('같은 이메일로 5번 틀리면 몇 분 뒤에 다시 하라고 알리고, 그동안은 맞는 비밀번호도 받지 않는다', async () => {
+  it('같은 자리에서 같은 이메일로 5번 틀리면 몇 분 뒤에 다시 하라고 알리고, 그동안은 맞는 비밀번호도 받지 않는다', async () => {
     for (let i = 0; i < 4; i += 1) {
       expect((await login('minsu.kim@ajt.co.kr', '틀린 비밀번호')).status).toBe(401)
     }
@@ -140,6 +140,19 @@ describe('목 서버의 로그인', () => {
     for (let i = 0; i < 4; i += 1) {
       expect((await login('admin@ajt.com', '틀린 비밀번호')).status).toBe(401)
     }
+  })
+
+  it('한 자리에서 여러 이메일로 50번 틀리면 그 자리를 막는다', async () => {
+    // 다른 시험의 로그인을 막지 않도록 지난 시각에 틀린 것으로 둔다. 시각을 돌려놓으면 이미 풀려 있다.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2020-01-01T00:00:00Z'))
+    try {
+      for (let i = 0; i < 50; i += 1) await login(`nobody${i}@ajt.com`, '틀린 비밀번호')
+      expect((await login('employee@ajt.com', 'password123!')).status).toBe(429)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect((await login('employee@ajt.com', 'password123!')).status).toBe(200)
   })
 })
 

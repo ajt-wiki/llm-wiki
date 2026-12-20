@@ -37,13 +37,22 @@ function toInquiryResponse({ authorReadAt: _authorReadAt, ...inquiry }) {
 }
 const questionHistory = []
 
-// 실제 서버처럼 같은 이메일로 5번 틀리면 5분 동안 로그인을 막는다(LoginAttemptLimiter).
-const LOGIN_MAX_FAILURES = 5
+// 실제 서버처럼 15분 안에 같은 자리에서 같은 이메일로 5번, 한 자리에서 50번, 한 이메일로 100번 틀리면
+// 5분 동안 로그인을 막는다(LoginAttemptLimiter). 목은 브라우저 하나라 자리도 하나다.
+const LOGIN_LIMITS = { pair: 5, address: 50, email: 100 }
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_LOCKOUT_MS = 5 * 60 * 1000
+const MOCK_ADDRESS = 'browser'
 const loginFailures = new Map()
+const loginPairKey = (email) => `pair:${MOCK_ADDRESS}|${email}`
+const loginKeys = (email) => [
+  ['pair', loginPairKey(email)],
+  ['address', `ip:${MOCK_ADDRESS}`],
+  ['email', `email:${email}`],
+]
 
 function loginLockedResponse(email) {
-  const lockedUntil = loginFailures.get(email)?.lockedUntil ?? 0
+  const lockedUntil = Math.max(...loginKeys(email).map(([, key]) => loginFailures.get(key)?.lockedUntil ?? 0))
   const remaining = lockedUntil - Date.now()
   if (remaining <= 0) return null
   const minutes = Math.max(1, Math.ceil(remaining / 60000))
@@ -51,6 +60,18 @@ function loginLockedResponse(email) {
     errorBody(429, 'TOO_MANY_LOGIN_ATTEMPTS', `로그인 시도가 너무 많습니다. ${minutes}분 뒤에 다시 시도해 주세요.`, '/api/v1/auth/login'),
     { status: 429 },
   )
+}
+
+function recordLoginFailure(email) {
+  const now = Date.now()
+  for (const [kind, key] of loginKeys(email)) {
+    const entry = loginFailures.get(key)
+    const over = !entry || (entry.lockedUntil ? entry.lockedUntil <= now : entry.windowEndsAt < now)
+    const current = over ? { count: 0, windowEndsAt: now + LOGIN_WINDOW_MS, lockedUntil: 0 } : entry
+    current.count += 1
+    if (current.count >= LOGIN_LIMITS[kind]) current.lockedUntil = now + LOGIN_LOCKOUT_MS
+    loginFailures.set(key, current)
+  }
 }
 
 // 일정 목 저장소(런타임 변경 가능). 생성 ID용 시퀀스.
@@ -116,17 +137,13 @@ export const handlers = [
     if (locked) return locked
     const account = credentials[email]
     if (!account || account.password !== password) {
-      const failures = (loginFailures.get(email)?.count ?? 0) + 1
-      loginFailures.set(email, {
-        count: failures >= LOGIN_MAX_FAILURES ? 0 : failures,
-        lockedUntil: failures >= LOGIN_MAX_FAILURES ? Date.now() + LOGIN_LOCKOUT_MS : 0,
-      })
+      recordLoginFailure(email)
       return loginLockedResponse(email) ?? HttpResponse.json(
         errorBody(401, 'INVALID_CREDENTIALS', '이메일 또는 비밀번호가 올바르지 않습니다.', '/api/v1/auth/login'),
         { status: 401 },
       )
     }
-    loginFailures.delete(email)
+    loginFailures.delete(loginPairKey(email))
     session.userId = account.userId
     const user = findUserById(session.userId)
     return HttpResponse.json({ expiresIn: 3600, user: toUserResponse(user) })

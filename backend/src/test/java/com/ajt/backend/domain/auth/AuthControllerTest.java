@@ -212,7 +212,7 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("같은 이메일로 비밀번호를 5번 틀리면 429로 몇 분 뒤에 다시 하라고 알리고, 맞는 비밀번호도 그동안 받지 않는다")
+    @DisplayName("같은 자리에서 비밀번호를 5번 틀리면 429로 몇 분 뒤에 다시 하라고 알리고 그 자리에서는 맞는 비밀번호도 받지 않지만, 다른 자리의 본인은 들어온다")
     void loginLocksAfterRepeatedFailures() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
         memberRepository.save(Member.approvedMember(
@@ -228,9 +228,12 @@ class AuthControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_LOGIN_ATTEMPTS"))
                 .andExpect(jsonPath("$.message").value("로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요."));
-        login("locked@ajt.com", "password123!", "198.51.100.11")
+        login("locked@ajt.com", "password123!", "198.51.100.10")
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        // 남이 일부러 틀려 본인을 계속 막을 수 없다.
+        login("locked@ajt.com", "password123!", "198.51.100.11")
+                .andExpect(status().isOk());
     }
 
     @Test
