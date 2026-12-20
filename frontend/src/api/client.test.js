@@ -19,8 +19,21 @@ describe('normalizeError', () => {
   })
 
   it('AI 서버에 닿지 못한 것은 코드 대신 AI 때문이라고 알린다', () => {
-    const { message } = normalizeError(axiosError(503, { code: 'AI_SERVER_UNAVAILABLE', message: '원문' }))
+    const { message } = normalizeError(
+      axiosError(503, { code: 'AI_SERVER_UNAVAILABLE', message: 'AI 답변 서버를 이용할 수 없습니다.' }),
+    )
     expect(message).toBe('지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.')
+    expect(normalizeError(axiosError(503, { code: 'AI_SERVER_UNAVAILABLE' })).message).toBe(
+      '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.',
+    )
+  })
+
+  it('AI 가 왜 못 했는지 백엔드가 따로 알려 주면 그 말을 그대로 보여 준다', () => {
+    // QuestionAskService 가 AiClientErrorMapper 의 안내를 실어 보낸다. 질문을 나누라는 식의 조언이 들어 있다.
+    const advice = '답변을 만드는 과정이 길어져 마치지 못했습니다. 질문을 나눠서 다시 물어봐주세요.'
+    const { message, code } = normalizeError(axiosError(503, { code: 'AI_SERVER_UNAVAILABLE', message: advice }))
+    expect(code).toBe('AI_SERVER_UNAVAILABLE')
+    expect(message).toBe(advice)
   })
 
   it('4xx 는 백엔드 업무 문구를 그대로 신뢰한다', () => {
