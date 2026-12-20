@@ -49,6 +49,15 @@ describe('normalizeError', () => {
     expect(normalized.message).toBe(message)
   })
 
+  it('맡은 문의 때문에 막혔으면 서버가 알려 준 막힌 사람들을 그대로 넘겨준다', () => {
+    const pendingAssignees = [{ userId: '3', name: '김민수', pendingCount: 2 }]
+    const normalized = normalizeError(
+      axiosError(409, { code: 'INQUIRY_ASSIGNEE_HAS_PENDING', message: '넘긴 뒤 다시 해 주세요.', pendingAssignees }),
+    )
+    expect(normalized.pendingAssignees).toEqual(pendingAssignees)
+    expect(normalizeError(axiosError(409, { code: 'SPACE_PROTECTED' })).pendingAssignees).toEqual([])
+  })
+
   it('응답 자체가 없으면 연결 안내를 보여준다', () => {
     const normalized = normalizeError(axiosError(null))
     expect(normalized.code).toBe('NETWORK_ERROR')

@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -153,8 +154,10 @@ public class SpaceService {
         contentEraser.eraseAll(space);
         spaceRepository.delete(space);
         spaceRepository.flush();
-        managers.forEach(memberId ->
-                memberRepository.findByIdForUpdate(memberId).ifPresent(inquiryAssigneePolicy::requireNoOrphanedInquiry));
+        inquiryAssigneePolicy.requireNoOrphanedInquiry(managers.stream()
+                .map(memberRepository::findByIdForUpdate)
+                .flatMap(Optional::stream)
+                .toList());
     }
 
     public SpaceMemberListResponse findMembers(AuthenticatedMember loginMember, String scopeKey) {

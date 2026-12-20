@@ -13,7 +13,7 @@ import { qk } from '@/shared/api/queryKeys'
 import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
 import { useAuth } from '@/hooks/useAuth'
 import HandOverInquiriesDialog from '@/features/inquiry/components/HandOverInquiriesDialog'
-import { isPendingAssigneeError } from '@/features/inquiry/handOver'
+import { blockedAssignees } from '@/features/inquiry/handOver'
 import { fetchDepartments, fetchUser, updateUser } from '../api'
 
 const MEMBER_NAME_MAX_LENGTH = 50
@@ -30,7 +30,8 @@ export default function EmployeeEditPage() {
   const departmentsQuery = useQuery({ queryKey: qk.departments.list, queryFn: fetchDepartments })
   const [form, setForm] = useState({ name: '', departmentId: '', role: ROLES.MEMBER, accountStatus: ACCOUNT_STATUS.ACTIVE })
   // 답하지 않은 문의를 맡은 사람은 끄거나 내릴 수 없다. 그 문의를 넘길 사람을 고르게 한다(퇴사자 정리).
-  const [handingOver, setHandingOver] = useState(false)
+  // 서버가 알려 준 막힌 사람들 [{ userId, name, pendingCount }]. 막히지 않았으면 null.
+  const [handingOver, setHandingOver] = useState(null)
 
   useEffect(() => {
     if (!userQuery.data) return
@@ -51,10 +52,11 @@ export default function EmployeeEditPage() {
       toast.success('직원 정보가 저장되었습니다.')
       navigate(`/admin/users/${userId}`)
     },
-    onError: (error) =>
-      isPendingAssigneeError(error)
-        ? setHandingOver(true)
-        : toast.error(error.message ?? '직원 정보를 저장하지 못했습니다.'),
+    onError: (error) => {
+      const people = blockedAssignees(error, [{ userId, name: userQuery.data?.name ?? '이 직원' }])
+      if (people.length > 0) setHandingOver(people)
+      else toast.error(error.message ?? '직원 정보를 저장하지 못했습니다.')
+    },
   })
 
   if (userQuery.isLoading) return <div className="flex justify-center py-24"><Spinner /></div>
@@ -128,10 +130,10 @@ export default function EmployeeEditPage() {
       </form>
       {handingOver && (
         <HandOverInquiriesDialog
-          people={[{ userId, name: employee?.name ?? '이 직원' }]}
-          onClose={() => setHandingOver(false)}
+          people={handingOver}
+          onClose={() => setHandingOver(null)}
           onDone={() => {
-            setHandingOver(false)
+            setHandingOver(null)
             mutation.mutate()
           }}
         />

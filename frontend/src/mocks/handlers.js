@@ -1,5 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import {
+  blockedByPendingInquiries,
+  canAnswerInquiry,
   departments,
   documents,
   users,
@@ -20,6 +22,7 @@ import {
   toUserResponse,
 } from './db'
 import { ALL_SCOPE_KEY, ROLES, SPACE_ROLES } from '@/shared/constants/enums'
+import { pendingAssigneeError } from './errors'
 import { documentHandlers } from './handlers/document'
 import { aiJobHandlers } from './handlers/aiJob'
 import { wikiHandlers } from './handlers/wiki'
@@ -75,16 +78,6 @@ function denyIfNotSuperAdmin(path) {
     )
   }
   return null
-}
-
-// 문의를 맡을 수 있는 사람은 최고관리자와 공간 관리자다.
-function canAnswerInquiry(user) {
-  return (
-    user.signupStatus === 'approved'
-    && user.accountStatus === 'active'
-    && (isSuperAdmin(user)
-      || spaceMembers.some((item) => item.userId === user.userId && item.role === SPACE_ROLES.MANAGER))
-  )
 }
 
 // 부서에 소속된 사람 수. 백엔드처럼 가입 신청 중인 사람도 센다.
@@ -273,6 +266,9 @@ export const handlers = [
       )
     }
     const changes = await request.json()
+    // 서버처럼 끄거나 최고관리자에서 내려 답할 사람이 없는 문의가 남으면 막는다.
+    const blocked = blockedByPendingInquiries([{ ...employee, ...changes }])
+    if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/users/${params.userId}`)
     Object.assign(employee, changes, {
       department: departments.find((item) => item.departmentId === changes.departmentId) ?? employee.department,
       updatedAt: new Date().toISOString(),
