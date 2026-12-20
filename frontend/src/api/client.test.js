@@ -42,6 +42,14 @@ describe('normalizeError', () => {
     expect(normalized.message).toBe('서버에 연결할 수 없습니다.')
   })
 
+  it('중간 서버가 기다리다 끊은 504 는 다시 누르기 전에 결과부터 보라고 알린다', () => {
+    // 백엔드는 끝까지 처리했을 수 있다. 바로 다시 누르면 같은 질문·일정이 두 번 생긴다.
+    const { message, code } = normalizeError(axiosError(504, '<html>504 Gateway Time-out</html>'))
+    expect(code).toBe('GATEWAY_TIMEOUT')
+    expect(message).toContain('확인')
+    expect(message).not.toContain('UNKNOWN_ERROR')
+  })
+
   it('5xx 인데 code 도 없으면 UNKNOWN_ERROR 코드로 표기한다', () => {
     const normalized = normalizeError(axiosError(502, {}))
     expect(normalized.message).toContain('UNKNOWN_ERROR')
