@@ -2,6 +2,7 @@ package com.ajt.backend.domain.document.repository;
 
 import com.ajt.backend.domain.document.model.Document;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,6 +21,22 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Document d where d.id in :ids order by d.id")
     List<Document> findAllByIdForUpdate(@Param("ids") List<Long> ids);
+
+    /** 올린 사람이 아직 보지 않은 반려 수. 「내 자료」 메뉴에 띄운다. */
+    @Query("select count(d) from Document d where d.uploaderId = :uploaderId"
+            + " and d.approval = com.ajt.backend.domain.document.model.DocumentApproval.REJECTED"
+            + " and d.rejectionSeenAt is null")
+    long countUnseenRejections(@Param("uploaderId") long uploaderId);
+
+    /**
+     * 올린 사람이 「내 자료」를 봤으니 지금까지의 반려를 본 것으로 적습니다. 이 컬럼만 고쳐 자료의 수정 시각은 그대로 둔다.
+     * 같은 트랜잭션에서 다시 읽을 때 옛 값을 보지 않도록 영속성 컨텍스트를 비운다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Document d set d.rejectionSeenAt = :now where d.uploaderId = :uploaderId"
+            + " and d.approval = com.ajt.backend.domain.document.model.DocumentApproval.REJECTED"
+            + " and d.rejectionSeenAt is null")
+    int markRejectionsSeen(@Param("uploaderId") long uploaderId, @Param("now") Instant now);
 
     boolean existsByDocumentCategoryId(long documentCategoryId);
 
