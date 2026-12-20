@@ -57,7 +57,12 @@ export function takeTerminalAiJobNotifications(jobs) {
   return terminalJobs
 }
 
+/** 끝난 AI 작업을 알릴 말. 어떻게 끝났든 그 작업의 결과(요약 화면)로 바로 가는 단추를 단다. */
 export function aiJobNotificationFor(job) {
+  return { ...aiJobOutcome(job), action: { label: '결과 보기', to: `/admin/documents/jobs/${job.jobId}/summary` } }
+}
+
+function aiJobOutcome(job) {
   const results = job.documentResults ?? []
   const completed = results.filter((result) => result.status === 'completed').length
   const failed = results.filter((result) => result.status === 'failed').length
