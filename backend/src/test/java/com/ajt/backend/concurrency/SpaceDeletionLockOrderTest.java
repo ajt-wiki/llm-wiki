@@ -2,16 +2,22 @@ package com.ajt.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+import com.ajt.backend.domain.document.api.DocumentCategoryCreateRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
+import com.ajt.backend.domain.document.service.DocumentCategoryService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
+import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.MemberService;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.member.dto.UserResponse;
@@ -52,6 +58,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -64,7 +71,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = "ajt.local-data.enabled=false")
 @Timeout(120)
-@DisplayName("공간 삭제와 잠금 순서")
+@DisplayName("공간·카테고리 삭제와 잠금 순서")
 class SpaceDeletionLockOrderTest {
 
     private static final long KIM = 1L;
@@ -75,6 +82,7 @@ class SpaceDeletionLockOrderTest {
     @Autowired private SpaceService spaces;
     @Autowired private MemberService members;
     @Autowired private DocumentUploadService uploads;
+    @Autowired private DocumentCategoryService categories;
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
     @Autowired private AiJobRepository jobs;
@@ -83,6 +91,7 @@ class SpaceDeletionLockOrderTest {
 
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private AiClient aiClient;
+    @MockitoSpyBean private DocumentFileStorage fileStorage;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
 
@@ -222,6 +231,60 @@ class SpaceDeletionLockOrderTest {
         assertThat(count("wiki_scope where scope_key = '" + scopeKey + "'")).isZero();
     }
 
+    @Test
+    @DisplayName("공간 삭제가 카테고리를 잠근 뒤 자료를 올리면, 삭제가 끝나길 기다렸다가 공간이 없다고 알린다")
+    void uploadArrivingAfterDeletionLockedCategories() throws Exception {
+        String scopeKey = spaces.create(admin(KIM), "영업").scopeKey();
+        long categoryId = category(scopeKey, "규정");
+        CountDownLatch release = new CountDownLatch(1);
+        // 공간 행을 약하게 붙잡아 삭제를 카테고리까지 잠근 뒤 공간 앞에서 세운다.
+        Future<Object> holder = hold("select scope_key from wiki_scope where scope_key = ? for key share",
+                scopeKey, release);
+        Future<Object> deletion = threads.submit(() -> deleteSpace(scopeKey));
+        awaitWaiting(1);
+
+        Future<Object> upload = threads.submit(() ->
+                uploads.upload(DocumentUploadRequest.of(List.of(file("규정.md")), categoryId, scopeKey)));
+        awaitWaiting(2);
+        release.countDown();
+
+        assertThat(resultOf(holder)).isEqualTo("놓음");
+        assertThat(resultOf(deletion)).isEqualTo("공간 지움");
+        assertThat(resultOf(upload)).as("올리기").isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.WIKI_SCOPE_NOT_FOUND));
+        assertThat(count("document")).isZero();
+    }
+
+    @Test
+    @DisplayName("자료를 올리는 사이 그 카테고리를 지우면, 올리기가 끝나길 기다렸다가 자료가 있어 못 지운다고 알린다")
+    void categoryDeletionArrivingWhileUploadStoresFile() throws Exception {
+        String scopeKey = spaces.create(admin(KIM), "영업").scopeKey();
+        long categoryId = category(scopeKey, "규정");
+        CountDownLatch storing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        // 올리기는 자료 행을 넣은 뒤 파일을 저장한다. 거기서 세워 둔다.
+        doAnswer(invocation -> {
+            storing.countDown();
+            await(release);
+            return invocation.callRealMethod();
+        }).when(fileStorage).storeOriginal(anyString(), anyLong(), any());
+
+        Future<Object> upload = threads.submit(() ->
+                uploads.upload(DocumentUploadRequest.of(List.of(file("규정.md")), categoryId, scopeKey)));
+        await(storing);
+        Future<Object> deletion = threads.submit(() -> {
+            categories.deleteCategory(admin(KIM), categoryId);
+            return "카테고리 지움";
+        });
+        awaitWaiting(1);
+        release.countDown();
+
+        assertThat(resultOf(upload)).as("올리기").isNotInstanceOf(Throwable.class);
+        assertThat(resultOf(deletion)).as("카테고리 삭제").isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_CATEGORY_IN_USE));
+        assertThat(count("document where document_category_id = " + categoryId)).isEqualTo(1);
+    }
+
     /** 공간 관리자(김최고)가 파일 두 개를 함께 올린 공간입니다. 두 파일은 작업 하나로 AI 가 읽는다. */
     private String spaceWithTwoUploads() {
         String scopeKey = spaces.create(admin(KIM), "영업").scopeKey();
@@ -229,6 +292,11 @@ class SpaceDeletionLockOrderTest {
                 "select min(document_category_id) from document_category where scope_key = ?", Long.class, scopeKey);
         uploads.upload(DocumentUploadRequest.of(List.of(file("규정.md"), file("안내.md")), categoryId, scopeKey));
         return scopeKey;
+    }
+
+    private long category(String scopeKey, String name) {
+        return Long.parseLong(categories.createCategory(
+                admin(KIM), new DocumentCategoryCreateRequest(scopeKey, name, null)).categoryId());
     }
 
     /**

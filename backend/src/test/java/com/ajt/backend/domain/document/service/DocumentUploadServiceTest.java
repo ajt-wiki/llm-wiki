@@ -84,7 +84,7 @@ class DocumentUploadServiceTest {
     void preparesAllScope() throws Exception {
         MockMultipartFile file = markdownFile("a.md");
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공지사항", null)));
         given(wikiScopeRepository.existsById("ALL")).willReturn(false);
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
@@ -107,7 +107,7 @@ class DocumentUploadServiceTest {
                 List.of(first, second), 7L, "D1-D2"
         );
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1-D2", "인사규정", null)));
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
@@ -167,7 +167,7 @@ class DocumentUploadServiceTest {
                 List.of(markdownFile("one.md")), 7L, "ALL"
         );
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1", "부서규정", null)));
 
         assertThatThrownBy(() -> service.upload(request))
@@ -183,7 +183,7 @@ class DocumentUploadServiceTest {
         MockMultipartFile second = markdownFile("two.md");
         DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file, second), 7L, "ALL");
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공통규정", null)));
         given(wikiScopeRepository.existsById("ALL")).willReturn(true);
         given(documentRepository.save(any(Document.class)))
