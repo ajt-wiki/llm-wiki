@@ -14,7 +14,9 @@ import {
   findSpace,
   findUserById,
   isSuperAdmin,
+  joinRequests,
   managesAnySpace,
+  membershipOf,
   recordActivity,
   schedules,
   session,
@@ -286,6 +288,13 @@ export const handlers = [
     // 서버처럼 끄거나 최고관리자에서 내려 답할 사람이 없는 문의가 남으면 막는다.
     const blocked = blockedByPendingInquiries([{ ...employee, ...changes }])
     if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/users/${params.userId}`)
+    // 막힌 사람에게는 물어볼 수 없으므로 기다리던 들어가기 요청을 지운다.
+    if (changes.accountStatus === 'inactive' && employee.accountStatus !== 'inactive') {
+      for (let index = joinRequests.length - 1; index >= 0; index -= 1) {
+        const item = joinRequests[index]
+        if (item.userId === employee.userId && item.status === 'pending') joinRequests.splice(index, 1)
+      }
+    }
     Object.assign(employee, changes, {
       department: departments.find((item) => item.departmentId === changes.departmentId) ?? employee.department,
       updatedAt: new Date().toISOString(),
@@ -606,8 +615,27 @@ export const handlers = [
       newRejectionCount: documents.filter(
         (doc) => doc.uploaderId === session.userId && doc.approvalStatus === 'rejected' && doc.rejectionSeenAt === null,
       ).length,
+      // 승인할 요청: 내가 관리하는 공간에 온 것. 최고관리자는 모든 공간의 것.
+      pendingJoinRequestCount: joinRequests.filter(
+        (item) =>
+          item.status === 'pending'
+          && (isSuperAdmin(currentUser()) || membershipOf(item.scopeKey, session.userId)?.role === SPACE_ROLES.MANAGER),
+      ).length,
+      joinRequestResultCount: joinRequests.filter(
+        (item) => item.userId === session.userId && item.status !== 'pending' && item.resultSeenAt === null,
+      ).length,
     }),
   ),
+
+  http.post('/api/v1/me/notices/join-requests/read', () => {
+    const now = new Date().toISOString()
+    joinRequests
+      .filter((item) => item.userId === session.userId && item.status !== 'pending' && item.resultSeenAt === null)
+      .forEach((item) => {
+        item.resultSeenAt = now
+      })
+    return new HttpResponse(null, { status: 204 })
+  }),
 
   http.post('/api/v1/me/notices/rejections/read', () => {
     const now = new Date().toISOString()

@@ -40,6 +40,7 @@ import MyDocumentsPage from '@/features/document/pages/MyDocumentsPage'
 import DocumentReviewPage from '@/features/document/pages/DocumentReviewPage'
 import SpaceListPage from '@/features/space/pages/SpaceListPage'
 import SpaceDetailPage from '@/features/space/pages/SpaceDetailPage'
+import SpaceFinderPage from '@/features/space/pages/SpaceFinderPage'
 import ActivityLogPage from '@/features/activity/pages/ActivityLogPage'
 
 // 라우트 레벨 접근 제어:
@@ -76,6 +77,7 @@ export const router = createBrowserRouter([
           { path: 'me', element: <MyProfilePage /> },
           { path: 'my-documents', element: <MyDocumentsPage /> },
           { path: 'spaces', element: <SpaceListPage /> },
+          { path: 'spaces/find', element: <SpaceFinderPage /> },
           { path: 'spaces/:scopeKey', element: <SpaceDetailPage /> },
           { path: 'inquiries', element: <EmployeeInquiriesPage /> },
           { path: 'inquiries/new', element: <CreateInquiryPage /> },

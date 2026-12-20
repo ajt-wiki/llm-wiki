@@ -26,18 +26,27 @@ const COLUMNS = [
     key: 'name',
     header: '공간',
     className: 'cell-name',
-    render: (space) =>
-      isAll(space) ? (
-        <SpaceName scopeKey={space.scopeKey} name={space.name} className="font-semibold text-slate-900" />
-      ) : (
-        <Link
-          to={`/spaces/${space.scopeKey}`}
-          data-row-link
-          className="focus-ring inline-flex max-w-full rounded-sm font-semibold text-slate-900 hover:text-primary-700 hover:underline"
-        >
-          <SpaceName scopeKey={space.scopeKey} name={space.name} />
-        </Link>
-      ),
+    render: (space) => (
+      <>
+        {isAll(space) ? (
+          <SpaceName scopeKey={space.scopeKey} name={space.name} className="font-semibold text-slate-900" />
+        ) : (
+          <Link
+            to={`/spaces/${space.scopeKey}`}
+            data-row-link
+            className="focus-ring inline-flex max-w-full rounded-sm font-semibold text-slate-900 hover:text-primary-700 hover:underline"
+          >
+            <SpaceName scopeKey={space.scopeKey} name={space.name} />
+          </Link>
+        )}
+        {/* 처리할 수 있는 사람에게만 센다. 공간을 눌러 구성원 화면에서 승인한다. */}
+        {space.joinRequestCount > 0 && (
+          <StateText tone="warning" className="mt-1">
+            들어가기 요청 {space.joinRequestCount}건
+          </StateText>
+        )}
+      </>
+    ),
   },
   {
     key: 'myRole',
