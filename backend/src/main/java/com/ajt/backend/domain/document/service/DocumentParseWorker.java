@@ -433,8 +433,8 @@ public class DocumentParseWorker {
             if (document.status() == DocumentStatus.DELETING) {
                 document.failDeleting(failureReason);
                 documentRepository.save(document);
-            } else if (!job.scopeKey().equals(document.scopeKey())) {
-                documentRepository.markRemovalPending(documentId, job.scopeKey());
+            } else {
+                PendingRemovals.recordIfMovedAway(documentRepository, job, document);
             }
         });
     }

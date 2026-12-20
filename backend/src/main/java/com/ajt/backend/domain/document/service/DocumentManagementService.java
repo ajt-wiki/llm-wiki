@@ -213,15 +213,16 @@ public class DocumentManagementService {
     }
 
     /**
-     * 옮기기 전 공간에서 자료를 빼는 일을 다시 합니다. 실패한 작업이 들고 있던 옛 본문을 그대로 쓴다. 그 작업을 찾지
-     * 못하면 지금 본문을 쓴다 — 옮기기만 했으면 파일이 같다.
+     * 옮기기 전 공간에서 자료를 빼는 일을 다시 합니다. 빼지 못했을 때 적어 둔 옛 본문을 쓴다.
+     *
+     * <p>자료의 지금 본문은 쓰지 않는다. 그 사이 바뀌었으면 옛 공간에 든 것과 달라, AI 가 옛 내용을 남긴 채 성공으로 끝난다.
      */
     private AiJob retryRemovalFromPreviousSpace(long requesterId, Document document) {
         String scopeKey = document.pendingRemovalScopeKey();
-        String removedParsedMarkdown = LastJob.of(aiJobRepository, scopeKey, document.id())
-                .map(AiJob::removedMarkdown)
+        String removedParsedMarkdown = Optional.ofNullable(document.pendingRemovalMarkdown())
+                .or(() -> LastJob.of(aiJobRepository, scopeKey, document.id()).map(AiJob::removedMarkdown))
                 .filter(markdown -> !markdown.isBlank())
-                .orElseGet(() -> readParsedMarkdownQuietly(document));
+                .orElse(null);
         AiJob job = removeDocumentFromScope(requesterId, document, scopeKey, removedParsedMarkdown);
         if (job == null) {
             throw new BusinessException(
@@ -322,6 +323,8 @@ public class DocumentManagementService {
         CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireEditable(admin, document);
+        // 옛 공간에서 빼기 전에 바꾸면 옛 공간의 위키와 이 자료의 내용이 더 멀어진다. 먼저 빼게 한다.
+        requireNoPendingRemoval(document, null);
         MultipartFile file = DocumentUploadRequest.validateReplacementFile(uploaded);
         ensureNotInProgress(document);
         String contentHash = ContentHash.of(file);
@@ -394,6 +397,7 @@ public class DocumentManagementService {
      * @param absorbedDocumentId 합쳐져 사라질 자료. 같은 파일이 있는지 볼 때 뺀다. 없으면 {@code null}
      */
     DocumentFileReplaceResponse replaceWithStoredFile(Document document, StoredFile file, Long absorbedDocumentId) {
+        requireNoPendingRemoval(document, null);
         requireNewContent(document, file.fileName(), file.contentHash(), absorbedDocumentId);
         // 복사한 뒤에 거절하면 복사본이 남는다.
         requireApproved(document);

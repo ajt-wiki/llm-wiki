@@ -78,6 +78,14 @@ public class Document {
     @Column(name = "pending_removal_scope_key", length = 255, updatable = false)
     private String pendingRemovalScopeKey;
 
+    /**
+     * 그 공간의 위키에 들어 있는 이 자료의 본문입니다. 빼거나 다시 맞출 때 AI 에 넘긴다. 빼면 비운다.
+     *
+     * <p>작업 행의 옛 본문은 작업이 끝나면 지우고, 자료의 지금 본문은 그 뒤에 바뀔 수 있어 여기에 따로 둔다.
+     */
+    @Column(name = "pending_removal_markdown", columnDefinition = "text", updatable = false)
+    private String pendingRemovalMarkdown;
+
     /** 지운 때입니다. 지운 자료는 이때부터 {@link #TRASH_DAYS}일 동안 되살릴 수 있다. 지우지 않았으면 {@code null}. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -511,6 +519,10 @@ public class Document {
     /** 옮기기 전 공간의 위키에 이 자료 내용이 남아 있으면 그 공간입니다. 없으면 {@code null}. */
     public String pendingRemovalScopeKey() {
         return pendingRemovalScopeKey;
+    }
+
+    public String pendingRemovalMarkdown() {
+        return pendingRemovalMarkdown;
     }
 
     public DocumentStatus status() {

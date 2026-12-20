@@ -140,6 +140,8 @@ CREATE TABLE document (
     -- 다른 공간으로 옮겼는데 옮기기 전 공간의 위키에서 아직 이 자료 내용을 빼지 못한 공간. 빼면 NULL 로 돌린다.
     -- 그 공간을 지우면 뺄 위키도 없어지므로 함께 비운다.
     pending_removal_scope_key VARCHAR(255) NULL,
+    -- 그 공간의 위키에 들어 있는 이 자료의 본문. 빼거나 다시 맞출 때 AI 에 넘긴다. 자료의 지금 본문은 그 사이 바뀔 수 있다.
+    pending_removal_markdown TEXT NULL,
     -- 지운 자료. 위키에서 뺀 뒤 30일 동안 「지운 자료」에 남아 되살릴 수 있고, 그 뒤에 파일째 지운다.
     -- 지운 자료는 목록·검색·위키 근거·AI 어디에도 보이지 않는다.
     deleted_at TIMESTAMP(6) NULL,
