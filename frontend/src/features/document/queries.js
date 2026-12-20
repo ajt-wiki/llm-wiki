@@ -48,12 +48,27 @@ export function invalidateAfterAiJob(queryClient) {
   queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll })
 }
 
+const READING_STATUSES = new Set(['parsing', 'processing'])
+const READING_POLL_MS = 5000
+
+// 목록에 AI가 읽는 중인 자료가 있으면 5초마다 다시 읽고, 없으면 멈춘다.
+// 다시 읽지 않으면 다 읽은 뒤에도 새로고침 전까지 「AI가 읽는 중」으로 남는다.
+export function pollWhileReading(data) {
+  return data?.items?.some((item) => READING_STATUSES.has(item.status)) ? READING_POLL_MS : false
+}
+
 // polling: 저절로 다시 묻는 조회(메뉴 숫자)면 true. 다시 묻는 요청이 로그인을 늘리지 않게 한다.
-export function useDocuments(filters, { enabled = true, polling = false, ...options } = {}) {
+/** @param {{enabled?: boolean, polling?: boolean, followReading?: boolean}} options followReading: AI가 읽는 동안 저절로 새로 읽는다 */
+export function useDocuments(filters, { enabled = true, polling = false, followReading = false, ...options } = {}) {
   return useQuery({
     queryKey: qk.documents.list(filters),
-    queryFn: polling ? pollingQueryFn((config) => fetchDocuments(filters, config)) : () => fetchDocuments(filters),
+    // 「내 자료」를 5초마다 다시 읽는 것도 저절로 묻는 조회라 로그인을 늘리지 않는다.
+    queryFn:
+      polling || followReading
+        ? pollingQueryFn((config) => fetchDocuments(filters, config))
+        : () => fetchDocuments(filters),
     enabled,
+    refetchInterval: followReading ? (query) => pollWhileReading(query.state.data) : false,
     ...options,
   })
 }
