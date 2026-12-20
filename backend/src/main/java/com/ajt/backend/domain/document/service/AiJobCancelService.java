@@ -33,7 +33,7 @@ public class AiJobCancelService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_JOB_NOT_FOUND));
         accessPolicy.requireManageable(job);
         if (job.status() != AiJobStatus.WAITING && job.status() != AiJobStatus.PROCESSING) {
-            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.");
         }
         if (job.documentIds().size() == 1 && DocumentReplacement.isReplacement(job, job.documentIds().getFirst())) {
             documentRepository.findByIdForUpdate(job.documentIds().getFirst())

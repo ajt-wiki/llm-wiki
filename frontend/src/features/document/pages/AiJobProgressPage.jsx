@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, DataTable, ConfirmDialog, Spinner, useToast } from '@/components/ui'
+import { DataTable, Spinner, useToast } from '@/components/ui'
 import ProgressBar from '@/components/ui/ProgressBar'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
@@ -8,6 +8,7 @@ import { useAiJobPolling } from '../hooks/useAiJobPolling'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import { useRetryDocument } from '../queries'
 import AiJobDocumentSummaryModal from '../components/AiJobDocumentSummaryModal'
+import AiJobStopButton from '../components/AiJobStopButton'
 import { resultFile } from '../aiJobResultPresentation'
 import FileCell from '../components/FileCell'
 import { DOC_STATUS_TONE, DOC_STATUS_LABEL, STAGE_LABEL } from '../status'
@@ -21,7 +22,6 @@ export default function AiJobProgressPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const [cancelOpen, setCancelOpen] = useState(false)
   // 끝난 문서의 요약·실패 사유를 여기서도 볼 수 있게 한다(S15P11B106-300). 예전에는 작업이
   // 전부 끝나 요약 화면으로 넘어갈 때까지 기다려야 했다 — 7건 중 1건이 실패했는데 왜 실패했는지
   // 확인할 방법이 없었다.
@@ -78,9 +78,7 @@ export default function AiJobProgressPage() {
       {/* 화면을 떠나도 작업은 서버에서 계속 돌고, 요약 목록에서 다시 열 수 있다(S15P11B106-300). */}
       <SectionBar>
         <BackLink to="/admin/documents/summaries">요약 목록</BackLink>
-        <Button size="sm" variant="ghost" className="-mr-3 ml-auto" onClick={() => setCancelOpen(true)}>
-          작업 중단
-        </Button>
+        <AiJobStopButton job={job} stop={(callbacks) => cancel(undefined, callbacks)} className="-mr-3 ml-auto" />
       </SectionBar>
 
       <div className="mb-5">
@@ -97,22 +95,6 @@ export default function AiJobProgressPage() {
       </div>
 
       <DataTable columns={columns} rows={documentResults} rowKey="documentId" tableClassName="min-w-[520px]" />
-
-      <ConfirmDialog
-        open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
-        onConfirm={() => {
-          cancel()
-          setCancelOpen(false)
-        }}
-        title="작업을 중단할까요?"
-        confirmLabel="작업 중단"
-        tone="danger"
-      >
-        <p className="text-sm text-slate-600">
-          이미 처리 중인 문서는 즉시 멈추지 않고 완료된 뒤 중단됩니다. 아직 시작하지 않은 문서만 취소됩니다.
-        </p>
-      </ConfirmDialog>
 
       <AiJobDocumentSummaryModal
         open={Boolean(selectedResult)}
