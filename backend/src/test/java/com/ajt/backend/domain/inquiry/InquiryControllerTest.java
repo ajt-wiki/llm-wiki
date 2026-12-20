@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -283,6 +284,47 @@ class InquiryControllerTest {
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("PATCH /api/v1/inquiries/{inquiryId}/assignee는 문의를 넘기고 바뀐 문의를 돌려준다")
+    void changeAssigneeReturnsInquiry() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        Member next = memberRepository.save(approvedAdmin(department, "next@ajt.com", "이관리"));
+        InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
+
+        mockMvc.perform(patch("/api/v1/inquiries/{inquiryId}/assignee", created.inquiryId())
+                        .cookie(accessTokenCookie(employee))
+                        .cookie(csrfCookie())
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "assigneeId": "%d" }
+                                """.formatted(next.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignee.assigneeId").value(String.valueOf(next.getId())))
+                .andExpect(jsonPath("$.assignee.name").value("이관리"));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/v1/inquiries/{inquiryId}/assignee는 담당자를 고르지 않으면 400을 반환한다")
+    void changeAssigneeRequiresAssignee() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
+
+        for (String body : List.of("{}", "{ \"assigneeId\": \"김관리\" }")) {
+            mockMvc.perform(patch("/api/v1/inquiries/{inquiryId}/assignee", created.inquiryId())
+                            .cookie(accessTokenCookie(employee))
+                            .cookie(csrfCookie())
+                            .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     private AuthenticatedMember login(Member member) {

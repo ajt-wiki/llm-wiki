@@ -93,8 +93,10 @@ public enum ErrorCode {
     INQUIRY_ASSIGNEE_NOT_ELIGIBLE(HttpStatus.CONFLICT, "선택한 회원은 문의 담당자로 지정할 수 없습니다."),
     // 수정(S15P11B106-71): 신규 추가. 미처리(PENDING) 문의 담당자를 사원 강등·비활성화하려는 경우의 409 코드
     //   (DR-027: 미처리 문의가 남은 담당자의 비활성화 또는 사원 전환은 충돌로 거부). 문의가 담당자 없이 붕 뜨는 것을 막는다.
-    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "처리되지 않은 문의가 남은 담당자는 관리자에서 해제하거나 비활성화할 수 없습니다."),
+    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "답하지 않은 문의를 맡은 사람입니다. 문의를 다른 담당자에게 넘긴 뒤 다시 해 주세요."),
     INQUIRY_FORBIDDEN(HttpStatus.FORBIDDEN, "문의에 대한 권한이 없습니다."),
+    // 쓴 사람은 답을 받기 전까지만 담당자를 바꾼다. 답을 받은 뒤에는 새로 묻는다.
+    INQUIRY_ALREADY_ANSWERED(HttpStatus.CONFLICT, "답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요."),
     INQUIRY_ANSWER_NOT_FOUND(HttpStatus.NOT_FOUND, "문의 답변이 존재하지 않습니다."),
     // 수정(S15P11B106-105): 신규 추가. 두 담당자가 거의 동시에 같은 문의에 답변을 등록해 inquiry_id UNIQUE 제약에
     //   걸린 경우의 409 코드. 서버 오류가 아니라 "이미 답변이 등록됨" 업무 충돌이다.
