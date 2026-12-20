@@ -255,6 +255,28 @@ class DocumentLifecycleTest {
     }
 
     @Test
+    @DisplayName("위키에서 빼지 못한 삭제를 다른 관리자가 다시 시도해도 「지운 자료」에는 처음 지운 사람이 남는다")
+    void retriedDeletionKeepsWhoDeletedIt() throws Exception {
+        jdbc.update("""
+                insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
+                values (1, 'lee@example.test', '이관리', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
+                """);
+        long deleted = processed("연차규정.md", "연차는 3일 전에 신청");
+        processed("휴가규정.md", "휴가는 팀장 승인");
+        removalFails.set(true);
+        management.delete(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.FAILED);
+
+        removalFails.set(false);
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(2L));
+        management.retry(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.COMPLETED);
+
+        assertThat(deletedDocuments.findDeleted().items()).singleElement()
+                .satisfies(item -> assertThat(item.deletedBy().name()).isEqualTo("김관리"));
+    }
+
+    @Test
     @DisplayName("AI 가 읽기 전에 지운 자료도 「지운 자료」로 가고, 그동안 같은 파일을 다시 올릴 수 있다")
     void unprocessedDocumentGoesToTrashAndFreesItsFile() {
         long deleted = waitingForAi("연차규정.md", "연차는 3일 전에 신청");

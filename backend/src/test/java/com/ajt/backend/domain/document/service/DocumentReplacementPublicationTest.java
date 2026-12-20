@@ -4,16 +4,21 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.ajt.backend.domain.department.Department;
+import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
+import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
@@ -24,7 +29,11 @@ import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository;
 import com.ajt.backend.domain.wiki.service.InternalWikiQueryService;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.domain.member.Member;
+import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.global.ai.client.AiClient;
+import com.ajt.backend.global.ai.client.AiClientException;
+import com.ajt.backend.global.ai.client.AiClientFailureType;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
 import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.ai.client.WikiTransformationRequest;
@@ -37,10 +46,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -64,6 +75,10 @@ class DocumentReplacementPublicationTest {
     @Autowired private DocumentFileStorage sourceFiles;
     @Autowired private WikiFileStorage wikiFiles;
     @Autowired private InternalWikiQueryService internalWikiQuery;
+    @Autowired private DepartmentRepository departments;
+    @Autowired private MemberRepository members;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private DocumentCategoryRepository documentCategories;
 
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private SpaceAccessPolicy scopePolicy;
@@ -155,6 +170,49 @@ class DocumentReplacementPublicationTest {
             assertThat(request.replacementFileName()).isEqualTo("new.md");
         });
         verify(aiClient, times(1)).parseSource(any());
+    }
+
+    @Test
+    @DisplayName("다른 사람이 다시 시도해 바뀐 파일이 반영되면 기록은 처음 바꾼 사람으로 남기고 다시 시도한 사람을 적는다")
+    void retriedReplacementKeepsOriginalActor() throws IOException {
+        if (!scopes.existsById("ALL")) {
+            scopes.save(WikiScope.all());
+        }
+        Department company = departments.save(new Department("본사"));
+        Member replacer = members.save(Member.approvedMember(company, "replacer@ajt.com", "김교체", "h", "AJT-R-1"));
+        Member retrier = members.save(Member.approvedMember(company, "retrier@ajt.com", "이재시도", "h", "AJT-R-2"));
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
+        // 공간에 들어간 자료라야 올린 사람이 아닌 관리자도 다시 시도할 수 있다.
+        long categoryId = documentCategories.save(DocumentCategory.create("ALL", "규정", null)).id();
+        Document source = seedSource();
+        source.changeCategoryAndScope(categoryId, "ALL");
+        documents.save(source);
+        when(aiClient.parseSource(any())).thenReturn(new SourceParseResponse(
+                "parse", SourceType.WIKI, source.id().toString(), "# 원본\n5일 전 신청", List.of()));
+        when(aiClient.transformWiki(any()))
+                .thenThrow(new AiClientException(AiClientFailureType.BAD_REQUEST, 400, null, "변환 실패", List.of(), null))
+                .thenReturn(new WikiTransformationResponse("연차 개정", List.of(), List.of(), List.of(), List.of()));
+
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(replacer.getId()));
+        AiJob first = jobs.findById(Long.parseLong(
+                management.replaceFile(source.id(), upload("new.md", "5일 전 신청")).jobId())).orElseThrow();
+        run(first);
+        assertThat(jobs.findById(first.id()).orElseThrow().status()).isEqualTo(AiJobStatus.FAILED);
+
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(retrier.getId()));
+        AiJob retried = jobs.findById(Long.parseLong(management.retry(source.id()).jobId())).orElseThrow();
+        run(retried);
+        assertThat(jobs.findById(retried.id()).orElseThrow().status()).isEqualTo(AiJobStatus.COMPLETED);
+
+        assertThat(jdbc.queryForList("""
+                select actor_id, actor_name, detail from activity_log
+                where action = 'DOCUMENT_REPLACED' and actor_id in (?, ?)
+                """, replacer.getId(), retrier.getId()))
+                .singleElement().satisfies(log -> {
+                    assertThat(((Number) log.get("ACTOR_ID")).longValue()).isEqualTo(replacer.getId());
+                    assertThat(log.get("ACTOR_NAME")).isEqualTo("김교체");
+                    assertThat((String) log.get("DETAIL")).contains("다시 시도: 이재시도 (retrier@ajt.com)");
+                });
     }
 
     /** 작업자처럼 대기열에서 집어 처리합니다. */
