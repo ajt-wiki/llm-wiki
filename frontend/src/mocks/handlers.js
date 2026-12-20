@@ -574,6 +574,37 @@ export const handlers = [
     return HttpResponse.json(inquiry.answer)
   }),
 
+  // 지금 담당자·최고관리자는 언제든, 쓴 사람은 답을 받기 전까지만 넘긴다. 관계없는 사람에게는 문의를 숨긴다.
+  http.patch('/api/v1/inquiries/:inquiryId/assignee', async ({ params, request }) => {
+    const path = `/api/v1/inquiries/${params.inquiryId}/assignee`
+    const me = currentUser()
+    const inquiry = inquiries.find((item) => item.inquiryId === params.inquiryId)
+    const author = inquiry?.author.userId === me?.userId
+    const handler = me && (isSuperAdmin(me) || inquiry?.assignee.assigneeId === me.userId)
+    const { assigneeId } = await request.json()
+    const next = users.find((user) => user.userId === String(assigneeId) && canAnswerInquiry(user))
+    if (!next) {
+      return HttpResponse.json(errorBody(409, 'INQUIRY_ASSIGNEE_NOT_ELIGIBLE', '선택한 회원은 문의 담당자로 지정할 수 없습니다.', path), { status: 409 })
+    }
+    if (!inquiry || (!author && !handler)) {
+      return HttpResponse.json(errorBody(404, 'INQUIRY_NOT_FOUND', '문의가 없거나 조회할 수 없습니다.', path), { status: 404 })
+    }
+    if (!handler && inquiry.status !== 'pending') {
+      return HttpResponse.json(
+        errorBody(409, 'INQUIRY_ALREADY_ANSWERED', '답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요.', path),
+        { status: 409 },
+      )
+    }
+    if (inquiry.assignee.assigneeId !== next.userId) {
+      recordActivity('inquiry_reassigned', {
+        target: `문의 「${inquiry.title}」`,
+        detail: `${inquiry.assignee.name} → ${next.name}`,
+      })
+      inquiry.assignee = { assigneeId: next.userId, name: next.name, department: next.department }
+    }
+    return HttpResponse.json(inquiry)
+  }),
+
   http.post('/api/v1/questions', async ({ request }) => {
     if (!session.userId) {
       return HttpResponse.json(

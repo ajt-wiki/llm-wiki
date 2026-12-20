@@ -17,6 +17,9 @@ import {
   useSpaces,
 } from '../queries'
 import { memberActionsFor } from '../memberActions'
+import HandOverInquiriesDialog from '@/features/inquiry/components/HandOverInquiriesDialog'
+import { isPendingAssigneeError, managersLeftWithoutDuty } from '@/features/inquiry/handOver'
+import { fetchInquiryAssignees } from '@/features/inquiry/api'
 import AddMemberDialog from '../components/AddMemberDialog'
 import DeleteSpaceDialog from '../components/DeleteSpaceDialog'
 import SpaceNameDialog from '../components/SpaceNameDialog'
@@ -33,6 +36,8 @@ export default function SpaceDetailPage() {
   const [removing, setRemoving] = useState(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // 답하지 않은 문의를 맡은 사람이라 막혔으면 그 문의를 넘긴 뒤 하려던 일을 이어서 한다. { people, retry }
+  const [handOver, setHandOver] = useState(null)
   const putMutation = usePutSpaceMember()
   const removeMutation = useRemoveSpaceMember()
   const renameMutation = useRenameSpace()
@@ -42,6 +47,12 @@ export default function SpaceDetailPage() {
   const isManager = canManageSpace(scopeKey)
   const removingSelf = removing && String(removing.userId) === String(user.userId)
   const onError = (error) => toast.error(error?.message ?? '처리하지 못했습니다. 다시 시도해주세요.')
+  // 문의는 맡은 본인이나 최고관리자만 넘길 수 있다. 그 밖에는 서버가 알려 주는 대로 안내만 한다.
+  const failWith = (people, retry) => (error) => {
+    const canHandOver = isSuperAdmin || people.every((person) => String(person.userId) === String(user.userId))
+    if (isPendingAssigneeError(error) && canHandOver) setHandOver({ people, retry })
+    else onError(error)
+  }
 
   // 지운 직후에는 목록에서 먼저 사라진다. 목록으로 돌아가기 전에 「볼 수 없는 공간」이 스치지 않게 한다.
   const deleted = !space && (deleteMutation.isPending || deleteMutation.isSuccess)
@@ -59,19 +70,20 @@ export default function SpaceDetailPage() {
   function putMember(member, role, message) {
     putMutation.mutate(
       { scopeKey, userId: member.userId, role },
-      { onSuccess: () => toast.success(message), onError },
+      { onSuccess: () => toast.success(message), onError: failWith([member], () => putMember(member, role, message)) },
     )
   }
 
-  function remove() {
+  function remove(member = removing) {
+    const self = String(member.userId) === String(user.userId)
     removeMutation.mutate(
-      { scopeKey, userId: removing.userId },
+      { scopeKey, userId: member.userId },
       {
         onSuccess: () => {
-          toast.success(removingSelf ? '공간에서 나왔습니다.' : `${removing.name} 님을 공간에서 뺐습니다.`)
-          if (removingSelf && !isSuperAdmin) navigate('/spaces')
+          toast.success(self ? '공간에서 나왔습니다.' : `${member.name} 님을 공간에서 뺐습니다.`)
+          if (self && !isSuperAdmin) navigate('/spaces')
         },
-        onError,
+        onError: failWith([member], () => remove(member)),
         onSettled: () => setRemoving(null),
       },
     )
@@ -96,7 +108,16 @@ export default function SpaceDetailPage() {
         toast.success('공간을 지웠습니다.')
         navigate('/spaces')
       },
-      onError,
+      onError: async (error) => {
+        if (!isPendingAssigneeError(error)) return onError(error)
+        // 이 공간만 관리하던 사람은 공간이 사라지면 문의를 맡을 수 없다. 그 사람들의 문의를 넘긴다.
+        const people = await fetchInquiryAssignees()
+          .then((candidates) => managersLeftWithoutDuty(candidates.items, scopeKey))
+          .catch(() => [])
+        if (people.length === 0) return onError(error)
+        setDeleting(false)
+        setHandOver({ people, retry: deleteSpace })
+      },
     })
   }
 
@@ -247,10 +268,20 @@ export default function SpaceDetailPage() {
           onConfirm={deleteSpace}
         />
       )}
+      {handOver && (
+        <HandOverInquiriesDialog
+          people={handOver.people}
+          onClose={() => setHandOver(null)}
+          onDone={() => {
+            setHandOver(null)
+            handOver.retry()
+          }}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}
-        onConfirm={remove}
+        onConfirm={() => remove()}
         title={removingSelf ? '이 공간에서 나갈까요?' : `${removing?.name} 님을 뺄까요?`}
         description={
           removingSelf
