@@ -2,6 +2,7 @@ import { cn } from '@/shared/lib/cn'
 import { pressRow } from './pressRow'
 import Spinner from './Spinner'
 import EmptyState from './EmptyState'
+import LoadError from './LoadError'
 
 // 설정형 테이블.
 // columns: [{ key, header, render?(row), className?, headerClassName?, width? }]
@@ -12,6 +13,8 @@ import EmptyState from './EmptyState'
 // 대신 좁은 화면에서는 열이 함께 눌려 이름이 한 글자만 남으므로, 최소 너비를 두고 옆으로 밀게 한다.
 // rows: 데이터 배열, rowKey: 행 고유키(문자열 키 또는 (row)=>key)
 // toolbar: 상단 도구영역(검색/필터/버튼)
+// error, onRetry: 목록을 불러오지 못했을 때의 오류와 다시 불러오는 함수(query.refetch). 비었다는 안내 대신
+// 불러오지 못했다고 알리고 다시 시도하게 한다. 이미 받은 줄이 있으면 다시 받다 실패해도 그 줄을 계속 보인다.
 // groupBy: (row)=>묶음 키. 같은 키가 이어지는 줄을 한 묶음으로 보고, group: true 인 열을 묶음마다
 // 한 번만 그린다. 그 열의 render 는 (묶음의 첫 줄, 묶음의 줄 수)를 받는다.
 // 줄 전체를 눌러 열게 하려면 render 안의 링크나 단추에 data-row-link 를 단다(FileCell 은 이미 달려 있다).
@@ -21,6 +24,8 @@ export default function DataTable({
   rowKey = 'id',
   loading = false,
   emptyState,
+  error,
+  onRetry,
   toolbar,
   className,
   tableClassName,
@@ -85,7 +90,7 @@ export default function DataTable({
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="p-4">
-                  {emptyState ?? <EmptyState />}
+                  {error ? <LoadError error={error} onRetry={onRetry} /> : (emptyState ?? <EmptyState />)}
                 </td>
               </tr>
             ) : (
