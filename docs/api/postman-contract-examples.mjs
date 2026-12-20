@@ -254,6 +254,8 @@ const contracts = {
             canManage: true,
             memberCount: 4,
             managerCount: 1,
+            hidden: false,
+            joinRequestCount: 1,
           },
         ],
       },
@@ -281,6 +283,75 @@ const contracts = {
       httpStatus: 409,
       errorCode: "SPACE_MEMBER_NOT_ELIGIBLE",
       message: "가입이 승인된 활성 사용자만 공간에 넣을 수 있습니다.",
+    },
+  },
+  "GET /api/v1/company-spaces": {
+    success: {
+      httpStatus: 200,
+      body: {
+        items: [
+          {
+            scopeKey: "S4f1c2a",
+            name: "신제품 준비",
+            managers: [{ userId: "8", name: "이관리" }],
+            memberCount: 4,
+            myStatus: "pending",
+            myRequest: {
+              requestId: "12",
+              scopeKey: "S4f1c2a",
+              status: "pending",
+              reason: "견적서를 같이 봐야 합니다.",
+              requestedAt: timestamp,
+              decidedAt: null,
+              decidedByName: null,
+            },
+            canRequest: false,
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 401,
+      errorCode: "INVALID_ACCESS_TOKEN",
+      message: "로그인이 필요합니다.",
+    },
+  },
+  "POST /api/v1/spaces/:scopeKey/join-requests": {
+    success: {
+      httpStatus: 201,
+      body: {
+        requestId: "12",
+        scopeKey: "S4f1c2a",
+        status: "pending",
+        reason: "견적서를 같이 봐야 합니다.",
+        requestedAt: timestamp,
+        decidedAt: null,
+        decidedByName: null,
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "SPACE_JOIN_ALREADY_REQUESTED",
+      message: "이미 들어가기를 요청한 공간입니다. 관리자가 답할 때까지 기다려 주세요.",
+    },
+  },
+  "POST /api/v1/space-join-requests/:requestId/approve": {
+    success: {
+      httpStatus: 200,
+      body: {
+        requestId: "12",
+        scopeKey: "S4f1c2a",
+        status: "approved",
+        reason: "견적서를 같이 봐야 합니다.",
+        requestedAt: timestamp,
+        decidedAt: timestamp,
+        decidedByName: "이관리",
+      },
+    },
+    error: {
+      httpStatus: 404,
+      errorCode: "SPACE_JOIN_REQUEST_NOT_FOUND",
+      message: "들어가기 요청을 찾을 수 없습니다. 요청한 사람이 취소했을 수 있습니다.",
     },
   },
   "GET /api/v1/version-retention": {
@@ -929,7 +1000,7 @@ const contracts = {
   "GET /api/v1/me/notices": {
     success: {
       httpStatus: 200,
-      body: { unreadAnswerCount: 1, newRejectionCount: 0 },
+      body: { unreadAnswerCount: 1, newRejectionCount: 0, pendingJoinRequestCount: 1, joinRequestResultCount: 0 },
     },
     error: {
       httpStatus: 401,
