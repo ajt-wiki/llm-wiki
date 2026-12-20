@@ -195,7 +195,9 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
-        Document document = documentRepository.findById(documentId)
+        // 자료를 공간보다 먼저 잠근다. 공간 삭제와 같은 순서(자료 → 카테고리 → 공간)라야 반영 뒤 자료를 고칠 때
+        // 그 자료를 잠근 채 공간을 기다리는 삭제와 서로 멈추지 않는다.
+        Document document = documentRepository.findByIdForUpdate(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("문서를 찾을 수 없습니다: " + documentId));
         List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, transformation.scopeVersion(), response);
         document.completeProcessing(affectedWikiIds);
@@ -217,6 +219,8 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
+        // 반영 뒤 부른 쪽이 이 자료를 고치거나 지운다. 추가 반영처럼 자료를 공간보다 먼저 잠근다.
+        documentRepository.findByIdForUpdate(documentId);
         WikiTransformationApplier.RemovedDocumentResult removed = applier.applyRemovedDocument(
                 scopeKey, documentId, transformation.scopeVersion(), response);
         return new WikiTransformationResult(

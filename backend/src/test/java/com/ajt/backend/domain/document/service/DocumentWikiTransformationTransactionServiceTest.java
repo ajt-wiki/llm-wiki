@@ -34,7 +34,7 @@ class DocumentWikiTransformationTransactionServiceTest {
     void appliesWikiChangesThenCompletesTheDocument() throws Exception {
         Document document = processingDocument(15L);
         WikiTransformationResponse response = response("반영 완료");
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentRepository.findByIdForUpdate(15L)).willReturn(Optional.of(document));
         given(applier.apply("ALL", 15L, 7L, response)).willReturn(List.of(101L));
         DocumentWikiTransformationTransactionService service =
                 new DocumentWikiTransformationTransactionService(documentRepository, applier);
