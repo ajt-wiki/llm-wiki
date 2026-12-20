@@ -149,6 +149,43 @@ describe('목 서버의 일정 기간', () => {
 })
 
 describe('목 서버의 일정', () => {
+  const scheduleSource = (text, { visibilityType = 'space', scopeKeys = 'S-dev', name = '8월_일정.txt' } = {}) => {
+    const form = new FormData()
+    form.append('file', new File([text], name, { type: 'text/plain' }))
+    if (visibilityType) form.append('visibilityType', visibilityType)
+    if (scopeKeys) form.append('scopeKeys', scopeKeys)
+    return form
+  }
+
+  it('일정 파일에서 날짜를 못 찾으면 200 no_schedule 로, 찾으면 201 로 승인 대기 일정을 만든다', async () => {
+    const none = await call(DEV_MANAGER, 'POST', '/schedule-sources', scheduleSource('회의에서 나온 이야기만 적었습니다.'))
+    expect(none.status).toBe(200)
+    expect(none.body).toMatchObject({ status: 'no_schedule', draftSchedules: [] })
+
+    const found = await call(
+      DEV_MANAGER,
+      'POST',
+      '/schedule-sources',
+      scheduleSource('2026-08-20 배포 점검\n2026-08-27 스프린트 회고', { name: '개발_8월.txt' }),
+    )
+    expect(found.status).toBe(201)
+    expect(found.body.status).toBe('extracted')
+    expect(found.body.draftSchedules.map((draft) => [draft.title, draft.status])).toEqual([
+      ['배포 점검', 'draft'],
+      ['스프린트 회고', 'draft'],
+    ])
+    const drafts = (await call(DEV_MANAGER, 'GET', '/schedules?status=draft')).body.items
+    expect(drafts.find((draft) => draft.title === '배포 점검')?.sourceDocument?.originalFileName).toBe('개발_8월.txt')
+  })
+
+  it('일정 파일은 관리하는 공간에만, 공개 범위를 골라야 올린다', async () => {
+    const text = '2026-08-20 배포 점검'
+    expect((await call(MEMBER, 'POST', '/schedule-sources', scheduleSource(text))).status).toBe(403)
+    expect((await call(DEV_MANAGER, 'POST', '/schedule-sources', scheduleSource(text, { visibilityType: 'all', scopeKeys: null }))).status).toBe(403)
+    const missing = await call(DEV_MANAGER, 'POST', '/schedule-sources', scheduleSource(text, { visibilityType: null, scopeKeys: null }))
+    expect(missing).toMatchObject({ status: 400, body: { code: 'INVALID_SCHEDULE_SOURCE' } })
+  })
+
   it('승인 대기 일정에는 고칠 수 있는 사람에게만 찾은 파일을 함께 준다', async () => {
     const drafts = (userId) => call(userId, 'GET', '/schedules?status=draft').then(({ body }) => body.items)
     const fileOf = (items, title) => items.find((item) => item.title === title)?.sourceDocument ?? null
