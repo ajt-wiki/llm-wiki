@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { PanelLeft, X } from 'lucide-react'
 import { Button } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { useDialog } from '@/components/ui/useDialog'
 import { useDocumentTitle } from '@/shared/lib/documentTitle'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { useAuth } from '@/hooks/useAuth'
 import SpaceUploadDialog from '@/features/document/components/SpaceUploadDialog'
 import WikiNavSidebar from '../components/WikiNavSidebar'
@@ -107,7 +109,11 @@ export default function WikiPage() {
   const { spaces, scopeKey, pick } = useWikiSpace(wikiId)
   // 위키를 고르지 않고 들어오면 그 공간의 첫 위키를 연다. 목록과 같은 조회라 한 번만 받는다.
   const listFilters = useMemo(() => ({ scopeKey, size: 100 }), [scopeKey])
-  const { data: firstPage } = useWikis(listFilters, { enabled: Boolean(scopeKey) && !wikiId })
+  const firstQuery = useWikis(listFilters, { enabled: Boolean(scopeKey) && !wikiId })
+  const { data: firstPage } = firstQuery
+  // 공간이나 첫 목록을 받지 못하면 열 위키를 고를 수 없다. 빈 화면 대신 그렇다고 알린다.
+  const spacesQuery = useWikiSpaces()
+  const startError = wikiId ? null : (loadErrorOf(spacesQuery) ?? loadErrorOf(firstQuery))
   const firstWikiId = firstPage?.items?.[0]?.wikiId
   const space = spaces.find((item) => item.scopeKey === scopeKey)
   const spaceIsEmpty = Boolean(scopeKey) && !firstWikiId && (firstPage ? firstPage.items.length === 0 : space?.wikiCount === 0)
@@ -222,6 +228,12 @@ export default function WikiPage() {
               scopeKey={scopeKey}
               onPickSpace={(next) => pick(next, wikiId)}
               onUpload={() => setUploading(true)}
+            />
+          ) : startError ? (
+            <LoadError
+              error={startError}
+              onRetry={() => Promise.all([spacesQuery.refetch(), scopeKey && firstQuery.refetch()])}
+              title="위키를 불러오지 못했습니다."
             />
           ) : null}
         </div>

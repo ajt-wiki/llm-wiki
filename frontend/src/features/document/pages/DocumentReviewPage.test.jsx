@@ -7,8 +7,9 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ canManageSpace: () => true
 vi.mock('../components/DocumentReviewPanel', () => ({
   default: ({ documentId }) => <div data-panel={documentId} />,
 }))
+const review = vi.hoisted(() => ({ failed: false }))
 vi.mock('../queries', () => ({
-  useDocuments: () => ({
+  useDocuments: () => review.failed ? { isLoading: false, isError: true, error: { status: 500 }, refetch: async () => {} } : ({
     isLoading: false,
     data: {
       items: [
@@ -63,5 +64,14 @@ describe('자료 승인 목록 정렬', () => {
 
   it('주소의 정렬 값을 모르면 오래 기다린 순으로 본다', () => {
     expect(render('?sort=size')).toMatch(/<option value="oldest" selected="">/)
+  })
+
+  it('승인할 자료 목록을 불러오지 못했으면 기다리는 자료가 없다고 하지 않는다', () => {
+    review.failed = true
+    const html = render()
+    review.failed = false
+    expect(html).toContain('목록을 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('승인을 기다리는 자료가 없습니다')
   })
 })
