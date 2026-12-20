@@ -146,13 +146,16 @@ public class MemberService {
     public UserResponse updateUser(AuthenticatedMember loginMember, Long userId, UserUpdateRequest request) {
         // 최고관리자들의 수정을 한 줄로 세운 뒤 내가 아직 최고관리자인지 본다. 잠그지 않으면 두 사람이 동시에
         // 서로를 해제해 최고관리자가 한 명도 남지 않을 수 있다.
-        if (loginMember == null || memberRepository.lockActiveSuperAdmins().stream()
-                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
+        // 고칠 사람도 함께 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
+        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 공간 삭제처럼 번호순으로 한 번에 잠근다.
+        List<Member> locked = loginMember == null ? List.of() : memberRepository.lockActiveSuperAdminsAnd(userId);
+        if (loginMember == null || locked.stream()
+                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()) && admin.isSuperAdmin())) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
         }
-        // 고칠 사람도 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
-        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 최고관리자들 다음에 잠가 순서를 지킨다.
-        Member member = memberRepository.findByIdForUpdate(userId)
+        Member member = locked.stream()
+                .filter(candidate -> candidate.getId().equals(userId))
+                .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:

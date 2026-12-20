@@ -30,18 +30,22 @@ public interface MemberRepository extends JpaRepository<Member, Long>, JpaSpecif
     Optional<Member> findByIdForShare(@Param("id") long id);
 
     /**
-     * 지금 일할 수 있는 최고관리자를 모두 잠급니다. 두 최고관리자가 동시에 서로를 해제하면 한쪽이 기다렸다가
-     * 자기가 이미 해제된 것을 보게 된다. 번호순으로 잠가 서로 엇갈려 기다리지 않는다.
+     * 지금 일할 수 있는 최고관리자들과 고칠 사람을 한꺼번에 번호순으로 잠급니다. 두 최고관리자가 동시에 서로를
+     * 해제하면 한쪽이 기다렸다가 자기가 이미 해제된 것을 보게 된다.
+     *
+     * <p>고칠 사람을 따로 나중에 잠그면, 공간 삭제가 관리자들을 번호순으로 잠그는 것과 순서가 엇갈려 서로 멈출 수
+     * 있다(고칠 사람보다 번호가 큰 최고관리자가 그 공간의 관리자일 때). 한 번에 번호순으로 잠가 순서를 하나로 맞춘다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select m from Member m
-            where m.role = com.ajt.backend.domain.member.Role.SUPER_ADMIN
-              and m.signupStatus = com.ajt.backend.domain.member.SignupStatus.APPROVED
-              and m.accountStatus = com.ajt.backend.domain.member.AccountStatus.ACTIVE
+            where m.id = :memberId
+               or (m.role = com.ajt.backend.domain.member.Role.SUPER_ADMIN
+                   and m.signupStatus = com.ajt.backend.domain.member.SignupStatus.APPROVED
+                   and m.accountStatus = com.ajt.backend.domain.member.AccountStatus.ACTIVE)
             order by m.id
             """)
-    List<Member> lockActiveSuperAdmins();
+    List<Member> lockActiveSuperAdminsAnd(@Param("memberId") long memberId);
 
     /** 공간의 관리자들을 번호순으로 잠급니다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
