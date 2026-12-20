@@ -135,6 +135,24 @@ describe('목 서버의 공간 권한', () => {
     expect(ACTIVITY_LABELS[latest.action]).toBe('자료 완전히 지움')
   })
 
+  it('공간 관리자가 공간을 정해 올린 자료는 AI가 바로 읽고, 구성원이 올린 자료는 승인을 기다린다', async () => {
+    const form = new FormData()
+    form.append('files', new File(['본문'], '보안 점검.md', { type: 'text/markdown' }))
+    form.append('files', new File(['본문 2'], '보안 점검 2.md', { type: 'text/markdown' }))
+    form.append('documentCategoryId', '1')
+    form.append('scopeKey', 'S-dev')
+    const { body: uploaded } = await call(DEV_MANAGER, 'POST', '/documents', form)
+    expect(uploaded.jobId).toBeTruthy()
+    const { body: job } = await call(DEV_MANAGER, 'GET', `/ai-jobs/${uploaded.jobId}`)
+    expect(job.documentResults.map((result) => result.documentId)).toEqual(uploaded.documentIds)
+
+    const memberForm = new FormData()
+    memberForm.append('files', new File(['초안'], '보안 초안.md', { type: 'text/markdown' }))
+    memberForm.append('documentCategoryId', '1')
+    memberForm.append('scopeKey', 'S-dev')
+    expect((await call(MEMBER, 'POST', '/documents', memberForm)).body.jobId).toBeNull()
+  })
+
   it('승인 전에 거둬들인 자료는 지운 자료에 남지 않는다', async () => {
     const id = await upload(MEMBER, '내 초안.md')
     await call(MEMBER, 'DELETE', `/documents/${id}`)

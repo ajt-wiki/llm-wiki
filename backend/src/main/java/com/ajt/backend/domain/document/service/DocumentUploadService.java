@@ -2,10 +2,12 @@ package com.ajt.backend.domain.document.service;
 
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadResponse;
+import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
@@ -20,6 +22,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -34,6 +37,8 @@ public class DocumentUploadService {
     private final DocumentFileStorage fileStorage;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final DocumentDuplicates duplicates;
+    private final AiJobRepository aiJobRepository;
+    private final DocumentParseJobLauncher parseJobLauncher;
 
     public DocumentUploadService(
             CurrentMemberProvider currentMemberProvider,
@@ -42,7 +47,9 @@ public class DocumentUploadService {
             DocumentRepository documentRepository,
             DocumentFileStorage fileStorage,
             SpaceAccessPolicy spaceAccessPolicy,
-            DocumentDuplicates duplicates
+            DocumentDuplicates duplicates,
+            AiJobRepository aiJobRepository,
+            DocumentParseJobLauncher parseJobLauncher
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.wikiScopeRepository = wikiScopeRepository;
@@ -51,6 +58,8 @@ public class DocumentUploadService {
         this.fileStorage = fileStorage;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.duplicates = duplicates;
+        this.aiJobRepository = aiJobRepository;
+        this.parseJobLauncher = parseJobLauncher;
     }
 
     @Transactional
@@ -84,14 +93,17 @@ public class DocumentUploadService {
                     saveDocuments(request, currentMember.memberId(), categoryId, scopeKey, approved, storedPaths);
             List<Long> documentIds = documents.stream().map(Document::id).toList();
 
-            // 업로드는 AI 작업을 만들지 않는다(S15P11B106-276). 카테고리·공개 부서가 확정된 뒤
-            // POST /ai-jobs 가 작업을 만들고 바로 시작한다(AiJobCreateService).
+            // 공간 관리자가 공간을 정해 올렸으면 더 기다릴 것이 없다. AI 가 바로 읽는다 — 「내 자료 → 자료 올리기」로
+            // 올린 자료가 아무도 시작하지 않아 영영 읽히지 않던 일을 막는다. 공간을 정하지 않은 파일은 문서 관리에서
+            // 분류를 마친 뒤 POST /ai-jobs 가(S15P11B106-276), 승인을 기다리는 파일은 승인이 작업을 만든다.
+            AiJob job = approved ? startReading(currentMember.memberId(), scopeKey, documentIds) : null;
             return new DocumentUploadResponse(
                     documentIds.stream().map(String::valueOf).toList(),
                     scopeKey,
                     DocumentStatus.UPLOADED.name().toLowerCase(),
                     documents.getFirst().approval().name().toLowerCase(),
-                    Instant.now()
+                    Instant.now(),
+                    job == null ? null : String.valueOf(job.id())
             );
         } catch (RuntimeException exception) {
             deleteStoredFiles(storedPaths);
@@ -151,6 +163,14 @@ public class DocumentUploadService {
             } catch (IOException ignored) {
             }
         }
+    }
+
+    /** 함께 올린 파일은 한 공간에 있으므로 작업 하나로 읽는다. 작업은 커밋된 뒤에 돈다. */
+    private AiJob startReading(long requesterId, String scopeKey, List<Long> documentIds) {
+        AiJob job = aiJobRepository.save(
+                AiJob.waiting(requesterId, scopeKey, scopeKey + "/jobs/" + UUID.randomUUID(), documentIds));
+        parseJobLauncher.launch(job);
+        return job;
     }
 
     private BusinessException invalidUpload() {

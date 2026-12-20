@@ -82,7 +82,7 @@ export default function SpaceUploadDialog({ onClose, initialScopeKey = '' }) {
       open
       size="lg"
       title="자료 올리기"
-      description="공간 관리자가 승인하면 AI가 위키로 정리합니다."
+      description="내가 관리하는 공간이면 AI가 바로 읽고, 아니면 공간 관리자가 승인한 뒤 읽습니다."
       onClose={uploading ? undefined : close}
       closeOnOverlay={false}
       footer={

@@ -113,27 +113,27 @@ function findReadable(documentId) {
   return doc && canRead(doc) ? doc : null
 }
 
-function createJob(doc, { changeType = 'document_added' } = {}) {
+// 같은 공간의 자료를 한 작업으로 읽는다. 함께 올린 파일은 작업 하나다(서버와 같다).
+function createJob(docOrDocs, { changeType = 'document_added' } = {}) {
+  const docs = Array.isArray(docOrDocs) ? docOrDocs : [docOrDocs]
   const jobId = issueJobId()
   aiJobs.push({
     jobId,
-    scopeKey: doc.scopeKey,
+    scopeKey: docs[0].scopeKey,
     requesterId: session.userId,
-    documentIds: [doc.documentId],
+    documentIds: docs.map((doc) => doc.documentId),
     status: 'processing',
-    documentResults: [
-      {
-        documentId: doc.documentId,
-        originalFileName: doc.originalFileName,
-        changeType,
-        order: 1,
-        status: doc.status,
-        currentStage: null,
-        summary: null,
-        failureReason: null,
-        affectedWikis: [],
-      },
-    ],
+    documentResults: docs.map((doc, index) => ({
+      documentId: doc.documentId,
+      originalFileName: doc.originalFileName,
+      changeType,
+      order: index + 1,
+      status: doc.status,
+      currentStage: null,
+      summary: null,
+      failureReason: null,
+      affectedWikis: [],
+    })),
     createdAt: new Date().toISOString(),
     startedAt: new Date().toISOString(),
     finishedAt: null,
@@ -249,8 +249,11 @@ export const documentHandlers = [
       })
       return documentId
     })
+    // 공간 관리자가 공간을 정해 올렸으면 AI가 바로 읽는다. 구성원이 올렸거나 공간을 정하지 않았으면 기다린다.
+    const jobId =
+      approvalStatus === DOCUMENT_APPROVAL.APPROVED ? createJob(documentIds.map((id) => findDocumentById(id))) : null
     return HttpResponse.json(
-      { documentIds, scopeKey: scopeKey ?? ALL_SCOPE_KEY, status: 'uploaded', approvalStatus, createdAt },
+      { documentIds, scopeKey: scopeKey ?? ALL_SCOPE_KEY, status: 'uploaded', approvalStatus, createdAt, jobId },
       { status: 202 },
     )
   }),

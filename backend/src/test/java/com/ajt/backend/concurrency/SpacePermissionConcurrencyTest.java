@@ -192,8 +192,11 @@ class SpacePermissionConcurrencyTest {
     @Test
     @DisplayName("공간을 지우는 동안 들어온 자료와 카테고리는 함께 지워지거나 거절되고, 주인 없는 자료로 남지 않는다")
     void newContentDuringSpaceDeletionLeavesNothingBehind() throws Exception {
+        // 구성원이 올린다. 관리자가 올리면 AI 가 바로 읽기 시작해, 그 작업이 끝날 때까지 공간을 지울 수 없다.
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(PARK));
         for (int round = 0; round < ROUNDS; round++) {
             String scopeKey = space("공간 " + round);
+            spaces.putMember(admin(KIM), scopeKey, PARK, SpaceRole.MEMBER);
             long categoryId = jdbc.queryForObject(
                     "select min(document_category_id) from document_category where scope_key = ?",
                     Long.class, scopeKey);

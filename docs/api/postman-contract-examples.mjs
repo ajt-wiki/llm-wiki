@@ -451,6 +451,7 @@ const contracts = {
         status: "uploaded",
         approvalStatus: "pending",
         createdAt: timestamp,
+        jobId: null,
       },
     },
     error: {
