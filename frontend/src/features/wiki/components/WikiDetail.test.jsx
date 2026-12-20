@@ -11,6 +11,18 @@ vi.mock('../queries', () => ({
 vi.mock('./MermaidBlock', () => ({ default: () => null }))
 vi.mock('./WikiRelationGraphDialog', () => ({ default: () => null }))
 vi.mock('./WikiSourcePreviewModal', () => ({ default: () => null }))
+// 화면 이동 상태(state)는 그린 HTML 에 남지 않는다. 링크가 넘기는 상태를 적어 두게 바꿔 본다.
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    Link: ({ to, state, children, ...rest }) => (
+      <a href={to} data-state={state ? JSON.stringify(state) : undefined} {...rest}>
+        {children}
+      </a>
+    ),
+  }
+})
 vi.mock('@/components/ui', async () => ({
   EmptyState: (await vi.importActual('@/components/ui/EmptyState')).default,
   useToast: () => ({ error: () => {} }),
@@ -90,6 +102,16 @@ describe('WikiDetail', () => {
 
   it('관련 위키로 바로 갈 수 있다', () => {
     expect(render()).toContain('href="/wiki/2"')
+  })
+
+  it('이 페이지에 대해 문의하면 보던 위키와 그 공간을 채워 넘긴다', () => {
+    const link = render().match(/<a href="\/inquiries\/new" data-state="([^"]*)"[^>]*>(.*?)<\/a>/)
+    expect(link[2]).toContain('이 페이지에 대해 문의')
+    expect(JSON.parse(link[1].replaceAll('&quot;', '"')).inquiryDraft).toEqual({
+      title: '「휴가 규정」 문의',
+      content: '위키 「휴가 규정」 페이지를 보고 묻습니다.\n\n',
+      scopeKey: 'team-a',
+    })
   })
 
   it('찾을 수 없는 위키는 이유를 알려 준다', () => {

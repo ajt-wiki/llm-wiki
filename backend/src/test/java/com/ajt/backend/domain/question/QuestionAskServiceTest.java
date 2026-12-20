@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
@@ -211,12 +212,15 @@ class QuestionAskServiceTest {
     }
 
     @Test
-    @DisplayName("접근 가능한 공간의 Wiki 출처는 인정하고 원본문서 연결도 함께 넘긴다")
+    @DisplayName("접근 가능한 공간의 Wiki 출처는 인정하고, 다른 공간으로 옮겼거나 지운 자료를 빼고 원본문서 연결도 함께 넘긴다")
     void keepsWikiSourceInsideAccessibleScopes() throws Exception {
         givenMemberCanSee("ALL");
         Wiki accessible = wiki(101L, "ALL", "휴가 규정");
-        given(accessible.documentRefs()).willReturn(List.of(15L));
+        given(accessible.documentRefs()).willReturn(List.of(15L, 16L, 17L));
         given(wikiRepository.findAllById(List.of(101L))).willReturn(List.of(accessible));
+        List<Document> referenced = List.of(
+                document(15L, "ALL", false), document(16L, "D1", false), document(17L, "ALL", true));
+        given(documentRepository.findAllById(List.of(15L, 16L, 17L))).willReturn(referenced);
         given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
                 "연차는 15일입니다.",
                 List.of(new AnswerGenerationResponse.Source("wiki", "101", null, "휴가 규정")),
@@ -228,6 +232,14 @@ class QuestionAskServiceTest {
         AuthorizedSources authorized = capturedAuthorizedSources();
         assertThat(authorized.allowsWiki(101L)).isTrue();
         assertThat(authorized.wikiDocumentRefs().get(101L)).containsExactly(15L);
+    }
+
+    private static Document document(long id, String scopeKey, boolean deleted) {
+        Document document = mock(Document.class);
+        given(document.id()).willReturn(id);
+        given(document.scopeKey()).willReturn(scopeKey);
+        given(document.isDeleted()).willReturn(deleted);
+        return document;
     }
 
     @Test

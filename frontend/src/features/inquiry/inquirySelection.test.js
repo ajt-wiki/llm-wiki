@@ -72,4 +72,10 @@ describe('react-query 런타임: 옛 캐시 + 무효화 상태로 마운트하�
 
     unsubscribe()
   })
+
+  it('처음 열 때 아직 열어 보지 않은 답이 있으면 그 문의부터 연다', () => {
+    const list = [{ inquiryId: '9' }, { inquiryId: '8', unreadAnswer: true }, { inquiryId: '7', unreadAnswer: true }]
+    expect(resolveSelectedInquiryId(list, null, false)).toBe('8')
+    expect(resolveSelectedInquiryId(list, '9', false)).toBe('9')
+  })
 })

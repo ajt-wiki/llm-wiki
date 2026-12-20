@@ -19,6 +19,9 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "document")
 public class Document {
 
+    /** 지운 자료를 되살릴 수 있는 날 수입니다. 지나면 지난 버전까지 파일째 지운다. */
+    public static final int TRASH_DAYS = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "document_id")
@@ -66,6 +69,30 @@ public class Document {
     @Column(name = "keep_all_versions", nullable = false, updatable = false)
     private boolean keepAllVersions;
 
+    /**
+     * 옮기기 전 공간의 위키에서 아직 이 자료 내용을 빼지 못한 공간입니다. 빼면 비운다.
+     *
+     * <p>옮긴 뒤에는 두 공간의 작업이 함께 돈다. 새 공간 작업이 들고 있던 옛 값으로 덮어쓰지 못하게 따로 고친다
+     * ({@code DocumentRepository.markRemovalPending}).
+     */
+    @Column(name = "pending_removal_scope_key", length = 255, updatable = false)
+    private String pendingRemovalScopeKey;
+
+    /**
+     * 그 공간의 위키에 들어 있는 이 자료의 본문입니다. 빼거나 다시 맞출 때 AI 에 넘긴다. 빼면 비운다.
+     *
+     * <p>작업 행의 옛 본문은 작업이 끝나면 지우고, 자료의 지금 본문은 그 뒤에 바뀔 수 있어 여기에 따로 둔다.
+     */
+    @Column(name = "pending_removal_markdown", columnDefinition = "text", updatable = false)
+    private String pendingRemovalMarkdown;
+
+    /** 지운 때입니다. 지운 자료는 이때부터 {@link #TRASH_DAYS}일 동안 되살릴 수 있다. 지우지 않았으면 {@code null}. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -89,6 +116,10 @@ public class Document {
 
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
+
+    /** 올린 사람이 반려를 「내 자료」에서 본 때. 다시 검토되면 비운다. DocumentRepository.markRejectionsSeen 이 채운다. */
+    @Column(name = "rejection_seen_at")
+    private Instant rejectionSeenAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -159,9 +190,13 @@ public class Document {
         this.reviewedBy = reviewerId;
         this.reviewedAt = reviewerId == null ? null : Instant.now();
         this.rejectionReason = reason;
+        this.rejectionSeenAt = null;
     }
 
     public void startParsing() {
+        if (isDeleted()) {
+            throw new IllegalStateException("지운 자료는 처리할 수 없습니다.");
+        }
         if (!isApproved()) {
             throw new IllegalStateException("승인된 자료만 처리할 수 있습니다.");
         }
@@ -290,6 +325,48 @@ public class Document {
         }
         this.failureReason = failureReason;
         this.status = DocumentStatus.FAILED;
+    }
+
+    /**
+     * 위키에서 뺀 자료를 「지운 자료」로 옮깁니다. 위키에 반영되지 않은 자료로 돌아가므로, 되살리면 AI 가 다시 읽는다.
+     *
+     * @param memberId 지운 사람
+     */
+    public void moveToTrash(long memberId, Instant now) {
+        if (status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            throw new IllegalStateException("처리 중인 문서는 지울 수 없습니다.");
+        }
+        this.status = DocumentStatus.UPLOADED;
+        this.failureReason = null;
+        this.documentWikiRefs = List.of();
+        this.deletedAt = now;
+        this.deletedBy = memberId;
+    }
+
+    /** 「지운 자료」에서 꺼냅니다. 위키에 넣으려면 AI 가 다시 읽어야 한다. */
+    public void restoreFromTrash() {
+        if (!isDeleted()) {
+            throw new IllegalStateException("지운 자료가 아닙니다.");
+        }
+        this.deletedAt = null;
+        this.deletedBy = null;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public Instant deletedAt() {
+        return deletedAt;
+    }
+
+    public Long deletedBy() {
+        return deletedBy;
+    }
+
+    /** 이때가 지나면 지운 자료를 파일째 지웁니다. 지우지 않았으면 {@code null}. */
+    public Instant purgeAt() {
+        return deletedAt == null ? null : deletedAt.plus(java.time.Duration.ofDays(TRASH_DAYS));
     }
 
     public void retryParsing() {
@@ -437,6 +514,15 @@ public class Document {
 
     public boolean keepsAllVersions() {
         return keepAllVersions;
+    }
+
+    /** 옮기기 전 공간의 위키에 이 자료 내용이 남아 있으면 그 공간입니다. 없으면 {@code null}. */
+    public String pendingRemovalScopeKey() {
+        return pendingRemovalScopeKey;
+    }
+
+    public String pendingRemovalMarkdown() {
+        return pendingRemovalMarkdown;
     }
 
     public DocumentStatus status() {

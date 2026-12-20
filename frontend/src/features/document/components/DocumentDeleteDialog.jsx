@@ -4,6 +4,7 @@ import StepList from '@/components/ui/StepList'
 import { failureText } from '../failureText'
 import { useDeleteDocument } from '../queries'
 import { useAiJobPolling } from '../hooks/useAiJobPolling'
+import { deleteErrorMessage } from '../deleteErrorMessage'
 
 // 삭제 확인 → 위키 반영 진행 → 완료.
 // DELETE /documents/:id 는 202로 { deleted, reprocessRequired, jobId, ... }를 준다.
@@ -55,10 +56,7 @@ export default function DocumentDeleteDialog({
         toast.success('자료를 지웠습니다.')
         onGoToList?.()
       },
-      onError: (error) => {
-        if (error?.status === 403) toast.error('이 자료를 지울 권한이 없습니다.')
-        else toast.error('자료를 지우지 못했습니다.')
-      },
+      onError: (error) => toast.error(deleteErrorMessage(error)),
     })
   }
 
@@ -113,11 +111,18 @@ export default function DocumentDeleteDialog({
       <p className="text-sm font-semibold break-words text-slate-900">{document?.originalFileName}</p>
       <p className="mt-2 text-sm leading-6 break-keep text-slate-600">
         {wikis.length > 0 &&
-          `AI가 「${wikis[0].title}」${wikis.length > 1 ? ` 외 ${wikis.length - 1}개` : ''} 위키에서 이 자료로 쓴 내용을 먼저 걷어내고 파일을 지웁니다. 1~2분 걸릴 수 있습니다. `}
-        지난 버전까지 모두 지워지고 되돌릴 수 없습니다.
+          `AI가 「${wikis[0].title}」${wikis.length > 1 ? ` 외 ${wikis.length - 1}개` : ''} 위키에서 이 자료로 쓴 내용을 먼저 걷어냅니다. 1~2분 걸릴 수 있습니다. `}
+        {keepsInTrash(document)
+          ? '지운 자료는 30일 동안 「지운 자료」에서 되살릴 수 있습니다.'
+          : '승인 전 자료라 바로 지워지고 되돌릴 수 없습니다.'}
       </p>
     </Modal>
   )
+}
+
+// 공간에 들어간(승인된) 자료만 「지운 자료」에 남는다. 서버 DocumentManagementService.keepsInTrash 와 같다.
+function keepsInTrash(document) {
+  return Boolean(document?.documentCategoryId) && (document?.approvalStatus ?? 'approved') === 'approved'
 }
 
 function DeleteProgressDialog({ document, onBackground }) {
@@ -139,14 +144,14 @@ function DeleteProgressDialog({ document, onBackground }) {
         steps={[
           { label: `이 자료를 쓴 위키 ${document?.relatedWikis?.length ?? 0}개 찾기`, status: 'completed' },
           { label: '위키 내용 정리', status: 'processing' },
-          { label: '파일 지우기', status: 'waiting' },
+          { label: '「지운 자료」로 옮기기', status: 'waiting' },
         ]}
       />
     </Modal>
   )
 }
 
-// 원본은 위키 정리가 끝난 뒤에만 지워진다(S15P11B106-195). 실패했으면 파일은 아직 그대로 있다.
+// 원본은 위키 정리가 끝난 뒤에만 「지운 자료」로 간다(S15P11B106-195). 실패했으면 자료는 아직 그대로 있다.
 function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onRetry, retrying }) {
   const wikis = document?.relatedWikis ?? []
   return (
@@ -156,7 +161,9 @@ function DeleteDoneDialog({ document, failureReason, onViewWiki, onGoToList, onR
       onClose={onGoToList}
       closeOnOverlay={false}
       title={failureReason ? '자료를 지우지 못했습니다' : '자료를 지웠습니다'}
-      description={failureReason ? failureText(failureReason) : document?.originalFileName}
+      description={
+        failureReason ? failureText(failureReason) : `${document?.originalFileName ?? ''} · 30일 동안 「지운 자료」에서 되살릴 수 있습니다.`
+      }
       footer={
         <>
           <Button variant={failureReason ? 'outline' : 'primary'} onClick={onGoToList}>

@@ -6,6 +6,9 @@ import com.ajt.backend.domain.space.SpaceMemberRepository;
 import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.PendingAssigneeResponse;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,12 +44,33 @@ public class InquiryAssigneePolicy {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE));
     }
 
-    /** 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(DR-027). */
+    /**
+     * 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(DR-027).
+     * 막을 때는 누구의 문의가 몇 건 남았는지와, 넘긴 뒤 다시 하면 된다는 것을 함께 알린다.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void requireNoOrphanedInquiry(Member member) {
-        if (!isEligible(member)
-                && inquiryRepository.existsByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING)) {
-            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
+        requireNoOrphanedInquiry(List.of(member));
+    }
+
+    /**
+     * 여러 사람의 자격이 한꺼번에 바뀔 때(공간 삭제) 부릅니다. 막히는 사람을 첫 사람에서 멈추지 않고 모두 알린다.
+     * 자격은 사람마다 정해지므로, 맡을 수 없게 된 사람의 답하지 않은 문의는 어느 공간에서 온 것이든 모두 남는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireNoOrphanedInquiry(List<Member> members) {
+        List<PendingAssigneeResponse> blocked = new ArrayList<>();
+        for (Member member : members) {
+            if (isEligible(member)) {
+                continue;
+            }
+            long pending = inquiryRepository.countByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING);
+            if (pending > 0) {
+                blocked.add(PendingAssigneeResponse.of(member.getId(), member.getName(), pending));
+            }
+        }
+        if (!blocked.isEmpty()) {
+            throw new InquiryAssigneeHasPendingException(blocked);
         }
     }
 

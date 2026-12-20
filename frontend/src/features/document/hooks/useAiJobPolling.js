@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
+import { pollingQueryFn } from '@/shared/api/queryClient'
 import { invalidateAfterAiJob, LIVE_QUERY_OPTIONS } from '../queries'
 import { fetchAiJob, cancelAiJob } from '../api'
 
@@ -21,7 +22,8 @@ function isSettled(job) {
 export function createAiJobPollingQuery(jobId) {
   return {
     queryKey: qk.aiJobs.detail(jobId),
-    queryFn: () => fetchAiJob(jobId),
+    // 진행 확인은 저절로 다시 묻는 것이라 로그인 시간을 늘리지 않는다.
+    queryFn: pollingQueryFn((config) => fetchAiJob(jobId, config)),
     refetchInterval: (query) => {
       return isSettled(query.state.data) ? false : POLL_INTERVAL_MS
     },

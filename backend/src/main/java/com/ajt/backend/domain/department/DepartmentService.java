@@ -8,6 +8,8 @@ import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +34,11 @@ public class DepartmentService {
         List<Department> visibleDepartments = departmentRepository.findAllByOrderByNameAsc().stream()
                 .filter(department -> !department.isNominal())
                 .toList();
-        return DepartmentListResponse.from(visibleDepartments);
+        Map<Long, Long> memberCounts = departmentRepository.countMembersByDepartment().stream()
+                .collect(Collectors.toMap(
+                        DepartmentRepository.MemberCount::getDepartmentId,
+                        DepartmentRepository.MemberCount::getMemberCount));
+        return DepartmentListResponse.from(visibleDepartments, memberCounts);
     }
 
     @Transactional
@@ -42,7 +48,7 @@ public class DepartmentService {
         if (departmentRepository.existsByName(name)) {
             throw new BusinessException(ErrorCode.DEPARTMENT_NAME_DUPLICATED);
         }
-        return DepartmentResponse.from(departmentRepository.save(new Department(name)));
+        return DepartmentResponse.from(departmentRepository.save(new Department(name)), 0L);
     }
 
     @Transactional
@@ -62,7 +68,7 @@ public class DepartmentService {
             throw new BusinessException(ErrorCode.DEPARTMENT_NAME_DUPLICATED);
         }
         department.changeName(name);
-        return DepartmentResponse.from(department);
+        return DepartmentResponse.from(department, departmentRepository.countMembers(department.getId()));
     }
 
     @Transactional

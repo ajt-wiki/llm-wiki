@@ -349,8 +349,12 @@ class MemberServiceTest {
         UserUpdateRequest deactivate = new UserUpdateRequest();
         deactivate.setAccountStatus("inactive");
 
-        assertError(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
-                () -> memberService.updateUser(actor, manager.getId(), deactivate));
+        assertThatThrownBy(() -> memberService.updateUser(actor, manager.getId(), deactivate))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
+                    // 무엇이 막는지와 어떻게 풀면 되는지를 함께 알려 준다.
+                    assertThat(exception.getMessage()).contains("공간 관리자", "1건", "넘긴 뒤");
+                });
         inquiry.markAnswered();
         inquiryRepository.saveAndFlush(inquiry);
         assertThat(memberService.updateUser(actor, manager.getId(), deactivate).accountStatus())

@@ -4,8 +4,8 @@ import { INQUIRY_PRIORITY } from '@/shared/constants/enums'
 // 문의 목록 응답:
 // items=문의 배열, page/size/totalCount/totalPages=페이지 정보
 // 문의 한 건은 inquiryId, title, author, assignee, priority, status, createdAt을 가집니다.
-export async function fetchInquiries(params = {}) {
-  const { data } = await apiClient.get('/inquiries', { params })
+export async function fetchInquiries(params = {}, config = {}) {
+  const { data } = await apiClient.get('/inquiries', { ...config, params })
   return data
 }
 
@@ -46,4 +46,15 @@ export async function createInquiry({ assigneeId, title, content, attachments })
     headers: { 'Content-Type': 'multipart/form-data' },
   })
   return data
+}
+
+// 문의를 다른 담당자에게 넘깁니다. 지금 담당자·최고관리자, 답을 받기 전의 작성자만 할 수 있습니다.
+export async function changeInquiryAssignee(inquiryId, assigneeId) {
+  const { data } = await apiClient.patch(`/inquiries/${inquiryId}/assignee`, { assigneeId })
+  return data
+}
+
+// 답을 받기 전의 문의를 거둡니다. 첨부도 함께 지워집니다.
+export async function deleteInquiry(inquiryId) {
+  await apiClient.delete(`/inquiries/${inquiryId}`)
 }

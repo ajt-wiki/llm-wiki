@@ -524,9 +524,10 @@ class DocumentManagementServiceTest {
 
         assertThatThrownBy(() -> service.replaceFile(15L,
                 new MockMultipartFile("file", "updated.md", "text/markdown", "# 새 내용".getBytes())))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS);
+                    assertThat(error.getMessage()).isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS.message());
+                });
     }
 
     @Test
@@ -831,7 +832,7 @@ class DocumentManagementServiceTest {
         assertThatThrownBy(() -> service.update(15L, new DocumentMetadataUpdateRequest(7L, "ALL")))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS);
     }
 
     @Test
@@ -898,7 +899,7 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("파싱 전 문서를 삭제하면 걷어낼 근거가 없어 재처리 작업을 만들지 않는다")
+    @DisplayName("파싱 전 문서를 삭제하면 걷어낼 근거가 없어 재처리 작업 없이 바로 「지운 자료」로 보낸다")
     void deleteSkipsRemovalWhenDocumentWasNeverParsed() throws Exception {
         Document document = uploadedDocument(); // parsedPath 없음
         assignId(document, 15L);
@@ -915,7 +916,9 @@ class DocumentManagementServiceTest {
         assertThat(response.jobId()).isNull();
         assertThat(response.status()).isEqualTo("skipped");
         assertThat(response.scopeKey()).isEqualTo("ALL");
-        verify(documentRepository).delete(document);
+        assertThat(document.isDeleted()).isTrue();
+        assertThat(document.deletedBy()).isEqualTo(10L);
+        verify(documentRepository, never()).delete(any(Document.class));
         verify(parseJobLauncher, never()).launch(any(AiJob.class));
     }
 
@@ -945,11 +948,13 @@ class DocumentManagementServiceTest {
     }
 
     @Test
-    @DisplayName("걷어낼 근거가 없는 삭제는 커밋된 뒤에야 파일을 지운다(S15P11B106-146)")
+    @DisplayName("「지운 자료」에 남기지 않는 삭제는 커밋된 뒤에야 파일을 지운다(S15P11B106-146)")
     void deletesFilesOnlyAfterCommit() throws Exception {
         // 수정(S15P11B106-195): 걷어낼 근거가 있는 문서는 이 경로로 오지 않는다 — 워커가 나중에
-        //   지운다. 즉시 삭제는 Wiki 에 반영된 적 없는 문서(파싱 본문 없음)만 탄다.
+        //   지운다. 즉시 삭제는 Wiki 에 반영된 적 없는 문서(파싱 본문 없음)만 탄다. 그중에서도 공간에 들어간
+        //   자료는 「지운 자료」로 가므로, 승인 전 자료처럼 올린 사람이 거둬들인 것만 바로 지운다.
         Document document = parsedDocument();
+        withdrawnBeforeApproval(document);
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -977,6 +982,7 @@ class DocumentManagementServiceTest {
     @DisplayName("parsedPath가 null인 문서는 커밋 후 originalPath만 지운다(S15P11B106-146)")
     void deletesOnlyOriginalWhenParsedPathIsNull() throws Exception {
         Document document = uploadedDocument(); // parsedPath 없음(파싱 전)
+        document.requestApproval();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -999,6 +1005,7 @@ class DocumentManagementServiceTest {
     @DisplayName("커밋 후 파일 삭제가 IOException으로 실패해도 삭제 API 결과를 뒤집지 않는다(S15P11B106-146)")
     void fileDeletionFailureDoesNotBreakCommittedDelete() throws Exception {
         Document document = parsedDocument();
+        withdrawnBeforeApproval(document);
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -1121,7 +1128,7 @@ class DocumentManagementServiceTest {
         assertThatThrownBy(() -> service.delete(15L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_DOCUMENT_STATUS);
+                .isEqualTo(ErrorCode.DOCUMENT_ALREADY_IN_JOB);
         // 지우지 않았으므로 파일도 그대로다.
         verify(documentRepository, never()).delete(any(Document.class));
     }
@@ -1170,6 +1177,13 @@ class DocumentManagementServiceTest {
     }
 
     /** 파싱까지 끝난 문서입니다. 걷어내기에 필요한 옛 파싱 본문 경로를 갖습니다. */
+    /** 승인 전으로 되돌립니다. 실제로는 파싱 전에만 승인을 기다리지만, 즉시 지우는 경로의 파일 처리를 보려고 쓴다. */
+    private static void withdrawnBeforeApproval(Document document) throws Exception {
+        java.lang.reflect.Field approval = Document.class.getDeclaredField("approval");
+        approval.setAccessible(true);
+        approval.set(document, com.ajt.backend.domain.document.model.DocumentApproval.PENDING);
+    }
+
     private Document parsedDocument() {
         Document document = uploadedDocument();
         document.startParsing();

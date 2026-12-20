@@ -9,17 +9,24 @@ public enum ErrorCode {
     DOCUMENT_CHANGED(HttpStatus.CONFLICT, "확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요."),
     VERSION_FILE_REMOVED(HttpStatus.GONE, "보관 기간이 지나 파일을 정리한 버전입니다."),
     INVALID_DOCUMENT_STATUS(HttpStatus.CONFLICT, "문서 처리 상태를 확인해주세요."),
+    // 옮기기 전 공간의 위키에서 자료를 빼지 못한 채로 또 옮기거나 지우면, 남은 내용을 뺄 길이 없어진다.
+    DOCUMENT_IN_PROGRESS(HttpStatus.CONFLICT, "AI가 이 자료를 읽는 중입니다. 다 읽은 뒤에 다시 해 주세요."),
+    DOCUMENT_ALREADY_IN_JOB(HttpStatus.CONFLICT, "AI 작업을 기다리는 자료입니다. 그 작업이 끝나거나 취소된 뒤에 다시 해 주세요."),
+    DOCUMENT_ALREADY_PROCESSED(HttpStatus.CONFLICT, "AI가 이미 다룬 자료입니다. 다시 읽히려면 그 자료의 「다시 시도」를 눌러 주세요."),
+    DOCUMENT_REMOVAL_PENDING(HttpStatus.CONFLICT, "옮기기 전 공간의 위키에서 이 자료를 아직 빼지 못했습니다. 먼저 「다시 시도」를 눌러 주세요."),
     DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 자료를 찾을 수 없습니다."),
     DOCUMENT_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 문서 카테고리입니다."),
     DOCUMENT_CATEGORY_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 존재하는 문서 카테고리명입니다."),
     DOCUMENT_CATEGORY_IN_USE(HttpStatus.CONFLICT, "사용 중인 문서 카테고리는 삭제할 수 없습니다."),
+    DOCUMENT_CATEGORY_RESERVED(HttpStatus.CONFLICT,
+            "「관리자 지시」 카테고리는 AI로 위키를 고칠 때 지시를 남기는 곳이라 이름을 바꾸거나 지울 수 없습니다."),
     INVALID_SCOPE_KEY(HttpStatus.BAD_REQUEST, "scopeKey 형식이 올바르지 않습니다."),
     WIKI_SCOPE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않거나 접근할 수 없는 Wiki 공간입니다."),
     WIKI_NOT_FOUND(HttpStatus.NOT_FOUND, "Wiki가 없거나 접근할 수 없습니다."),
     WIKI_CAPABILITY_EXPIRED(HttpStatus.NOT_FOUND, "요청한 자료를 찾을 수 없습니다."),
     INVALID_WIKI_FILTER(HttpStatus.BAD_REQUEST, "Wiki 조회 조건이 올바르지 않습니다."),
     EMPTY_CHAT_CONTENT(HttpStatus.BAD_REQUEST, "대화 내용을 입력해주세요."),
-    WIKI_EDIT_IN_PROGRESS(HttpStatus.CONFLICT, "같은 Wiki 공간의 변환 작업이 처리 중입니다."),
+    WIKI_EDIT_IN_PROGRESS(HttpStatus.CONFLICT, "이 공간에 올린 자료를 위키로 정리하는 중입니다. 끝난 뒤에 다시 해 주세요."),
     WIKI_EDIT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Wiki 수정에 실패했습니다."),
     AI_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 작업을 찾을 수 없습니다."),
     INVALID_ACCESS_TOKEN(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
@@ -71,6 +78,8 @@ public enum ErrorCode {
     NEW_PASSWORD_SAME_AS_CURRENT(HttpStatus.BAD_REQUEST, "새 비밀번호는 현재 비밀번호와 다르게 설정해주세요."),
     // 수정: 재설정 요청 rate limit 초과용 429 코드 신규 추가.
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."),
+    // 로그인을 여러 번 틀려 잠시 막은 경우의 429. 실제 응답에는 몇 분 뒤에 다시 할 수 있는지 담는다.
+    TOO_MANY_LOGIN_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤에 다시 시도해 주세요."),
     CSRF_TOKEN_INVALID(HttpStatus.FORBIDDEN, "CSRF 토큰이 올바르지 않습니다."),
     CSRF_TOKEN_ISSUE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "CSRF 토큰을 발급하지 못했습니다."),
 
@@ -89,8 +98,10 @@ public enum ErrorCode {
     INQUIRY_ASSIGNEE_NOT_ELIGIBLE(HttpStatus.CONFLICT, "선택한 회원은 문의 담당자로 지정할 수 없습니다."),
     // 수정(S15P11B106-71): 신규 추가. 미처리(PENDING) 문의 담당자를 사원 강등·비활성화하려는 경우의 409 코드
     //   (DR-027: 미처리 문의가 남은 담당자의 비활성화 또는 사원 전환은 충돌로 거부). 문의가 담당자 없이 붕 뜨는 것을 막는다.
-    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "처리되지 않은 문의가 남은 담당자는 관리자에서 해제하거나 비활성화할 수 없습니다."),
+    INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "답하지 않은 문의를 맡은 사람입니다. 문의를 다른 담당자에게 넘긴 뒤 다시 해 주세요."),
     INQUIRY_FORBIDDEN(HttpStatus.FORBIDDEN, "문의에 대한 권한이 없습니다."),
+    // 쓴 사람은 답을 받기 전까지만 담당자를 바꾼다. 답을 받은 뒤에는 새로 묻는다.
+    INQUIRY_ALREADY_ANSWERED(HttpStatus.CONFLICT, "답변을 받은 문의는 담당자를 바꿀 수 없습니다. 더 물을 것은 새 문의로 보내 주세요."),
     INQUIRY_ANSWER_NOT_FOUND(HttpStatus.NOT_FOUND, "문의 답변이 존재하지 않습니다."),
     // 수정(S15P11B106-105): 신규 추가. 두 담당자가 거의 동시에 같은 문의에 답변을 등록해 inquiry_id UNIQUE 제약에
     //   걸린 경우의 409 코드. 서버 오류가 아니라 "이미 답변이 등록됨" 업무 충돌이다.

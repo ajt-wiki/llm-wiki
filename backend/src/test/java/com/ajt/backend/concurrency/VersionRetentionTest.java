@@ -355,8 +355,9 @@ class VersionRetentionTest {
     @DisplayName("따로 올린 자료를 합친 일은 합친 기록 하나만 남는다")
     void mergeLeavesOnlyMergeRecord() throws Exception {
         long id = processed("취업규칙 1");
+        // 문서 관리에서 하듯 공간을 정하지 않고 올렸다. 공간을 정해 올리면 AI 가 바로 읽어 합칠 수 없다.
         long uploaded = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
-                List.of(file("취업규칙_최종.md", "취업규칙 2")), categoryOfAll, "ALL")).documentIds().getFirst());
+                List.of(file("취업규칙_최종.md", "취업규칙 2")), null, null)).documentIds().getFirst());
 
         versions.mergeAsNewVersion(id, uploaded, null);
         runNext();
@@ -530,8 +531,7 @@ class VersionRetentionTest {
     private long processed(String scopeKey, long category, String name, String text) throws Exception {
         long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), category, scopeKey))
                 .documentIds().getFirst());
-        jobs.save(AiJob.waiting(1L, scopeKey, scopeKey + "/jobs/test", List.of(id)));
-        runNext();
+        runNext();  // 공간 관리자가 공간을 정해 올리면 AI 가 바로 읽는다.
         return id;
     }
 

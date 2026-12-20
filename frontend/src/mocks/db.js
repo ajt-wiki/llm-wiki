@@ -308,6 +308,34 @@ export const managesAnySpace = () =>
   isSuperAdmin(currentUser())
   || spaceMembers.some((item) => item.userId === session.userId && item.role === SPACE_ROLES.MANAGER)
 
+// 문의를 맡을 수 있는 사람은 최고관리자와 공간 관리자다(서버 InquiryAssigneePolicy).
+// ignoreMembership 에 걸리는 관리자 자리는 없는 것으로 본다. 빼거나 지우기 전에 미리 따져 볼 때 쓴다.
+export function canAnswerInquiry(user, ignoreMembership = () => false) {
+  return (
+    user.signupStatus === SIGNUP_STATUS.APPROVED
+    && user.accountStatus === ACCOUNT_STATUS.ACTIVE
+    && (isSuperAdmin(user)
+      || spaceMembers.some(
+        (item) => item.userId === user.userId && item.role === SPACE_ROLES.MANAGER && !ignoreMembership(item),
+      ))
+  )
+}
+
+// 바꾼 뒤 문의를 맡을 수 없게 되는데 답하지 않은 문의가 남는 사람. 서버처럼 모두 알려 준다.
+// [{ userId, name, pendingCount }]
+export function blockedByPendingInquiries(people, ignoreMembership) {
+  return people
+    .filter((user) => user && !canAnswerInquiry(user, ignoreMembership))
+    .map((user) => ({
+      userId: user.userId,
+      name: user.name,
+      pendingCount: inquiries.filter(
+        (inquiry) => inquiry.assignee.assigneeId === user.userId && inquiry.status === INQUIRY_STATUS.PENDING,
+      ).length,
+    }))
+    .filter((person) => person.pendingCount > 0)
+}
+
 // 로그인·GET /me·GET /users/:id 응답의 사용자 모양
 export function toUserResponse(user) {
   return {
@@ -610,9 +638,11 @@ export const aiJobs = [
   },
 ]
 
-let nextDocumentId = documents.length + 1
-let nextJobId = aiJobs.length + 1
-let nextCategoryId = documentCategories.length + 1
+// 목 자료의 ID 는 1부터 이어지지 않는다. 개수로 세면 이미 있는 ID 를 다시 내줘 다른 자료를 건드린다.
+const nextIdAfter = (items, key) => Math.max(0, ...items.map((item) => Number(item[key]) || 0)) + 1
+let nextDocumentId = nextIdAfter(documents, 'documentId')
+let nextJobId = nextIdAfter(aiJobs, 'jobId')
+let nextCategoryId = nextIdAfter(documentCategories, 'documentCategoryId')
 
 export function issueDocumentId() {
   return String(nextDocumentId++)
@@ -803,6 +833,7 @@ export const schedules = [
     endAt: '2026-08-05T02:00:00Z',
     status: 'draft',
     sourceGroupKey: 'sg-2026-08-01',
+    sourceOriginalFileName: '8월_운영_일정.xlsx',
   },
   {
     scheduleId: '8',
@@ -816,6 +847,7 @@ export const schedules = [
     endAt: '2026-08-06T07:00:00Z',
     status: 'draft',
     sourceGroupKey: 'sg-2026-08-01',
+    sourceOriginalFileName: '8월_운영_일정.xlsx',
   },
   ...librarySchedules,
 ]

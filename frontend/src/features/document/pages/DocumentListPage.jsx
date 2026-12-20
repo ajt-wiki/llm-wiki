@@ -23,6 +23,7 @@ import { inUploadOrder } from '../waitingOrder'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
+import { sortExtractionResults } from '../scheduleExtraction'
 import { validateScheduleSourceFile, validateWikiSourceFile } from '../validateWikiSourceFile'
 
 // Figma 4R — 문서 관리 목록. 업로드·처리 현황을 관리자가 확인하는 화면.
@@ -131,10 +132,8 @@ export default function DocumentListPage() {
     )
     finishScheduleExtraction()
 
-    const found = documents.filter((_, index) => results[index].status === 'fulfilled')
-    const failed = documents
-      .map((document, index) => ({ document, reason: uploadErrorMessage(results[index].reason) }))
-      .filter((_, index) => results[index].status === 'rejected')
+    // 일정이 하나도 없다는 답(no_schedule)도 못 찾은 것으로 세어 파일을 남긴다.
+    const { found, failed } = sortExtractionResults(documents, results)
     setScheduleResult({ found: found.length, failed })
     removeDocuments(found.map((document) => document.documentId))
     // 다른 화면으로 옮겨 창을 볼 수 없으면 알림으로 알린다.
@@ -154,7 +153,7 @@ export default function DocumentListPage() {
       setRemoving(null)
       return
     }
-    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을 즉시 지운다.
+    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 바로 지운다. 공간을 정한 자료는 「지운 자료」로 간다.
     try {
       await deleteDocumentMutation.mutateAsync(document.documentId)
     } catch (error) {
@@ -356,7 +355,11 @@ export default function DocumentListPage() {
         onClose={() => setRemoving(null)}
         onConfirm={removeWaiting}
         title="올린 파일을 지울까요?"
-        description={`「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`}
+        description={
+          removing?.documentCategoryId && !removing.previewOnly
+            ? `「${removing.originalFileName ?? ''}」 파일을 지웁니다. 30일 동안 「지운 자료」에서 되살릴 수 있습니다.`
+            : `「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`
+        }
         confirmLabel="지우기"
         tone="danger"
         loading={deleteDocumentMutation.isPending}

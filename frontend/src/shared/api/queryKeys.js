@@ -3,6 +3,8 @@
 // 무효화(invalidate) 시 접두 배열로 범위를 지정한다. 예: queryClient.invalidateQueries({ queryKey: qk.schedules.all })
 export const qk = {
   me: ['me'],
+  // 메뉴에 띄울 새 답변·새 반려 수
+  notices: ['me', 'notices'],
 
   users: {
     all: ['users'],
@@ -46,6 +48,8 @@ export const qk = {
     file: (documentId, contentHash) => ['documents', 'file', String(documentId), contentHash ?? null],
     versions: (documentId) => ['documents', 'versions', String(documentId)],
     similar: (documentId, scopeKey) => ['documents', 'similar', String(documentId), scopeKey ?? null],
+    // 「지운 자료」. 자료를 지우거나 되살리면 documents.all 과 함께 새로 읽힌다.
+    deleted: ['documents', 'deleted'],
   },
 
   versionRetention: {
@@ -77,6 +81,8 @@ export const qk = {
     list: (filters) => ['wikis', 'list', filters ?? {}],
     detail: (wikiId) => ['wikis', 'detail', String(wikiId)],
     chat: (wikiId) => ['wikis', 'detail', String(wikiId), 'chat'],
+    // 본문 검색. `wikis` 접두 안에 두어 위키가 바뀌면 함께 무효화된다.
+    search: (keyword) => ['wikis', 'search', keyword],
   },
 
   inquiries: {

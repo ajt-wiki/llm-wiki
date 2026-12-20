@@ -10,9 +10,10 @@ import { dayLabel } from '@/shared/lib/dateLabel'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { useAuth } from '@/hooks/useAuth'
 import { failureText } from '../failureText'
+import { fileErrorText } from '../fileErrorText'
 import { fetchDocumentFile } from '../api'
-import { useDocument } from '../queries'
-import { uploadStateOf } from '../uploadState'
+import { useDocument, useRetryDocument } from '../queries'
+import { pendingRemovalNoticeOf, uploadStateOf } from '../uploadState'
 import DocumentDeleteDialog from '../components/DocumentDeleteDialog'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
 import DocumentVersionHistory from '../components/DocumentVersionHistory'
@@ -27,6 +28,7 @@ export default function SourceDocumentDetailPage() {
   const [downloading, setDownloading] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
+  const retryMutation = useRetryDocument()
 
   const [previewDocument] = useState(() =>
     readPreviewSourceDocuments().find((document) => document.documentId === documentId),
@@ -35,6 +37,7 @@ export default function SourceDocumentDetailPage() {
   const doc = previewDocument ?? serverDocument
   // 자료를 바꾸거나 지우면 위키까지 바뀐다. 그 공간의 관리자만 할 수 있다.
   const canManage = Boolean(doc) && (doc.previewOnly || canManageSpace(doc.scopeKey))
+  const removalNotice = doc ? pendingRemovalNoticeOf(doc, canManageSpace) : null
 
   async function handleDownload() {
     setDownloading(true)
@@ -65,8 +68,7 @@ export default function SourceDocumentDetailPage() {
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.response?.status === 403) toast.error('이 파일을 내려받을 권한이 없습니다.')
-      else toast.error('파일을 내려받지 못했습니다.')
+      toast.error(fileErrorText(error, { forbidden: '이 파일을 내려받을 권한이 없습니다.', fallback: '파일을 내려받지 못했습니다.' }))
     } finally {
       setDownloading(false)
     }
@@ -114,6 +116,26 @@ export default function SourceDocumentDetailPage() {
             작업 기록에서 다시 읽기
           </Link>
         </p>
+      )}
+      {removalNotice && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-slate-900">
+          <p>{removalNotice.message}</p>
+          {removalNotice.canRetry && (
+            <Button
+              variant="outline"
+              className="h-8 shrink-0"
+              loading={retryMutation.isPending}
+              onClick={() =>
+                retryMutation.mutate(doc.documentId, {
+                  onSuccess: () => toast.success(`「${doc.pendingRemovalSpaceName}」 위키에서 이 자료 내용을 다시 빼고 있습니다.`),
+                  onError: (error) => toast.error(error?.message ?? '다시 시도하지 못했습니다.'),
+                })
+              }
+            >
+              다시 시도
+            </Button>
+          )}
+        </div>
       )}
       <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <DocumentPreview

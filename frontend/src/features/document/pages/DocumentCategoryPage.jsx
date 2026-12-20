@@ -4,12 +4,8 @@ import AddNameForm from '@/components/ui/AddNameForm'
 import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useManagedSpaces } from '@/features/space/queries'
-import {
-  useAllDocumentCategories,
-  useCreateDocumentCategory,
-  useDeleteDocumentCategory,
-  useDocuments,
-} from '../queries'
+import { useAllDocumentCategories, useCreateDocumentCategory, useDeleteDocumentCategory } from '../queries'
+import { ADMIN_INSTRUCTION_CATEGORY } from '@/shared/constants/enums'
 import DocumentCategoryFormModal from '../components/DocumentCategoryFormModal'
 
 const CATEGORY_NAME_MAX_LENGTH = 20
@@ -25,23 +21,11 @@ export default function DocumentCategoryPage() {
 
   // 볼 수 있는 모든 공간의 카테고리를 한 번에 받아, 고칠 수 있는 공간의 것만 보여준다.
   const { data: allCategories = [], isLoading } = useAllDocumentCategories()
-  const { data: documentData } = useDocuments({ page: 1, size: 100 })
   const { data: spaces } = useManagedSpaces()
   // 관리하는 공간이 하나뿐이면 고를 것이 없다.
   const newScopeKey = pickedScopeKey || (spaces.length === 1 ? spaces[0].scopeKey : '')
   const createMutation = useCreateDocumentCategory()
   const deleteMutation = useDeleteDocumentCategory()
-  const documents = useMemo(() => documentData?.items ?? [], [documentData])
-
-  const documentCounts = useMemo(
-    () =>
-      documents.reduce((counts, document) => {
-        const key = document.documentCategoryId
-        counts[key] = (counts[key] ?? 0) + 1
-        return counts
-      }, {}),
-    [documents],
-  )
 
   const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.scopeKey, space.name])), [spaces])
   const categories = useMemo(
@@ -83,7 +67,7 @@ export default function DocumentCategoryPage() {
       },
       onError: (error) => {
         if (error?.status === 409) {
-          toast.error('문서가 있는 카테고리는 지울 수 없습니다.')
+          toast.error(error.message ?? '문서가 있는 카테고리는 지울 수 없습니다.')
         } else {
           toast.error('카테고리를 지우지 못했습니다.')
         }
@@ -112,24 +96,28 @@ export default function DocumentCategoryPage() {
       key: 'documents',
       header: '문서',
       className: 'tabular-nums',
-      render: (category) => `${documentCounts[category.documentCategoryId] ?? 0}개`,
+      // 서버가 센 수다(documentCount). 지울 수 있는지와 같은 기준이라 승인 전 자료도 들어간다.
+      render: (category) => `${category.documentCount ?? 0}개`,
     },
     {
       key: 'actions',
       header: '',
       className: 'py-1.5',
       render: (category) => {
-        const count = documentCounts[category.documentCategoryId] ?? 0
+        const count = category.documentCount ?? 0
+        // AI 로 위키를 고칠 때 지시를 남기는 카테고리다. 서버가 이 이름으로 찾으므로 바꾸거나 지우지 못한다.
+        const locked = category.name === ADMIN_INSTRUCTION_CATEGORY
+        const lockedReason = locked ? 'AI로 위키를 고칠 때 쓰는 카테고리라 바꾸거나 지울 수 없습니다.' : undefined
         return (
           <div className="ml-auto flex gap-1">
-            <Button size="sm" variant="ghost" onClick={() => setEditing(category)}>
+            <Button size="sm" variant="ghost" disabled={locked} title={lockedReason} onClick={() => setEditing(category)}>
               고치기
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              disabled={count > 0}
-              title={count > 0 ? `문서 ${count}개가 있어 지울 수 없습니다.` : undefined}
+              disabled={locked || count > 0}
+              title={lockedReason ?? (count > 0 ? `문서 ${count}개가 있어 지울 수 없습니다.` : undefined)}
               onClick={() => setDeleting(category)}
             >
               지우기
@@ -198,7 +186,7 @@ export default function DocumentCategoryPage() {
         scopeKey={editing?.scopeKey}
         category={editing}
         spaceName={spaceNames.get(editing?.scopeKey)}
-        documentCount={editing ? (documentCounts[editing.documentCategoryId] ?? 0) : 0}
+        documentCount={editing?.documentCount ?? 0}
         onClose={() => setEditing(null)}
         onSaved={() => setEditing(null)}
       />

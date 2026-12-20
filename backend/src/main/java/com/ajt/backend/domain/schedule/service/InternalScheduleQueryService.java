@@ -9,9 +9,9 @@ import com.ajt.backend.domain.space.SpaceAccess;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,16 +31,6 @@ public class InternalScheduleQueryService {
 
     /** 계약이 정한 목록 상한입니다. 넘겨 와도 이 값으로 자릅니다. */
     private static final int MAX_LIMIT = 50;
-
-    /**
-     * 기간 경계를 해석하는 시간대입니다.
-     *
-     * <p>{@code from}·{@code to}는 날짜이고 {@code schedule.start_at}은 UTC다. 에이전트는 사용자
-     * 감각(KST)으로 「8월 3일」을 보내는데 그날 오전 일정은 UTC로 8월 2일이라, UTC로 그냥 비교하면
-     * 하루 경계의 일정이 조용히 빠진다. 그래서 {@code from} 00:00 KST ~ {@code to} 다음날 00:00
-     * KST를 창으로 삼는다.
-     */
-    private static final ZoneId REQUEST_ZONE = ZoneId.of("Asia/Seoul");
 
     private final AiQuestionRepository questionRepository;
     private final ScheduleRepository scheduleRepository;
@@ -76,8 +66,10 @@ public class InternalScheduleQueryService {
         }
         int capped = Math.min(limit <= 0 ? MAX_LIMIT : limit, MAX_LIMIT);
 
-        Instant windowStart = from.atStartOfDay(REQUEST_ZONE).toInstant();
-        Instant windowEndExclusive = to.plusDays(1).atStartOfDay(REQUEST_ZONE).toInstant();
+        // from·to는 날짜이고 schedule.start_at은 UTC다. 에이전트는 사용자 감각으로 「8월 3일」을 보내므로
+        //   공개 일정 목록과 같이 회사 시간의 하루로 읽는다. UTC로 자르면 그날 오전 일정이 조용히 빠진다.
+        Instant windowStart = CompanyTime.startOfDay(from);
+        Instant windowEndExclusive = CompanyTime.endOfDayExclusive(to);
 
         SpaceAccess access = spaceAccessPolicy.resolve(asker.getId());
         List<Schedule> readable = scheduleRepository

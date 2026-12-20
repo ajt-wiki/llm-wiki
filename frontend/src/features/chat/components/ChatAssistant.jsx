@@ -5,7 +5,10 @@ import { ArrowUpRight, Send, Sparkles, X } from 'lucide-react'
 import { useDialog } from '@/components/ui/useDialog'
 import ColumnResizer from '@/features/wiki/components/ColumnResizer'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
+import SourceDocuments from '@/features/wiki/components/SourceDocuments'
+import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { askQuestion, fetchQuestionHistory } from '../api'
+import { questionBehindLastAnswer } from '../askPerson'
 
 // 대화창 폭(px). 최소 390, 최대 화면 절반(50vw). 조정값은 localStorage로 유지한다.
 // 패널이 우측에 고정돼 있어 왼쪽 가장자리 손잡이를 왼쪽으로 끌면 넓어진다(ColumnResizer invert).
@@ -25,11 +28,9 @@ const WELCOME_MESSAGE = {
   sources: [],
 }
 
-// 위키 출처는 그 위키로 넘어간다. 종전에는 눌러도 접기/펼치기만 됐고, 펼치면
-// `source.evidenceDocuments` 를 그리게 돼 있었는데 **응답에 그런 필드가 없다**
-// (`QuestionSourceResponse` 는 type·wikiId·scheduleId·title 넷뿐이다). 그래서 눌러도
-// 늘 빈 칸이 열렸다. 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로
-// 만들지 않고 표시만 한다.
+// 위키 출처는 그 위키로 넘어가고, 아래에 그 위키가 기댄 원본 문서를 둔다(누르면 미리 보고 내려받는다).
+// 원본 문서는 방금 받은 답에만 온다 — 지난 대화 이력(`QuestionSourceResponse`)에는 없다.
+// 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로 만들지 않고 표시만 한다.
 function SourceCard({ source, onNavigate }) {
   const isWiki = source.type === 'wiki' && source.wikiId
   const body = (
@@ -44,21 +45,38 @@ function SourceCard({ source, onNavigate }) {
   const shell = 'mt-2 block overflow-hidden rounded-lg border border-primary-100 bg-primary-50/60'
   if (!isWiki) return <div className={shell}>{body}</div>
   return (
-    <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
-          className={`${shell} focus-ring transition hover:border-primary-300 hover:bg-primary-50`}>
-      {body}
-    </Link>
+    <div className={shell}>
+      <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
+            className="focus-ring block transition hover:bg-primary-50">
+        {body}
+      </Link>
+      <SourceDocuments documents={source.evidenceDocuments} className="px-3 pb-2" />
+    </div>
   )
 }
 
-function MessageBubble({ message, onNavigate }) {
+export function MessageBubble({ message, askedQuestion, onNavigate }) {
   const mine = message.role === 'user'
   return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+    <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
       <div className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-6 ${mine ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-slate-200 bg-white text-slate-900'}`}>
         <ChatMarkdown markdown={message.content} tone={mine ? 'admin' : 'agent'} />
         {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
       </div>
+      {/* 마지막 답에만 단다. 물은 말을 채워 넘겨 다시 적지 않게 한다. */}
+      {askedQuestion && (
+        <p className="mt-1.5 px-1 text-xs text-slate-500">
+          답이 부족하면{' '}
+          <Link
+            to="/inquiries/new"
+            state={inquiryDraftState(draftFromQuestion(askedQuestion))}
+            onClick={onNavigate}
+            className="focus-ring rounded-sm font-semibold text-primary-700 hover:underline"
+          >
+            담당자에게 문의하기
+          </Link>
+        </p>
+      )}
     </div>
   )
 }
@@ -159,6 +177,8 @@ export default function ChatAssistant() {
     setMessages([WELCOME_MESSAGE])
   }
 
+  const lastAnswer = mutation.isPending ? null : questionBehindLastAnswer(messages)
+
   const submit = () => {
     const text = question.trim()
     if (!text || mutation.isPending) return
@@ -225,7 +245,12 @@ export default function ChatAssistant() {
           {/* 출처를 누르면 위키로 넘어간다. 패널이 z-50 으로 화면을 덮고 있어 닫아 주지
               않으면 넘어간 위키가 가려진다. */}
           {messages.map((message) => (
-            <MessageBubble key={message.id} message={message} onNavigate={() => setOpen(false)} />
+            <MessageBubble
+              key={message.id}
+              message={message}
+              askedQuestion={lastAnswer?.answerId === message.id ? lastAnswer.question : null}
+              onNavigate={() => setOpen(false)}
+            />
           ))}
           {mutation.isPending && (
             <div role="status" className="flex items-center gap-2 text-sm text-slate-600">

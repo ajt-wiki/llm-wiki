@@ -118,6 +118,17 @@ public class AiJobQueue {
 
     private void recover(AiJob job) {
         List<Document> documents = documentRepository.findAllById(job.documentIds());
+        if (job.status() == AiJobStatus.CANCELLED || job.attempt() >= MAX_ATTEMPTS) {
+            // 옛 공간에서 빼던 자료는 새 공간의 작업이 맡고 있다. 멈추면 빼지 못했다고 적고 상태는 그대로 둔다.
+            documents = documents.stream()
+                    .filter(document -> !PendingRemovals.recordIfMovedAway(documentRepository, job, document))
+                    .toList();
+        } else {
+            // 다시 대기로 돌리는 작업이다. 옮겨 간 자료의 상태는 새 공간의 작업 것이라 되돌리지 않는다.
+            documents = documents.stream()
+                    .filter(document -> job.scopeKey().equals(document.scopeKey()))
+                    .toList();
+        }
         if (job.status() == AiJobStatus.CANCELLED) {
             // 취소한 뒤 마무리하던 문서만 남았다. 이어서 처리하지 않고 취소로 끝낸다.
             documents.stream().filter(AiJobQueue::isHalfDone).forEach(document -> {

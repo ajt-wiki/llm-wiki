@@ -2,11 +2,12 @@ import apiClient from '@/api/client'
 
 // ── Wiki 원본문서 ────────────────────────────────────────────────
 
-// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, approvalStatus, createdAt }
+// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, approvalStatus, createdAt, jobId }
 //
 // documentCategoryId·scopeKey는 선택이다. 둘 다 없으면 확정 전 업로드이고, 분류는
 // 이후 PATCH로 지정한다 — 하나만 보내면 400이다.
-// 관리하지 않는 공간에 올리면 approvalStatus가 pending이고, 공간 관리자가 승인해야 AI가 읽는다.
+// 관리하는 공간에 올리면 AI가 바로 읽고 그 작업이 jobId다. 관리하지 않는 공간에 올리면
+// approvalStatus가 pending이고 jobId는 null이다 — 공간 관리자가 승인해야 AI가 읽는다.
 // onUploadProgress: axios 진행률 콜백(선택).
 export async function uploadDocuments({ files, documentCategoryId, scopeKey, onUploadProgress }) {
   const form = new FormData()
@@ -37,8 +38,8 @@ export async function uploadScheduleSource({ file, visibilityType, scopeKeys, on
 }
 
 // GET /api/v1/documents — items: 문서 ID, 파일명, scopeKey, 카테고리, 상태, 업로드자, 업로드 시각
-export async function fetchDocuments(filters = {}) {
-  const { data } = await apiClient.get('/documents', { params: filters })
+export async function fetchDocuments(filters = {}, config = {}) {
+  const { data } = await apiClient.get('/documents', { ...config, params: filters })
   return {
     ...data,
     items: (data.items ?? []).map(normalizeDocument),
@@ -51,13 +52,20 @@ export async function fetchDocument(documentId) {
   return normalizeDocument(data)
 }
 
-// PATCH /api/v1/documents/:documentId — 202, 재처리 jobId + 수정된 문서 정보를 함께 반환
+// PATCH /api/v1/documents/:documentId — 202 { jobId, status, reprocessJobs, document }
+// 수정된 문서는 document 안에 있다. 공간을 옮기면 새 공간의 작업(jobId)과 옛 공간에서 빼는 작업
+// (reprocessJobs)이 함께 오므로, 둘 다 jobs로 모아 지켜볼 수 있게 한다.
 export async function updateDocument(documentId, { documentCategoryId, scopeKey }) {
   const { data } = await apiClient.patch(`/documents/${documentId}`, {
     documentCategoryId,
     scopeKey,
   })
-  return normalizeDocument(data)
+  return {
+    jobId: data?.jobId ?? null,
+    status: data?.status ?? null,
+    jobs: data?.reprocessJobs ?? [],
+    document: data?.document ? normalizeDocument(data.document) : null,
+  }
 }
 
 // GET /api/v1/documents/:documentId/file — blob. Content-Disposition에서 원본 파일명을 읽는다.
@@ -169,6 +177,24 @@ export async function deleteDocument(documentId) {
   return data
 }
 
+// GET /api/v1/deleted-documents — 200 { items: [{ documentId, originalFileName, spaceName, deletedBy, deletedAt, purgeAt, … }] }
+//   관리하는 공간에서 지운 자료. purgeAt 이 지나면 지난 버전까지 파일째 지워진다.
+export async function fetchDeletedDocuments() {
+  const { data } = await apiClient.get('/deleted-documents')
+  return data
+}
+
+// POST /api/v1/deleted-documents/:documentId/restore — 202 { documentId, jobId, status }. AI 가 다시 읽는다.
+export async function restoreDeletedDocument(documentId) {
+  const { data } = await apiClient.post(`/deleted-documents/${documentId}/restore`)
+  return data
+}
+
+// DELETE /api/v1/deleted-documents/:documentId — 204. 되돌릴 수 없다.
+export async function eraseDeletedDocument(documentId) {
+  await apiClient.delete(`/deleted-documents/${documentId}`)
+}
+
 // POST /api/v1/documents/:documentId/retry — 202 { jobId, documentId, status }. failed/cancelled만 가능.
 export async function retryDocument(documentId) {
   const { data } = await apiClient.post(`/documents/${documentId}/retry`)
@@ -211,14 +237,14 @@ export async function deleteDocumentCategory(categoryId) {
 
 // GET /api/v1/ai-jobs — 작업 이력 목록(최신순). 요약 목록 화면이 회차별로 묶어 보여준다.
 // 항목 모양은 단건 조회와 같다.
-export async function fetchAiJobs({ page = 1, size = 20 } = {}) {
-  const { data } = await apiClient.get('/ai-jobs', { params: { page, size } })
+export async function fetchAiJobs({ page = 1, size = 20 } = {}, config = {}) {
+  const { data } = await apiClient.get('/ai-jobs', { ...config, params: { page, size } })
   return data
 }
 
 // GET /api/v1/ai-jobs/:jobId
-export async function fetchAiJob(jobId) {
-  const { data } = await apiClient.get(`/ai-jobs/${jobId}`)
+export async function fetchAiJob(jobId, config) {
+  const { data } = await apiClient.get(`/ai-jobs/${jobId}`, config)
   return data
 }
 

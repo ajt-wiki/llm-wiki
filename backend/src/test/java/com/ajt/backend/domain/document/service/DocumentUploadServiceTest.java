@@ -47,8 +47,17 @@ class DocumentUploadServiceTest {
             documentRepository,
             fileStorage,
             spaceAccessPolicy,
-            new DocumentDuplicates(documentRepository)
+            new DocumentDuplicates(documentRepository),
+            aiJobRepository(),
+            mock(DocumentParseJobLauncher.class)
     );
+
+    /** 저장한 작업을 그대로 돌려준다. 공간 관리자가 올린 자료는 AI 가 바로 읽는다. */
+    private static com.ajt.backend.domain.document.repository.AiJobRepository aiJobRepository() {
+        var repository = mock(com.ajt.backend.domain.document.repository.AiJobRepository.class);
+        given(repository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        return repository;
+    }
 
     private static SpaceAccessPolicy superAdminScopePolicy() {
         SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);

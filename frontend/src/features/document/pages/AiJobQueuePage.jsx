@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, DataTable, Spinner } from '@/components/ui'
+import { Button, DataTable, Spinner, useToast } from '@/components/ui'
 import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
-import { useAiJob, useStartAiJob } from '../queries'
+import { useAiJob, useCancelAiJob, useStartAiJob } from '../queries'
 import { useDocumentDetails } from '../hooks/useDocumentDetails'
 import AiJobStartDialog from '../components/AiJobStartDialog'
+import AiJobStopButton from '../components/AiJobStopButton'
 import { resultFile } from '../aiJobResultPresentation'
 import FileCell from '../components/FileCell'
 
@@ -16,9 +17,11 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 export default function AiJobQueuePage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const [startOpen, setStartOpen] = useState(false)
   const { data: job, isLoading } = useAiJob(jobId)
   const startAiJob = useStartAiJob()
+  const cancelAiJob = useCancelAiJob()
 
   // 이미 종료된 작업으로 대기 라우트에 진입하면 요약으로 보낸다(document-state.md 규칙).
   // 처리 중(processing)에는 튕기지 않는다 — 다른 관리자가 먼저 시작했거나 이 화면의 시작 요청이
@@ -66,6 +69,12 @@ export default function AiJobQueuePage() {
     <section>
       <SectionBar>
         <BackLink to="/admin/documents/summaries">요약 목록</BackLink>
+        {/* 멈추면 작업이 끝난 것이 되어 위의 이동 규칙대로 요약 화면으로 넘어간다. */}
+        <AiJobStopButton
+          job={job}
+          stop={(callbacks) => cancelAiJob.mutate(jobId, callbacks)}
+          className="-mr-3 ml-auto"
+        />
       </SectionBar>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -90,6 +99,7 @@ export default function AiJobQueuePage() {
               setStartOpen(false)
               navigate(`/admin/documents/jobs/${jobId}/progress`)
             },
+            onError: (error) => toast.error(error?.message ?? 'AI 작업을 시작하지 못했습니다.'),
           })
         }}
       />

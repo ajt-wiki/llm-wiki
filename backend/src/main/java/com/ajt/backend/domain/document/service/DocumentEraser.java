@@ -44,7 +44,8 @@ public class DocumentEraser {
         this.fileCleanup = fileCleanup;
     }
 
-    void erase(Document document) {
+    /** 문서 행과 옛 버전 행을 지우고, 파일은 커밋된 뒤에 지운다. 호출하는 쪽이 트랜잭션을 연다. */
+    public void erase(Document document) {
         List<String> paths = new ArrayList<>();
         paths.add(document.originalPath());
         paths.add(document.parsedPath());
