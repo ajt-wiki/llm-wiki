@@ -107,6 +107,8 @@ class DocumentLifecycleTest {
     private final AtomicBoolean removalFails = new AtomicBoolean();
     /** 공간에서 자료를 빼 달라고 AI 에 보낸 요청들 */
     private final List<WikiTransformationRequest> removals = new CopyOnWriteArrayList<>();
+    /** 전체 공개 공간에 보낸 모든 요청 */
+    private final List<WikiTransformationRequest> requestsToAll = new CopyOnWriteArrayList<>();
     private long categoryOfAll;
     private long categoryOfD1;
     private Wiki leaveWiki;
@@ -147,6 +149,7 @@ class DocumentLifecycleTest {
         leaveWiki = wikis.save(leaveWiki);
         removalFails.set(false);
         removals.clear();
+        requestsToAll.clear();
 
         when(currentMember.currentMember()).thenReturn(new CurrentMember(1L));
         when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
@@ -161,7 +164,13 @@ class DocumentLifecycleTest {
             if (!"ALL".equals(request.scopeKey())) {
                 return new WikiTransformationResponse("반영했습니다", List.of(), List.of(), List.of(), List.of());
             }
+            requestsToAll.add(request);
             String current = wikiFiles.readWikiMarkdown(wikis.findById(leaveWiki.id()).orElseThrow().wikiPath());
+            if (request.changeType() == WikiDocumentChangeType.DOCUMENT_REPLACED) {
+                // 옛 본문을 새 본문으로 바꾼다. 같은 자료의 내용이 두 번 들어가지 않는다.
+                current = current.lines().filter(line -> !line.contains(request.documentId() + "번 자료"))
+                        .collect(java.util.stream.Collectors.joining("\n"));
+            }
             if (request.changeType() == WikiDocumentChangeType.DOCUMENT_REMOVED) {
                 removals.add(request);
                 if (removalFails.get()) {
@@ -380,6 +389,35 @@ class DocumentLifecycleTest {
         management.retry(id);
         runAll();
         assertThat(documents.findById(id).orElseThrow().pendingRemovalScopeKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("옛 공간에서 빼지 못한 채 그 공간으로 되돌려 옮기면 그 공간에 남은 옛 본문을 바꾸게 하고, 응답에도 빼지 못했다고 하지 않는다")
+    void movingBackIntoPendingSpaceReplacesTheOldText() throws IOException {
+        long moved = processed("연차규정.md", "연차는 3일 전에 신청");
+        processed("휴가규정.md", "휴가는 팀장 승인");
+        removalFails.set(true);
+        management.update(moved, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+        runAll();
+        removalFails.set(false);
+        requestsToAll.clear();
+
+        var response = management.update(moved, new DocumentMetadataUpdateRequest(categoryOfAll, "ALL"));
+
+        assertThat(response.document().removalPending()).isFalse();
+        assertThat(response.document().pendingRemovalScopeKey()).isNull();
+        runAll();
+        assertThat(requestsToAll).singleElement().satisfies(request -> {
+            assertThat(request.changeType()).isEqualTo(WikiDocumentChangeType.DOCUMENT_REPLACED);
+            assertThat(request.removedParsedMarkdown()).isEqualTo("# 연차는 3일 전에 신청");
+        });
+        assertThat(wikiFiles.readWikiMarkdown(wikis.findById(leaveWiki.id()).orElseThrow().wikiPath()))
+                .containsOnlyOnce(moved + "번 자료 내용");
+        assertThat(documents.findById(moved).orElseThrow()).satisfies(document -> {
+            assertThat(document.status()).isEqualTo(DocumentStatus.COMPLETED);
+            assertThat(document.pendingRemovalScopeKey()).isNull();
+            assertThat(document.pendingRemovalMarkdown()).isNull();
+        });
     }
 
     private AiJob waitingJobIn(String scopeKey) {

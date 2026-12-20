@@ -1188,6 +1188,7 @@ const publicFolders = [
           "공간이 바뀌면 새 공간의 카테고리를 지정해야 합니다.",
           "승인된 문서는 지금 공간과 옮길 공간을 모두 관리하는 사람이 옮깁니다. 승인 전에는 올린 사람도 들어가 있는 공간으로 옮길 수 있고, 옮긴 공간의 승인을 다시 기다립니다.",
           "기존 공간과 새 공간의 Wiki를 각각 최신 문서 기준으로 재처리합니다.",
+          "옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 그 옛 공간으로만 되돌려 옮길 수 있습니다. 되돌리면 그 공간에 남은 옛 내용을 새 내용으로 바꾸는 작업(`document_replaced`)을 만들고, 성공하면 `removalPending`이 풀립니다.",
           "아직 AI 작업을 거치지 않은 문서(확정 전 업로드)는 걷어낼 Wiki도 재처리할 것도 없으므로, 분류와 파일 위치만 맞추고 작업을 만들지 않습니다. 이때 `jobId`·`status`는 `null`이고 `reprocessJobs`는 빈 배열입니다(정상).",
         ],
         response: [
@@ -1200,7 +1201,7 @@ const publicFolders = [
           "`400 Bad Request`: 카테고리와 공간 조합 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 문서",
-          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`)",
+          "`409 Conflict`: AI가 읽는 중인 문서(`DOCUMENT_IN_PROGRESS`)이거나 AI 작업을 기다리는 문서(`DOCUMENT_ALREADY_IN_JOB`), 또는 옮길 공간에 내용이 같은 파일이 이미 있음(`DUPLICATE_DOCUMENT`), 옛 공간 Wiki에서 아직 빼지 못한 문서를 다른 공간으로 옮김(`DOCUMENT_REMOVAL_PENDING`)",
         ],
       }),
     }),
