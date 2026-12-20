@@ -279,7 +279,7 @@ public class DocumentParseWorker {
             if (prune.remainingReferencingWikis() == 0) {
                 // 걷어낼 것이 남지 않았다 — AI 를 부르지 않고 끝낸다 (LLM 비용 0).
                 progress.complete(job, () -> {
-                    finishDeletion(documentId);
+                    finishRemoval(job, documentId);
                     return AiJob.DocumentParseResult.succeeded(documentId, fileName, pruneSummary(prune), pruned);
                 });
                 return;
@@ -320,13 +320,13 @@ public class DocumentParseWorker {
         if (result.referencingWikiCount() > 0 && transformation.response().wikiChanges().isEmpty()) {
             log.warn("걷어내기 변경이 비어 문서를 지우지 않습니다: documentId={}, scopeKey={}, 참조 Wiki={}건",
                     documentId, job.scopeKey(), result.referencingWikiCount());
-            markDeletionFailed(documentId, EMPTY_REMOVAL_REASON);
+            recordRemovalFailure(job, documentId, EMPTY_REMOVAL_REASON);
             return AiJob.DocumentParseResult.failed(
                     documentId, fileName, EMPTY_REMOVAL_REASON, null, pruned);
         }
 
         // 여기까지 왔으면 Wiki 에서 이 문서의 근거가 걷혔다. 이제 지운다.
-        finishDeletion(documentId);
+        finishRemoval(job, documentId);
         String summary = prune.deletedWikiTitles().isEmpty()
                 ? result.summary()
                 : pruneSummary(prune) + "\n\n" + result.summary();
@@ -340,7 +340,7 @@ public class DocumentParseWorker {
             List<AiJob.AffectedWiki> pruned
     ) {
         progress.complete(job, () -> {
-            markDeletionFailed(documentId, reason);
+            recordRemovalFailure(job, documentId, reason);
             return AiJob.DocumentParseResult.failed(documentId, fileName, reason, failureStage, pruned);
         });
     }
@@ -399,30 +399,36 @@ public class DocumentParseWorker {
     }
 
     /**
-     * 걷어내기가 끝난 문서의 행과 파일을 지웁니다(S15P11B106-195, DR-014 하드 삭제).
+     * 걷어내기가 끝난 문서를 마무리합니다.
      *
-     * <p>범위 변경 재처리도 이 경로를 쓰지만 그때 문서는 {@code DELETING}이 아니다 — 이미 새 범위로
-     * 옮겨져 그쪽 작업이 상태를 관리한다. 그래서 {@code DELETING}일 때만 지운다.
+     * <p>지우려던 문서({@code DELETING})는 행과 파일을 지운다(S15P11B106-195, DR-014). 다른 공간으로 옮긴 문서는
+     * 새 공간 작업이 상태를 관리하므로 건드리지 않고, 예전에 이 공간에서 빼지 못했다고 적어 둔 것만 지운다.
      */
-    private void finishDeletion(long documentId) {
+    private void finishRemoval(AiJob job, long documentId) {
         documentRepository.findById(documentId).ifPresent(document -> {
-            if (document.status() != DocumentStatus.DELETING) {
+            if (document.status() == DocumentStatus.DELETING) {
+                eraser.erase(document);
                 return;
             }
-            eraser.erase(document);
+            documentRepository.clearRemovalPending(documentId, job.scopeKey());
         });
     }
 
     /**
-     * 걷어내기에 실패한 삭제를 실패로 남깁니다. 행·파일은 그대로 두어 관리자가 다시 삭제할 수 있다.
+     * 걷어내기에 실패한 것을 문서에 남깁니다. 행·파일은 그대로 두어 관리자가 다시 할 수 있다.
+     *
+     * <p>지우려던 문서는 실패로 남긴다. 다른 공간으로 옮긴 문서는 새 공간에서 잘 쓰이고 있을 수 있어 상태는 두고,
+     * 옛 공간의 위키에 내용이 남았다고 적는다. 적지 않으면 옛 공간 위키에 내용이 남은 것을 아무도 모르고, 다시
+     * 시도도 새 공간의 작업만 보게 된다.
      */
-    private void markDeletionFailed(long documentId, String failureReason) {
+    private void recordRemovalFailure(AiJob job, long documentId, String failureReason) {
         documentRepository.findById(documentId).ifPresent(document -> {
-            if (document.status() != DocumentStatus.DELETING) {
-                return;
+            if (document.status() == DocumentStatus.DELETING) {
+                document.failDeleting(failureReason);
+                documentRepository.save(document);
+            } else if (!job.scopeKey().equals(document.scopeKey())) {
+                documentRepository.markRemovalPending(documentId, job.scopeKey());
             }
-            document.failDeleting(failureReason);
-            documentRepository.save(document);
         });
     }
 
