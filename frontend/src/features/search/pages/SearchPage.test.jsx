@@ -92,6 +92,23 @@ describe('SearchPage', () => {
     expect(html).toContain('인사 규정 공간, 2025년 12월 14일에 바뀜')
   })
 
+  it('답의 근거 위키마다 그 위키가 기댄 원본 문서를 눌러 볼 수 있게 둔다', () => {
+    state.answer = {
+      data: {
+        answer: '쉬는 날 3일 전까지 신청합니다.',
+        sources: [{
+          type: 'wiki',
+          wikiId: '101',
+          title: '휴가 규정',
+          evidenceDocuments: [{ documentId: '7', originalFileName: '취업규칙.pdf', downloadUrl: '/api/v1/documents/7/file' }],
+        }],
+      },
+      isFetching: false,
+    }
+    const html = render('연차 신청 방법', { ask: '1' })
+    expect(html).toMatch(/<button[^>]*>.*취업규칙\.pdf.*<\/button>/)
+  })
+
   it('답을 받지 못해도 찾은 목록은 그대로 볼 수 있다', () => {
     state.answer = { isError: true, isFetching: false, error: { message: 'AI 서버가 응답하지 않습니다.' } }
     const html = render('연차 신청 방법', { ask: '1' })
