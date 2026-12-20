@@ -210,7 +210,7 @@ public class InquiryService {
                 loginMember, loginMember.isSuperAdmin(), status, priority, memberId, assigneeId,
                 createdFrom, createdTo, keyword);
         Page<InquirySummaryResponse> result = inquiryRepository.findAll(specification, pageable)
-                .map(InquirySummaryResponse::from);
+                .map(inquiry -> InquirySummaryResponse.from(inquiry, isAuthor(loginMember, inquiry)));
         return InquiryListResponse.from(result);
     }
 
@@ -218,12 +218,17 @@ public class InquiryService {
      * 문의 상세 조회입니다.
      * 조회 권한이 없는 문의와 존재하지 않는 문의는 동일하게 404로 응답해 존재를 노출하지 않습니다.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public InquiryResponse getInquiry(AuthenticatedMember loginMember, long inquiryId) {
         requireLogin(loginMember);
         Inquiry inquiry = findVisibleInquiry(loginMember, inquiryId);
         InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId).orElse(null);
-        return InquiryResponse.from(inquiry, reply);
+        InquiryResponse response = InquiryResponse.from(inquiry, reply);
+        // 쓴 사람이 답을 열어 보면 「새 답변」 알림을 지운다. 담당자가 여는 것은 읽은 것으로 치지 않는다.
+        if (isAuthor(loginMember, inquiry) && inquiry.hasUnreadAnswer()) {
+            inquiryRepository.markReadByAuthor(inquiryId, Instant.now());
+        }
+        return response;
     }
 
     /**
@@ -339,7 +344,7 @@ public class InquiryService {
             // (이 흐름에서 발생하는 무결성 위반은 중복 답변뿐이다.)
             throw new BusinessException(ErrorCode.INQUIRY_ANSWER_ALREADY_EXISTS);
         }
-        inquiry.markAnswered();
+        inquiry.answeredBy(responder);
         return InquiryAnswerResponse.from(reply);
     }
 

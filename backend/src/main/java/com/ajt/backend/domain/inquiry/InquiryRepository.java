@@ -1,10 +1,12 @@
 package com.ajt.backend.domain.inquiry;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -31,4 +33,17 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from Inquiry i where i.id = :id")
     Optional<Inquiry> findByIdForUpdate(@Param("id") long id);
+
+    /** 내가 보낸 문의에 온 답 중 아직 열어 보지 않은 것의 수. */
+    @Query("select count(i) from Inquiry i where i.author.id = :authorId"
+            + " and i.status = com.ajt.backend.domain.inquiry.InquiryStatus.DONE and i.authorReadAt is null")
+    long countUnreadAnswers(@Param("authorId") long authorId);
+
+    /**
+     * 쓴 사람이 답을 열어 봤다고 적습니다. 이 컬럼만 고쳐 문의의 수정 시각은 그대로 둔다.
+     * 같은 트랜잭션에서 다시 읽을 때 옛 값을 보지 않도록 영속성 컨텍스트를 비운다.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Inquiry i set i.authorReadAt = :now where i.id = :id and i.authorReadAt is null")
+    int markReadByAuthor(@Param("id") long id, @Param("now") Instant now);
 }

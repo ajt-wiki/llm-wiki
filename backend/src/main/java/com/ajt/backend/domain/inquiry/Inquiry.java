@@ -73,6 +73,13 @@ public class Inquiry {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * 쓴 사람이 지금 답을 열어 본 때. 답이 달리거나 고쳐지면 비워 「새 답변」으로 알린다.
+     * 열어 볼 때는 InquiryRepository.markReadByAuthor 로 이 컬럼만 고친다(수정 시각을 건드리지 않는다).
+     */
+    @Column(name = "author_read_at")
+    private Instant authorReadAt;
+
     protected Inquiry() {
     }
 
@@ -109,6 +116,17 @@ public class Inquiry {
     public void markAnswered() {
         this.status = InquiryStatus.DONE;
         touch();
+    }
+
+    /** 답이 달리거나 고쳐졌습니다. 답한 사람이 쓴 사람 본인이 아니면 쓴 사람에게 새로 알린다. */
+    public void answeredBy(Member responder) {
+        markAnswered();
+        this.authorReadAt = author.getId().equals(responder.getId()) ? Instant.now() : null;
+    }
+
+    /** 답을 받은 뒤 쓴 사람이 아직 열어 보지 않았는지. */
+    public boolean hasUnreadAnswer() {
+        return status == InquiryStatus.DONE && authorReadAt == null;
     }
 
     /**

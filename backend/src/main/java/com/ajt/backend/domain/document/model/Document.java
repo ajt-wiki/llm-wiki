@@ -90,6 +90,10 @@ public class Document {
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
 
+    /** 올린 사람이 반려를 「내 자료」에서 본 때. 다시 검토되면 비운다. DocumentRepository.markRejectionsSeen 이 채운다. */
+    @Column(name = "rejection_seen_at")
+    private Instant rejectionSeenAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -159,6 +163,7 @@ public class Document {
         this.reviewedBy = reviewerId;
         this.reviewedAt = reviewerId == null ? null : Instant.now();
         this.rejectionReason = reason;
+        this.rejectionSeenAt = null;
     }
 
     public void startParsing() {
