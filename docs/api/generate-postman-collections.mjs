@@ -1622,7 +1622,7 @@ const publicFolders = [
         queryParams: [
           "`scopeKey`: 독립 Wiki 공간 필터",
           "`wikiCategoryId`: AI가 관리하는 Wiki 카테고리 필터",
-          "`keyword`: Wiki 제목과 본문 검색어",
+          "`keyword`: Wiki 제목과 요약 검색어. 본문까지 찾으려면 `GET /api/v1/wiki-search`를 씁니다",
           "`page`, `size`: 페이지네이션",
         ],
         policy: ["권한이 없는 Wiki는 목록과 검색 결과에 포함하지 않습니다."],
@@ -1633,6 +1633,41 @@ const publicFolders = [
         ],
         errors: [
           "`400 Bad Request`: 필터 또는 페이지값 오류",
+          "`401 Unauthorized`: accessToken이 유효하지 않음",
+        ],
+      }),
+    }),
+    request({
+      name: "Wiki 본문 검색",
+      method: "GET",
+      path: "/api/v1/wiki-search",
+      query: [
+        { key: "keyword", value: "연차 이월" },
+        { key: "page", value: "1", disabled: true },
+        { key: "size", value: "20", disabled: true },
+      ],
+      description: docs({
+        summary: "읽을 수 있는 모든 공간의 Wiki를 본문과 제목으로 찾습니다. AI를 부르지 않아 바로 답합니다.",
+        usage: "검색 화면에서 AI 답변보다 먼저 보여 주는 Wiki 결과에 사용합니다.",
+        queryParams: [
+          "`keyword`: 검색어. 글자·숫자 덩어리(어절)로 나눠 하나라도 든 Wiki를 찾습니다(최대 8어절). 어절이 없으면 빈 결과입니다",
+          "`page`: 1부터, 기본 1",
+          "`size`: 1~100, 기본 20",
+        ],
+        policy: [
+          "들어가 있지 않은 공간의 Wiki는 본문에 같은 말이 있어도 나오지 않습니다.",
+          "순서: 찾는 어절이 더 많이 든 Wiki → 제목에 든 어절이 많은 Wiki → 찾은 부분이 검색어와 더 닮은 Wiki → 최근에 고친 Wiki",
+          "영문은 대소문자를 가리지 않습니다(쓴 그대로·소문자·대문자·첫 글자 대문자 꼴로 찾습니다).",
+          "본문은 AI 검색과 같은 pg_bigm 색인(`wiki_search_chunk`)에서 찾습니다.",
+        ],
+        response: [
+          "`items[]`: wikiId, title, scopeKey, spaceName, section, snippet, updatedAt",
+          "`section`: 찾은 부분의 제목 경로(예: `이월`, `신청 > 기한`). Wiki 맨 앞이거나 제목에만 맞았으면 null",
+          "`snippet`: 찾은 말 둘레의 본문(마크다운 기호 없이 150자 안팎, 잘린 쪽은 `…`). 제목에만 맞았으면 Wiki 요약(없으면 null)",
+          "`page`, `size`, `totalCount`, `totalPages`",
+        ],
+        errors: [
+          "`400 Bad Request`: `INVALID_WIKI_FILTER` 페이지값 오류",
           "`401 Unauthorized`: accessToken이 유효하지 않음",
         ],
       }),
