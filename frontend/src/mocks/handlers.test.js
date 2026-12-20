@@ -1,7 +1,7 @@
 import { getResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { handlers } from './handlers'
-import { aiJobs, findDocumentById, inquiries, session, spaceMembers } from './db'
+import { aiJobs, documents, findDocumentById, findUserById, inquiries, session, spaceMembers } from './db'
 import { SPACE_ROLES } from '@/shared/constants/enums'
 import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
 
@@ -545,6 +545,39 @@ describe('목 서버의 맡은 문의가 남은 사람', () => {
     }
     const { body } = await call(SUPER_ADMIN, 'GET', '/spaces/S-dev/members')
     expect(body.items.find((member) => member.userId === DEV_MANAGER)).toMatchObject({ role: 'manager', accountStatus: 'active' })
+  })
+})
+
+describe('목 서버의 마지막 관리자', () => {
+  const NO_INQUIRY = '8'
+
+  it('승인을 기다리는 자료가 있으면 마지막 관리자는 내리거나 빼거나 비활성화하지 못하고 그 공간을 알려 준다', async () => {
+    const scopeKey = (await call(SUPER_ADMIN, 'POST', '/spaces', { name: '총무' })).body.scopeKey
+    await call(SUPER_ADMIN, 'PUT', `/spaces/${scopeKey}/members/${NO_INQUIRY}`, { role: 'manager' })
+    await call(SUPER_ADMIN, 'DELETE', `/spaces/${scopeKey}/members/${SUPER_ADMIN}`)
+    const pending = { ...findDocumentById('8'), documentId: 'pending-총무', scopeKey }
+    documents.push(pending)
+    try {
+      for (const [userId, method, path, body] of [
+        [SUPER_ADMIN, 'PUT', `/spaces/${scopeKey}/members/${NO_INQUIRY}`, { role: 'member' }],
+        [SUPER_ADMIN, 'DELETE', `/spaces/${scopeKey}/members/${NO_INQUIRY}`],
+        [NO_INQUIRY, 'DELETE', `/spaces/${scopeKey}/members/${NO_INQUIRY}`],
+        [SUPER_ADMIN, 'PATCH', `/users/${NO_INQUIRY}`, { accountStatus: 'inactive' }],
+      ]) {
+        const response = await call(userId, method, path, body)
+        expect(response.status, `${method} ${path}`).toBe(409)
+        expect(response.body.code).toBe('SPACE_MANAGER_REQUIRED')
+        expect(response.body.spacesNeedingManager).toEqual([{ scopeKey, name: '총무', pendingCount: 1 }])
+      }
+      expect(spaceMembers.find((item) => item.scopeKey === scopeKey && item.userId === NO_INQUIRY).role).toBe('manager')
+      expect(findUserById(NO_INQUIRY).accountStatus).toBe('active')
+
+      documents.splice(documents.indexOf(pending), 1)
+      expect((await call(NO_INQUIRY, 'DELETE', `/spaces/${scopeKey}/members/${NO_INQUIRY}`)).status).toBe(204)
+    } finally {
+      if (documents.includes(pending)) documents.splice(documents.indexOf(pending), 1)
+      await call(SUPER_ADMIN, 'DELETE', `/spaces/${scopeKey}`)
+    }
   })
 })
 

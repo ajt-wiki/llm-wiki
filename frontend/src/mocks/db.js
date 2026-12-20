@@ -356,6 +356,42 @@ export function blockedByPendingInquiries(people, ignoreMembership) {
     .filter((person) => person.pendingCount > 0)
 }
 
+const canSignIn = (user) =>
+  user?.signupStatus === SIGNUP_STATUS.APPROVED && user.accountStatus === ACCOUNT_STATUS.ACTIVE
+
+export const managedScopeKeys = (userId) =>
+  spaceMembers.filter((item) => item.userId === userId && item.role === SPACE_ROLES.MANAGER).map((item) => item.scopeKey)
+
+// 서버 SpaceManagerGuard와 같다. 이 사람이 승인할 수 없게 되면, 승인을 기다리는 자료가 있는데 승인할 활성 관리자가
+// 남지 않는 공간. 들어가 있지 않은 최고관리자는 세지 않는다. [{ scopeKey, name, pendingCount }]
+export function spacesLeftWithoutManager(user, scopeKeys) {
+  if (!canSignIn(user)) return []
+  return [...new Set(scopeKeys)]
+    .sort()
+    .filter(
+      (scopeKey) =>
+        !spaceMembers.some(
+          (item) =>
+            item.scopeKey === scopeKey
+            && item.role === SPACE_ROLES.MANAGER
+            && item.userId !== user.userId
+            && canSignIn(findUserById(item.userId)),
+        ),
+    )
+    .map((scopeKey) => ({
+      scopeKey,
+      name: findSpace(scopeKey)?.name,
+      pendingCount: documents.filter(
+        (doc) =>
+          doc.scopeKey === scopeKey
+          && doc.approvalStatus === DOCUMENT_APPROVAL.PENDING
+          && doc.documentCategoryId
+          && !doc.deletedAt,
+      ).length,
+    }))
+    .filter((space) => space.name && space.pendingCount > 0)
+}
+
 // 로그인·GET /me·GET /users/:id 응답의 사용자 모양
 export function toUserResponse(user) {
   return {

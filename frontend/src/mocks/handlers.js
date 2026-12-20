@@ -14,6 +14,7 @@ import {
   findSpace,
   findUserById,
   isSuperAdmin,
+  managedScopeKeys,
   joinRequests,
   managesAnySpace,
   membershipOf,
@@ -21,10 +22,11 @@ import {
   schedules,
   session,
   spaceMembers,
+  spacesLeftWithoutManager,
   toUserResponse,
 } from './db'
 import { ALL_SCOPE_KEY, ROLES, SPACE_ROLES } from '@/shared/constants/enums'
-import { pendingAssigneeError } from './errors'
+import { pendingAssigneeError, spaceManagerRequiredError } from './errors'
 import { documentHandlers } from './handlers/document'
 import { aiJobHandlers } from './handlers/aiJob'
 import { wikiHandlers } from './handlers/wiki'
@@ -288,6 +290,10 @@ export const handlers = [
     // 서버처럼 끄거나 최고관리자에서 내려 답할 사람이 없는 문의가 남으면 막는다.
     const blocked = blockedByPendingInquiries([{ ...employee, ...changes }])
     if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/users/${params.userId}`)
+    // 끄면 승인을 기다리는 자료를 맡을 관리자가 남지 않는 공간이 있어도 막는다.
+    const stranded =
+      changes.accountStatus === 'inactive' ? spacesLeftWithoutManager(employee, managedScopeKeys(employee.userId)) : []
+    if (stranded.length > 0) return spaceManagerRequiredError(stranded, `/api/v1/users/${params.userId}`)
     // 막힌 사람에게는 물어볼 수 없으므로 기다리던 들어가기 요청을 지운다.
     if (changes.accountStatus === 'inactive' && employee.accountStatus !== 'inactive') {
       for (let index = joinRequests.length - 1; index >= 0; index -= 1) {

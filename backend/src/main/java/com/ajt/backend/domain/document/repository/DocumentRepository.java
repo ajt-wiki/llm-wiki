@@ -46,6 +46,12 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
             + " and d.rejectionSeenAt is null")
     int markRejectionsSeen(@Param("uploaderId") long uploaderId, @Param("now") Instant now);
 
+    /** 공간에서 관리자의 승인을 기다리는 자료 수. 분류 전 자료는 아직 공간에 들어가지 않았다. */
+    @Query("select count(d) from Document d where d.scopeKey = :scopeKey"
+            + " and d.approval = com.ajt.backend.domain.document.model.DocumentApproval.PENDING"
+            + " and d.documentCategoryId is not null and d.deletedAt is null")
+    long countAwaitingApproval(@Param("scopeKey") String scopeKey);
+
     boolean existsByDocumentCategoryId(long documentCategoryId);
 
     boolean existsByDocumentCategoryIdAndDeletedAtIsNull(long documentCategoryId);

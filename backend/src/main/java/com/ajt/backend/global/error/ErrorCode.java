@@ -61,6 +61,7 @@ public enum ErrorCode {
     // 요청한 사람이 취소했거나, 계정이 막혔거나, 공간이 지워져 요청이 없어진 경우다.
     SPACE_JOIN_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "들어가기 요청을 찾을 수 없습니다. 요청한 사람이 취소했을 수 있습니다."),
     SPACE_JOIN_REQUEST_DECIDED(HttpStatus.CONFLICT, "이미 승인하거나 거절한 요청입니다."),
+    SPACE_MANAGER_REQUIRED(HttpStatus.CONFLICT, "승인을 기다리는 자료를 처리할 관리자가 남지 않습니다. 다른 관리자를 먼저 정한 뒤 다시 해 주세요."),
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
     SIGNUP_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "가입 신청을 찾을 수 없습니다."),
     INVALID_SIGNUP_STATUS(HttpStatus.CONFLICT, "승인 대기 상태의 신청만 처리할 수 있습니다."),
