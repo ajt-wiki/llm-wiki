@@ -15,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>부서 생성 시 호출되어 부서별 문서 공간(wiki_scope)과 기본 카테고리
  * (업무 가이드·규정·정책·회의·공지·기타 자료)를 보장한다. 이미 있으면 중복 생성하지 않는다(idempotent).
- * 카테고리는 특별 취급 없는 일반 카테고리라, 관리자가 이후에 이름을 바꾸거나 삭제할 수 있다.
+ * 카테고리는 일반 카테고리라 관리자가 이후에 이름을 바꾸거나 삭제할 수 있다. 다만 「관리자 지시」는 AI 고치기가
+ * 이름으로 찾으므로 바꾸거나 지울 수 없다({@link DocumentCategory#ADMIN_INSTRUCTION}).
  *
  * <p>카테고리 목록 조회(CAT-01)는 해당 scope의 wiki_scope 행이 있어야 하므로
  * ({@code DocumentCategoryService}), 기본 카테고리와 함께 부서 문서 공간(wiki_scope)도 보장한다.
@@ -29,7 +30,7 @@ public class DefaultDocumentCategoryEnsurer {
      * 화면에는 이름순으로 정렬되어 나오므로 여기의 순서는 노출 순서와 무관하다.
      */
     public static final List<String> DEFAULT_CATEGORY_NAMES =
-            List.of("업무 가이드", "규정·정책", "회의·공지", "기타 자료", "관리자 지시");
+            List.of("업무 가이드", "규정·정책", "회의·공지", "기타 자료", DocumentCategory.ADMIN_INSTRUCTION);
 
     private static final Logger log = LoggerFactory.getLogger(DefaultDocumentCategoryEnsurer.class);
 

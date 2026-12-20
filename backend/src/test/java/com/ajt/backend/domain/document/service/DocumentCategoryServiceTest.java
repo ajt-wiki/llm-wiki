@@ -237,6 +237,29 @@ class DocumentCategoryServiceTest {
         assertThat(documentCategoryRepository.existsById(category.id())).isFalse();
     }
 
+    @Test
+    @DisplayName("「관리자 지시」 분류는 AI 고치기가 쓰므로 이름을 바꾸거나 지울 수 없고, 설명은 고칠 수 있다")
+    void keepsAdminInstructionCategory() {
+        // 이름을 바꾸거나 지우면 다시 시작할 때까지 그 공간의 AI 고치기가 모두 「찾을 수 없음」으로 실패했다.
+        long id = documentCategoryRepository.save(DocumentCategory.create(managed, "관리자 지시", null)).id();
+        DocumentCategoryUpdateRequest rename = new DocumentCategoryUpdateRequest();
+        rename.setName("지시 기록");
+        DocumentCategoryUpdateRequest describe = new DocumentCategoryUpdateRequest();
+        describe.setName("관리자 지시");
+        describe.setDescription("AI로 위키를 고친 지시");
+
+        assertThatThrownBy(() -> documentCategoryService.updateCategory(auth(manager), id, rename))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
+                    assertThat(exception.getMessage()).contains("관리자 지시");
+                });
+        assertError(ErrorCode.DOCUMENT_CATEGORY_RESERVED,
+                () -> documentCategoryService.deleteCategory(auth(manager), id));
+        assertThat(documentCategoryService.updateCategory(auth(manager), id, describe).description())
+                .isEqualTo("AI로 위키를 고친 지시");
+        assertThat(documentCategoryRepository.findById(id).orElseThrow().name()).isEqualTo("관리자 지시");
+    }
+
     private static AuthenticatedMember auth(Member member) {
         return new AuthenticatedMember(member.getId(), member.getEmail(), member.getRole());
     }
