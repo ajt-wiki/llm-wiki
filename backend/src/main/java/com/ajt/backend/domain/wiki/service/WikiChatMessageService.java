@@ -197,6 +197,9 @@ public class WikiChatMessageService {
             long adminInstructionDocumentId,
             WikiEditResponse response
     ) {
+        // 지시 자료를 공간보다 먼저 잠근다. 공간 삭제와 같은 순서(문서 → 카테고리 → 공간)다. 아무것도 고치지 않으면
+        // 아래에서 이 자료의 연결을 거두는데, 공간을 먼저 잠그면 그 자료를 잠근 채 공간을 기다리는 삭제와 서로 멈춘다.
+        documentRepository.findByIdForUpdate(adminInstructionDocumentId);
         Wiki wiki = lockUnchangedWiki(draft);
         // AI 가 답하는 몇 분 사이에 공간 관리자에서 빠졌을 수 있다.
         requireManageable(currentMember, wiki);
