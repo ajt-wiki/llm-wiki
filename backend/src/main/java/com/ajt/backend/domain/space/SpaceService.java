@@ -20,6 +20,7 @@ import com.ajt.backend.domain.space.dto.SpaceResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.SpaceNeedingManagerResponse;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
@@ -59,6 +60,7 @@ public class SpaceService {
     private final SpaceContentEraser contentEraser;
     private final DefaultDocumentCategoryEnsurer categoryEnsurer;
     private final InquiryAssigneePolicy inquiryAssigneePolicy;
+    private final SpaceManagerGuard managerGuard;
     private final ActivityLogService activityLog;
 
     public SpaceService(
@@ -73,6 +75,7 @@ public class SpaceService {
             SpaceContentEraser contentEraser,
             DefaultDocumentCategoryEnsurer categoryEnsurer,
             InquiryAssigneePolicy inquiryAssigneePolicy,
+            SpaceManagerGuard managerGuard,
             ActivityLogService activityLog
     ) {
         this.spaceRepository = spaceRepository;
@@ -86,6 +89,7 @@ public class SpaceService {
         this.contentEraser = contentEraser;
         this.categoryEnsurer = categoryEnsurer;
         this.inquiryAssigneePolicy = inquiryAssigneePolicy;
+        this.managerGuard = managerGuard;
         this.activityLog = activityLog;
     }
 
@@ -242,12 +246,22 @@ public class SpaceService {
             saved = rejectingRace(ErrorCode.SPACE_NOT_FOUND, () ->
                     spaceMemberRepository.saveAndFlush(SpaceMember.of(scopeKey, memberId, role)));
         } else {
+            var stranded = strandedIfManagerGoes(member, existing);
             existing.changeRole(role);
             saved = spaceMemberRepository.saveAndFlush(existing);
             inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+            SpaceManagerGuard.requireNone(stranded);
         }
         recordJoin(loginMember.memberId(), scopeKey, member, existing == null, role);
         return SpaceMemberResponse.of(saved, member);
+    }
+
+    /** 승인할 수 있던 관리자가 이 공간에서 빠질 때, 승인을 기다리는 자료를 맡을 관리자가 남는지 봅니다. */
+    private List<SpaceNeedingManagerResponse> strandedIfManagerGoes(Member member, SpaceMember leaving) {
+        if (!leaving.isManager() || !member.isLoginAllowed()) {
+            return List.of();
+        }
+        return managerGuard.strandedWithout(member.getId(), List.of(leaving.scopeKey()));
     }
 
     private void recordJoin(long actorId, String scopeKey, Member member, boolean joined, SpaceRole role) {
@@ -273,9 +287,11 @@ public class SpaceService {
         if (!allowed) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        var stranded = strandedIfManagerGoes(member, spaceMember);
         spaceMemberRepository.delete(spaceMember);
         spaceMemberRepository.flush();
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        SpaceManagerGuard.requireNone(stranded);
         activityLog.record(loginMember.memberId(), ActivityAction.SPACE_MEMBER_REMOVED, scopeKey,
                 ActivityLogService.nameOf(member), self ? "스스로 나감" : null);
     }

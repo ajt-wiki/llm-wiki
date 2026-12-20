@@ -58,6 +58,15 @@ describe('normalizeError', () => {
     expect(normalizeError(axiosError(409, { code: 'SPACE_PROTECTED' })).pendingAssignees).toEqual([])
   })
 
+  it('승인할 관리자가 남지 않아 막혔으면 관리자를 정해야 할 공간을 그대로 넘겨준다', () => {
+    const spacesNeedingManager = [{ scopeKey: 'S-hr', name: '인사 규정', pendingCount: 1 }]
+    const normalized = normalizeError(
+      axiosError(409, { code: 'SPACE_MANAGER_REQUIRED', message: '다른 관리자를 정한 뒤 다시 해 주세요.', spacesNeedingManager }),
+    )
+    expect(normalized.spacesNeedingManager).toEqual(spacesNeedingManager)
+    expect(normalizeError(axiosError(409, { code: 'SPACE_PROTECTED' })).spacesNeedingManager).toEqual([])
+  })
+
   it('응답 자체가 없으면 연결 안내를 보여준다', () => {
     const normalized = normalizeError(axiosError(null))
     expect(normalized.code).toBe('NETWORK_ERROR')

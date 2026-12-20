@@ -17,11 +17,12 @@ import {
   membershipOf,
   recordActivity,
   session,
+  spacesLeftWithoutManager,
   spaceMembers,
   spaces,
   wikis,
 } from '../db'
-import { forbidden, mockError, pendingAssigneeError } from '../errors'
+import { forbidden, mockError, pendingAssigneeError, spaceManagerRequiredError } from '../errors'
 
 const nameOf = (user) => `${user.name} (${user.email})`
 const notFound = () => mockError(404, 'SPACE_NOT_FOUND', '존재하지 않거나 접근할 수 없는 공간입니다.')
@@ -207,6 +208,8 @@ export const spaceHandlers = [
     if (existing && role !== SPACE_ROLES.MANAGER) {
       const blocked = blockedByPendingInquiries([findUserById(userId)], (item) => item === existing)
       if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${scopeKey}/members/${userId}`)
+      const stranded = existing.role === SPACE_ROLES.MANAGER ? spacesLeftWithoutManager(findUserById(userId), [scopeKey]) : []
+      if (stranded.length > 0) return spaceManagerRequiredError(stranded, `/api/v1/spaces/${scopeKey}/members/${userId}`)
     }
     const member = existing ?? { scopeKey, userId, joinedAt: new Date().toISOString() }
     member.role = role
@@ -237,6 +240,8 @@ export const spaceHandlers = [
     if (!allowed) return forbidden()
     const blocked = blockedByPendingInquiries([findUserById(userId)], (item) => item === member)
     if (blocked.length > 0) return pendingAssigneeError(blocked, `/api/v1/spaces/${scopeKey}/members/${userId}`)
+    const stranded = member.role === SPACE_ROLES.MANAGER ? spacesLeftWithoutManager(findUserById(userId), [scopeKey]) : []
+    if (stranded.length > 0) return spaceManagerRequiredError(stranded, `/api/v1/spaces/${scopeKey}/members/${userId}`)
     recordActivity('space_member_removed', {
       scopeKey,
       target: nameOf(findUserById(userId)),
