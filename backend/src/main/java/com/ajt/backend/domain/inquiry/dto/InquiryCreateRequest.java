@@ -23,8 +23,9 @@ public record InquiryCreateRequest(
         List<MultipartFile> attachments
 ) {
 
-    private static final int MAX_TITLE_LENGTH = 30;
-    private static final int MAX_CONTENT_LENGTH = 500;
+    // AI 에게 물은 말(1000자까지)을 옮겨 적고 설명을 덧붙일 만큼 받는다. 제목은 DB 컬럼(200자) 안이다.
+    public static final int MAX_TITLE_LENGTH = 100;
+    public static final int MAX_CONTENT_LENGTH = 2000;
     // 이모지(그림문자) 차단용 패턴. 물음표·느낌표 등 일반 문장부호는 허용하고 이모지·기호 그림문자만 막는다.
     private static final Pattern EMOJI = Pattern.compile(
             "[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}"
@@ -50,14 +51,14 @@ public record InquiryCreateRequest(
         }
         String safeTitle = requireText(title, "제목을 입력해주세요.");
         if (safeTitle.length() > MAX_TITLE_LENGTH) {
-            throw invalid("제목은 30자 이하로 입력해주세요.");
+            throw invalid("제목은 %d자 이하로 입력해주세요.".formatted(MAX_TITLE_LENGTH));
         }
         if (EMOJI.matcher(safeTitle).find()) {
             throw invalid("제목에 이모지는 사용할 수 없습니다.");
         }
         String safeContent = requireText(content, "내용을 입력해주세요.");
         if (safeContent.length() > MAX_CONTENT_LENGTH) {
-            throw invalid("내용은 500자 이하로 입력해주세요.");
+            throw invalid("내용은 %d자 이하로 입력해주세요.".formatted(MAX_CONTENT_LENGTH));
         }
 
         InquiryPriority parsedPriority;
