@@ -20,9 +20,12 @@ import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
+import com.ajt.backend.domain.wiki.api.WikiChatMessageListResponse;
+import com.ajt.backend.domain.wiki.api.WikiChatMessageResponse;
 import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
+import com.ajt.backend.domain.wiki.model.WikiChatMessage;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiChatMessageRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
@@ -42,6 +45,7 @@ import com.ajt.backend.global.error.ErrorCode;
 import com.ajt.backend.global.error.FieldErrorResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -202,6 +206,57 @@ class WikiChatMessageServiceTransactionIntegrationTest {
                 .extracting("errorCode").isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
 
         assertInstructionDiscarded();
+    }
+
+    @Test
+    @DisplayName("AI에게는 대화를 통째로 보내지 않고 최근 10개만 시간순으로 보낸다")
+    void sendsOnlyRecentChatHistoryToAi() {
+        // 예전에는 공간의 대화를 처음부터 모두 보냈다. 오래 쓴 공간은 고칠 때마다 AI 요청이 커지기만 했다.
+        IntStream.rangeClosed(1, 25).forEach(number -> wikiChatMessageRepository.save(
+                WikiChatMessage.fromAdmin(sourceWiki, ADMIN_ID, "지시 " + number)));
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(noChangeResponse());
+
+        service.sendChatMessage(sourceWiki.id(), "이번 지시");
+
+        ArgumentCaptor<WikiEditRequest> request = ArgumentCaptor.forClass(WikiEditRequest.class);
+        verify(aiClient).editWiki(request.capture());
+        assertThat(request.getValue().chatHistory())
+                .extracting(WikiEditRequest.ChatMessage::content)
+                .containsExactlyElementsOf(IntStream.rangeClosed(16, 25).mapToObj(number -> "지시 " + number).toList());
+    }
+
+    @Test
+    @DisplayName("같은 공간의 다른 위키에서 나눈 말은 어느 위키 이야기인지 붙여 보낸다")
+    void labelsHistoryAboutOtherWikis() {
+        wikiChatMessageRepository.save(WikiChatMessage.fromAdmin(targetWiki, ADMIN_ID, "표로 정리해줘."));
+        wikiChatMessageRepository.save(WikiChatMessage.fromAgent(sourceWiki, "정리했습니다."));
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(noChangeResponse());
+
+        service.sendChatMessage(sourceWiki.id(), "여기도 그렇게 해줘.");
+
+        ArgumentCaptor<WikiEditRequest> request = ArgumentCaptor.forClass(WikiEditRequest.class);
+        verify(aiClient).editWiki(request.capture());
+        assertThat(request.getValue().chatHistory())
+                .extracting(WikiEditRequest.ChatMessage::content)
+                .containsExactly("(「근태 관리」 위키에서) 표로 정리해줘.", "정리했습니다.");
+    }
+
+    @Test
+    @DisplayName("대화는 최근 것부터 쪽으로 나눠 주고, 한 쪽 안에서는 시간순이다")
+    void pagesChatMessagesNewestFirst() {
+        IntStream.rangeClosed(1, 25).forEach(number -> wikiChatMessageRepository.save(
+                WikiChatMessage.fromAdmin(number % 2 == 0 ? sourceWiki : targetWiki, ADMIN_ID, "말 " + number)));
+
+        WikiChatMessageListResponse newest = service.getChatMessages(sourceWiki.id(), 1, 20);
+        WikiChatMessageListResponse older = service.getChatMessages(sourceWiki.id(), 2, 20);
+
+        assertThat(newest.items()).extracting(WikiChatMessageResponse::content)
+                .containsExactlyElementsOf(IntStream.rangeClosed(6, 25).mapToObj(number -> "말 " + number).toList());
+        assertThat(older.items()).extracting(WikiChatMessageResponse::content)
+                .containsExactly("말 1", "말 2", "말 3", "말 4", "말 5");
+        assertThat(newest.totalCount()).isEqualTo(25);
+        assertThat(newest.totalPages()).isEqualTo(2);
+        assertThat(older.page()).isEqualTo(2);
     }
 
     private void assertInstructionDiscarded() throws Exception {

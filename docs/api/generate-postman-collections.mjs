@@ -1676,16 +1676,29 @@ const publicFolders = [
       name: "Wiki 관리자 대화 조회",
       method: "GET",
       path: "/api/v1/wikis/:wikiId/chat-messages",
+      query: [
+        { key: "page", value: "1", disabled: true },
+        { key: "size", value: "30", disabled: true },
+      ],
       description: docs({
         summary: "관리자와 AI 에이전트가 Wiki에 관해 나눈 대화를 조회합니다.",
         usage: "Wiki 상세 화면의 관리자 수정 대화 영역에서 사용합니다.",
         pathParams: ["`wikiId`: 대화를 조회할 Wiki ID"],
-        policy: ["그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 시간순으로 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다."],
+        queryParams: [
+          "`page`: 1부터. **1쪽이 가장 최근 대화**이고, 2쪽부터 더 오래된 대화입니다. 기본 1",
+          "`size`: 한 쪽의 메시지 수. 1~100, 기본 30",
+        ],
+        policy: [
+          "그 공간의 관리자만 조회할 수 있습니다. 메시지 저장은 Wiki ID 단위지만, 조회는 같은 공간 전체의 대화를 묶어서 돌려줍니다 — 같은 공간 안에서 다른 Wiki로 이동해도 대화가 이어집니다.",
+          "한 쪽 안의 `items`는 오래된 것부터 시간순입니다. 화면은 1쪽을 그린 뒤 더 오래된 쪽을 위에 붙입니다.",
+        ],
         response: [
           "`items`: messageId, senderType, content, createdAt, wikiId, wikiTitle",
           "`wikiId`·`wikiTitle`: 해당 메시지가 관계된 Wiki. 관리자 메시지는 보낸 시점에 보고 있던 Wiki, 에이전트 메시지는 그 지시로 실제 변경된 Wiki입니다(여러 Wiki가 바뀌었으면 첫 번째만). Wiki가 하드 삭제되었으면 wikiId는 null입니다.",
+          "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
+          "`400 Bad Request`: 페이지값 오류",
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 Wiki",
         ],
@@ -1703,7 +1716,7 @@ const publicFolders = [
         pathParams: ["`wikiId`: 수정할 Wiki ID"],
         requestBody: ["`content`: 자연어 수정 요청"],
         policy: [
-          "AI는 해당 Wiki, 연결 문서와 같은 공간의 기존 검수 대화 전체를 사용합니다.",
+          "AI는 해당 Wiki, 연결 문서와 같은 공간의 최근 대화 10개를 사용합니다. 다른 Wiki에서 나눈 말에는 그 Wiki 제목을 앞에 붙여 보냅니다.",
           "같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.",
           "백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.",
         ],
@@ -2397,7 +2410,7 @@ const internalFolders = [
         auth: "`X-Internal-API-Key` 필요",
         requestBody: [
           "`wikiId`, `scopeKey`, `instruction`",
-          "`chatHistory`: 해당 Wiki 관리자 대화",
+          "`chatHistory`: 같은 공간의 최근 관리자 대화(최대 10개, 시간순). 다른 Wiki에서 나눈 말은 `content` 앞에 `(「제목」 위키에서)`가 붙습니다",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 수정 대상 본문을 전혀 읽지 못한 채 수정하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
           "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다. **필수 문자열입니다.**",

@@ -47,6 +47,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -121,7 +124,7 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki, related));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
+        given(wikiChatMessageRepository.findRecentConversation(eq(SCOPE_KEY), any(Pageable.class)))
                 .willReturn(List.of(existingAgentMessage(wiki, "이전 응답입니다.")));
         given(documentRepository.findAllById(List.of(15L, 817L))).willReturn(List.of(
                 document(15L, "취업규칙.pdf"),
@@ -183,7 +186,6 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(108L)).willReturn(Optional.of(affected));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L))).willReturn(List.of());
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
         given(wikiCategoryRepository.findById(9L)).willReturn(Optional.of(category(9L, "휴가 및 근태")));
         given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
@@ -210,7 +212,7 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
+        given(wikiChatMessageRepository.findRecentConversation(eq(SCOPE_KEY), any(Pageable.class)))
                 .willReturn(List.of(existingAgentMessage(wiki, "이전 응답입니다.")));
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document(15L, "취업규칙.pdf")));
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
@@ -278,7 +280,7 @@ class WikiChatMessageServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_NOT_FOUND);
-        assertThatThrownBy(() -> service.getChatMessages(999L))
+        assertThatThrownBy(() -> service.getChatMessages(999L, null, null))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_NOT_FOUND);
@@ -295,13 +297,13 @@ class WikiChatMessageServiceTest {
         given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.memberOf("D1"));
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
                 .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
-        assertThatThrownBy(() -> service.getChatMessages(101L))
+        assertThatThrownBy(() -> service.getChatMessages(101L, null, null))
                 .extracting("errorCode").isEqualTo(ErrorCode.FORBIDDEN);
 
         given(spaceAccessPolicy.resolve(20L)).willReturn(TestSpaces.managerOf("D2"));
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
                 .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
-        assertThatThrownBy(() -> service.getChatMessages(101L))
+        assertThatThrownBy(() -> service.getChatMessages(101L, null, null))
                 .extracting("errorCode").isEqualTo(ErrorCode.WIKI_NOT_FOUND);
     }
 
@@ -313,7 +315,6 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L))).willReturn(List.of());
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
         given(aiClient.editWiki(any(WikiEditRequest.class))).willThrow(new AiClientException(
                 AiClientFailureType.SERVER_ERROR,
@@ -341,8 +342,6 @@ class WikiChatMessageServiceTest {
         adminLoggedIn();
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
-                .willReturn(List.of());
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
         given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
                 "정리했습니다.",
@@ -368,7 +367,6 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L))).willReturn(List.of());
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
         given(aiClient.editWiki(any(WikiEditRequest.class))).willThrow(new AiClientException(
                 AiClientFailureType.CONNECTION_FAILED,
@@ -398,10 +396,11 @@ class WikiChatMessageServiceTest {
         assign(admin, "createdAt", java.time.Instant.parse("2026-07-29T09:00:00Z"));
         WikiChatMessage agent = existingAgentMessage(wiki, "반영했습니다.");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
-                .willReturn(List.of(admin, agent));
+        // 저장소는 최근 것부터 준다. 화면에는 한 쪽 안에서 시간순으로 나간다.
+        given(wikiChatMessageRepository.findConversation(eq(SCOPE_KEY), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(agent, admin), PageRequest.of(0, 30), 2));
 
-        WikiChatMessageListResponse response = service.getChatMessages(101L);
+        WikiChatMessageListResponse response = service.getChatMessages(101L, null, null);
 
         assertThat(response.items())
                 .extracting(item -> item.messageId() + ":" + item.senderType())
@@ -420,10 +419,10 @@ class WikiChatMessageServiceTest {
         assign(aboutOtherWiki, "createdAt", java.time.Instant.parse("2026-07-29T09:00:00Z"));
         WikiChatMessage aboutThisWiki = existingAgentMessage(wiki, "휴가 페이지를 반영했습니다.");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki, otherWikiInScope));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L, 108L)))
-                .willReturn(List.of(aboutOtherWiki, aboutThisWiki));
+        given(wikiChatMessageRepository.findConversation(eq(SCOPE_KEY), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(aboutThisWiki, aboutOtherWiki), PageRequest.of(0, 30), 2));
 
-        WikiChatMessageListResponse response = service.getChatMessages(101L);
+        WikiChatMessageListResponse response = service.getChatMessages(101L, null, null);
 
         assertThat(response.items())
                 .extracting(item -> item.messageId() + ":" + item.senderType())
@@ -445,8 +444,6 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
-                .willReturn(List.of());
         given(documentRepository.findAllById(List.of(15L)))
                 .willReturn(List.of(document(15L, "취업규칙.pdf")));
         given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
@@ -482,8 +479,6 @@ class WikiChatMessageServiceTest {
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wikiFileStorage.readWikiMarkdown("wiki/ALL/pages/101.md")).willReturn("# 휴가 규정\n본문");
         given(wikiRepository.findAllByScopeKey(SCOPE_KEY)).willReturn(List.of(wiki));
-        given(wikiChatMessageRepository.findAllByWikiIdInOrderByCreatedAtAscIdAsc(List.of(101L)))
-                .willReturn(List.of());
         given(documentRepository.findAllById(List.of(15L, 817L))).willReturn(List.of(
                 document(15L, "취업규칙.pdf"),
                 document(817L, "관리자지시-20260806-2210-w101.md")
