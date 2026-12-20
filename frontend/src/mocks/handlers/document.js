@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { ADMIN_INSTRUCTION_CATEGORY, ALL_SCOPE_KEY, DOCUMENT_APPROVAL } from '@/shared/constants/enums'
+import { ADMIN_INSTRUCTION_CATEGORY, ALL_SCOPE_KEY, DOCUMENT_APPROVAL, FILE_MIME_TYPES } from '@/shared/constants/enums'
 import {
   documents,
   documentCategories,
@@ -213,11 +213,26 @@ function review(doc, approvalStatus, rejectionReason = null) {
   })
 }
 
+const WIKI_SOURCE_TYPES = ['txt', 'md', 'pdf', 'docx']
+
+// 서버(UploadFileType)처럼 확장자와 형식을 맞춰 본다. 브라우저가 형식을 모르면 확장자의 대표 형식으로 둔다.
+// 서버는 내용까지 보지만 목은 이름만 본다.
+function mimeTypeOf(file) {
+  const extension = file?.name?.includes('.') ? file.name.split('.').pop().toLowerCase() : ''
+  const allowed = WIKI_SOURCE_TYPES.includes(extension) ? FILE_MIME_TYPES[extension] : []
+  if (allowed.includes(file.type)) return file.type
+  if (!file.type || file.type === 'application/octet-stream') return allowed[0] ?? null
+  return null
+}
+
+const unsupportedFile = () =>
+  mockError(400, 'INVALID_DOCUMENT_UPLOAD', 'TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.')
+
 // 걷어내기가 한 번 실패한 문서. 두 번째 삭제 요청은 성공시켜 재시도 흐름을 볼 수 있게 한다.
 const deleteFailedOnce = new Set()
 
 export const documentHandlers = [
-  // POST /documents — 관리하는 공간이면 바로 승인, 아니면 승인 대기. AI 작업은 만들지 않는다.
+  // POST /documents — 관리하는 공간이면 바로 승인하고 AI가 읽는다. 아니면 승인 대기.
   http.post('/api/v1/documents', async ({ request }) => {
     const form = await request.formData()
     const files = form.getAll('files')
@@ -226,6 +241,7 @@ export const documentHandlers = [
     if (files.length === 0 || Boolean(documentCategoryId) !== Boolean(scopeKey)) {
       return mockError(400, 'INVALID_DOCUMENT_UPLOAD', '파일 형식, 개수 또는 용량 제한을 확인해주세요.')
     }
+    if (files.some((file) => !mimeTypeOf(file))) return unsupportedFile()
     if (scopeKey && !canReadSpace(scopeKey)) return forbidden()
 
     const approvalStatus =
@@ -236,7 +252,7 @@ export const documentHandlers = [
       documents.push({
         documentId,
         originalFileName: file.name ?? `문서-${documentId}`,
-        mimeType: file.type || 'application/octet-stream',
+        mimeType: mimeTypeOf(file),
         fileSize: file.size ?? 0,
         documentCategoryId,
         scopeKey: scopeKey ?? ALL_SCOPE_KEY,
@@ -383,10 +399,11 @@ export const documentHandlers = [
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
     const file = (await request.formData()).get('file')
+    if (!mimeTypeOf(file)) return unsupportedFile()
     const previous = { name: doc.originalFileName, versionNo: doc.versionNo ?? 1 }
     Object.assign(doc, {
       originalFileName: file.name,
-      mimeType: file.type || doc.mimeType,
+      mimeType: mimeTypeOf(file),
       fileSize: file.size,
       fileRevision: (doc.fileRevision ?? 0) + 1,
       status: 'uploaded',
