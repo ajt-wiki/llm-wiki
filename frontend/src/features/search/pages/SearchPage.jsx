@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, CalendarDays, RotateCw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
+import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import WikiSourcePreviewModal from '@/features/wiki/components/WikiSourcePreviewModal'
 import { useWiki, useWikiSpaces } from '@/features/wiki/queries'
 import { cn } from '@/shared/lib/cn'
@@ -131,6 +132,7 @@ function Source({ source }) {
       <span>
         {isWiki ? [spaceName && `${spaceName} 공간`, changed && `${changed}에 바뀜`].filter(Boolean).join(', ') : '일정'}
       </span>
+      {isWiki && <SourceDocuments documents={source.evidenceDocuments} className="w-full" />}
     </li>
   )
 }
