@@ -803,6 +803,7 @@ export const schedules = [
     endAt: '2026-08-05T02:00:00Z',
     status: 'draft',
     sourceGroupKey: 'sg-2026-08-01',
+    sourceOriginalFileName: '8월_운영_일정.xlsx',
   },
   {
     scheduleId: '8',
@@ -816,6 +817,7 @@ export const schedules = [
     endAt: '2026-08-06T07:00:00Z',
     status: 'draft',
     sourceGroupKey: 'sg-2026-08-01',
+    sourceOriginalFileName: '8월_운영_일정.xlsx',
   },
   ...librarySchedules,
 ]
