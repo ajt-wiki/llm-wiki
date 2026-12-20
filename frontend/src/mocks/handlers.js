@@ -664,6 +664,59 @@ export const handlers = [
     return HttpResponse.json({ items: items.map(toScheduleResponse) })
   }),
 
+  // 일정 파일을 읽어 승인 대기 일정을 만든다. 실제 서버는 AI 가 읽지만 목은 「YYYY-MM-DD 제목」 줄만 찾는다.
+  // 일정이 하나도 없으면 오류가 아니라 200 no_schedule 이다(ScheduleSourceController).
+  http.post('/api/v1/schedule-sources', async ({ request }) => {
+    const path = '/api/v1/schedule-sources'
+    const form = await request.formData()
+    const file = form.get('file')
+    const visibilityType = form.get('visibilityType')
+    const scopeKeys = String(form.get('scopeKeys') ?? '').split(',').map((key) => key.trim()).filter(Boolean)
+    if (!file || !['all', 'space'].includes(visibilityType) || (visibilityType === 'space' && scopeKeys.length === 0)) {
+      return HttpResponse.json(
+        errorBody(400, 'INVALID_SCHEDULE_SOURCE', '일정 원본문서 형식 또는 공개 범위가 올바르지 않습니다.', path),
+        { status: 400 },
+      )
+    }
+    const publishable = visibilityType === 'all' ? isSuperAdmin(currentUser()) : scopeKeys.every(canManageSpace)
+    if (!publishable) {
+      return HttpResponse.json(
+        errorBody(403, 'ADMIN_PERMISSION_REQUIRED', '관리하는 공간에만 일정을 공개할 수 있습니다.', path),
+        { status: 403 },
+      )
+    }
+    const sourceGroupKey = `sg-mock-${Date.now()}`
+    const drafts = [...(await file.text()).matchAll(/(\d{4})[-.](\d{2})[-.](\d{2})\s+(.+)/g)].map(
+      ([, year, month, day, title]) => ({
+        scheduleId: String(++scheduleSeq),
+        title: title.trim(),
+        content: null,
+        targetText: null,
+        location: null,
+        visibilityType,
+        scopeKeys: visibilityType === 'space' ? scopeKeys : [],
+        startAt: `${year}-${month}-${day}T01:00:00Z`,
+        endAt: `${year}-${month}-${day}T02:00:00Z`,
+        status: 'draft',
+        updatedAt: new Date().toISOString(),
+        sourceGroupKey,
+        sourceOriginalFileName: file.name,
+      }),
+    )
+    if (drafts.length === 0) {
+      return HttpResponse.json({ sourceGroupKey, status: 'no_schedule', draftSchedules: [] })
+    }
+    schedules.push(...drafts)
+    return HttpResponse.json(
+      {
+        sourceGroupKey,
+        status: 'extracted',
+        draftSchedules: drafts.map(({ sourceGroupKey: _group, sourceOriginalFileName: _name, updatedAt: _at, ...draft }) => draft),
+      },
+      { status: 201 },
+    )
+  }),
+
   http.post('/api/v1/schedules/:id/approve', ({ params }) => {
     const target = schedules.find((s) => s.scheduleId === params.id)
     if (!target) return new HttpResponse(null, { status: 404 })
