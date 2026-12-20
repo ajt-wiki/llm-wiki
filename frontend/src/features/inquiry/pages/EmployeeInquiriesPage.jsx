@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PenLine } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, EmptyState, Pagination, Spinner } from '@/components/ui'
@@ -20,6 +20,7 @@ const NO_ITEMS = []
 // 내가 보낸 문의. 왼쪽에서 고르고 오른쪽에서 답변을 읽는다.
 export default function EmployeeInquiriesPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuth()
   // 문의 작성 완료 후 넘어온 경우, 방금 작성한 문의를 선택 상태로 연다.
   const location = useLocation()
@@ -43,6 +44,16 @@ export default function EmployeeInquiriesPage() {
     queryFn: () => fetchInquiry(selectedId),
     enabled: Boolean(selectedId),
   })
+
+  // 새 답을 열어 보면 서버가 읽음으로 적는다. 목록의 「새 답변」과 메뉴 숫자를 다시 받아 지운다.
+  const openedUnread = Boolean(detailQuery.data) && inquiries.some(
+    (item) => item.inquiryId === detailQuery.data.inquiryId && item.unreadAnswer,
+  )
+  useEffect(() => {
+    if (!openedUnread) return
+    queryClient.invalidateQueries({ queryKey: qk.notices })
+    queryClient.invalidateQueries({ queryKey: qk.inquiries.all, refetchType: 'active' })
+  }, [openedUnread, queryClient])
 
   return (
     <section>
@@ -84,7 +95,11 @@ export default function EmployeeInquiriesPage() {
                   detail: (
                     <>
                       <span className="min-w-0 truncate">
-                        {INQUIRY_STATUS_LABELS[inquiry.status]}
+                        {inquiry.unreadAnswer ? (
+                          <strong className="font-bold text-primary-700">새 답변</strong>
+                        ) : (
+                          INQUIRY_STATUS_LABELS[inquiry.status]
+                        )}
                         {inquiry.assignee?.name && `, 담당 ${inquiry.assignee.name}`}
                       </span>
                       <span className="ml-auto shrink-0 tabular-nums">{dayLabel(inquiry.createdAt)}</span>

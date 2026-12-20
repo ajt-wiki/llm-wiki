@@ -44,11 +44,12 @@ export function invalidateAfterAiJob(queryClient) {
   queryClient.invalidateQueries({ queryKey: qk.wikis.categoriesAll })
 }
 
-export function useDocuments(filters, { enabled = true } = {}) {
+export function useDocuments(filters, { enabled = true, ...options } = {}) {
   return useQuery({
     queryKey: qk.documents.list(filters),
     queryFn: () => fetchDocuments(filters),
     enabled,
+    ...options,
   })
 }
 
