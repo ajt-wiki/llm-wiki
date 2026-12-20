@@ -157,7 +157,9 @@ public class DocumentWikiTransformationTransactionService {
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
                 replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
         if (!replacement.merged()) {
-            recordReplacement(job.requesterId(), document, previousFileName, previousVersionNo, replacement);
+            // 다시 시도한 사람이 아니라 파일을 바꾸거나 되돌린 사람의 일로 남기고, 다시 시도한 사람은 덧붙인다.
+            String retriedBy = uploaderId == job.requesterId() ? null : activityLog.nameOf(job.requesterId());
+            recordReplacement(uploaderId, document, previousFileName, previousVersionNo, replacement, retriedBy);
         }
         // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
         duplicates.saveAndFlush(document);
@@ -174,17 +176,18 @@ public class DocumentWikiTransformationTransactionService {
      */
     private void recordReplacement(
             long actorId, Document document, String previousFileName, int previousVersionNo,
-            DocumentReplacement replacement
+            DocumentReplacement replacement, String retriedBy
     ) {
         String versions = "%d번째 → %d번째 버전".formatted(previousVersionNo, document.versionNo());
+        String retried = retriedBy == null ? "" : " · 다시 시도: " + retriedBy;
         if (replacement.restoredVersionNo() != null) {
             activityLog.record(actorId, ActivityAction.DOCUMENT_RESTORED, document.scopeKey(), previousFileName,
-                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions));
+                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions) + retried);
             return;
         }
         String renamed = previousFileName.equals(replacement.fileName()) ? "" : ", 새 이름: " + replacement.fileName();
         activityLog.record(actorId, ActivityAction.DOCUMENT_REPLACED, document.scopeKey(), previousFileName,
-                versions + renamed);
+                versions + renamed + retried);
     }
 
     /** 작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다. */
