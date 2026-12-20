@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { PanelLeft, X } from 'lucide-react'
-import { Button, EmptyState } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { useDialog } from '@/components/ui/useDialog'
 import { useDocumentTitle } from '@/shared/lib/documentTitle'
 import { useAuth } from '@/hooks/useAuth'
+import SpaceUploadDialog from '@/features/document/components/SpaceUploadDialog'
 import WikiNavSidebar from '../components/WikiNavSidebar'
+import WikiSpaceEmpty from '../components/WikiSpaceEmpty'
 import WikiDetail from '../components/WikiDetail'
 import WikiAgentChat from '../components/WikiAgentChat'
 import ColumnResizer from '../components/ColumnResizer'
 import { CHAT, TREE, clampWidth, loadWidth, saveWidth } from '../panelWidths'
-import { useWiki } from '../queries'
+import { useWiki, useWikis, useWikiSpaces } from '../queries'
+import { chooseSpace, readLastSpace, rememberSpace } from '../wikiSpaceChoice'
 
 // 위키 화면. 왼쪽에 위키 목록, 가운데에 본문, 오른쪽에 AI로 고치기(그 공간의 관리자에게만).
 //
@@ -23,6 +26,29 @@ import { useWiki } from '../queries'
 //   ~779        본문만, 목록과 AI로 고치기 둘 다 서랍
 // 창 폭이 아니라 **이 화면에 남은 폭**으로 정한다(`@container`). 왼쪽 메뉴를 펴고 접을 때마다
 // 본문에 남는 폭이 달라지기 때문이다.
+
+// 목록에 보여 줄 공간. 사람이 고른 공간 → 보고 있는 위키의 공간 → 지난번에 보던 공간(비었으면 위키가 있는 첫 공간).
+// 고른 공간은 그때 보던 위키에 매인다 — 링크나 뒤로 가기로 다른 위키가 열리면 그 위키의 공간을 따라간다.
+// 목록에서 위키를 고르면 그 위키를 받는 동안에도 보던 공간을 그대로 둔다(목록이 깜빡이지 않게).
+function useWikiSpace(wikiId) {
+  const { data: spaces = [] } = useWikiSpaces()
+  const { data: wiki, isPending: wikiPending } = useWiki(wikiId)
+  const [remembered] = useState(readLastSpace)
+  const [picked, setPicked] = useState({ scopeKey: '', forWiki: wikiId })
+
+  let scopeKey
+  if (picked.scopeKey && picked.forWiki === wikiId) scopeKey = picked.scopeKey
+  else if (wikiId && wiki?.scopeKey) scopeKey = wiki.scopeKey
+  else if (wikiId && wikiPending) scopeKey = picked.scopeKey
+  else scopeKey = chooseSpace(spaces, remembered)
+
+  useEffect(() => {
+    if (scopeKey) rememberSpace(scopeKey)
+  }, [scopeKey])
+
+  const pick = useCallback((next, forWiki) => setPicked({ scopeKey: next, forWiki }), [])
+  return { spaces, scopeKey, pick }
+}
 
 // 좁은 화면용 서랍. 화면을 덮되 바깥이나 Esc 로 닫힌다.
 function Drawer({ open, onClose, side, title, width = 'w-[min(20rem,88vw)]', children }) {
@@ -76,6 +102,19 @@ export default function WikiPage() {
 
   const [treeOpen, setTreeOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [uploading, setUploading] = useState(false)
+
+  const { spaces, scopeKey, pick } = useWikiSpace(wikiId)
+  // 위키를 고르지 않고 들어오면 그 공간의 첫 위키를 연다. 목록과 같은 조회라 한 번만 받는다.
+  const listFilters = useMemo(() => ({ scopeKey, size: 100 }), [scopeKey])
+  const { data: firstPage } = useWikis(listFilters, { enabled: Boolean(scopeKey) && !wikiId })
+  const firstWikiId = firstPage?.items?.[0]?.wikiId
+  const space = spaces.find((item) => item.scopeKey === scopeKey)
+  const spaceIsEmpty = Boolean(scopeKey) && !firstWikiId && (firstPage ? firstPage.items.length === 0 : space?.wikiCount === 0)
+  // 저절로 연 위키를 받는 동안에도 목록이 그 공간에 머물게 한다(아래 <Navigate> 와 같은 때에 바뀐다).
+  useEffect(() => {
+    if (!wikiId && firstWikiId) pick(scopeKey, String(firstWikiId))
+  }, [wikiId, firstWikiId, scopeKey, pick])
 
   // 열 폭은 사용자가 열 사이 여백을 끌어 정한다. 저장된 값으로 시작한다.
   const rowRef = useRef(null)
@@ -124,13 +163,21 @@ export default function WikiPage() {
 
   const selectWiki = useCallback(
     (id) => {
+      pick(scopeKey, String(id))
       navigate(`/wiki/${id}`)
       setTreeOpen(false)
     },
-    [navigate],
+    [navigate, pick, scopeKey],
   )
 
-  const tree = <WikiNavSidebar selectedWikiId={wikiId} onSelectWiki={selectWiki} />
+  const tree = (
+    <WikiNavSidebar
+      scopeKey={scopeKey}
+      onScopeChange={(next) => pick(next, wikiId)}
+      selectedWikiId={wikiId}
+      onSelectWiki={selectWiki}
+    />
+  )
   const chat = wikiId && canManageChat ? <WikiAgentChat wikiId={wikiId} /> : null
   useDocumentTitle(wiki?.title ?? '위키')
 
@@ -166,12 +213,17 @@ export default function WikiPage() {
           </Button>
           {wikiId ? (
             <WikiDetail key={wikiId} wikiId={wikiId} onEdit={canManageChat ? () => setChatOpen(true) : undefined} />
-          ) : (
-            <EmptyState
-              title="아직 볼 위키가 없습니다"
-              description="이 공간에 자료를 올리면 AI가 위키로 정리합니다."
+          ) : firstWikiId ? (
+            // 저절로 넘어가는 것은 기록을 덮어쓴다. 남기면 뒤로 가기가 /wiki 로 갔다가 다시 이 위키로 튕긴다.
+            <Navigate to={`/wiki/${firstWikiId}`} replace />
+          ) : spaceIsEmpty ? (
+            <WikiSpaceEmpty
+              spaces={spaces}
+              scopeKey={scopeKey}
+              onPickSpace={(next) => pick(next, wikiId)}
+              onUpload={() => setUploading(true)}
             />
-          )}
+          ) : null}
         </div>
       </section>
 
@@ -202,6 +254,8 @@ export default function WikiPage() {
       )}
 
       </div>
+
+      {uploading && <SpaceUploadDialog initialScopeKey={scopeKey} onClose={() => setUploading(false)} />}
 
       {/* 서랍은 화면 전체를 덮어야 하므로 열들을 담은 상자 바깥에 둔다. */}
       <Drawer open={treeOpen} onClose={() => setTreeOpen(false)} side="left" title="위키 목록">
