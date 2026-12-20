@@ -65,8 +65,16 @@ export function normalizeError(error) {
   }
 }
 
+// 백엔드 ErrorCode.AI_SERVER_UNAVAILABLE 의 기본 문구. 이 말만 왔으면 더 쉬운 안내로 바꾼다.
+const AI_UNAVAILABLE_DEFAULT_MESSAGE = 'AI 답변 서버를 이용할 수 없습니다.'
+
 function userMessage({ connected, status, code, body }) {
-  if (code === 'AI_SERVER_UNAVAILABLE') return '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.'
+  if (code === 'AI_SERVER_UNAVAILABLE') {
+    // 질문이 실패하면 백엔드가 「질문을 나눠서 다시 물어봐주세요」처럼 왜 안 됐는지와 할 일을 실어 보낸다
+    // (AiClientErrorMapper). 그 말을 덮으면 사용자는 같은 질문을 그대로 되풀이한다.
+    const advice = body.message && body.message !== AI_UNAVAILABLE_DEFAULT_MESSAGE ? body.message : null
+    return advice ?? '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.'
+  }
   // 백엔드는 끊긴 뒤에도 끝까지 처리했을 수 있다. 바로 다시 누르면 같은 일이 두 번 된다.
   if (code === 'GATEWAY_TIMEOUT') {
     return '응답이 너무 늦어 기다리지 못했습니다. 이미 처리됐을 수 있으니 잠시 뒤 결과를 확인해 주세요.'
