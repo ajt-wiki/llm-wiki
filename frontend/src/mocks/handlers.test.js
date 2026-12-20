@@ -1,7 +1,8 @@
 import { getResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { handlers } from './handlers'
-import { aiJobs, findDocumentById, inquiries, session } from './db'
+import { aiJobs, findDocumentById, inquiries, session, spaceMembers } from './db'
+import { SPACE_ROLES } from '@/shared/constants/enums'
 import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
 
 const BASE_URL = 'http://localhost'
@@ -208,6 +209,39 @@ describe('목 서버의 공간 권한', () => {
     const rejected = await call(MEMBER, 'POST', '/documents', image)
     expect(rejected.status).toBe(400)
     expect(rejected.body.message).toBe('TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.')
+  })
+
+  it('볼 수 없는 옛 공간은 이름도 알리지 않고, 그 공간을 관리하는 사람만 그 공간에서 다시 뺀다', async () => {
+    const form = new FormData()
+    form.append('files', new File(['본문'], '온보딩.md', { type: 'text/markdown' }))
+    form.append('documentCategoryId', '3')
+    form.append('scopeKey', 'S-dev')
+    const id = (await call(DEV_MANAGER, 'POST', '/documents', form)).body.documentIds[0]
+    finishReading(id)
+    findDocumentById(id).pendingRemovalScopeKey = 'S-hr'
+
+    const { body: hidden } = await call(DEV_MANAGER, 'GET', `/documents/${id}`)
+    expect(hidden).toMatchObject({ removalPending: true, pendingRemovalScopeKey: null, pendingRemovalSpaceName: null })
+    const { body: listed } = await call(DEV_MANAGER, 'GET', '/documents')
+    expect(listed.items.find((item) => item.documentId === id)).toMatchObject({
+      removalPending: true,
+      pendingRemovalSpaceName: null,
+    })
+    const refused = await call(DEV_MANAGER, 'POST', `/documents/${id}/retry`)
+    expect(refused.status).toBe(403)
+    expect(refused.body.message).not.toContain('인사 규정')
+    expect(aiJobs.some((job) => job.scopeKey === 'S-hr' && job.documentIds.includes(id))).toBe(false)
+
+    expect((await call(MEMBER, 'GET', `/documents/${id}`)).body.pendingRemovalSpaceName).toBe('인사 규정')
+
+    const membership = { scopeKey: 'S-hr', userId: DEV_MANAGER, role: SPACE_ROLES.MANAGER }
+    spaceMembers.push(membership)
+    try {
+      expect((await call(DEV_MANAGER, 'POST', `/documents/${id}/retry`)).status).toBe(202)
+      expect(aiJobs.some((job) => job.scopeKey === 'S-hr' && job.documentIds.includes(id))).toBe(true)
+    } finally {
+      spaceMembers.splice(spaceMembers.indexOf(membership), 1)
+    }
   })
 
   it('승인 전에 거둬들인 자료는 지운 자료에 남지 않는다', async () => {

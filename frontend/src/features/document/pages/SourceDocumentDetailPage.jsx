@@ -13,7 +13,7 @@ import { failureText } from '../failureText'
 import { fileErrorText } from '../fileErrorText'
 import { fetchDocumentFile } from '../api'
 import { useDocument, useRetryDocument } from '../queries'
-import { uploadStateOf } from '../uploadState'
+import { pendingRemovalNoticeOf, uploadStateOf } from '../uploadState'
 import DocumentDeleteDialog from '../components/DocumentDeleteDialog'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
 import DocumentVersionHistory from '../components/DocumentVersionHistory'
@@ -37,6 +37,7 @@ export default function SourceDocumentDetailPage() {
   const doc = previewDocument ?? serverDocument
   // 자료를 바꾸거나 지우면 위키까지 바뀐다. 그 공간의 관리자만 할 수 있다.
   const canManage = Boolean(doc) && (doc.previewOnly || canManageSpace(doc.scopeKey))
+  const removalNotice = doc ? pendingRemovalNoticeOf(doc, canManageSpace) : null
 
   async function handleDownload() {
     setDownloading(true)
@@ -116,13 +117,10 @@ export default function SourceDocumentDetailPage() {
           </Link>
         </p>
       )}
-      {doc.pendingRemovalSpaceName && (
+      {removalNotice && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-slate-900">
-          <p>
-            옮기기 전 공간 「{doc.pendingRemovalSpaceName}」의 위키에서 이 자료 내용을 빼지 못했습니다. 다시 시도하면 그
-            공간에서 뺍니다.
-          </p>
-          {canManage && (
+          <p>{removalNotice.message}</p>
+          {removalNotice.canRetry && (
             <Button
               variant="outline"
               className="h-8 shrink-0"

@@ -164,9 +164,18 @@ function toListItem(doc) {
     uploadedBy: uploader ? { userId: uploader.userId, name: uploader.name } : null,
     uploadedAt: doc.uploadedAt,
     updatedAt: doc.updatedAt ?? doc.uploadedAt,
-    // 옮기기 전 공간의 위키에서 아직 빼지 못했으면 그 공간. 서버와 같이 「다시 시도」가 뺀다.
-    pendingRemovalScopeKey: doc.pendingRemovalScopeKey ?? null,
-    pendingRemovalSpaceName: doc.pendingRemovalScopeKey ? (findSpace(doc.pendingRemovalScopeKey)?.name ?? null) : null,
+    ...pendingRemovalOf(doc),
+  }
+}
+
+// 옮기기 전 공간의 위키에서 아직 빼지 못했으면 그 공간. 서버와 같이 볼 수 없는 공간은 키도 이름도 알리지 않는다.
+function pendingRemovalOf(doc) {
+  const pending = doc.pendingRemovalScopeKey ?? null
+  const visible = pending && canReadSpace(pending) ? pending : null
+  return {
+    removalPending: Boolean(pending),
+    pendingRemovalScopeKey: visible,
+    pendingRemovalSpaceName: visible ? (findSpace(visible)?.name ?? null) : null,
   }
 }
 
@@ -666,8 +675,13 @@ export const documentHandlers = [
   http.post('/api/v1/documents/:documentId/retry', ({ params }) => {
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
-    if (!canManageSpace(doc.scopeKey)) return forbidden()
-    if (doc.pendingRemovalScopeKey) {
+    // 옛 공간에서 빼는 일은 그 공간을 관리하는 사람이 한다(서버와 같다).
+    const removesPending = Boolean(doc.pendingRemovalScopeKey) && canManageSpace(doc.pendingRemovalScopeKey)
+    if (!removesPending && !canManageSpace(doc.scopeKey)) return forbidden()
+    if (doc.pendingRemovalScopeKey && !removesPending && doc.status !== 'failed' && doc.status !== 'cancelled') {
+      return mockError(403, 'FORBIDDEN', '옮기기 전 공간의 위키에서 이 자료를 빼는 일은 그 공간의 관리자나 최고관리자만 할 수 있습니다.')
+    }
+    if (removesPending) {
       const scopeKey = doc.pendingRemovalScopeKey
       doc.pendingRemovalScopeKey = null
       const jobId = createJob({ ...doc, scopeKey }, { changeType: 'document_removed' })
