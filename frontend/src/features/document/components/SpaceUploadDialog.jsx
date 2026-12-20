@@ -12,10 +12,11 @@ import { validateWikiSourceFile } from '../validateWikiSourceFile'
 import { FileTypeMark } from './FileCell'
 
 // 파일과 공간, 카테고리를 정해 올린다. 내가 관리하지 않는 공간이면 관리자의 승인을 기다린다.
-export default function SpaceUploadDialog({ onClose }) {
+// initialScopeKey: 빈 공간에서 「자료 올리기」를 누르면 그 공간을 미리 골라 둔다.
+export default function SpaceUploadDialog({ onClose, initialScopeKey = '' }) {
   const toast = useToast()
   const { data: spaces } = useReadableSpaces()
-  const [scopeKey, setScopeKey] = useState('')
+  const [scopeKey, setScopeKey] = useState(initialScopeKey)
   const [categoryId, setCategoryId] = useState('')
   const [items, setItems] = useState([]) // { file, state: ready|uploading|done|failed, message }
   const [checked, setChecked] = useState(false) // 올리기를 눌러 봐야 빠뜨린 곳을 알린다.
