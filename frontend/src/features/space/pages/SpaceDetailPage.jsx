@@ -16,10 +16,14 @@ import {
 import { useAuth } from '@/hooks/useAuth'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import {
+  useApproveJoinRequest,
   useDeleteSpace,
+  useJoinRequests,
   usePutSpaceMember,
+  useRejectJoinRequest,
   useRemoveSpaceMember,
   useRenameSpace,
+  useSetSpaceHidden,
   useSpaceMembers,
   useSpaces,
 } from '../queries'
@@ -30,7 +34,9 @@ import AddMemberDialog from '../components/AddMemberDialog'
 import DeleteSpaceDialog from '../components/DeleteSpaceDialog'
 import SpaceNameDialog from '../components/SpaceNameDialog'
 
-// 공간 구성원. 공간 이름을 바꾸거나 공간을 지우는 것도 여기서 한다.
+const NO_REQUESTS = []
+
+// 공간 구성원. 공간 이름을 바꾸거나 공간을 지우고, 들어가기 요청을 처리하는 것도 여기서 한다.
 export default function SpaceDetailPage() {
   const { scopeKey } = useParams()
   const navigate = useNavigate()
@@ -40,7 +46,11 @@ export default function SpaceDetailPage() {
   const { data: spaces, isLoading: spacesLoading } = spacesQuery
   const membersQuery = useSpaceMembers(scopeKey)
   const { data: members = [], isLoading: membersLoading } = membersQuery
+  // 들어가기 요청은 그 공간의 관리자와 최고관리자가 처리한다.
+  const decides = isSuperAdmin || canManageSpace(scopeKey)
+  const { data: requests = NO_REQUESTS } = useJoinRequests(scopeKey, { enabled: decides })
   const [adding, setAdding] = useState(false)
+  const [rejecting, setRejecting] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -50,6 +60,9 @@ export default function SpaceDetailPage() {
   const removeMutation = useRemoveSpaceMember()
   const renameMutation = useRenameSpace()
   const deleteMutation = useDeleteSpace()
+  const approveMutation = useApproveJoinRequest()
+  const rejectMutation = useRejectJoinRequest()
+  const hiddenMutation = useSetSpaceHidden()
 
   const space = spaces?.find((item) => item.scopeKey === scopeKey)
   const isManager = canManageSpace(scopeKey)
@@ -107,6 +120,32 @@ export default function SpaceDetailPage() {
         },
         onError: failWith(member, () => remove(member)),
         onSettled: () => setRemoving(null),
+      },
+    )
+  }
+
+  function approve(request) {
+    approveMutation.mutate(request.requestId, {
+      onSuccess: () => toast.success(`${request.name} 님을 구성원으로 넣었습니다.`),
+      onError,
+    })
+  }
+
+  function reject(request = rejecting) {
+    rejectMutation.mutate(request.requestId, {
+      onSuccess: () => toast.success(`${request.name} 님의 요청을 거절했습니다.`),
+      onError,
+      onSettled: () => setRejecting(null),
+    })
+  }
+
+  function setHidden(hidden) {
+    hiddenMutation.mutate(
+      { scopeKey, hidden },
+      {
+        onSuccess: () =>
+          toast.success(hidden ? '다른 직원의 「공간 찾기」에 나오지 않습니다.' : '다른 직원의 「공간 찾기」에 나옵니다.'),
+        onError,
       },
     )
   }
@@ -207,6 +246,44 @@ export default function SpaceDetailPage() {
     },
   ]
 
+  const requestColumns = [
+    {
+      key: 'name',
+      header: '이름',
+      className: 'cell-name py-2',
+      render: (request) => (
+        <>
+          <p className="truncate font-semibold text-slate-900">{request.name}</p>
+          <p className="truncate text-xs text-slate-500">{request.email}</p>
+        </>
+      ),
+    },
+    { key: 'department', header: '부서', render: (request) => request.department?.name ?? '없음' },
+    {
+      key: 'reason',
+      header: '남긴 말',
+      className: 'whitespace-normal break-keep',
+      render: (request) => request.reason ?? <span className="text-slate-500">없음</span>,
+    },
+    { key: 'requestedAt', header: '요청한 날', className: 'tabular-nums', render: (request) => dayLabel(request.requestedAt) },
+    {
+      key: 'actions',
+      header: '',
+      className: 'py-1.5',
+      render: (request) => (
+        <div className="ml-auto flex w-max gap-1">
+          <Button size="sm" variant="outline" disabled={approveMutation.isPending} onClick={() => approve(request)}>
+            승인
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setRejecting(request)}>
+            거절
+          </Button>
+        </div>
+      ),
+    },
+  ]
+  const showRequests = decides && requests.length > 0
+
   return (
     <section>
       <SectionBar>
@@ -260,6 +337,32 @@ export default function SpaceDetailPage() {
           {isSuperAdmin ? ' 구성원 중에서 관리자를 정해 주세요.' : ' 최고관리자에게 알려 주세요.'}
         </StateText>
       )}
+      {decides && (
+        <label className="mb-4 flex w-fit cursor-pointer items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-primary-600"
+            checked={Boolean(space.hidden)}
+            disabled={hiddenMutation.isPending}
+            onChange={(event) => setHidden(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium text-slate-900">다른 직원에게 보이지 않기</span>
+            <span className="block text-xs leading-5 break-keep text-slate-600">
+              켜면 들어가 있지 않은 직원의 「공간 찾기」에 나오지 않습니다.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {showRequests && (
+        <div className="mb-6">
+          <h3 className="text-base font-bold text-slate-900">들어가기 요청 {requests.length}건</h3>
+          <p className="mt-0.5 mb-3 text-sm text-slate-600">승인하면 구성원으로 들어옵니다.</p>
+          <DataTable columns={requestColumns} rows={requests} rowKey="requestId" tableClassName="min-w-[700px]" />
+        </div>
+      )}
+      {showRequests && <h3 className="mb-3 text-base font-bold text-slate-900">구성원 {members.length}명</h3>}
 
       <DataTable
         columns={columns}
@@ -310,6 +413,16 @@ export default function SpaceDetailPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(rejecting)}
+        onClose={() => setRejecting(null)}
+        onConfirm={() => reject()}
+        title={`${rejecting?.name} 님의 요청을 거절할까요?`}
+        description="거절하면 요청한 사람의 「공간 찾기」에 알리고, 그 사람은 다시 요청할 수 있습니다."
+        confirmLabel="거절"
+        tone="danger"
+        loading={rejectMutation.isPending}
+      />
       <ConfirmDialog
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}

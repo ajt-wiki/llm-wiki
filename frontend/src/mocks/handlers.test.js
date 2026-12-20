@@ -563,3 +563,129 @@ describe('목 서버의 메뉴 알림', () => {
     expect((await call(MEMBER, 'GET', '/me/notices')).body.newRejectionCount).toBe(0)
   })
 })
+
+describe('목 서버의 공간 찾기와 들어가기 요청', () => {
+  // 영업팀은 이지은이 관리하고 홍길동은 들어가 있지 않다.
+  const SALES_MANAGER = '4'
+  const findSales = async (userId) =>
+    (await call(userId, 'GET', '/company-spaces')).body.items.find((space) => space.scopeKey === 'S-sales')
+  const notices = async (userId) => (await call(userId, 'GET', '/me/notices')).body
+
+  it('직원은 이름, 관리자, 인원과 내 상태만 보고 전체 공개는 보지 않는다', async () => {
+    const { status, body } = await call(MEMBER, 'GET', '/company-spaces')
+    expect(status).toBe(200)
+    expect(body.items.map((space) => space.scopeKey)).not.toContain('ALL')
+    expect(body.items.find((space) => space.scopeKey === 'S-hr')).toMatchObject({ myStatus: 'member', canRequest: false })
+    expect(await findSales(MEMBER)).toEqual({
+      scopeKey: 'S-sales',
+      name: '영업팀',
+      managers: [{ userId: SALES_MANAGER, name: '이지은' }],
+      memberCount: 2,
+      myStatus: 'none',
+      myRequest: null,
+      canRequest: true,
+    })
+  })
+
+  it('요청하면 관리자에게 알리고, 승인하면 구성원이 되며 요청한 사람에게 결과를 알린다', async () => {
+    const before = (await notices(SALES_MANAGER)).pendingJoinRequestCount
+    const { status, body: request } = await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', { reason: '견적서를 봐야 합니다.' })
+    expect(status).toBe(201)
+    expect(request).toMatchObject({ scopeKey: 'S-sales', status: 'pending', reason: '견적서를 봐야 합니다.', decidedByName: null })
+    const again = await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})
+    expect([again.status, again.body.code]).toEqual([409, 'SPACE_JOIN_ALREADY_REQUESTED'])
+    expect(await findSales(MEMBER)).toMatchObject({ myStatus: 'pending', canRequest: false })
+    expect((await notices(SALES_MANAGER)).pendingJoinRequestCount).toBe(before + 1)
+
+    // 들어가 있지 않은 사람에게는 공간을 알리지 않는다. 최고관리자는 처리할 수 있다.
+    expect((await call(MEMBER, 'GET', '/spaces/S-sales/join-requests')).status).toBe(404)
+    expect((await call(SUPER_ADMIN, 'GET', '/spaces/S-sales/join-requests')).status).toBe(200)
+    const { body: waiting } = await call(SALES_MANAGER, 'GET', '/spaces/S-sales/join-requests')
+    expect(waiting.items).toEqual([
+      expect.objectContaining({ requestId: request.requestId, userId: MEMBER, name: '홍길동', reason: '견적서를 봐야 합니다.' }),
+    ])
+
+    try {
+      const approved = await call(SALES_MANAGER, 'POST', `/space-join-requests/${request.requestId}/approve`)
+      expect(approved.body).toMatchObject({ status: 'approved', decidedByName: '이지은' })
+      // 다시 눌러도 결과가 같고, 반대로 바꾸려 하면 알린다.
+      expect((await call(SALES_MANAGER, 'POST', `/space-join-requests/${request.requestId}/approve`)).status).toBe(200)
+      const reject = await call(SALES_MANAGER, 'POST', `/space-join-requests/${request.requestId}/reject`)
+      expect([reject.status, reject.body.message]).toEqual([409, '이미 승인한 요청입니다.'])
+
+      const { body: members } = await call(SALES_MANAGER, 'GET', '/spaces/S-sales/members')
+      expect(members.items.find((member) => member.userId === MEMBER)).toMatchObject({ role: 'member' })
+      expect((await call(SALES_MANAGER, 'GET', '/activity-logs?scopeKey=S-sales')).body.items[0]).toMatchObject({
+        action: 'space_member_added',
+        actorName: '이지은',
+      })
+      expect((await notices(SALES_MANAGER)).pendingJoinRequestCount).toBe(before)
+      expect((await notices(MEMBER)).joinRequestResultCount).toBe(1)
+      expect((await call(MEMBER, 'POST', '/me/notices/join-requests/read')).status).toBe(204)
+      expect((await notices(MEMBER)).joinRequestResultCount).toBe(0)
+      expect(await findSales(MEMBER)).toMatchObject({ myStatus: 'member', myRequest: { status: 'approved' } })
+    } finally {
+      await call(MEMBER, 'DELETE', `/spaces/S-sales/members/${MEMBER}`)
+    }
+  })
+
+  it('거절되면 다시 요청할 수 있고, 기다리는 요청은 요청한 사람만 거둔다', async () => {
+    const first = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).body
+    expect((await call(SALES_MANAGER, 'POST', `/space-join-requests/${first.requestId}/reject`)).body).toMatchObject({
+      status: 'rejected',
+      decidedByName: '이지은',
+    })
+    expect(await findSales(MEMBER)).toMatchObject({ myStatus: 'rejected', canRequest: true })
+    expect((await call(MEMBER, 'DELETE', `/space-join-requests/${first.requestId}`)).body.code).toBe('SPACE_JOIN_REQUEST_DECIDED')
+
+    const second = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', { reason: '다시 부탁드립니다.' })).body
+    expect(second.status).toBe('pending')
+    expect((await call(DEV_MANAGER, 'DELETE', `/space-join-requests/${second.requestId}`)).status).toBe(404)
+    expect((await call(MEMBER, 'DELETE', `/space-join-requests/${second.requestId}`)).status).toBe(204)
+    expect(await findSales(MEMBER)).toMatchObject({ myStatus: 'none', myRequest: null, canRequest: true })
+    const gone = await call(SALES_MANAGER, 'POST', `/space-join-requests/${second.requestId}/approve`)
+    expect([gone.status, gone.body.code]).toEqual([404, 'SPACE_JOIN_REQUEST_NOT_FOUND'])
+  })
+
+  it('관리자가 숨긴 공간은 들어가 있지 않은 직원에게 보이지 않고 요청도 받지 않는다', async () => {
+    expect((await call(MEMBER, 'PUT', '/spaces/S-hr/visibility', { hidden: true })).status).toBe(403)
+    const { status, body } = await call(SALES_MANAGER, 'PUT', '/spaces/S-sales/visibility', { hidden: true })
+    expect([status, body.hidden]).toEqual([200, true])
+    try {
+      expect(await findSales(MEMBER)).toBeUndefined()
+      expect((await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).status).toBe(404)
+      expect(await findSales(SALES_MANAGER)).toMatchObject({ myStatus: 'member' })
+      expect((await call(SALES_MANAGER, 'GET', '/activity-logs?scopeKey=S-sales')).body.items[0]).toMatchObject({
+        action: 'space_visibility_changed',
+        detail: '다른 직원에게 보이지 않음',
+      })
+    } finally {
+      await call(SALES_MANAGER, 'PUT', '/spaces/S-sales/visibility', { hidden: false })
+    }
+  })
+
+  it('바로 넣거나 공간을 지우거나 계정을 막으면 기다리던 요청이 남지 않는다', async () => {
+    const { body: space } = await call(SUPER_ADMIN, 'POST', '/spaces', { name: '임시 공간' })
+    const ask = async (userId) => (await call(userId, 'POST', `/spaces/${space.scopeKey}/join-requests`, {})).body
+    const waiting = async () => (await call(SUPER_ADMIN, 'GET', `/spaces/${space.scopeKey}/join-requests`)).body.items
+
+    const direct = await ask(DEV_MANAGER)
+    await call(SUPER_ADMIN, 'PUT', `/spaces/${space.scopeKey}/members/${DEV_MANAGER}`, { role: 'member' })
+    expect((await call(DEV_MANAGER, 'GET', '/company-spaces')).body.items.find((item) => item.scopeKey === space.scopeKey))
+      .toMatchObject({ myStatus: 'member', myRequest: { requestId: direct.requestId, status: 'approved', decidedByName: '김관리' } })
+
+    await ask('8')
+    expect((await call(SUPER_ADMIN, 'PATCH', '/users/8', { accountStatus: 'inactive' })).status).toBe(200)
+    try {
+      expect(await waiting()).toEqual([])
+    } finally {
+      await call(SUPER_ADMIN, 'PATCH', '/users/8', { accountStatus: 'active' })
+    }
+
+    const left = await ask(MEMBER)
+    await call(DEV_MANAGER, 'DELETE', `/spaces/${space.scopeKey}/members/${DEV_MANAGER}`)
+    expect((await call(SUPER_ADMIN, 'DELETE', `/spaces/${space.scopeKey}`)).status).toBe(204)
+    expect((await call(SUPER_ADMIN, 'POST', `/space-join-requests/${left.requestId}/approve`)).status).toBe(404)
+    expect((await call(MEMBER, 'GET', '/company-spaces')).body.items.map((item) => item.scopeKey)).not.toContain(space.scopeKey)
+  })
+})

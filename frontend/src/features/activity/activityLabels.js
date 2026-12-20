@@ -7,6 +7,7 @@ export const ACTIVITY_LABELS = {
   space_member_added: '구성원 넣음',
   space_member_role_changed: '공간 역할 바꿈',
   space_member_removed: '구성원 뺌',
+  space_visibility_changed: '공간 찾기 표시 바꿈',
   signup_approved: '가입 승인',
   signup_rejected: '가입 거부',
   user_role_changed: '역할 바꿈',
