@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, Field, Input, Select, Textarea, useToast } from '@/components/ui'
 import DropArea from '@/components/ui/DropArea'
 import LeaveGuard from '@/components/ui/LeaveGuard'
+import LoadError from '@/components/ui/LoadError'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import {
   FILE_ACCEPT,
@@ -48,8 +49,8 @@ export default function CreateInquiryPage() {
   const [assigneeId, setAssigneeId] = useState('')
   const [attachments, setAttachments] = useState([])
   const [tried, setTried] = useState(false)
-  const { data } = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
-  const assignees = data?.items ?? NO_ITEMS
+  const assigneesQuery = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
+  const assignees = assigneesQuery.data?.items ?? NO_ITEMS
 
   // 위키에서 왔으면 그 공간의 관리자를 골라 둔다. 사람이 이미 골랐으면 건드리지 않는다.
   const suggested = managerOf(assignees, draft.scopeKey)
@@ -105,7 +106,19 @@ export default function CreateInquiryPage() {
         <Select
           label="담당자"
           required
-          error={shown.assigneeId}
+          error={
+            !assigneesQuery.data && assigneesQuery.isError ? (
+              <LoadError
+                compact
+                error={assigneesQuery.error}
+                onRetry={assigneesQuery.refetch}
+                title="담당자 목록을 불러오지 못했습니다."
+                className="inline text-xs leading-normal text-inherit"
+              />
+            ) : (
+              shown.assigneeId
+            )
+          }
           placeholder="누구에게 물어볼까요?"
           hint="찾던 자료가 있는 공간의 관리자에게 물으면 답이 빠릅니다."
           value={assigneeId}
