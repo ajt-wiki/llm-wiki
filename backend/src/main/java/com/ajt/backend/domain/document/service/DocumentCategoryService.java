@@ -13,6 +13,9 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -37,9 +40,7 @@ public class DocumentCategoryService {
         requireExistingScope(normalizedScopeKey);
         requireReadableScope(loginMember, normalizedScopeKey);
 
-        return DocumentCategoryListResponse.from(
-                documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(normalizedScopeKey)
-        );
+        return withDocumentCounts(documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(normalizedScopeKey));
     }
 
     /**
@@ -48,8 +49,21 @@ public class DocumentCategoryService {
      */
     @Transactional(readOnly = true)
     public DocumentCategoryListResponse findAccessibleCategories(AuthenticatedMember loginMember) {
-        return DocumentCategoryListResponse.from(documentCategoryRepository.findAllByScopeKeyIn(
+        return withDocumentCounts(documentCategoryRepository.findAllByScopeKeyIn(
                 access(loginMember).readableScopeKeys(), Sort.by("scopeKey", "name")));
+    }
+
+    /** 카테고리마다 문서 수를 한 번에 세어 붙입니다. 지울 수 있는지와 같은 기준이다. */
+    private DocumentCategoryListResponse withDocumentCounts(List<DocumentCategory> categories) {
+        if (categories.isEmpty()) {
+            return DocumentCategoryListResponse.from(categories, Map.of());
+        }
+        Map<Long, Long> documentCounts = documentCategoryRepository
+                .countDocumentsByCategory(categories.stream().map(DocumentCategory::id).toList()).stream()
+                .collect(Collectors.toMap(
+                        DocumentCategoryRepository.DocumentCount::getCategoryId,
+                        DocumentCategoryRepository.DocumentCount::getDocumentCount));
+        return DocumentCategoryListResponse.from(categories, documentCounts);
     }
 
     /**
@@ -67,7 +81,7 @@ public class DocumentCategoryService {
         validateDuplicateName(scopeKey, name);
 
         DocumentCategory category = DocumentCategory.create(scopeKey, name, request.description());
-        return DocumentCategoryResponse.from(documentCategoryRepository.save(category));
+        return DocumentCategoryResponse.from(documentCategoryRepository.save(category), 0L);
     }
 
     /**
@@ -91,7 +105,7 @@ public class DocumentCategoryService {
         if (request.descriptionPresent()) {
             category.changeDescription(request.description());
         }
-        return DocumentCategoryResponse.from(category);
+        return withDocumentCounts(List.of(category)).items().getFirst();
     }
 
     /**

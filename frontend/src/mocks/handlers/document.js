@@ -22,6 +22,14 @@ import {
 import { createSamplePdfBlob } from '../fixtures/samplePdf'
 import { forbidden, mockError } from '../errors'
 
+// 카테고리 응답 모양. 백엔드처럼 승인 전 자료까지 모든 문서를 센다.
+function withDocumentCount(category) {
+  return {
+    ...category,
+    documentCount: documents.filter((document) => document.documentCategoryId === category.documentCategoryId).length,
+  }
+}
+
 // 미리보기 렌더러를 목 모드에서도 실제로 돌려 보기 위한 파일 본문.
 // txt·md·csv·pdf 는 실제로 파싱 가능한 바이트를 내려준다.
 // docx·xlsx 는 zip 컨테이너라 목으로 만들지 않는다 → 미리보기는 "표시할 수 없습니다"로 떨어지고,
@@ -552,14 +560,15 @@ export const documentHandlers = [
   }),
 
   // ── 원본문서 카테고리 ──────────────────────────────────────────
+  // documentCount 는 지울 수 있는지(아래 DELETE)와 같은 기준으로 센다.
   http.get('/api/v1/document-categories', ({ request }) => {
     const scopeKey = new URL(request.url).searchParams.get('scopeKey')
     // 공간을 정하지 않으면 볼 수 있는 모든 공간의 카테고리를 준다.
     if (!scopeKey) {
-      return HttpResponse.json({ items: documentCategories.filter((item) => canReadSpace(item.scopeKey)) })
+      return HttpResponse.json({ items: documentCategories.filter((item) => canReadSpace(item.scopeKey)).map(withDocumentCount) })
     }
     if (!canReadSpace(scopeKey)) return forbidden()
-    return HttpResponse.json({ items: documentCategories.filter((item) => item.scopeKey === scopeKey) })
+    return HttpResponse.json({ items: documentCategories.filter((item) => item.scopeKey === scopeKey).map(withDocumentCount) })
   }),
 
   http.post('/api/v1/document-categories', async ({ request }) => {
@@ -576,7 +585,7 @@ export const documentHandlers = [
       description: body.description ?? '',
     }
     documentCategories.push(category)
-    return HttpResponse.json(category, { status: 201 })
+    return HttpResponse.json(withDocumentCount(category), { status: 201 })
   }),
 
   http.patch('/api/v1/document-categories/:categoryId', async ({ request, params }) => {
@@ -586,7 +595,7 @@ export const documentHandlers = [
     const body = await request.json()
     if (body.name !== undefined) category.name = body.name
     if (body.description !== undefined) category.description = body.description
-    return HttpResponse.json(category)
+    return HttpResponse.json(withDocumentCount(category))
   }),
 
   http.delete('/api/v1/document-categories/:categoryId', ({ params }) => {
@@ -594,8 +603,7 @@ export const documentHandlers = [
     if (index === -1) {
       return mockError(404, 'CATEGORY_NOT_FOUND', '존재하지 않는 카테고리입니다.')
     }
-    const inUse = documents.some((d) => d.documentCategoryId === params.categoryId)
-    if (inUse) {
+    if (withDocumentCount(documentCategories[index]).documentCount > 0) {
       return mockError(409, 'CATEGORY_IN_USE', '문서에서 사용 중인 카테고리입니다.')
     }
     documentCategories.splice(index, 1)
