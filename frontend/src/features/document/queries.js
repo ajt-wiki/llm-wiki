@@ -249,6 +249,7 @@ export function useRetryDocument() {
     onSuccess: (response, documentId) => {
       trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.detail(documentId) })
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })

@@ -9,6 +9,8 @@ public enum ErrorCode {
     DOCUMENT_CHANGED(HttpStatus.CONFLICT, "확인하는 동안 파일이 바뀌었습니다. 자료를 다시 열어 확인해주세요."),
     VERSION_FILE_REMOVED(HttpStatus.GONE, "보관 기간이 지나 파일을 정리한 버전입니다."),
     INVALID_DOCUMENT_STATUS(HttpStatus.CONFLICT, "문서 처리 상태를 확인해주세요."),
+    // 옮기기 전 공간의 위키에서 자료를 빼지 못한 채로 또 옮기거나 지우면, 남은 내용을 뺄 길이 없어진다.
+    DOCUMENT_REMOVAL_PENDING(HttpStatus.CONFLICT, "옮기기 전 공간의 위키에서 이 자료를 아직 빼지 못했습니다. 먼저 「다시 시도」를 눌러 주세요."),
     DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 자료를 찾을 수 없습니다."),
     DOCUMENT_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 문서 카테고리입니다."),
     DOCUMENT_CATEGORY_NAME_DUPLICATED(HttpStatus.CONFLICT, "이미 존재하는 문서 카테고리명입니다."),

@@ -26,6 +26,14 @@ export function uploadStateOf(document) {
   if (document.approvalStatus === DOCUMENT_APPROVAL.REJECTED) {
     return { label: '반려됨', tone: 'danger', detail: document.rejectionReason }
   }
+  // 옮긴 공간에서는 잘 쓰이고 있어도, 옮기기 전 공간의 위키에 내용이 남아 있으면 그쪽이 먼저다.
+  if (document.pendingRemovalSpaceName) {
+    return {
+      label: '옛 공간 정리 못 함',
+      tone: 'danger',
+      detail: `옮기기 전 공간 「${document.pendingRemovalSpaceName}」의 위키에 이 자료 내용이 남아 있습니다.`,
+    }
+  }
   const state = PROCESSING_STATES[document.status] ?? { label: document.status, tone: 'neutral' }
   return { detail: null, ...state }
 }

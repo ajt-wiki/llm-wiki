@@ -74,5 +74,21 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Query("update Document d set d.keepAllVersions = :keepAll where d.id = :id")
     void changeKeepAllVersions(@Param("id") long id, @Param("keepAll") boolean keepAll);
 
+    /**
+     * 옮기기 전 공간의 위키에서 이 자료를 빼지 못했다고 적습니다. 두 공간의 작업이 같은 자료를 들고 있으므로
+     * 자료 전체를 저장하지 않고 이 칸만 고친다.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update Document d set d.pendingRemovalScopeKey = :scopeKey where d.id = :id")
+    int markRemovalPending(@Param("id") long id, @Param("scopeKey") String scopeKey);
+
+    /** 그 공간에서 빼기를 마쳤으면 적어 둔 것을 지웁니다. 다른 공간이 적혀 있으면 그대로 둔다. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Document d set d.pendingRemovalScopeKey = null
+            where d.id = :id and d.pendingRemovalScopeKey = :scopeKey
+            """)
+    int clearRemovalPending(@Param("id") long id, @Param("scopeKey") String scopeKey);
+
     void deleteAllByScopeKey(String scopeKey);
 }

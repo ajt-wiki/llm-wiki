@@ -12,7 +12,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { failureText } from '../failureText'
 import { fileErrorText } from '../fileErrorText'
 import { fetchDocumentFile } from '../api'
-import { useDocument } from '../queries'
+import { useDocument, useRetryDocument } from '../queries'
 import { uploadStateOf } from '../uploadState'
 import DocumentDeleteDialog from '../components/DocumentDeleteDialog'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
@@ -28,6 +28,7 @@ export default function SourceDocumentDetailPage() {
   const [downloading, setDownloading] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
+  const retryMutation = useRetryDocument()
 
   const [previewDocument] = useState(() =>
     readPreviewSourceDocuments().find((document) => document.documentId === documentId),
@@ -114,6 +115,29 @@ export default function SourceDocumentDetailPage() {
             작업 기록에서 다시 읽기
           </Link>
         </p>
+      )}
+      {doc.pendingRemovalSpaceName && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-slate-900">
+          <p>
+            옮기기 전 공간 「{doc.pendingRemovalSpaceName}」의 위키에서 이 자료 내용을 빼지 못했습니다. 다시 시도하면 그
+            공간에서 뺍니다.
+          </p>
+          {canManage && (
+            <Button
+              variant="outline"
+              className="h-8 shrink-0"
+              loading={retryMutation.isPending}
+              onClick={() =>
+                retryMutation.mutate(doc.documentId, {
+                  onSuccess: () => toast.success(`「${doc.pendingRemovalSpaceName}」 위키에서 이 자료 내용을 다시 빼고 있습니다.`),
+                  onError: (error) => toast.error(error?.message ?? '다시 시도하지 못했습니다.'),
+                })
+              }
+            >
+              다시 시도
+            </Button>
+          )}
+        </div>
       )}
       <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <DocumentPreview
