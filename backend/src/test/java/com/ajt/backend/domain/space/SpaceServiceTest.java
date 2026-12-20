@@ -313,8 +313,77 @@ class SpaceServiceTest {
         }
     }
 
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 마지막 관리자는 나가지 못한다. 들어가지 않은 최고관리자는 관리자로 세지 않는다")
+    void lastManagerCannotLeaveWhileApprovalsWait() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(manager), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 최고관리자도 마지막 관리자를 빼지 못한다")
+    void superAdminCannotRemoveLastManager() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(superAdmin), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 최고관리자도 마지막 관리자를 구성원으로 내리지 못한다")
+    void superAdminCannotDemoteLastManager() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.putMember(auth(superAdmin), sales, manager.getId(), SpaceRole.MEMBER));
+    }
+
+    @Test
+    @DisplayName("막힌 관리자는 승인할 사람으로 세지 않는다")
+    void inactiveManagerDoesNotKeepSpaceManaged() {
+        spaces.putMember(auth(superAdmin), sales, outsider.getId(), SpaceRole.MANAGER);
+        outsider.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(outsider);
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(manager), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("다른 활성 관리자가 있거나 승인을 기다리는 자료가 없으면 관리자도 나가고, 이미 막힌 관리자는 언제든 뺄 수 있다")
+    void managerLeavesWhenNothingIsStranded() {
+        spaces.putMember(auth(superAdmin), sales, outsider.getId(), SpaceRole.MANAGER);
+        pendingDocument(sales);
+        assertThatCode(() -> spaces.removeMember(auth(manager), sales, manager.getId())).doesNotThrowAnyException();
+
+        outsider.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(outsider);
+        assertThatCode(() -> spaces.removeMember(auth(superAdmin), sales, outsider.getId()))
+                .as("막힌 관리자를 빼도 승인할 사람이 줄지 않는다").doesNotThrowAnyException();
+
+        String hr = spaces.create(auth(superAdmin), "인사").scopeKey();
+        spaces.putMember(auth(superAdmin), hr, manager.getId(), SpaceRole.MANAGER);
+        spaces.removeMember(auth(superAdmin), hr, superAdmin.getId());
+        assertThatCode(() -> spaces.removeMember(auth(manager), hr, manager.getId()))
+                .as("승인을 기다리는 자료가 없는 공간").doesNotThrowAnyException();
+    }
+
     private Member person(String id, String name) {
         return memberRepository.save(Member.approvedMember(company, id + "@ajt.com", name, "h", id));
+    }
+
+    private void pendingDocument(String scopeKey) {
+        DocumentCategory category = categoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).getFirst();
+        Document document = Document.uploaded(member.getId(), category.id(), scopeKey,
+                "출장 규정.md", "wiki/" + scopeKey + "/sources/출장 규정.md", "text/markdown", 1L);
+        document.requestApproval();
+        documentRepository.saveAndFlush(document);
+    }
+
+    private static void assertNeedsManager(ThrowingCallable lastManagerGoes) {
+        assertThatThrownBy(lastManagerGoes).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.errorCode().name()).isEqualTo("SPACE_MANAGER_REQUIRED");
+            assertThat(exception.getMessage()).contains("영업", "1건");
+        });
     }
 
     private SpaceRole roleOf(Member target) {
