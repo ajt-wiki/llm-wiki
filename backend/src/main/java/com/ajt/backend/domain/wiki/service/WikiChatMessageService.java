@@ -318,7 +318,8 @@ public class WikiChatMessageService {
         long version = wikiScopeRepository.findCurrentVersionForUpdate(draft.scopeKey()).orElse(-1L);
         Wiki wiki = wikiRepository.findById(draft.wikiId()).orElse(null);
         if (version != draft.scopeVersion() || wiki == null || !Objects.equals(draft.wikiPath(), wiki.wikiPath())) {
-            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT, "Wiki가 변경되었습니다. 다시 시도해주세요.");
+            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT,
+                    "고치는 사이에 이 공간의 위키가 바뀌었습니다. 바뀐 내용을 보고 다시 보내 주세요.");
         }
         return wiki;
     }

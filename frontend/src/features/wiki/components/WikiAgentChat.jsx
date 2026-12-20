@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Send } from 'lucide-react'
-import { Button, useToast } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { composerReducer, emptyComposer } from '../chatComposer'
 import { chatTimeline } from '../chatPages'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
 import ChatMarkdown from './ChatMarkdown'
@@ -48,8 +49,7 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
 
 // titled: 서랍에 담을 때는 서랍이 제목을 적으므로 끈다.
 export default function WikiAgentChat({ wikiId, titled = true }) {
-  const toast = useToast()
-  const [content, setContent] = useState('')
+  const [{ content, error }, dispatch] = useReducer(composerReducer, emptyComposer)
   const listRef = useRef(null)
   const chat = useWikiChatMessages(wikiId)
   const { isLoading, hasNextPage, isFetchingNextPage } = chat
@@ -81,9 +81,9 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
   function handleSend() {
     const trimmed = content.trim()
     if (!trimmed || sending) return
-    setContent('')
+    dispatch({ type: 'sent' })
     sendMutation.mutate(trimmed, {
-      onError: () => toast.error('보내지 못했습니다. 잠시 뒤에 다시 보내 주세요.'),
+      onError: (failure) => dispatch({ type: 'failed', content, error: failure }),
     })
   }
 
@@ -149,10 +149,15 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
         )}
       </div>
 
+      {error && (
+        <p role="alert" className="mx-4 mb-2 shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700">
+          {error}
+        </p>
+      )}
       <div className="flex shrink-0 items-end gap-2 px-4 pb-4">
         <textarea
           value={content}
-          onChange={(event) => setContent(event.target.value)}
+          onChange={(event) => dispatch({ type: 'typed', content: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()

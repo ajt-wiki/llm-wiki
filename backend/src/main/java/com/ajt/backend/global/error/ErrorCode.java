@@ -21,7 +21,7 @@ public enum ErrorCode {
     WIKI_CAPABILITY_EXPIRED(HttpStatus.NOT_FOUND, "요청한 자료를 찾을 수 없습니다."),
     INVALID_WIKI_FILTER(HttpStatus.BAD_REQUEST, "Wiki 조회 조건이 올바르지 않습니다."),
     EMPTY_CHAT_CONTENT(HttpStatus.BAD_REQUEST, "대화 내용을 입력해주세요."),
-    WIKI_EDIT_IN_PROGRESS(HttpStatus.CONFLICT, "같은 Wiki 공간의 변환 작업이 처리 중입니다."),
+    WIKI_EDIT_IN_PROGRESS(HttpStatus.CONFLICT, "이 공간에 올린 자료를 위키로 정리하는 중입니다. 끝난 뒤에 다시 해 주세요."),
     WIKI_EDIT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Wiki 수정에 실패했습니다."),
     AI_JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "AI 작업을 찾을 수 없습니다."),
     INVALID_ACCESS_TOKEN(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
