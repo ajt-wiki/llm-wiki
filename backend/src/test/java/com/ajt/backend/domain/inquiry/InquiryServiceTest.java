@@ -549,6 +549,76 @@ class InquiryServiceTest {
         assertThat(admin.managedSpaces()).extracting("scopeKey").containsExactly(WikiScope.ALL_KEY);
     }
 
+    @Test
+    @DisplayName("담당자는 맡은 문의를 다른 담당자에게 넘기고, 누가 누구에게 넘겼는지 기록이 남는다")
+    void assigneeHandsOverInquiry() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member next = spaceManager(department, "admin2@ajt.com", "이관리");
+        long inquiryId = Long.parseLong(inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+
+        InquiryResponse changed = inquiryService.changeAssignee(login(assignee), inquiryId, next.getId());
+
+        assertThat(changed.assignee().name()).isEqualTo("이관리");
+        assertThat(inquiryService.getInquiry(login(next), inquiryId).assignee().name()).isEqualTo("이관리");
+        // 넘긴 사람은 더 이상 이 문의를 볼 수 없다.
+        assertThatThrownBy(() -> inquiryService.getInquiry(login(assignee), inquiryId))
+                .extracting("errorCode").isEqualTo(ErrorCode.INQUIRY_NOT_FOUND);
+        Object[] log = (Object[]) entityManager.createNativeQuery(
+                "select action, target, detail from activity_log").getSingleResult();
+        assertThat(log[0]).isEqualTo("INQUIRY_REASSIGNED");
+        assertThat((String) log[1]).contains("연차 문의");
+        assertThat((String) log[2]).contains("김관리").contains("이관리");
+    }
+
+    @Test
+    @DisplayName("쓴 사람은 답을 받기 전까지만 담당자를 바꿀 수 있다")
+    void authorChangesAssigneeOnlyWhileUnanswered() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member next = spaceManager(department, "admin2@ajt.com", "이관리");
+        long inquiryId = Long.parseLong(inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+
+        assertThat(inquiryService.changeAssignee(login(author), inquiryId, next.getId()).assignee().name())
+                .isEqualTo("이관리");
+        inquiryService.upsertAnswer(login(next), inquiryId, "답변입니다");
+
+        assertThatThrownBy(() -> inquiryService.changeAssignee(login(author), inquiryId, assignee.getId()))
+                .extracting("errorCode").isEqualTo(ErrorCode.INQUIRY_ALREADY_ANSWERED);
+    }
+
+    @Test
+    @DisplayName("최고관리자는 어느 문의든 넘길 수 있고, 관계없는 사람에게는 문의가 있는지도 알리지 않는다")
+    void onlyInvolvedPeopleChangeAssignee() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member stranger = spaceManager(department, "admin2@ajt.com", "이관리");
+        Member superAdmin = memberRepository.save(superAdmin(department));
+        long inquiryId = Long.parseLong(inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+        inquiryService.upsertAnswer(login(assignee), inquiryId, "답변입니다");
+
+        assertThatThrownBy(() -> inquiryService.changeAssignee(login(stranger), inquiryId, stranger.getId()))
+                .extracting("errorCode").isEqualTo(ErrorCode.INQUIRY_NOT_FOUND);
+        assertThat(inquiryService.changeAssignee(login(superAdmin), inquiryId, stranger.getId()).assignee().name())
+                .isEqualTo("이관리");
+    }
+
+    @Test
+    @DisplayName("문의를 맡을 수 없는 사람에게는 넘기지 못한다")
+    void changeAssigneeRequiresEligiblePerson() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member plain = memberRepository.save(approvedMember(department, "other@ajt.com", "박사원", "AJT-2026-0002"));
+        long inquiryId = Long.parseLong(inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+
+        assertThatThrownBy(() -> inquiryService.changeAssignee(login(assignee), inquiryId, plain.getId()))
+                .extracting("errorCode").isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE);
+    }
+
     // 로그인 사용자 정보를 만드는 헬퍼입니다.
     private AuthenticatedMember login(Member member) {
         return new AuthenticatedMember(member.getId(), member.getEmail(), member.getRole());

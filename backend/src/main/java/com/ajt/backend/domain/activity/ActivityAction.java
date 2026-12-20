@@ -27,7 +27,9 @@ public enum ActivityAction {
     /** 보관 설정과 관계없이 옛 버전을 모두 남길지 바꿨습니다. */
     DOCUMENT_RETENTION_CHANGED,
     /** 보관 설정에 따라 옛 버전의 파일을 자동으로 지웠습니다. 설정을 정한 사람의 이름으로 남는다. */
-    DOCUMENT_VERSIONS_CLEANED;
+    DOCUMENT_VERSIONS_CLEANED,
+    /** 문의를 다른 담당자에게 넘겼습니다. 공간에 속하지 않아 최고관리자만 본다. */
+    INQUIRY_REASSIGNED;
 
     /** 자료 이름이 들어 있어, 최고관리자라도 관리하지 않는 공간의 것은 보여 주지 않습니다. */
     boolean revealsDocument() {
