@@ -459,6 +459,8 @@ public class DocumentParseWorker {
                     transformation -> {
                         WikiTransformationResult result =
                                 transactionService.applyAddedDocument(document.id(), scopeKey, transformation);
+                        // 빼지 못한 공간으로 되돌려 옮긴 자료라면 그 공간에 남은 옛 본문을 방금 바꿨다.
+                        documentRepository.clearRemovalPending(document.id(), scopeKey);
                         return AiJob.DocumentParseResult.succeeded(
                                 document.id(), document.originalFileName(), result.summary(), result.affectedWikis());
                     });
