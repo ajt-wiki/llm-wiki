@@ -106,7 +106,8 @@ public class Document {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "approval_status", nullable = false, length = 20)
-    private DocumentApproval approval = DocumentApproval.APPROVED;
+    // 빠뜨려도 안전하게 승인 전이 기본이다. 자료를 만드는 쪽은 approveOnUpload 나 requestApproval 로 직접 정한다.
+    private DocumentApproval approval = DocumentApproval.PENDING;
 
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
@@ -167,6 +168,18 @@ public class Document {
                 mimeType,
                 fileSize
         );
+    }
+
+    /**
+     * 확인할 필요가 없는 자료를 올리면서 바로 승인합니다. 공간 관리자가 공간을 정해 올린 자료나 AI 고치기 지시처럼
+     * 올린 사람이 곧 확인할 사람인 경우다. 따로 확인한 사람은 없다.
+     */
+    public Document approveOnUpload() {
+        if (status != DocumentStatus.UPLOADED) {
+            throw new IllegalStateException("AI 처리를 시작한 자료는 올릴 때처럼 승인할 수 없습니다.");
+        }
+        review(DocumentApproval.APPROVED, null, null);
+        return this;
     }
 
     /** 공간 관리자의 확인을 받게 합니다. 반려된 자료를 고쳤을 때도 이리로 돌아온다. */

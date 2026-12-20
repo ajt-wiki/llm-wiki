@@ -133,7 +133,9 @@ public class DocumentUploadService {
                     file.getSize()
             );
             uploaded.recordContentHash(ContentHash.of(file));
-            if (!approved) {
+            if (approved) {
+                uploaded.approveOnUpload();
+            } else {
                 uploaded.requestApproval();
             }
             if (uploaded.isClassified()) {
