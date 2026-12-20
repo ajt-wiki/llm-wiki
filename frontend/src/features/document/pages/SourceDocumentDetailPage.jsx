@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeftRight, Download, Trash2 } from 'lucide-react'
 import { Button, Spinner, useToast } from '@/components/ui'
 import FactList from '@/components/ui/FactList'
+import LoadError from '@/components/ui/LoadError'
 import SpaceName from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
@@ -33,7 +34,7 @@ export default function SourceDocumentDetailPage() {
   const [previewDocument] = useState(() =>
     readPreviewSourceDocuments().find((document) => document.documentId === documentId),
   )
-  const { data: serverDocument, isLoading } = useDocument(previewDocument ? undefined : documentId)
+  const { data: serverDocument, isLoading, isError, error, refetch } = useDocument(previewDocument ? undefined : documentId)
   const doc = previewDocument ?? serverDocument
   // 자료를 바꾸거나 지우면 위키까지 바뀐다. 그 공간의 관리자만 할 수 있다.
   const canManage = Boolean(doc) && (doc.previewOnly || canManageSpace(doc.scopeKey))
@@ -74,6 +75,18 @@ export default function SourceDocumentDetailPage() {
     }
   }
 
+  if (!doc && isError) {
+    return (
+      <LoadError
+        error={error}
+        onRetry={refetch}
+        title="자료를 불러오지 못했습니다."
+        missingTitle="없거나 볼 수 없는 자료입니다."
+        backTo="/admin/documents/source"
+        backLabel="원본 문서 목록으로"
+      />
+    )
+  }
   if (isLoading || !doc) {
     return (
       <div className="flex justify-center py-16">
