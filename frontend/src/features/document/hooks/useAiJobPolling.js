@@ -123,5 +123,9 @@ export function useAiJobsPolling(jobIds) {
     { total: 0, completed: 0, failed: 0, cancelled: 0, processing: 0 },
   )
 
-  return { jobs, isFinished, documentResults, progress }
+  // 받아 둔 것이 없는 작업이 실패하면 알린다. 잠깐 실패한 것은 계속 물어 되살아나면 사라진다.
+  const failed = results.find((result) => result.isError && result.data === undefined)
+  const refetch = () => Promise.all(results.map((result) => result.refetch()))
+
+  return { jobs, isFinished, documentResults, progress, error: failed?.error ?? null, refetch }
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, ConfirmDialog, Input, Spinner, useToast } from '@/components/ui'
 import SettingsSection from '@/components/layout/SettingsSection'
+import LoadError from '@/components/ui/LoadError'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { formatBytes } from '@/shared/lib/formatBytes'
 import RetentionPreview from '../components/RetentionPreview'
@@ -11,9 +12,9 @@ const MAX_KEEP_COUNT = 100
 
 // 옛 버전의 파일이 얼마나 쌓였는지 보고, 자료마다 몇 개까지 남길지 정한다. 회사에 하나뿐인 설정이다.
 export default function VersionRetentionPage() {
-  const { data: retention, isError } = useVersionRetention()
+  const { data: retention, isError, error, refetch } = useVersionRetention()
 
-  if (isError) return <p className="text-sm text-slate-500">설정을 불러오지 못했습니다. 화면을 새로 고쳐주세요.</p>
+  if (!retention && isError) return <LoadError error={error} onRetry={refetch} title="설정을 불러오지 못했습니다." />
   if (!retention) {
     return (
       <div className="flex justify-center py-16">
