@@ -13,9 +13,16 @@ import org.junit.jupiter.api.Test;
 class InquiryCreateRequestTest {
 
     @Test
-    @DisplayName("제목이 30자를 초과하면 INVALID_INQUIRY로 막는다")
-    void rejectsTitleLongerThan30() {
-        assertThatThrownBy(() -> InquiryCreateRequest.of(1L, "가".repeat(31), "내용", "normal", List.of()))
+    @DisplayName("AI 에게 물은 말을 제목으로 옮겨 적을 수 있게 제목은 100자까지 받는다")
+    void acceptsTitleUpTo100() {
+        assertThatCode(() -> InquiryCreateRequest.of(1L, "가".repeat(100), "내용", "normal", List.of()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("제목이 100자를 넘으면 INVALID_INQUIRY로 막는다")
+    void rejectsTitleLongerThan100() {
+        assertThatThrownBy(() -> InquiryCreateRequest.of(1L, "가".repeat(101), "내용", "normal", List.of()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INQUIRY);
     }
@@ -36,9 +43,16 @@ class InquiryCreateRequestTest {
     }
 
     @Test
-    @DisplayName("내용이 500자를 초과하면 INVALID_INQUIRY로 막는다")
-    void rejectsContentLongerThan500() {
-        assertThatThrownBy(() -> InquiryCreateRequest.of(1L, "제목", "가".repeat(501), "normal", List.of()))
+    @DisplayName("1000자까지 쓰는 질문에 설명을 덧붙일 수 있게 내용은 2000자까지 받는다")
+    void acceptsContentUpTo2000() {
+        assertThatCode(() -> InquiryCreateRequest.of(1L, "제목", "가".repeat(2000), "normal", List.of()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("내용이 2000자를 넘으면 INVALID_INQUIRY로 막는다")
+    void rejectsContentLongerThan2000() {
+        assertThatThrownBy(() -> InquiryCreateRequest.of(1L, "제목", "가".repeat(2001), "normal", List.of()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.INVALID_INQUIRY);
     }
