@@ -137,6 +137,9 @@ CREATE TABLE document (
     reviewed_at TIMESTAMP(6) NULL,
     -- 올린 사람이 반려를 「내 자료」에서 본 때. NULL 이면 메뉴에 「반려된 자료」로 알린다. 다시 검토되면 비운다.
     rejection_seen_at TIMESTAMP(6) NULL,
+    -- 다른 공간으로 옮겼는데 옮기기 전 공간의 위키에서 아직 이 자료 내용을 빼지 못한 공간. 빼면 NULL 로 돌린다.
+    -- 그 공간을 지우면 뺄 위키도 없어지므로 함께 비운다.
+    pending_removal_scope_key VARCHAR(255) NULL,
     PRIMARY KEY (document_id),
     CONSTRAINT fk_document_uploader
         FOREIGN KEY (uploader_id) REFERENCES member (member_id)
@@ -161,6 +164,9 @@ CREATE TABLE document (
     CONSTRAINT fk_document_reviewed_by
         FOREIGN KEY (reviewed_by) REFERENCES member (member_id)
         ON UPDATE RESTRICT ON DELETE RESTRICT,
+    CONSTRAINT fk_document_pending_removal_scope
+        FOREIGN KEY (pending_removal_scope_key) REFERENCES wiki_scope (scope_key)
+        ON UPDATE RESTRICT ON DELETE SET NULL,
     CONSTRAINT chk_document_approval_status
         CHECK (approval_status IN ('PENDING', 'APPROVED', 'REJECTED')),
     -- 승인 전 자료는 어떤 경로로도 AI 처리를 시작할 수 없다.

@@ -29,6 +29,12 @@ describe('uploadStateOf', () => {
     expect(uploadStateOf(document({ status: 'failed' })).detail).toContain('공간 관리자가')
   })
 
+  it('옮기기 전 공간의 위키에서 빼지 못했으면 반영 상태보다 먼저 알린다', () => {
+    expect(
+      uploadStateOf(document({ status: 'completed', pendingRemovalSpaceName: '인사팀' })),
+    ).toMatchObject({ label: '옛 공간 정리 못 함', tone: 'danger', detail: expect.stringContaining('「인사팀」') })
+  })
+
   it('공간을 정하지 않은 자료는 승인을 기다리는 것이 아니다', () => {
     expect(uploadStateOf(document({ documentCategoryId: null, approvalStatus: 'pending' })).label).toBe(
       '공간 미지정',

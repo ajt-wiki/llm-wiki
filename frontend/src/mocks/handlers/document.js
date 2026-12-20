@@ -144,6 +144,9 @@ function toListItem(doc) {
     uploadedBy: uploader ? { userId: uploader.userId, name: uploader.name } : null,
     uploadedAt: doc.uploadedAt,
     updatedAt: doc.updatedAt ?? doc.uploadedAt,
+    // 옮기기 전 공간의 위키에서 아직 빼지 못했으면 그 공간. 서버와 같이 「다시 시도」가 뺀다.
+    pendingRemovalScopeKey: doc.pendingRemovalScopeKey ?? null,
+    pendingRemovalSpaceName: doc.pendingRemovalScopeKey ? (findSpace(doc.pendingRemovalScopeKey)?.name ?? null) : null,
   }
 }
 
@@ -555,11 +558,17 @@ export const documentHandlers = [
     )
   }),
 
-  // POST /documents/:documentId/retry — failed/cancelled만 허용
+  // POST /documents/:documentId/retry — failed/cancelled, 또는 옮기기 전 공간에서 빼지 못한 자료만 허용
   http.post('/api/v1/documents/:documentId/retry', ({ params }) => {
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canManageSpace(doc.scopeKey)) return forbidden()
+    if (doc.pendingRemovalScopeKey) {
+      const scopeKey = doc.pendingRemovalScopeKey
+      doc.pendingRemovalScopeKey = null
+      const jobId = createJob({ ...doc, scopeKey }, { changeType: 'document_removed' })
+      return HttpResponse.json({ jobId, documentId: doc.documentId, status: 'waiting' }, { status: 202 })
+    }
     if (doc.status !== 'failed' && doc.status !== 'cancelled') {
       return mockError(409, 'DOCUMENT_NOT_RETRYABLE', 'failed 또는 cancelled 상태만 재처리할 수 있습니다.')
     }

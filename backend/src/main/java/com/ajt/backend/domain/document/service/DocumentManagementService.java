@@ -163,6 +163,18 @@ public class DocumentManagementService {
         requireApproved(document);
         ensureNotInProgress(document);
 
+        // 옮기기 전 공간의 위키에서 빼지 못한 것이 있으면 그것부터 다시 한다. 자료 자체도 실패했으면 이어서 함께 다시 한다.
+        AiJob pendingRemoval = document.pendingRemovalScopeKey() == null
+                ? null : retryRemovalFromPreviousSpace(currentMember.memberId(), document);
+        if (pendingRemoval != null && !isRetryable(document)) {
+            return new DocumentRetryResponse(
+                    String.valueOf(pendingRemoval.id()),
+                    String.valueOf(document.id()),
+                    pendingRemoval.status().name().toLowerCase(),
+                    Instant.now()
+            );
+        }
+
         Optional<AiJob> lastJob = lastJobOf(document);
         AiJob job;
         if (lastJob.filter(previous -> DocumentReplacement.isReplacement(previous, documentId)).isPresent()) {
@@ -193,6 +205,44 @@ public class DocumentManagementService {
                 String.valueOf(document.id()),
                 job.status().name().toLowerCase(),
                 Instant.now()
+        );
+    }
+
+    private static boolean isRetryable(Document document) {
+        return document.status() == DocumentStatus.FAILED || document.status() == DocumentStatus.CANCELLED;
+    }
+
+    /**
+     * 옮기기 전 공간에서 자료를 빼는 일을 다시 합니다. 실패한 작업이 들고 있던 옛 본문을 그대로 쓴다. 그 작업을 찾지
+     * 못하면 지금 본문을 쓴다 — 옮기기만 했으면 파일이 같다.
+     */
+    private AiJob retryRemovalFromPreviousSpace(long requesterId, Document document) {
+        String scopeKey = document.pendingRemovalScopeKey();
+        String removedParsedMarkdown = LastJob.of(aiJobRepository, scopeKey, document.id())
+                .map(AiJob::removedMarkdown)
+                .filter(markdown -> !markdown.isBlank())
+                .orElseGet(() -> readParsedMarkdownQuietly(document));
+        AiJob job = removeDocumentFromScope(requesterId, document, scopeKey, removedParsedMarkdown);
+        if (job == null) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_DOCUMENT_STATUS,
+                    "옮기기 전 공간에서 뺄 본문을 찾을 수 없습니다. 그 공간의 위키에서 이 자료의 내용을 직접 확인해 주세요."
+            );
+        }
+        return job;
+    }
+
+    /** 옮기기 전 공간의 위키에서 아직 빼지 못한 자료는 또 옮기거나 지우지 않습니다. 남은 내용을 뺄 길이 없어진다. */
+    private void requireNoPendingRemoval(Document document, String exceptScopeKey) {
+        String pending = document.pendingRemovalScopeKey();
+        if (pending == null || pending.equals(exceptScopeKey)) {
+            return;
+        }
+        String spaceName = Objects.requireNonNullElse(spaceNames(List.of(pending)).get(pending), pending);
+        throw new BusinessException(
+                ErrorCode.DOCUMENT_REMOVAL_PENDING,
+                "옮기기 전 공간 「%s」의 위키에서 이 자료를 아직 빼지 못했습니다. 먼저 「다시 시도」를 눌러 주세요."
+                        .formatted(spaceName)
         );
     }
 
@@ -485,6 +535,10 @@ public class DocumentManagementService {
 
         String oldScopeKey = document.scopeKey();
         boolean scopeChanged = !oldScopeKey.equals(newScopeKey);
+        if (scopeChanged) {
+            // 빼지 못한 공간으로 되돌아가는 것은 된다. 그 공간에 다시 반영하므로 남은 내용을 뺄 필요가 없어진다.
+            requireNoPendingRemoval(document, newScopeKey);
+        }
         duplicates.requireAbsent(newScopeKey, document.originalFileName(), document.contentHash(), document.id());
         discardPendingReplacementAfterCommit(document);
         // 공간을 처음 정하는 것은 옮기는 것이 아니다. 그 전의 자료는 올린 사람만 봐서 남기지 않는다.
@@ -523,6 +577,9 @@ public class DocumentManagementService {
                 AiJob oldJob = removeDocumentFromScope(
                         admin.memberId(), document, oldScopeKey, removedParsedMarkdown);
                 AiJob newJob = reprocessDocument(admin.memberId(), document);
+                if (newScopeKey.equals(document.pendingRemovalScopeKey())) {
+                    documentRepository.clearRemovalPending(document.id(), newScopeKey);
+                }
                 registerFileRollback(fileMutation);
                 List<com.ajt.backend.domain.document.api.ReprocessJobResponse> reprocessJobs = new ArrayList<>();
                 if (oldJob != null) {
@@ -708,6 +765,7 @@ public class DocumentManagementService {
         Document document = findDocumentForUpdate(documentId);
         requireEditable(admin, document);
         ensureNotInProgress(document);
+        requireNoPendingRemoval(document, null);
         discardPendingReplacementAfterCommit(document);
         // 승인 전 자료도 그 공간 관리자의 확인을 기다리던 것이라 남긴다. 공간을 정하기 전 자료는 올린 사람만 본다.
         if (document.isClassified()) {
@@ -840,7 +898,10 @@ public class DocumentManagementService {
                 uploaderRef(document.uploaderId()),
                 document.createdAt(),
                 "/api/v1/documents/%d/file".formatted(document.id()),
-                relatedWikis(document)
+                relatedWikis(document),
+                document.pendingRemovalScopeKey(),
+                document.pendingRemovalScopeKey() == null ? null
+                        : spaceNames(List.of(document.pendingRemovalScopeKey())).get(document.pendingRemovalScopeKey())
         );
     }
 
@@ -956,7 +1017,8 @@ public class DocumentManagementService {
                 .collect(Collectors.toMap(Member::getId, Member::getName));
 
         Map<String, String> spaceNames = spaceNames(content.stream()
-                .map(Document::scopeKey)
+                .flatMap(document -> java.util.stream.Stream.of(document.scopeKey(), document.pendingRemovalScopeKey()))
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
 
         Map<Long, Wiki> wikis = wikisById(content.stream()
@@ -969,7 +1031,8 @@ public class DocumentManagementService {
                     : null;
             return DocumentSummaryResponse.from(
                     document, categoryNames.get(document.documentCategoryId()),
-                    spaceNames.get(document.scopeKey()), relatedWikis(document, wikis), uploader);
+                    spaceNames.get(document.scopeKey()), relatedWikis(document, wikis), uploader,
+                    document.pendingRemovalScopeKey() == null ? null : spaceNames.get(document.pendingRemovalScopeKey()));
         });
         return DocumentListResponse.from(mapped);
     }

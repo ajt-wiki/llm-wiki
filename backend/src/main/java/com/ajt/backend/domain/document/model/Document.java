@@ -66,6 +66,15 @@ public class Document {
     @Column(name = "keep_all_versions", nullable = false, updatable = false)
     private boolean keepAllVersions;
 
+    /**
+     * 옮기기 전 공간의 위키에서 아직 이 자료 내용을 빼지 못한 공간입니다. 빼면 비운다.
+     *
+     * <p>옮긴 뒤에는 두 공간의 작업이 함께 돈다. 새 공간 작업이 들고 있던 옛 값으로 덮어쓰지 못하게 따로 고친다
+     * ({@code DocumentRepository.markRemovalPending}).
+     */
+    @Column(name = "pending_removal_scope_key", length = 255, updatable = false)
+    private String pendingRemovalScopeKey;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -442,6 +451,11 @@ public class Document {
 
     public boolean keepsAllVersions() {
         return keepAllVersions;
+    }
+
+    /** 옮기기 전 공간의 위키에 이 자료 내용이 남아 있으면 그 공간입니다. 없으면 {@code null}. */
+    public String pendingRemovalScopeKey() {
+        return pendingRemovalScopeKey;
     }
 
     public DocumentStatus status() {

@@ -1,0 +1,237 @@
+package com.ajt.backend.concurrency;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.when;
+
+import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
+import com.ajt.backend.domain.document.api.DocumentUploadRequest;
+import com.ajt.backend.domain.document.model.AiJob;
+import com.ajt.backend.domain.document.model.AiJobStatus;
+import com.ajt.backend.domain.document.model.DocumentCategory;
+import com.ajt.backend.domain.document.model.DocumentStatus;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.AiJobRepository;
+import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
+import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
+import com.ajt.backend.domain.document.service.AiJobQueue;
+import com.ajt.backend.domain.document.service.CurrentMember;
+import com.ajt.backend.domain.document.service.CurrentMemberProvider;
+import com.ajt.backend.domain.document.service.DocumentManagementService;
+import com.ajt.backend.domain.document.service.DocumentParseWorker;
+import com.ajt.backend.domain.document.service.DocumentUploadService;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.TestSpaces;
+import com.ajt.backend.domain.wiki.api.WikiDetailResponse;
+import com.ajt.backend.domain.wiki.model.Wiki;
+import com.ajt.backend.domain.wiki.model.WikiCategory;
+import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
+import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.service.WikiQueryService;
+import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
+import com.ajt.backend.global.ai.client.AiClient;
+import com.ajt.backend.global.ai.client.SourceParseRequest;
+import com.ajt.backend.global.ai.client.SourceParseResponse;
+import com.ajt.backend.global.ai.client.SourceType;
+import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
+import com.ajt.backend.global.ai.client.WikiTransformationRequest;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
+import com.ajt.backend.support.PostgresTestDatabase;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.util.FileSystemUtils;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/** 자료를 옮기고 지우고 되살리는 동안 위키와 자료가 어긋나지 않는지 실제 PostgreSQL 로 확인합니다. */
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(properties = "ajt.local-data.enabled=false")
+@Timeout(60)
+@DisplayName("자료의 일생")
+class DocumentLifecycleTest {
+
+    private static Path root;
+
+    @Autowired private DocumentUploadService uploads;
+    @Autowired private DocumentManagementService management;
+    @Autowired private AiJobQueue queue;
+    @Autowired private DocumentParseWorker worker;
+    @Autowired private WikiQueryService wikiQueries;
+    @Autowired private AiJobRepository jobs;
+    @Autowired private DocumentRepository documents;
+    @Autowired private DocumentCategoryRepository categories;
+    @Autowired private WikiScopeRepository scopes;
+    @Autowired private WikiRepository wikis;
+    @Autowired private WikiCategoryRepository wikiCategories;
+    @Autowired private WikiFileStorage wikiFiles;
+    @Autowired private JdbcTemplate jdbc;
+
+    @MockitoBean private CurrentMemberProvider currentMember;
+    @MockitoBean private SpaceAccessPolicy scopePolicy;
+    @MockitoBean private AiClient aiClient;
+
+    /** 켜 두면 전체 공개 공간에서 자료를 빼는 AI 요청이 실패한다. */
+    private final AtomicBoolean removalFails = new AtomicBoolean();
+    private long categoryOfAll;
+    private long categoryOfD1;
+    private Wiki leaveWiki;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        PostgresTestDatabase.register(registry);
+        try {
+            root = Files.createTempDirectory("ajt-lifecycle-test");
+            registry.add("ajt.document.storage.root-path", () -> root.toString());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    @BeforeEach
+    void seed() throws IOException {
+        FileSystemUtils.deleteRecursively(root);
+        Files.createDirectories(root);
+        jdbc.execute("""
+                truncate table wiki_chat_message, wiki_search_chunk, wiki, wiki_category, ai_job, document_version,
+                    document, document_category, wiki_scope, member, department restart identity cascade
+                """);
+        jdbc.update("insert into department (name) values ('인사부')");
+        jdbc.update("""
+                insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
+                values (1, 'kim@example.test', '김관리', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
+                """);
+        scopes.save(WikiScope.all());
+        scopes.save(TestSpaces.space(1L));
+        categoryOfAll = categories.save(DocumentCategory.create("ALL", "규정", null)).id();
+        categoryOfD1 = categories.save(DocumentCategory.create("D1", "규정", null)).id();
+        long wikiCategoryId = wikiCategories.save(WikiCategory.create("ALL", "인사 규정", null)).id();
+        leaveWiki = wikis.save(Wiki.create("ALL", wikiCategoryId, "연차 안내"));
+        leaveWiki.assignStoragePath("wiki/ALL/pages/leave.md");
+        leaveWiki.changeContentHash("0".repeat(64));
+        wikiFiles.storeWikiMarkdown(leaveWiki.wikiPath(), "# 연차 안내");
+        leaveWiki = wikis.save(leaveWiki);
+        removalFails.set(false);
+
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(1L));
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
+        when(aiClient.parseSource(any())).thenAnswer(invocation -> {
+            SourceParseRequest request = invocation.getArgument(0);
+            return new SourceParseResponse("parse", SourceType.WIKI, request.sourceId(),
+                    "# " + request.file().getContentAsString(StandardCharsets.UTF_8), List.of());
+        });
+        // 전체 공개 공간에 들어온 자료는 「연차 안내」의 근거가 되고, 빠지면 근거에서 빠진다. 다른 공간은 위키를 만들지 않는다.
+        when(aiClient.transformWiki(any())).thenAnswer(invocation -> {
+            WikiTransformationRequest request = invocation.getArgument(0);
+            if (!"ALL".equals(request.scopeKey())) {
+                return new WikiTransformationResponse("반영했습니다", List.of(), List.of(), List.of(), List.of());
+            }
+            String current = wikiFiles.readWikiMarkdown(wikis.findById(leaveWiki.id()).orElseThrow().wikiPath());
+            if (request.changeType() == WikiDocumentChangeType.DOCUMENT_REMOVED) {
+                if (removalFails.get()) {
+                    throw new IllegalStateException("AI 서버가 응답하지 않습니다");
+                }
+                String removedName = request.documentId() + "번 자료";
+                String kept = current.lines().filter(line -> !line.contains(removedName))
+                        .collect(java.util.stream.Collectors.joining("\n"));
+                return new WikiTransformationResponse("뺐습니다", List.of(), List.of(update(kept, null)),
+                        List.of(), List.of());
+            }
+            // 본문이 파일 이름으로 인용해야 근거로 남는다. 인용이 없으면 빼기 전에 기록만 지운다.
+            String fileName = documents.findById(Long.parseLong(request.documentId())).orElseThrow().originalFileName();
+            return new WikiTransformationResponse("반영했습니다", List.of(), List.of(update(
+                    current + "\n" + request.documentId() + "번 자료 내용[^" + fileName + "]", request.documentId())),
+                    List.of(), List.of());
+        });
+    }
+
+    @Test
+    @DisplayName("옮기기 전 공간에서 빼지 못한 자료는 그 공간 위키의 근거에서 바로 빠지고, 다시 시도하면 그 공간에서 뺀다")
+    void failedRemovalFromOldSpaceIsVisibleAndRetryable() throws Exception {
+        long moved = processed("연차규정.md", "연차는 3일 전에 신청");
+        long staying = processed("휴가규정.md", "휴가는 팀장 승인");
+        assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs()).containsExactly(moved, staying);
+
+        removalFails.set(true);
+        management.update(moved, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+        List<AiJob> finished = runAll();
+
+        assertThat(finished).extracting(AiJob::scopeKey, AiJob::status).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("ALL", AiJobStatus.FAILED),
+                org.assertj.core.groups.Tuple.tuple("D1", AiJobStatus.COMPLETED));
+        assertThat(evidenceOfLeaveWiki()).as("옮긴 자료는 옛 공간 위키의 근거로 보이지 않는다")
+                .containsExactly(String.valueOf(staying));
+        assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isEqualTo("ALL");
+        assertThat(management.getDocument(moved).pendingRemovalSpaceName()).isEqualTo("전체 공개");
+
+        removalFails.set(false);
+        management.retry(moved);
+        assertThat(runAll()).extracting(AiJob::scopeKey, AiJob::status)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("ALL", AiJobStatus.COMPLETED));
+
+        assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs()).containsExactly(staying);
+        assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isNull();
+        assertThat(documents.findById(moved).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
+        assertThat(management.getDocument(moved).pendingRemovalSpaceName()).isNull();
+    }
+
+    private List<String> evidenceOfLeaveWiki() {
+        return wikiQueries.getWiki(leaveWiki.id()).evidenceDocuments().stream()
+                .map(WikiDetailResponse.EvidenceDocument::documentId).toList();
+    }
+
+    private WikiChange update(String markdown, String evidenceDocumentId) {
+        return new WikiChange("update", leaveWiki.id().toString(), null, null, null, markdown,
+                evidenceDocumentId == null ? List.of() : List.of(new Evidence(evidenceDocumentId, "1", "연차", "내용")));
+    }
+
+    private long upload(String name, String text) {
+        return Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "ALL"))
+                .documentIds().getFirst());
+    }
+
+    /** 올리고 AI 가 읽어 위키에 반영할 때까지 돌립니다. */
+    private long processed(String name, String text) {
+        long id = upload(name, text);
+        if (jobs.findAll().stream().noneMatch(job -> job.documentIds().contains(id))) {
+            jobs.save(AiJob.waiting(1L, "ALL", "ALL/jobs/" + id, List.of(id)));
+        }
+        runAll();
+        assertThat(documents.findById(id).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
+        return id;
+    }
+
+    /** 작업자처럼 대기열이 빌 때까지 하나씩 집어 처리하고, 처리한 작업을 순서대로 돌려줍니다. */
+    private List<AiJob> runAll() {
+        List<AiJob> finished = new ArrayList<>();
+        for (Optional<AiJob> next = queue.claimNext(); next.isPresent(); next = queue.claimNext()) {
+            worker.parse(next.get());
+            finished.add(jobs.findById(next.get().id()).orElseThrow());
+        }
+        return finished;
+    }
+
+    private static MockMultipartFile file(String name, String text) {
+        return new MockMultipartFile("file", name, "text/markdown", text.getBytes(StandardCharsets.UTF_8));
+    }
+}
