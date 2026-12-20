@@ -397,6 +397,26 @@ class ScheduleServiceTest {
     }
 
     @Test
+    @DisplayName("목록: 날짜는 회사 시간(한국)의 하루로 읽어, 첫날 아침 8시 일정이 빠지지 않는다")
+    void listReadsDatesInCompanyTimeZone() {
+        Member employee = memberRepository.save(employee(departmentRepository.save(new Department("개발부"))));
+        // 8월 3일(월) 아침 8시 KST = 8월 2일 23시 UTC.
+        scheduleRepository.save(Schedule.create(employee.getId(), "월요일 아침 회의", null, null, null,
+                ScheduleVisibility.PERSONAL,
+                Instant.parse("2026-08-02T23:00:00Z"), Instant.parse("2026-08-02T23:30:00Z")));
+        // 8월 10일(다음 주 월) 아침 8시 KST = 8월 9일 23시 UTC. 이번 주(3~9일) 목록에 나오면 안 된다.
+        scheduleRepository.save(Schedule.create(employee.getId(), "다음 주 아침 회의", null, null, null,
+                ScheduleVisibility.PERSONAL,
+                Instant.parse("2026-08-09T23:00:00Z"), Instant.parse("2026-08-09T23:30:00Z")));
+
+        ScheduleListResponse week = scheduleService.list(
+                authOf(employee), "2026-08-03", "2026-08-09", null, null, null);
+
+        assertThat(week.items()).extracting(ScheduleListResponse.Item::title)
+                .containsExactly("월요일 아침 회의");
+    }
+
+    @Test
     @DisplayName("목록: 시작일이 종료일보다 늦으면 400으로 거절한다")
     void listRejectsInvalidRange() {
         Member admin = memberRepository.save(admin(departmentRepository.save(new Department("개발부"))));

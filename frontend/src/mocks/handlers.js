@@ -628,12 +628,13 @@ export const handlers = [
     const visibilityType = url.searchParams.get('visibilityType')
     const scopeKey = url.searchParams.get('scopeKey')
     let items = schedules
-    // 기간 필터(겹치는 일정만).
+    // 기간 필터(겹치는 일정만). 실제 서버처럼 날짜를 회사 시간(기본 한국 시간)의 하루로 읽는다.
+    // UTC 로 자르면 아침 9시 전 일정이 첫날에서 빠지고 다음 날 아침 일정이 들어온다.
     if (startDate && endDate) {
-      const from = new Date(`${startDate}T00:00:00Z`).getTime()
-      const to = new Date(`${endDate}T23:59:59Z`).getTime()
+      const from = new Date(`${startDate}T00:00:00+09:00`).getTime()
+      const toExclusive = new Date(`${endDate}T00:00:00+09:00`).getTime() + 24 * 60 * 60 * 1000
       items = items.filter(
-        (s) => new Date(s.endAt).getTime() >= from && new Date(s.startAt).getTime() <= to,
+        (s) => new Date(s.endAt).getTime() >= from && new Date(s.startAt).getTime() < toExclusive,
       )
     }
     if (status) items = items.filter((s) => s.status === status)

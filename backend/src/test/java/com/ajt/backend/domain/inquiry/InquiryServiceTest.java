@@ -24,6 +24,7 @@ import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -195,6 +197,31 @@ class InquiryServiceTest {
 
         assertThat(response.totalCount()).isEqualTo(1);
         assertThat(response.items().getFirst().assignee().name()).isEqualTo("김관리");
+    }
+
+    @Test
+    @DisplayName("등록 기간은 회사 시간(한국)의 하루로 읽어, 그날 아침 8시에 쓴 문의가 빠지지 않는다")
+    void findInquiriesReadsCreatedDatesInCompanyTimeZone() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        // 8월 3일 아침 8시 KST = 8월 2일 23시 UTC.
+        writtenAt(inquiryService.create(login(author), request(assignee.getId(), "3일 아침 문의", List.of())),
+                Instant.parse("2026-08-02T23:00:00Z"));
+        // 8월 4일 아침 8시 KST = 8월 3일 23시 UTC. 3일 하루만 고르면 나오면 안 된다.
+        writtenAt(inquiryService.create(login(author), request(assignee.getId(), "4일 아침 문의", List.of())),
+                Instant.parse("2026-08-03T23:00:00Z"));
+
+        InquiryListResponse response = inquiryService.findInquiries(
+                login(author), null, null, null, null, null, null, "2026-08-03", "2026-08-03", null, null);
+
+        assertThat(response.items()).extracting("title").containsExactly("3일 아침 문의");
+    }
+
+    private void writtenAt(InquiryResponse created, Instant at) {
+        Inquiry inquiry = inquiryRepository.findById(Long.valueOf(created.inquiryId())).orElseThrow();
+        ReflectionTestUtils.setField(inquiry, "createdAt", at);
+        inquiryRepository.flush();
     }
 
     @Test

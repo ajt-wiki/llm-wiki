@@ -18,6 +18,7 @@ import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Fetch;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -28,7 +29,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -529,14 +529,14 @@ public class InquiryService {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(parseDate(value).atStartOfDay(ZoneOffset.UTC).toInstant());
+        return Optional.of(CompanyTime.startOfDay(parseDate(value)));
     }
 
     private Optional<Instant> parseDateEndExclusive(String value) {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(parseDate(value).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
+        return Optional.of(CompanyTime.endOfDayExclusive(parseDate(value)));
     }
 
     private LocalDate parseDate(String value) {

@@ -15,10 +15,10 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -129,8 +129,9 @@ public class ScheduleService {
             if (to.isAfter(from.plusYears(1))) {
                 throw new BusinessException(ErrorCode.INVALID_SCHEDULE_RANGE, "일정 조회 기간은 최대 1년입니다.");
             }
-            Instant windowStart = from.atStartOfDay(ZoneOffset.UTC).toInstant();
-            Instant windowEndExclusive = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+            // 날짜는 회사 시간의 하루로 읽는다. UTC 로 자르면 한국 시간 아침 9시 전 일정이 첫날에서 빠진다.
+            Instant windowStart = CompanyTime.startOfDay(from);
+            Instant windowEndExclusive = CompanyTime.endOfDayExclusive(to);
             specification = withinRange(windowStart, windowEndExclusive)
                     .and(hasStatus(statusFilter, access.managesAnySpace()))
                     .and(hasVisibility(visibilityFilter));

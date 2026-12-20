@@ -1858,6 +1858,7 @@ const publicFolders = [
           "공간 관리자는 `status=draft`로 관리하는 공간의 승인 대기 초안을 조회할 수 있습니다.",
           "`status=draft` 조회는 검수 대기 목록 성격이므로 `startDate`/`endDate`를 생략할 수 있습니다. 기간이 주어지면 해당 기간 내 draft만, 기간이 없으면 전체 draft를 반환합니다.",
           "구성원에게 draft 일정은 노출되지 않습니다.",
+          "`startDate`·`endDate`는 회사 시간대(기본 한국 시간)의 날짜로 읽어, `startDate` 0시부터 `endDate` 다음 날 0시 전까지와 겹치는 일정을 반환합니다.",
         ],
         response: [
           "`items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치",
