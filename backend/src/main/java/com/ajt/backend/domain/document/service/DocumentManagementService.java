@@ -160,7 +160,7 @@ public class DocumentManagementService {
         CurrentMember currentMember = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
-        String pending = document.pendingRemovalScopeKey();
+        String pending = leftSpaceOf(document);
         // 옛 공간에서 빼는 일은 그 공간의 위키를 고치는 일이라 그 공간을 관리하는 사람이 한다.
         boolean removesPending = pending != null && access.canManage(pending)
                 && isReadable(currentMember, access, document);
@@ -250,6 +250,10 @@ public class DocumentManagementService {
         if (pending == null || pending.equals(exceptScopeKey)) {
             return;
         }
+        if (pending.equals(document.scopeKey())) {
+            throw new BusinessException(ErrorCode.DOCUMENT_REMOVAL_PENDING,
+                    "되돌려 옮긴 이 자료의 옛 내용이 아직 위키에 남아 있습니다. 먼저 「다시 시도」를 눌러 주세요.");
+        }
         // 볼 수 없는 공간은 이름을 대지 않는다. 그 공간에서 뺄 수 없는 사람에게는 누가 할 수 있는지 알린다.
         SpaceAccess access = spaceAccessPolicy.resolve(currentMemberProvider.currentMember().memberId());
         String where = access.canRead(pending)
@@ -263,11 +267,22 @@ public class DocumentManagementService {
                 ErrorCode.DOCUMENT_REMOVAL_PENDING, where + "에서 이 자료를 아직 빼지 못했습니다. " + next);
     }
 
+    /**
+     * 옮겨 나온 공간 가운데 위키에서 아직 이 자료를 빼지 못한 곳입니다.
+     *
+     * <p>그 공간으로 되돌려 옮겼으면 비어 있다. 그때는 자료 자신의 작업이 그 공간에 남은 옛 본문을 바꾸고,
+     * 성공하면 적어 둔 것을 지운다.
+     */
+    private static String leftSpaceOf(Document document) {
+        String pending = document.pendingRemovalScopeKey();
+        return pending == null || pending.equals(document.scopeKey()) ? null : pending;
+    }
+
     /** 옛 공간에서 빼지 못한 것을 보는 사람에 맞춰 알립니다. 볼 수 없는 공간은 키도 이름도 알리지 않는다. */
     private record PendingRemovalView(boolean pending, String scopeKey, String spaceName) {
 
         static PendingRemovalView of(Document document, SpaceAccess access, Map<String, String> spaceNames) {
-            String pending = document.pendingRemovalScopeKey();
+            String pending = leftSpaceOf(document);
             if (pending == null) {
                 return new PendingRemovalView(false, null, null);
             }
@@ -331,9 +346,15 @@ public class DocumentManagementService {
         } catch (IllegalStateException exception) {
             throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, exception.getMessage());
         }
-        DocumentReprocessPlan plan = changeType == WikiDocumentChangeType.DOCUMENT_REPLACED
-                ? DocumentReprocessPlan.replaced(document.id(), readParsedMarkdownQuietly(document))
-                : DocumentReprocessPlan.added();
+        DocumentReprocessPlan plan;
+        if (document.scopeKey().equals(document.pendingRemovalScopeKey())) {
+            // 빼지 못한 공간으로 되돌려 옮겼다가 실패했다. 그 공간의 위키에 남은 옛 본문을 바꾼다.
+            plan = DocumentReprocessPlan.replaced(document.id(), document.pendingRemovalMarkdown());
+        } else if (changeType == WikiDocumentChangeType.DOCUMENT_REPLACED) {
+            plan = DocumentReprocessPlan.replaced(document.id(), readParsedMarkdownQuietly(document));
+        } else {
+            plan = DocumentReprocessPlan.added();
+        }
         AiJob job = createJob(requesterId, document.scopeKey(), List.of(document.id()), plan);
         parseJobLauncher.launch(job);
         return job;
@@ -610,10 +631,12 @@ public class DocumentManagementService {
                 duplicates.saveAndFlush(document);
                 AiJob oldJob = removeDocumentFromScope(
                         admin.memberId(), document, oldScopeKey, removedParsedMarkdown);
-                AiJob newJob = reprocessDocument(admin.memberId(), document);
-                if (newScopeKey.equals(document.pendingRemovalScopeKey())) {
-                    documentRepository.clearRemovalPending(document.id(), newScopeKey);
-                }
+                // 빼지 못한 옛 공간으로 되돌려 옮기면 그 공간의 위키에 옛 본문이 남아 있다. 또 더하면 같은 내용이
+                // 두 번 들어가므로 그 본문을 바꾸게 한다. 적어 둔 것은 이 작업이 성공하면 작업자가 지운다.
+                AiJob newJob = newScopeKey.equals(document.pendingRemovalScopeKey())
+                        ? reprocessDocument(admin.memberId(), document,
+                                DocumentReprocessPlan.replaced(document.id(), document.pendingRemovalMarkdown()))
+                        : reprocessDocument(admin.memberId(), document);
                 registerFileRollback(fileMutation);
                 List<com.ajt.backend.domain.document.api.ReprocessJobResponse> reprocessJobs = new ArrayList<>();
                 if (oldJob != null) {
