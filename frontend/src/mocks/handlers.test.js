@@ -180,6 +180,22 @@ describe('목 서버의 공간 권한', () => {
     expect(removed.body.code).toBe('DOCUMENT_ALREADY_IN_JOB')
   })
 
+  it('공간을 정하면 서버처럼 수정된 문서를 document 안에 담아 돌려준다', async () => {
+    const form = new FormData()
+    form.append('files', new File(['본문'], '회의 규칙.md', { type: 'text/markdown' }))
+    const { body: uploaded } = await call(DEV_MANAGER, 'POST', '/documents', form)
+    const id = uploaded.documentIds[0]
+
+    const { status, body } = await call(DEV_MANAGER, 'PATCH', `/documents/${id}`, {
+      documentCategoryId: '1',
+      scopeKey: 'S-dev',
+    })
+
+    expect(status).toBe(202)
+    expect(body).toMatchObject({ jobId: null, reprocessJobs: [], document: { documentId: id, scopeKey: 'S-dev' } })
+    expect(body.documentId).toBeUndefined()
+  })
+
   it('형식을 모르는 MD 파일은 MD로 받고, 올릴 수 없는 형식은 서버처럼 거절한다', async () => {
     const form = new FormData()
     form.append('files', new File(['# 회의'], '회의록.md', { type: '' }))
