@@ -17,6 +17,7 @@ import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
+import com.ajt.backend.domain.document.service.AiJobCancelService;
 import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
@@ -85,6 +86,7 @@ class DocumentLifecycleTest {
     @Autowired private DocumentManagementService management;
     @Autowired private DeletedDocumentService deletedDocuments;
     @Autowired private DocumentVersionService versions;
+    @Autowired private AiJobCancelService jobCancels;
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
     @Autowired private WikiQueryService wikiQueries;
@@ -303,6 +305,45 @@ class DocumentLifecycleTest {
         assertThat(removals).singleElement().satisfies(request ->
                 assertThat(request.removedParsedMarkdown()).isEqualTo("# 연차는 5일 전에 신청"));
         assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("옛 공간에서 빼는 작업을 취소하거나 작업자가 사라져 멈춰도 새 공간의 자료는 그대로 두고, 옛 공간에서 빼지 못했다고 적는다")
+    void stoppedRemovalFromOldSpaceIsRecordedAsPending() {
+        long cancelled = processed("연차규정.md", "연차는 3일 전에 신청");
+        long abandoned = processed("휴가규정.md", "휴가는 팀장 승인");
+        processed("출장규정.md", "출장은 하루 전 신청");  // 위키가 옮긴 자료만 근거로 삼지 않게 한다.
+
+        management.update(cancelled, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+        jobCancels.cancel(waitingJobIn("ALL").id());
+        runAll();
+
+        assertThat(documents.findById(cancelled).orElseThrow()).satisfies(document -> {
+            assertThat(document.status()).as("새 공간의 작업은 끝까지 돈다").isEqualTo(DocumentStatus.COMPLETED);
+            assertThat(document.pendingRemovalScopeKey()).isEqualTo("ALL");
+            assertThat(document.pendingRemovalMarkdown()).isEqualTo("# 연차는 3일 전에 신청");
+        });
+
+        management.update(abandoned, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+        // 새 공간의 작업이 읽는 중인데, 옛 공간에서 빼던 작업자가 세 번 사라졌다.
+        jdbc.update("update document set status = 'PARSING' where document_id = ?", abandoned);
+        jdbc.update("""
+                update ai_job set status = 'PROCESSING', attempt = 3, started_at = '2000-01-01',
+                    lease_expires_at = '2000-01-01' where job_id = ?
+                """, waitingJobIn("ALL").id());
+        queue.recoverAbandoned();
+
+        assertThat(documents.findById(abandoned).orElseThrow()).satisfies(document -> {
+            assertThat(document.status()).as("새 공간의 작업을 건드리지 않는다").isEqualTo(DocumentStatus.PARSING);
+            assertThat(document.pendingRemovalScopeKey()).isEqualTo("ALL");
+            assertThat(document.pendingRemovalMarkdown()).isEqualTo("# 휴가는 팀장 승인");
+        });
+    }
+
+    private AiJob waitingJobIn(String scopeKey) {
+        return jobs.findAll().stream()
+                .filter(job -> job.scopeKey().equals(scopeKey) && job.status() == AiJobStatus.WAITING)
+                .findFirst().orElseThrow();
     }
 
     private static void assertRemovalPending(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
