@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Layers } from 'lucide-react'
 import { searchPath } from '../searchTerms'
 
-/** 홈 한가운데의 찾기 칸. 낱말을 적으면 목록을, 문장을 적으면 답까지 찾는다. */
+/** 홈 한가운데의 찾기 칸. 위키 본문과 원본 문서를 곧바로 찾고, 문장이면 결과 화면에서 AI에게 물어볼 수 있다. */
 export default function BigSearch({ autoFocus = false }) {
   const navigate = useNavigate()
   const [text, setText] = useState('')

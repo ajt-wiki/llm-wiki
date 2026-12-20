@@ -18,6 +18,12 @@ export async function fetchWikis(filters = {}) {
   return data
 }
 
+// GET /api/v1/wiki-search?keyword&page&size — 읽을 수 있는 공간의 위키를 본문·제목으로 찾는다(AI 없이 곧바로).
+export async function searchWikis(params) {
+  const { data } = await apiClient.get('/wiki-search', { params })
+  return data
+}
+
 // GET /api/v1/wikis/:wikiId
 export async function fetchWiki(wikiId) {
   const { data } = await apiClient.get(`/wikis/${wikiId}`)
