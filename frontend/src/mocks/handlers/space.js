@@ -195,11 +195,12 @@ export const spaceHandlers = [
     if (!findSpace(scopeKey)) return notFound()
     const { role } = await request.json()
     const existing = membershipOf(scopeKey, userId)
-    const touchesManager = role === SPACE_ROLES.MANAGER || existing?.role === SPACE_ROLES.MANAGER
-    if (!isSuperAdmin(currentUser()) && (touchesManager || !canManageSpace(scopeKey))) {
-      return forbidden(
-        touchesManager ? '공간 관리자는 최고관리자만 정할 수 있습니다.' : '공간 관리자만 사람을 넣을 수 있습니다.',
-      )
+    // 서버처럼 넣을 수 있는 사람인지 먼저 본다. 넣으려는 사람에 따라 답이 달라지지 않는다.
+    if (!isSuperAdmin(currentUser())) {
+      if (!canManageSpace(scopeKey)) return forbidden('공간 관리자만 사람을 넣을 수 있습니다.')
+      if (role === SPACE_ROLES.MANAGER || existing?.role === SPACE_ROLES.MANAGER) {
+        return forbidden('공간 관리자는 최고관리자만 정할 수 있습니다.')
+      }
     }
     // 서버처럼 바뀐 것이 없으면 기록을 남기지 않는다. 같은 요청을 두 번 보내도 기록은 한 번이다.
     if (existing?.role === role) return HttpResponse.json(toMember(existing))
