@@ -4,7 +4,7 @@ import { Download, ListOrdered, MessageSquare, Network, Sparkles } from 'lucide-
 import { useToast } from '@/components/ui'
 import { draftFromWiki, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { dayLabel } from '@/shared/lib/dateLabel'
-import { fetchWikiFile } from '../api'
+import { downloadWikiFile } from '../wikiDownload'
 import WikiTocList from './WikiTocList'
 
 // 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·문의·내려받기다.
@@ -50,20 +50,8 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
 
   async function handleDownload() {
     setDownloading(true)
-    try {
-      const { blob, fileName } = await fetchWikiFile(wiki.wikiId)
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = fileName ?? `${wiki.title}.md`
-      anchor.click()
-      URL.revokeObjectURL(url)
-    } catch (error) {
-      if (error?.status === 403) toast.error('내려받을 권한이 없습니다.')
-      else toast.error('파일을 내려받지 못했습니다.')
-    } finally {
-      setDownloading(false)
-    }
+    await downloadWikiFile(wiki, toast)
+    setDownloading(false)
   }
 
   return (
