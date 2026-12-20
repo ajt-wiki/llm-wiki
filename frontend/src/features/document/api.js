@@ -52,13 +52,20 @@ export async function fetchDocument(documentId) {
   return normalizeDocument(data)
 }
 
-// PATCH /api/v1/documents/:documentId — 202, 재처리 jobId + 수정된 문서 정보를 함께 반환
+// PATCH /api/v1/documents/:documentId — 202 { jobId, status, reprocessJobs, document }
+// 수정된 문서는 document 안에 있다. 공간을 옮기면 새 공간의 작업(jobId)과 옛 공간에서 빼는 작업
+// (reprocessJobs)이 함께 오므로, 둘 다 jobs로 모아 지켜볼 수 있게 한다.
 export async function updateDocument(documentId, { documentCategoryId, scopeKey }) {
   const { data } = await apiClient.patch(`/documents/${documentId}`, {
     documentCategoryId,
     scopeKey,
   })
-  return normalizeDocument(data)
+  return {
+    jobId: data?.jobId ?? null,
+    status: data?.status ?? null,
+    jobs: data?.reprocessJobs ?? [],
+    document: data?.document ? normalizeDocument(data.document) : null,
+  }
 }
 
 // GET /api/v1/documents/:documentId/file — blob. Content-Disposition에서 원본 파일명을 읽는다.

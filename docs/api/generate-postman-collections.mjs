@@ -1194,7 +1194,7 @@ const publicFolders = [
           "`202 Accepted`와 새 scope 재처리 `jobId`",
           "`jobId`·`status`(nullable): 확정 전 문서의 분류를 지정한 경우 `null`입니다. 프론트는 이 값을 실패로 보지 않습니다.",
           "`reprocessJobs`: 공간이 바뀐 경우 이전·새 공간별 재처리 job 목록",
-          "수정된 문서 정보",
+          "`document`: 수정된 문서 정보(문서 상세 조회와 같은 모양). 최상위가 아니라 이 안에 있습니다.",
         ],
         errors: [
           "`400 Bad Request`: 카테고리와 공간 조합 오류",
