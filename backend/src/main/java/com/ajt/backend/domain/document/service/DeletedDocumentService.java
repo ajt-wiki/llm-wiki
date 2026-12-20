@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -146,28 +147,35 @@ public class DeletedDocumentService {
     void purgeDaily() {
         int purged = purgeExpired();
         if (purged > 0) {
-            log.info("지운 지 {}일이 지난 자료 {}개를 파일째 지웠습니다", Document.TRASH_DAYS, purged);
+            log.info("기한이 지난 자료 {}개를 파일째 지웠습니다", purged);
         }
     }
 
     /**
-     * 기한이 지난 지운 자료를 지난 버전까지 파일째 지웁니다. 자료 하나씩 따로 커밋해, 하나가 실패해도 나머지는 지운다.
+     * 기한이 지난 자료를 지난 버전까지 파일째 지웁니다. 지운 지 30일이 지난 자료와, 공간을 정하지 않고 올린 지 30일이
+     * 지난 자료다. 자료 하나씩 따로 커밋해, 하나가 실패해도 나머지는 지운다.
      *
      * @return 지운 자료의 수
      */
     public int purgeExpired() {
-        Instant deletedBefore = Instant.now().minus(Duration.ofDays(Document.TRASH_DAYS));
+        Instant before = Instant.now().minus(Duration.ofDays(Document.TRASH_DAYS));
         int purged = 0;
-        for (long documentId : documentRepository.findIdsDeletedBefore(deletedBefore)) {
-            try {
-                if (Boolean.TRUE.equals(transaction.execute(status -> purge(documentId, deletedBefore)))) {
-                    purged++;
-                }
-            } catch (RuntimeException exception) {
-                log.warn("지운 자료 {}를 지우지 못했습니다. 다음에 다시 합니다", documentId, exception);
-            }
+        for (long documentId : documentRepository.findIdsDeletedBefore(before)) {
+            purged += purgeOne(documentId, () -> purge(documentId, before));
+        }
+        for (long documentId : documentRepository.findIdsUnclassifiedBefore(before)) {
+            purged += purgeOne(documentId, () -> purgeUnclassified(documentId, before));
         }
         return purged;
+    }
+
+    private int purgeOne(long documentId, Supplier<Boolean> purge) {
+        try {
+            return Boolean.TRUE.equals(transaction.execute(status -> purge.get())) ? 1 : 0;
+        } catch (RuntimeException exception) {
+            log.warn("기한이 지난 자료 {}를 지우지 못했습니다. 다음에 다시 합니다", documentId, exception);
+            return 0;
+        }
     }
 
     /** 잠근 뒤 다시 봅니다. 그사이 되살렸으면 지우지 않는다. */
@@ -178,6 +186,20 @@ public class DeletedDocumentService {
         }
         activityLog.record(document.deletedBy(), ActivityAction.DOCUMENT_PURGED, document.scopeKey(),
                 document.originalFileName(), "자동 정리: 지운 지 %d일이 지나 파일까지 지움".formatted(Document.TRASH_DAYS));
+        eraser.erase(document);
+        return true;
+    }
+
+    /**
+     * 공간을 정하지 않은 자료는 올린 사람만 보고, AI 도 읽지 않는다. 30일 동안 공간을 정하지 않았으면 잊은 것으로 보고
+     * 알리지 않고 지운다. 파일은 다른 자료처럼 정리 목록에 적고 지운다. 잠근 뒤 다시 본다 — 그사이 공간을 정했으면 둔다.
+     */
+    private boolean purgeUnclassified(long documentId, Instant uploadedBefore) {
+        Document document = documentRepository.findByIdForUpdate(documentId).orElse(null);
+        if (document == null || document.isClassified() || document.isDeleted()
+                || !document.createdAt().isBefore(uploadedBefore)) {
+            return false;
+        }
         eraser.erase(document);
         return true;
     }
