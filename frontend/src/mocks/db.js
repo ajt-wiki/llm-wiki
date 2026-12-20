@@ -610,7 +610,8 @@ export const aiJobs = [
   },
 ]
 
-let nextDocumentId = documents.length + 1
+// 예시 자료의 번호가 이어지지 않아 개수로 세면 이미 있는 번호를 다시 준다. 가장 큰 번호 다음부터 준다.
+let nextDocumentId = Math.max(0, ...documents.map((doc) => Number(doc.documentId) || 0)) + 1
 let nextJobId = aiJobs.length + 1
 let nextCategoryId = documentCategories.length + 1
 
