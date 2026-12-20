@@ -110,5 +110,13 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
             """)
     int clearRemovalPending(@Param("id") long id, @Param("scopeKey") String scopeKey);
 
+    /** 공간을 지울 때 그 공간에서 빼지 못했다고 적어 둔 것을 비웁니다. 지울 위키가 함께 없어진다. */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update Document d set d.pendingRemovalScopeKey = null, d.pendingRemovalMarkdown = null
+            where d.pendingRemovalScopeKey = :scopeKey
+            """)
+    int forgetRemovalsPendingIn(@Param("scopeKey") String scopeKey);
+
     void deleteAllByScopeKey(String scopeKey);
 }
