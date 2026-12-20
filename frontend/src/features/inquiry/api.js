@@ -47,3 +47,10 @@ export async function createInquiry({ assigneeId, title, content, attachments })
   })
   return data
 }
+
+// 문의를 다른 담당자에게 넘깁니다. 지금 담당자·최고관리자, 답을 받기 전의 작성자만 할 수 있습니다.
+export async function changeInquiryAssignee(inquiryId, assigneeId) {
+  const { data } = await apiClient.patch(`/inquiries/${inquiryId}/assignee`, { assigneeId })
+  return data
+}
+
