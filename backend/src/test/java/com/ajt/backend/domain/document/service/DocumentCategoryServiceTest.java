@@ -2,6 +2,7 @@ package com.ajt.backend.domain.document.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
@@ -190,6 +191,27 @@ class DocumentCategoryServiceTest {
 
         assertThat(response.name()).isEqualTo("변경");
         assertThat(response.description()).isEqualTo("변경 설명");
+    }
+
+    @Test
+    @DisplayName("목록은 카테고리마다 문서 수를 준다 — 지울 수 있는지와 같게 모든 문서를 센다")
+    void listCountsDocumentsLikeDeleteRule() {
+        DocumentCategory rules = documentCategoryRepository.save(DocumentCategory.create(managed, "규정", null));
+        DocumentCategory empty = documentCategoryRepository.save(DocumentCategory.create(managed, "빈 칸", null));
+        // 화면이 문서 목록 앞쪽 100개로 세면 101번째부터는 빠져 「0개」로 보이고 지우기가 409 로 실패했다.
+        for (int index = 0; index < 101; index++) {
+            documentRepository.save(Document.uploaded(manager.getId(), rules.id(), managed,
+                    "rule-" + index + ".pdf", "original/rule-" + index + ".pdf", "application/pdf", 100L));
+        }
+
+        assertThat(documentCategoryService.findCategories(auth(manager), managed).items())
+                .extracting(DocumentCategoryResponse::name, DocumentCategoryResponse::documentCount)
+                .containsExactly(tuple("규정", 101L), tuple("빈 칸", 0L));
+        assertThat(documentCategoryService.findAccessibleCategories(auth(manager)).items())
+                .filteredOn(item -> item.scopeKey().equals(managed))
+                .extracting(DocumentCategoryResponse::categoryId, DocumentCategoryResponse::documentCount)
+                .containsExactlyInAnyOrder(
+                        tuple(String.valueOf(rules.id()), 101L), tuple(String.valueOf(empty.id()), 0L));
     }
 
     @Test

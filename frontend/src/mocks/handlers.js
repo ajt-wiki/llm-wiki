@@ -79,6 +79,10 @@ function canAnswerInquiry(user) {
   )
 }
 
+// 부서에 소속된 사람 수. 백엔드처럼 가입 신청 중인 사람도 센다.
+const departmentMemberCount = (departmentId) =>
+  users.filter((user) => user.department?.departmentId === departmentId).length
+
 // 백엔드 ScheduleAccessPolicy.canManage 와 같은 규칙. 개인 일정의 작성자는 목에 없어 고칠 수 없는 것으로 본다.
 function canManageSchedule(schedule) {
   if (schedule.visibilityType === 'all') return isSuperAdmin(currentUser())
@@ -269,9 +273,11 @@ export const handlers = [
     return HttpResponse.json(toUserResponse(employee))
   }),
 
-  http.get('/api/v1/departments', () =>
-    HttpResponse.json({ items: departments, page: 1, size: departments.length, totalCount: departments.length, totalPages: 1 }),
-  ),
+  // memberCount 는 지울 수 있는지(아래 DELETE)와 같은 기준으로 센다.
+  http.get('/api/v1/departments', () => {
+    const items = departments.map((department) => ({ ...department, memberCount: departmentMemberCount(department.departmentId) }))
+    return HttpResponse.json({ items, page: 1, size: items.length, totalCount: items.length, totalPages: 1 })
+  }),
 
   http.post('/api/v1/departments', async ({ request }) => {
     const body = await request.json()
@@ -286,7 +292,7 @@ export const handlers = [
       name: body.name,
     }
     departments.push(department)
-    return HttpResponse.json(department, { status: 201 })
+    return HttpResponse.json({ ...department, memberCount: 0 }, { status: 201 })
   }),
 
   http.patch('/api/v1/departments/:departmentId', async ({ params, request }) => {
@@ -299,7 +305,7 @@ export const handlers = [
     }
     const body = await request.json()
     if (body.name !== undefined) department.name = body.name
-    return HttpResponse.json(department)
+    return HttpResponse.json({ ...department, memberCount: departmentMemberCount(department.departmentId) })
   }),
 
   http.delete('/api/v1/departments/:departmentId', ({ params }) => {
@@ -310,7 +316,7 @@ export const handlers = [
         { status: 404 },
       )
     }
-    if (users.some((user) => user.department?.departmentId === params.departmentId)) {
+    if (departmentMemberCount(params.departmentId) > 0) {
       return HttpResponse.json(
         errorBody(409, 'DEPARTMENT_HAS_MEMBERS', '소속 직원이 있는 부서는 삭제할 수 없습니다.', `/api/v1/departments/${params.departmentId}`),
         { status: 409 },

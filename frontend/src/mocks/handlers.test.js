@@ -200,3 +200,20 @@ describe('목 서버의 일정', () => {
     expect(fileOf(await drafts(SUPER_ADMIN), '8월 전사 정기 점검')?.originalFileName).toEqual(expect.any(String))
   })
 })
+
+describe('목 서버의 개수', () => {
+  it('부서와 카테고리 목록은 지울 수 있는지와 같은 기준으로 센 수를 함께 준다', async () => {
+    const { body: departmentList } = await call(SUPER_ADMIN, 'GET', '/departments')
+    // 기본 부서('미지정')는 사람 수와 상관없이 지울 수 없어 뺀다.
+    for (const department of departmentList.items.filter((item) => item.name !== '미지정')) {
+      const deleted = await call(SUPER_ADMIN, 'DELETE', `/departments/${department.departmentId}`)
+      // 사람이 있다고 센 부서만 409 로 막힌다.
+      expect(deleted.status, department.name).toBe(department.memberCount > 0 ? 409 : 204)
+    }
+
+    const { body: categoryList } = await call(DEV_MANAGER, 'GET', '/document-categories')
+    const counted = categoryList.items.filter((category) => category.documentCount > 0)
+    expect(counted.length).toBeGreaterThan(0)
+    expect(categoryList.items.every((category) => Number.isInteger(category.documentCount))).toBe(true)
+  })
+})

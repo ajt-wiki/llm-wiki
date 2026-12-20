@@ -630,7 +630,7 @@ const publicFolders = [
       description: docs({
         summary: "사용 가능한 전체 부서 목록을 조회합니다.",
         usage: "사용자 관리에서 소속 부서를 고를 때 사용합니다.",
-        response: ["`items`: 부서 ID와 이름"],
+        response: ["`items`: 부서 ID와 이름", "`items[].memberCount`: 그 부서에 소속된 사람 수. 가입 신청 중인 사람도 셉니다. 0이어야 부서를 지울 수 있습니다"],
         errors: ["`401 Unauthorized`: 인증이 필요한 화면에서 토큰이 유효하지 않음"],
       }),
     }),
@@ -931,7 +931,7 @@ const publicFolders = [
         queryParams: [
           "`scopeKey`: (선택) 특정 Wiki 공간의 카테고리만 조회. 생략하면 관리하는 모든 공간의 카테고리를 반환한다.",
         ],
-        response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey"],
+        response: ["`items`: 카테고리 ID, 이름, 설명, scopeKey", "`items[].documentCount`: 그 카테고리의 문서 수. 승인 전 자료도 셉니다. 0이어야 카테고리를 지울 수 있습니다"],
         errors: [
           "`400 Bad Request`: scopeKey 형식 오류",
           "`403 Forbidden`: scopeKey 없이 조회하는 것은 공간을 관리하는 사람만 가능",
