@@ -4,6 +4,7 @@ import StepList from '@/components/ui/StepList'
 import { failureText } from '../failureText'
 import { useDeleteDocument } from '../queries'
 import { useAiJobPolling } from '../hooks/useAiJobPolling'
+import { deleteErrorMessage } from '../deleteErrorMessage'
 
 // 삭제 확인 → 위키 반영 진행 → 완료.
 // DELETE /documents/:id 는 202로 { deleted, reprocessRequired, jobId, ... }를 준다.
@@ -55,10 +56,7 @@ export default function DocumentDeleteDialog({
         toast.success('자료를 지웠습니다.')
         onGoToList?.()
       },
-      onError: (error) => {
-        if (error?.status === 403) toast.error('이 자료를 지울 권한이 없습니다.')
-        else toast.error('자료를 지우지 못했습니다.')
-      },
+      onError: (error) => toast.error(deleteErrorMessage(error)),
     })
   }
 

@@ -21,7 +21,7 @@ import {
   issueCategoryId,
 } from '../db'
 import { createSamplePdfBlob } from '../fixtures/samplePdf'
-import { forbidden, mockError } from '../errors'
+import { documentBusyError, forbidden, mockError } from '../errors'
 
 // 카테고리 응답 모양. 백엔드처럼 승인 전 자료까지 모든 문서를 센다.
 function withDocumentCount(category) {
@@ -327,6 +327,8 @@ export const documentHandlers = [
     if (!canReadSpace(scopeKey)) return forbidden()
     const moved = !first && doc.scopeKey !== scopeKey
     if (moved && !canManageSpace(scopeKey)) return forbidden()
+    const busy = documentBusyError(doc)
+    if (busy) return busy
 
     Object.assign(doc, { documentCategoryId, scopeKey })
     if (first && canManageSpace(scopeKey)) doc.approvalStatus = DOCUMENT_APPROVAL.APPROVED
@@ -399,6 +401,8 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
+    const busy = documentBusyError(doc)
+    if (busy) return busy
     const file = (await request.formData()).get('file')
     if (!mimeTypeOf(file)) return unsupportedFile()
     const previous = { name: doc.originalFileName, versionNo: doc.versionNo ?? 1 }
@@ -542,6 +546,8 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
+    const busy = documentBusyError(doc)
+    if (busy) return busy
     if (doc.uploaderId !== session.userId || isApproved(doc)) {
       recordActivity('document_deleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
     }
