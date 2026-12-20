@@ -243,6 +243,42 @@ class SpacePermissionConcurrencyTest {
     }
 
     @Test
+    @DisplayName("옛 공간에서 빼지 못한 자료를 다시 시도하는 사이 그 공간을 지워도 서로 기다리다 멈추지 않는다")
+    void spaceDeletionWaitsForDocumentPendingRemovalThere() throws Exception {
+        String oldSpace = space("옛 공간");
+        String newSpace = space("새 공간");
+        long categoryId = jdbc.queryForObject(
+                "select min(document_category_id) from document_category where scope_key = ?", Long.class, newSpace);
+        long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file()), categoryId, newSpace))
+                .documentIds().getFirst());
+        jdbc.update("delete from ai_job");
+        jdbc.update("update document set pending_removal_scope_key = ?, pending_removal_markdown = '# 본문' "
+                + "where document_id = ?", oldSpace, id);
+
+        Future<Object> deletion = transactions.execute(status -> {
+            // 「다시 시도」는 자료를 잠그고 옛 공간에서 빼는 작업을 만든다.
+            jdbc.queryForList("select document_id from document where document_id = ? for update", id);
+            Future<Object> running = threads.submit(() -> {
+                try {
+                    spaces.delete(admin(KIM), oldSpace);
+                    return "지움";
+                } catch (BusinessException exception) {
+                    return exception.errorCode();
+                }
+            });
+            awaitBlockedQuery();
+            jdbc.update("""
+                    insert into ai_job (requester_id, scope_key, workspace_path, status, document_ids)
+                    values (?, ?, ?, 'WAITING', ?::jsonb)
+                    """, KIM, oldSpace, oldSpace + "/jobs/retry", "[" + id + "]");
+            return running;
+        });
+
+        assertThat(deletion.get(30, TimeUnit.SECONDS)).as("다시 시도가 먼저 끝나 그 작업이 끝날 때까지 지우지 않는다")
+                .isEqualTo(ErrorCode.WIKI_EDIT_IN_PROGRESS);
+    }
+
+    @Test
     @DisplayName("공간을 지우는 동안 그 공간의 관리자를 정하거나 빼도 서로 기다리다 멈추지 않는다")
     void spaceDeletionDoesNotDeadlockWithMemberChange() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
