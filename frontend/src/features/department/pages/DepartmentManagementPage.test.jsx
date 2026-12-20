@@ -35,3 +35,22 @@ describe('부서 관리의 사람 수', () => {
     expect(planning).not.toContain('지울 수 없습니다')
   })
 })
+
+describe('부서 목록을 불러오지 못했을 때', () => {
+  it('부서가 없다고 하지 않고 다시 시도하게 한다', () => {
+    // 실패한 조회를 화면을 열 때 바로 다시 부르지 않게 해 실패한 모습을 그대로 그린다.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } })
+    queryClient
+      .getQueryCache()
+      .build(queryClient, { queryKey: qk.departments.list })
+      .setState({ status: 'error', error: { status: 500, code: 'INTERNAL_ERROR' }, fetchStatus: 'idle' })
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <DepartmentManagementPage />
+      </QueryClientProvider>,
+    )
+    expect(html).toContain('목록을 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('부서가 없습니다')
+  })
+})

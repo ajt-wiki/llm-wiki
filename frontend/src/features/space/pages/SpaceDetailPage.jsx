@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { UserPlus } from 'lucide-react'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { Button, ConfirmDialog, DataTable, EmptyState, Spinner, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
 import {
@@ -35,8 +36,10 @@ export default function SpaceDetailPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const { user, isSuperAdmin, canManageSpace } = useAuth()
-  const { data: spaces, isLoading: spacesLoading } = useSpaces()
-  const { data: members = [], isLoading: membersLoading } = useSpaceMembers(scopeKey)
+  const spacesQuery = useSpaces()
+  const { data: spaces, isLoading: spacesLoading } = spacesQuery
+  const membersQuery = useSpaceMembers(scopeKey)
+  const { data: members = [], isLoading: membersLoading } = membersQuery
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [renaming, setRenaming] = useState(false)
@@ -68,6 +71,18 @@ export default function SpaceDetailPage() {
       <div className="flex justify-center py-24">
         <Spinner />
       </div>
+    )
+  }
+  // 공간 목록을 받지 못했으면 이 공간이 있는지 모른다. 「볼 수 없는 공간」이라고 하지 않는다.
+  if (!spaces && spacesQuery.isError) {
+    return (
+      <LoadError
+        error={spacesQuery.error}
+        onRetry={spacesQuery.refetch}
+        title="공간을 불러오지 못했습니다."
+        backTo="/spaces"
+        backLabel="공간 목록으로"
+      />
     )
   }
   if (!space || scopeKey === ALL_SCOPE_KEY) {
@@ -251,6 +266,8 @@ export default function SpaceDetailPage() {
         rows={members}
         rowKey="userId"
         loading={membersLoading}
+        error={membersQuery.error}
+        onRetry={membersQuery.refetch}
         tableClassName="min-w-[700px]"
         emptyState={<EmptyState title="아직 들어온 사람이 없습니다" />}
       />

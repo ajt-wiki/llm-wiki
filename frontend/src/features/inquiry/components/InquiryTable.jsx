@@ -34,7 +34,7 @@ const COLUMNS = [
 ]
 
 // 한 가지 상태만 보는 탭에서는 줄마다 같은 말이 되므로 상태를 적지 않는다.
-export default function InquiryTable({ inquiries, showStatus = false, loading, emptyState }) {
+export default function InquiryTable({ inquiries, showStatus = false, loading, emptyState, error, onRetry }) {
   return (
     <DataTable
       columns={showStatus ? COLUMNS : COLUMNS.filter(({ key }) => key !== 'status')}
@@ -42,6 +42,8 @@ export default function InquiryTable({ inquiries, showStatus = false, loading, e
       rowKey="inquiryId"
       loading={loading}
       emptyState={emptyState}
+      error={error}
+      onRetry={onRetry}
       tableClassName="min-w-[640px]"
     />
   )

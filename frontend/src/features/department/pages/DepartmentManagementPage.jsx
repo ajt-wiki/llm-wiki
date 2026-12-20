@@ -138,6 +138,8 @@ export default function DepartmentManagementPage() {
         rows={departments}
         rowKey="departmentId"
         loading={departmentsQuery.isLoading}
+        error={departmentsQuery.error}
+        onRetry={departmentsQuery.refetch}
         tableClassName="min-w-[420px]"
         emptyState={<EmptyState title="부서가 없습니다" />}
       />
