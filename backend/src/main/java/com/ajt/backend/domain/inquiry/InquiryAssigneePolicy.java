@@ -53,7 +53,7 @@ public class InquiryAssigneePolicy {
         long pending = inquiryRepository.countByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING);
         if (pending > 0) {
             throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
-                    "%s 님이 맡아 아직 답하지 않은 문의가 %d건 있습니다. 「담당 문의」에서 다른 담당자에게 넘긴 뒤 다시 해 주세요."
+                    "%s 님이 맡아 아직 답하지 않은 문의가 %d건 있습니다. 본인이나 최고관리자가 「담당 문의」에서 다른 담당자에게 넘긴 뒤 다시 해 주세요."
                             .formatted(member.getName(), pending));
         }
     }

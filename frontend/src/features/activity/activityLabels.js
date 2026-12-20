@@ -21,4 +21,5 @@ export const ACTIVITY_LABELS = {
   document_deleted: '자료 삭제',
   document_retention_changed: '자료 보관 바꿈',
   document_versions_cleaned: '옛 버전 정리',
+  inquiry_reassigned: '문의 넘김',
 }

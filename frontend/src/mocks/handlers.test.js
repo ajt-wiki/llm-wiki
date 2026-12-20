@@ -228,3 +228,32 @@ describe('목 서버의 개수', () => {
     expect(categoryList.items.every((category) => Number.isInteger(category.documentCount))).toBe(true)
   })
 })
+
+describe('목 서버의 문의 넘기기와 거두기', () => {
+  const ask = async () => {
+    const form = new FormData()
+    form.append('assigneeId', DEV_MANAGER)
+    form.append('title', '배포 권한 문의')
+    form.append('content', '배포 권한은 누구에게 받나요?')
+    return (await call(MEMBER, 'POST', '/inquiries', form)).body.inquiryId
+  }
+
+  it('쓴 사람은 답을 받기 전까지 담당자를 바꾸고, 넘긴 일은 활동 기록에 남는다', async () => {
+    const id = await ask()
+    const { status, body } = await call(MEMBER, 'PATCH', `/inquiries/${id}/assignee`, { assigneeId: SUPER_ADMIN })
+    expect(status).toBe(200)
+    expect(body.assignee.assigneeId).toBe(SUPER_ADMIN)
+    const { body: logs } = await call(SUPER_ADMIN, 'GET', '/activity-logs')
+    expect(ACTIVITY_LABELS[logs.items[0].action]).toBe('문의 넘김')
+
+    await call(SUPER_ADMIN, 'PUT', `/inquiries/${id}/answer`, { content: '팀장에게 받습니다.' })
+    const late = await call(MEMBER, 'PATCH', `/inquiries/${id}/assignee`, { assigneeId: DEV_MANAGER })
+    expect(late.body.code).toBe('INQUIRY_ALREADY_ANSWERED')
+  })
+
+  it('문의를 맡을 수 없는 사람에게는 넘기지 못한다', async () => {
+    const id = await ask()
+    const { body } = await call(DEV_MANAGER, 'PATCH', `/inquiries/${id}/assignee`, { assigneeId: MEMBER })
+    expect(body.code).toBe('INQUIRY_ASSIGNEE_NOT_ELIGIBLE')
+  })
+})
