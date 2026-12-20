@@ -145,6 +145,21 @@ class SpaceServiceTest {
     }
 
     @Test
+    @DisplayName("막힌 계정은 승인할 관리자로 세지 않고, 구성원 목록에 계정 상태를 적는다")
+    void inactiveManagerIsNotCounted() {
+        manager.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(manager);
+        AuthenticatedMember login = auth(superAdmin);
+
+        SpaceResponse space = spaces.findSpaces(login).items().stream()
+                .filter(item -> item.scopeKey().equals(sales)).findFirst().orElseThrow();
+        assertThat(space.managerCount()).isZero();
+        assertThat(space.memberCount()).isEqualTo(2);
+        assertThat(spaces.findMembers(login, sales).items()).extracting("name", "accountStatus")
+                .containsExactly(tuple("김관리", "inactive"), tuple("이구성", "active"));
+    }
+
+    @Test
     @DisplayName("구성원은 누가 있는지 보고 스스로 나갈 수 있지만 남을 넣거나 뺄 수 없다")
     void memberOnlyLeaves() {
         AuthenticatedMember login = auth(member);

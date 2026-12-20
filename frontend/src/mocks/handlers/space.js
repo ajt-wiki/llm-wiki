@@ -34,13 +34,17 @@ function toSpace(space) {
     myRole: membershipOf(space.scopeKey, session.userId)?.role ?? null,
     canManage: canManageSpace(space.scopeKey),
     memberCount: members.length,
-    managerCount: members.filter((item) => item.role === SPACE_ROLES.MANAGER).length,
+    // 서버와 같이 막힌 계정은 승인할 관리자로 세지 않는다.
+    managerCount: members.filter((item) => item.role === SPACE_ROLES.MANAGER && isActive(findUserById(item.userId))).length,
   }
 }
 
+const isActive = (user) => user?.signupStatus === 'approved' && user?.accountStatus === 'active'
+
 function toMember({ userId, role, joinedAt }) {
-  const { name, email, department } = findUserById(userId)
-  return { userId, name, email, department, role, joinedAt }
+  const user = findUserById(userId)
+  const { name, email, department } = user
+  return { userId, name, email, department, role, joinedAt, accountStatus: isActive(user) ? 'active' : 'inactive' }
 }
 
 function removeWhere(items, matches) {
