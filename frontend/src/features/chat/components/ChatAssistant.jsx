@@ -5,6 +5,7 @@ import { ArrowUpRight, Send, Sparkles, X } from 'lucide-react'
 import { useDialog } from '@/components/ui/useDialog'
 import ColumnResizer from '@/features/wiki/components/ColumnResizer'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
+import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import { askQuestion, fetchQuestionHistory } from '../api'
 
 // 대화창 폭(px). 최소 390, 최대 화면 절반(50vw). 조정값은 localStorage로 유지한다.
@@ -25,11 +26,9 @@ const WELCOME_MESSAGE = {
   sources: [],
 }
 
-// 위키 출처는 그 위키로 넘어간다. 종전에는 눌러도 접기/펼치기만 됐고, 펼치면
-// `source.evidenceDocuments` 를 그리게 돼 있었는데 **응답에 그런 필드가 없다**
-// (`QuestionSourceResponse` 는 type·wikiId·scheduleId·title 넷뿐이다). 그래서 눌러도
-// 늘 빈 칸이 열렸다. 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로
-// 만들지 않고 표시만 한다.
+// 위키 출처는 그 위키로 넘어가고, 아래에 그 위키가 기댄 원본 문서를 둔다(누르면 미리 보고 내려받는다).
+// 원본 문서는 방금 받은 답에만 온다 — 지난 대화 이력(`QuestionSourceResponse`)에는 없다.
+// 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로 만들지 않고 표시만 한다.
 function SourceCard({ source, onNavigate }) {
   const isWiki = source.type === 'wiki' && source.wikiId
   const body = (
@@ -44,14 +43,17 @@ function SourceCard({ source, onNavigate }) {
   const shell = 'mt-2 block overflow-hidden rounded-lg border border-primary-100 bg-primary-50/60'
   if (!isWiki) return <div className={shell}>{body}</div>
   return (
-    <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
-          className={`${shell} focus-ring transition hover:border-primary-300 hover:bg-primary-50`}>
-      {body}
-    </Link>
+    <div className={shell}>
+      <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
+            className="focus-ring block transition hover:bg-primary-50">
+        {body}
+      </Link>
+      <SourceDocuments documents={source.evidenceDocuments} className="px-3 pb-2" />
+    </div>
   )
 }
 
-function MessageBubble({ message, onNavigate }) {
+export function MessageBubble({ message, onNavigate }) {
   const mine = message.role === 'user'
   return (
     <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
