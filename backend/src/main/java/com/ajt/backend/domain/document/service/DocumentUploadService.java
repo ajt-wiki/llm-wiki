@@ -75,8 +75,10 @@ public class DocumentUploadService {
         boolean approved = request.isClassified() && access.canManage(scopeKey);
         Long categoryId = null;
         if (request.isClassified()) {
-            DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
-                    .orElseThrow(this::invalidUpload);
+            // 카테고리를 먼저 잠근다. 공간·카테고리 삭제는 이 행을 쓰기 잠금으로 잡으므로, 삭제 중이면 끝나길 기다렸다가
+            // 지워졌다고 알린다. 공간 삭제와 같은 순서(카테고리 → 공간)라 공간은 자료를 넣을 때 외래 키 검사가 잡아도 된다.
+            DocumentCategory category = documentCategoryRepository.findByIdForShare(request.documentCategoryId())
+                    .orElseThrow(() -> missingCategory(scopeKey));
             if (!category.belongsToScope(scopeKey)) {
                 throw invalidUpload();
             }
@@ -175,5 +177,12 @@ public class DocumentUploadService {
 
     private BusinessException invalidUpload() {
         return new BusinessException(ErrorCode.INVALID_DOCUMENT_UPLOAD);
+    }
+
+    /** 고른 카테고리가 없습니다. 공간째 지워졌으면 공간이 없다고 알린다. */
+    private BusinessException missingCategory(String scopeKey) {
+        return wikiScopeRepository.existsById(scopeKey)
+                ? new BusinessException(ErrorCode.INVALID_DOCUMENT_UPLOAD, "고른 카테고리가 없습니다. 카테고리를 다시 골라 주세요.")
+                : new BusinessException(ErrorCode.WIKI_SCOPE_NOT_FOUND);
     }
 }
