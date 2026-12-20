@@ -153,6 +153,20 @@ describe('목 서버의 공간 권한', () => {
     expect((await call(MEMBER, 'POST', '/documents', memberForm)).body.jobId).toBeNull()
   })
 
+  it('형식을 모르는 MD 파일은 MD로 받고, 올릴 수 없는 형식은 서버처럼 거절한다', async () => {
+    const form = new FormData()
+    form.append('files', new File(['# 회의'], '회의록.md', { type: '' }))
+    const { body: uploaded } = await call(MEMBER, 'POST', '/documents', form)
+    const { body: detail } = await call(MEMBER, 'GET', `/documents/${uploaded.documentIds[0]}`)
+    expect(detail.mimeType).toBe('text/markdown')
+
+    const image = new FormData()
+    image.append('files', new File(['x'], '사진.png', { type: 'image/png' }))
+    const rejected = await call(MEMBER, 'POST', '/documents', image)
+    expect(rejected.status).toBe(400)
+    expect(rejected.body.message).toBe('TXT, MD, PDF, DOCX 파일만 업로드할 수 있습니다.')
+  })
+
   it('승인 전에 거둬들인 자료는 지운 자료에 남지 않는다', async () => {
     const id = await upload(MEMBER, '내 초안.md')
     await call(MEMBER, 'DELETE', `/documents/${id}`)

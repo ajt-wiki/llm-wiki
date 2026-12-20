@@ -318,11 +318,11 @@ public class DocumentManagementService {
 
     /** 파일을 후보로 저장하고, 위키 반영이 성공할 때까지 기존 원본 경로를 유지합니다. */
     @Transactional
-    public DocumentFileReplaceResponse replaceFile(long documentId, MultipartFile file) {
+    public DocumentFileReplaceResponse replaceFile(long documentId, MultipartFile uploaded) {
         CurrentMember admin = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
         requireEditable(admin, document);
-        DocumentUploadRequest.validateReplacementFile(file);
+        MultipartFile file = DocumentUploadRequest.validateReplacementFile(uploaded);
         ensureNotInProgress(document);
         String contentHash = ContentHash.of(file);
         requireNewContent(document, file.getOriginalFilename(), contentHash, null);
