@@ -2,9 +2,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ wiki: null }))
+const state = vi.hoisted(() => ({ wiki: null, error: null }))
 vi.mock('../queries', () => ({
-  useWiki: () => ({ data: state.wiki, isLoading: false, isError: !state.wiki }),
+  useWiki: () => ({
+    data: state.wiki,
+    isLoading: false,
+    isError: !state.wiki || Boolean(state.error),
+    error: state.error,
+    refetch: async () => {},
+  }),
   useWikis: () => ({ data: { items: [] } }),
   useWikiSpaces: () => ({ data: [{ scopeKey: 'team-a', name: '인사팀' }] }),
 }))
@@ -38,6 +44,7 @@ const render = (props) =>
   )
 
 beforeEach(() => {
+  state.error = null
   state.wiki = {
     wikiId: '1',
     scopeKey: 'team-a',
@@ -116,6 +123,25 @@ describe('WikiDetail', () => {
 
   it('찾을 수 없는 위키는 이유를 알려 준다', () => {
     state.wiki = null
-    expect(render()).toContain('위키를 찾을 수 없습니다')
+    state.error = { status: 404, code: 'NOT_FOUND' }
+    const html = render()
+    expect(html).toContain('위키를 찾을 수 없습니다')
+    expect(html).not.toContain('다시 시도')
+  })
+
+  it('잠깐 불러오지 못한 위키는 없다고 하지 않고 다시 시도하게 한다', () => {
+    state.wiki = null
+    state.error = { status: 503, code: 'SERVICE_UNAVAILABLE' }
+    const html = render()
+    expect(html).not.toContain('위키를 찾을 수 없습니다')
+    expect(html).toContain('위키를 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+  })
+
+  it('보던 위키는 다시 받다가 잠깐 실패해도 그대로 보인다', () => {
+    state.error = { status: 503, code: 'SERVICE_UNAVAILABLE' }
+    const html = render()
+    expect(html).toContain('휴가 규정')
+    expect(html).not.toContain('위키를 찾을 수 없습니다')
   })
 })
