@@ -34,6 +34,10 @@ public class WikiScope {
     @Column(name = "scope_version", nullable = false)
     private long scopeVersion;
 
+    /** 켜면 들어가 있지 않은 직원의 「공간 찾기」에 나오지 않고 들어가기 요청도 받지 않는다. */
+    @Column(nullable = false)
+    private boolean hidden;
+
     protected WikiScope() {
     }
 
@@ -66,6 +70,17 @@ public class WikiScope {
 
     public boolean isAll() {
         return ALL_KEY.equals(scopeKey);
+    }
+
+    public boolean isHidden() {
+        return hidden;
+    }
+
+    /** @return 바뀌었으면 {@code true} */
+    public boolean changeHidden(boolean hidden) {
+        boolean changed = this.hidden != hidden;
+        this.hidden = hidden;
+        return changed;
     }
 
     public void rename(String name) {
