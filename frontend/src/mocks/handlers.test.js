@@ -106,6 +106,42 @@ describe('목 서버의 공간 권한', () => {
     expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_retention_changed')
   })
 
+  it('공간에 들어간 자료를 지우면 30일 동안 지운 자료에 남고, 그 공간 관리자가 되살리거나 완전히 지운다', async () => {
+    const id = await upload(DEV_MANAGER, '출장 규정.md')
+    expect((await call(DEV_MANAGER, 'DELETE', `/documents/${id}`)).body).toMatchObject({ deleted: true })
+
+    expect((await call(DEV_MANAGER, 'GET', `/documents/${id}`)).status).toBe(404)
+    expect((await call(DEV_MANAGER, 'GET', '/documents?size=100')).body.items.map((item) => item.documentId))
+      .not.toContain(id)
+    const { body: trash } = await call(DEV_MANAGER, 'GET', '/deleted-documents')
+    const item = trash.items.find((entry) => entry.documentId === id)
+    expect(item).toMatchObject({ originalFileName: '출장 규정.md', spaceName: expect.any(String) })
+    expect(new Date(item.purgeAt) - new Date(item.deletedAt)).toBe(30 * 24 * 60 * 60 * 1000)
+    expect((await call(MEMBER, 'GET', '/deleted-documents')).status).toBe(403)
+    expect((await call(SUPER_ADMIN, 'GET', '/deleted-documents')).body.items.map((entry) => entry.documentId))
+      .not.toContain(id)
+
+    const restored = await call(DEV_MANAGER, 'POST', `/deleted-documents/${id}/restore`)
+    expect(restored.status).toBe(202)
+    expect(restored.body.jobId).toBeTruthy()
+    expect((await call(DEV_MANAGER, 'GET', `/documents/${id}`)).status).toBe(200)
+    expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_undeleted')
+
+    await call(DEV_MANAGER, 'DELETE', `/documents/${id}`)
+    expect((await call(DEV_MANAGER, 'DELETE', `/deleted-documents/${id}`)).status).toBe(204)
+    expect((await call(DEV_MANAGER, 'GET', '/deleted-documents')).body.items.map((entry) => entry.documentId))
+      .not.toContain(id)
+    const [latest] = (await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items
+    expect(ACTIVITY_LABELS[latest.action]).toBe('자료 완전히 지움')
+  })
+
+  it('승인 전에 거둬들인 자료는 지운 자료에 남지 않는다', async () => {
+    const id = await upload(MEMBER, '내 초안.md')
+    await call(MEMBER, 'DELETE', `/documents/${id}`)
+    expect((await call(DEV_MANAGER, 'GET', '/deleted-documents')).body.items.map((entry) => entry.documentId))
+      .not.toContain(id)
+  })
+
   it('위키 본문 검색은 들어가 있는 공간에서만 본문 토막과 함께 찾는다', async () => {
     const { body } = await call(MEMBER, 'GET', `/wiki-search?${new URLSearchParams({ keyword: '석 달' })}`)
     expect(body.items[0]).toMatchObject({ wikiId: '102', title: '복지 포인트 안내', spaceName: '인사 규정' })

@@ -153,7 +153,7 @@ export default function DocumentListPage() {
       setRemoving(null)
       return
     }
-    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을 즉시 지운다.
+    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 바로 지운다. 공간을 정한 자료는 「지운 자료」로 간다.
     try {
       await deleteDocumentMutation.mutateAsync(document.documentId)
     } catch (error) {
@@ -355,7 +355,11 @@ export default function DocumentListPage() {
         onClose={() => setRemoving(null)}
         onConfirm={removeWaiting}
         title="올린 파일을 지울까요?"
-        description={`「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`}
+        description={
+          removing?.documentCategoryId && !removing.previewOnly
+            ? `「${removing.originalFileName ?? ''}」 파일을 지웁니다. 30일 동안 「지운 자료」에서 되살릴 수 있습니다.`
+            : `「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`
+        }
         confirmLabel="지우기"
         tone="danger"
         loading={deleteDocumentMutation.isPending}

@@ -169,6 +169,24 @@ export async function deleteDocument(documentId) {
   return data
 }
 
+// GET /api/v1/deleted-documents — 200 { items: [{ documentId, originalFileName, spaceName, deletedBy, deletedAt, purgeAt, … }] }
+//   관리하는 공간에서 지운 자료. purgeAt 이 지나면 지난 버전까지 파일째 지워진다.
+export async function fetchDeletedDocuments() {
+  const { data } = await apiClient.get('/deleted-documents')
+  return data
+}
+
+// POST /api/v1/deleted-documents/:documentId/restore — 202 { documentId, jobId, status }. AI 가 다시 읽는다.
+export async function restoreDeletedDocument(documentId) {
+  const { data } = await apiClient.post(`/deleted-documents/${documentId}/restore`)
+  return data
+}
+
+// DELETE /api/v1/deleted-documents/:documentId — 204. 되돌릴 수 없다.
+export async function eraseDeletedDocument(documentId) {
+  await apiClient.delete(`/deleted-documents/${documentId}`)
+}
+
 // POST /api/v1/documents/:documentId/retry — 202 { jobId, documentId, status }. failed/cancelled만 가능.
 export async function retryDocument(documentId) {
   const { data } = await apiClient.post(`/documents/${documentId}/retry`)

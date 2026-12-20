@@ -20,6 +20,9 @@ import {
   approveDocument,
   rejectDocument,
   deleteDocument,
+  eraseDeletedDocument,
+  fetchDeletedDocuments,
+  restoreDeletedDocument,
   retryDocument,
   fetchDocumentCategories,
   createDocumentCategory,
@@ -239,6 +242,32 @@ export function useDeleteDocument() {
       // 방금 시작된 「진행 중인 AI 작업 1건」이 새로고침해야 보인다.
       queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
+  })
+}
+
+// 「지운 자료」 목록.
+export function useDeletedDocuments() {
+  return useQuery({ queryKey: qk.documents.deleted, queryFn: fetchDeletedDocuments })
+}
+
+// 되살리면 AI 가 다시 읽는다. 목록과 AI 작업을 함께 새로 읽는다.
+export function useRestoreDeletedDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: restoreDeletedDocument,
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
+      queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+    },
+  })
+}
+
+export function useEraseDeletedDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: eraseDeletedDocument,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documents.deleted }),
   })
 }
 
