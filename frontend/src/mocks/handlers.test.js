@@ -147,3 +147,19 @@ describe('목 서버의 일정 기간', () => {
     expect(titles).toEqual(['기간 시험: 월요일 아침'])
   })
 })
+
+describe('목 서버의 일정', () => {
+  it('승인 대기 일정에는 고칠 수 있는 사람에게만 찾은 파일을 함께 준다', async () => {
+    const drafts = (userId) => call(userId, 'GET', '/schedules?status=draft').then(({ body }) => body.items)
+    const fileOf = (items, title) => items.find((item) => item.title === title)?.sourceDocument ?? null
+
+    // 개발팀 관리자는 개발팀 초안의 파일을 보고, 전체 공개 초안은 고칠 수 없어 파일도 받지 않는다.
+    const managed = await drafts(DEV_MANAGER)
+    expect(fileOf(managed, '개발부 코드 리뷰 데이')).toMatchObject({
+      originalFileName: expect.any(String),
+      sourceFileUrl: expect.stringMatching(/^\/api\/v1\/schedules\/\d+\/source-file$/),
+    })
+    expect(fileOf(managed, '8월 전사 정기 점검')).toBeNull()
+    expect(fileOf(await drafts(SUPER_ADMIN), '8월 전사 정기 점검')?.originalFileName).toEqual(expect.any(String))
+  })
+})

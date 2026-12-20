@@ -145,7 +145,8 @@ public class ScheduleService {
                 .filter(schedule -> isBlank(scopeKey) || schedule.scopeKeys().contains(scopeKey.trim()))
                 .toList();
 
-        return ScheduleListResponse.from(visible);
+        return ScheduleListResponse.from(
+                visible, schedule -> accessPolicy.canManage(schedule, loginMember.memberId(), access));
     }
 
     /**

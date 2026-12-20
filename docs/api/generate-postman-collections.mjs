@@ -1863,6 +1863,7 @@ const publicFolders = [
         response: [
           "`items`: 일정 ID, 제목, 기간, 공개 범위, 상태와 위치",
           "`items[].updatedAt`: 낙관적 동시성 토큰. 목록에서 바로 수정할 때 이 값을 수정 요청의 `expectedUpdatedAt`으로 보냅니다.",
+          "`items[].sourceDocument`: 일정을 찾은 원본 파일명과 원본문서 조회 URL. 상세 조회와 같이 그 일정을 고칠 수 있는 사람에게만 주며, 수동·개인 일정이거나 고칠 수 없으면 null",
         ],
         errors: [
           "`400 Bad Request`: 날짜 범위 또는 필터값 오류. status가 없거나 `approved`인 일반 조회에서 `startDate`/`endDate`가 없으면 400입니다. 단, 관리자 `status=draft` 조회에서 기간 생략은 400이 아닙니다.",

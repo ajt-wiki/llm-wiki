@@ -4,6 +4,7 @@ import {
   users,
   signupRequests,
   inquiries,
+  canManageSpace,
   credentials,
   currentUser,
   findSpace,
@@ -76,6 +77,26 @@ function canAnswerInquiry(user) {
     && (isSuperAdmin(user)
       || spaceMembers.some((item) => item.userId === user.userId && item.role === SPACE_ROLES.MANAGER))
   )
+}
+
+// 백엔드 ScheduleAccessPolicy.canManage 와 같은 규칙. 개인 일정의 작성자는 목에 없어 고칠 수 없는 것으로 본다.
+function canManageSchedule(schedule) {
+  if (schedule.visibilityType === 'all') return isSuperAdmin(currentUser())
+  if (schedule.visibilityType === 'space') return (schedule.scopeKeys ?? []).some(canManageSpace)
+  return false
+}
+
+// 일정 목록·상세 응답 모양. 찾은 파일은 그 일정을 고칠 수 있는 사람에게만 준다(FR-SCH-009).
+function toScheduleResponse(schedule) {
+  const { sourceGroupKey: _group, sourceOriginalFileName, ...item } = schedule
+  return {
+    ...item,
+    scopeKeys: schedule.scopeKeys ?? [],
+    sourceDocument:
+      sourceOriginalFileName && canManageSchedule(schedule)
+        ? { originalFileName: sourceOriginalFileName, sourceFileUrl: `/api/v1/schedules/${schedule.scheduleId}/source-file` }
+        : null,
+  }
 }
 
 // 공개 API 계약에 맞춘 최소 핸들러 골격. 도메인 확장 시 여기에 추가한다.
@@ -640,14 +661,14 @@ export const handlers = [
     if (status) items = items.filter((s) => s.status === status)
     if (visibilityType) items = items.filter((s) => s.visibilityType === visibilityType)
     if (scopeKey) items = items.filter((s) => (s.scopeKeys ?? []).includes(scopeKey))
-    return HttpResponse.json({ items })
+    return HttpResponse.json({ items: items.map(toScheduleResponse) })
   }),
 
   http.post('/api/v1/schedules/:id/approve', ({ params }) => {
     const target = schedules.find((s) => s.scheduleId === params.id)
     if (!target) return new HttpResponse(null, { status: 404 })
     target.status = 'approved'
-    return HttpResponse.json(target)
+    return HttpResponse.json(toScheduleResponse(target))
   }),
 
   http.post('/api/v1/schedules', async ({ request }) => {
@@ -673,7 +694,7 @@ export const handlers = [
     const target = schedules.find((s) => s.scheduleId === params.id)
     if (!target) return new HttpResponse(null, { status: 404 })
     Object.assign(target, body)
-    return HttpResponse.json(target)
+    return HttpResponse.json(toScheduleResponse(target))
   }),
 
   http.delete('/api/v1/schedules/:id', ({ params }) => {
