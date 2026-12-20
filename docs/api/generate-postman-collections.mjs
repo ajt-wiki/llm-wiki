@@ -1136,7 +1136,7 @@ const publicFolders = [
         ],
         policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다. 지운 자료는 나오지 않습니다(`GET /api/v1/deleted-documents`)."],
         response: [
-          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)",
+          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(removalPending·pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -1158,7 +1158,7 @@ const publicFolders = [
           "`approvalStatus`, `rejectionReason`, `reviewedBy`, `reviewedAt`: 승인 상태와 처리한 관리자",
           "`contentHash`: 파일 내용의 SHA-256. 승인 요청에 그대로 보내 확인한 파일이 맞는지 가립니다",
           "`relatedWikis`: 반영 완료된 연결 Wiki 목록",
-          "`pendingRemovalScopeKey`, `pendingRemovalSpaceName`(nullable): 다른 공간으로 옮겼는데 옛 공간 Wiki에서 아직 이 문서 내용을 빼지 못한 공간. 재처리로 뺍니다",
+          "`removalPending`: 다른 공간으로 옮겼는데 옛 공간 Wiki에서 아직 이 문서 내용을 빼지 못했는지. `pendingRemovalScopeKey`, `pendingRemovalSpaceName`(nullable): 그 공간. 보는 사람이 볼 수 없는 공간이면 둘 다 null입니다(있는지조차 알리지 않음). 그 공간의 관리자가 재처리로 뺍니다",
           "`downloadUrl`: 권한 검증이 적용된 다운로드 URL",
         ],
         errors: [
@@ -1447,7 +1447,7 @@ const publicFolders = [
           "삭제 요청 자체의 실패·권한 없음·처리 중인 문서는 성공 응답이 아니라 아래 에러로 응답합니다.",
           "프론트는 `reprocessRequired=true`이고 `jobId`가 있을 때만 AI 작업 상태(`GET /api/v1/ai-jobs/{jobId}`)를 조회합니다.",
           "승인 전 문서는 올린 사람도 지울 수 있습니다.",
-          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 아직 빼지 못한 문서(`pendingRemovalScopeKey`)는 먼저 재처리(`POST /api/v1/documents/{documentId}/retry`)로 빼야 지울 수 있습니다(`DOCUMENT_REMOVAL_PENDING`).",
+          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 아직 빼지 못한 문서(`removalPending`)는 먼저 재처리(`POST /api/v1/documents/{documentId}/retry`)로 빼야 지울 수 있습니다(`DOCUMENT_REMOVAL_PENDING`).",
         ],
         response: [
           "`202 Accepted`",
@@ -1532,7 +1532,8 @@ const publicFolders = [
         pathParams: ["`documentId`: 재처리할 실패 문서 ID"],
         policy: [
           "failed 또는 cancelled 상태인 문서만 재처리할 수 있습니다.",
-          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 빼지 못한 문서(`pendingRemovalScopeKey`가 있음)는 상태와 관계없이 그 공간에서 빼는 작업을 다시 만듭니다. 문서도 실패했으면 이어서 함께 재처리합니다.",
+          "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 빼지 못한 문서(`removalPending`)는 상태와 관계없이 그 공간에서 빼는 작업을 다시 만듭니다. 이 일은 그 옛 공간의 관리자(전체 공개는 최고관리자)만 합니다. 문서도 실패했고 문서의 공간도 관리하면 이어서 함께 재처리합니다.",
+          "옛 공간을 관리하지 않는 사람은 실패·취소된 문서만 재처리할 수 있고, 그렇지 않으면 `403 FORBIDDEN`입니다.",
           "정상 파싱 파일이 있으면 재사용하고 없으면 원본부터 다시 파싱합니다.",
           "재처리 시점의 최신 Wiki를 기준으로 분석합니다.",
         ],

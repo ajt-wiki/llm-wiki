@@ -340,6 +340,48 @@ class DocumentLifecycleTest {
         });
     }
 
+    @Test
+    @DisplayName("볼 수 없는 옛 공간은 이름도 알리지 않고, 그 공간을 관리하는 사람만 그 공간에서 다시 뺄 수 있다")
+    void pendingRemovalInUnreadableSpaceIsNotNamed() {
+        scopes.save(TestSpaces.space(2L));
+        long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("연차규정.md", "연차는 3일 전에 신청")), categoryOfD1, "D1")).documentIds().getFirst());
+        runAll();
+        jdbc.update("update document set pending_removal_scope_key = 'D2', pending_removal_markdown = '# 옛 본문' "
+                + "where document_id = ?", id);
+
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.managerOf("D1"));
+        assertThat(management.getDocument(id)).satisfies(detail -> {
+            assertThat(detail.removalPending()).isTrue();
+            assertThat(detail.pendingRemovalScopeKey()).isNull();
+            assertThat(detail.pendingRemovalSpaceName()).isNull();
+        });
+        assertThat(management.findDocuments(1, 50, null, null, null, null, null, null, null, null, null, null, null)
+                .items()).singleElement().satisfies(item -> {
+                    assertThat(item.removalPending()).isTrue();
+                    assertThat(item.pendingRemovalScopeKey()).isNull();
+                    assertThat(item.pendingRemovalSpaceName()).isNull();
+                });
+        assertThatThrownBy(() -> management.retry(id)).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertThat(error.errorCode()).isEqualTo(ErrorCode.FORBIDDEN);
+            assertThat(error.getMessage()).doesNotContain("D2");
+        });
+        assertThatThrownBy(() -> management.delete(id)).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_REMOVAL_PENDING);
+            assertThat(error.getMessage()).doesNotContain("D2");
+        });
+        assertThat(jobs.findAll()).noneMatch(job -> job.scopeKey().equals("D2"));
+
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.managerOf("D1", "D2"));
+        assertThat(management.getDocument(id)).satisfies(detail -> {
+            assertThat(detail.pendingRemovalScopeKey()).isEqualTo("D2");
+            assertThat(detail.pendingRemovalSpaceName()).isEqualTo("D2 공간");
+        });
+        management.retry(id);
+        runAll();
+        assertThat(documents.findById(id).orElseThrow().pendingRemovalScopeKey()).isNull();
+    }
+
     private AiJob waitingJobIn(String scopeKey) {
         return jobs.findAll().stream()
                 .filter(job -> job.scopeKey().equals(scopeKey) && job.status() == AiJobStatus.WAITING)

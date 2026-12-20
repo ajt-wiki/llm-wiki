@@ -159,14 +159,25 @@ public class DocumentManagementService {
     public DocumentRetryResponse retry(long documentId) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
         Document document = findDocumentForUpdate(documentId);
-        requireManageable(currentMember, document);
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMember.memberId());
+        String pending = document.pendingRemovalScopeKey();
+        // 옛 공간에서 빼는 일은 그 공간의 위키를 고치는 일이라 그 공간을 관리하는 사람이 한다.
+        boolean removesPending = pending != null && access.canManage(pending)
+                && isReadable(currentMember, access, document);
+        boolean managesDocument = isManageable(currentMember, access, document);
+        if (!removesPending) {
+            requireManageable(currentMember, document);
+        }
         requireApproved(document);
         ensureNotInProgress(document);
+        if (pending != null && !removesPending && !isRetryable(document)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN,
+                    "옮기기 전 공간의 위키에서 이 자료를 빼는 일은 그 공간의 관리자나 최고관리자만 할 수 있습니다.");
+        }
 
         // 옮기기 전 공간의 위키에서 빼지 못한 것이 있으면 그것부터 다시 한다. 자료 자체도 실패했으면 이어서 함께 다시 한다.
-        AiJob pendingRemoval = document.pendingRemovalScopeKey() == null
-                ? null : retryRemovalFromPreviousSpace(currentMember.memberId(), document);
-        if (pendingRemoval != null && !isRetryable(document)) {
+        AiJob pendingRemoval = removesPending ? retryRemovalFromPreviousSpace(currentMember.memberId(), document) : null;
+        if (pendingRemoval != null && (!isRetryable(document) || !managesDocument)) {
             return new DocumentRetryResponse(
                     String.valueOf(pendingRemoval.id()),
                     String.valueOf(document.id()),
@@ -239,12 +250,31 @@ public class DocumentManagementService {
         if (pending == null || pending.equals(exceptScopeKey)) {
             return;
         }
-        String spaceName = Objects.requireNonNullElse(spaceNames(List.of(pending)).get(pending), pending);
+        // 볼 수 없는 공간은 이름을 대지 않는다. 그 공간에서 뺄 수 없는 사람에게는 누가 할 수 있는지 알린다.
+        SpaceAccess access = spaceAccessPolicy.resolve(currentMemberProvider.currentMember().memberId());
+        String where = access.canRead(pending)
+                ? "옮기기 전 공간 「%s」의 위키".formatted(
+                        Objects.requireNonNullElse(spaceNames(List.of(pending)).get(pending), pending))
+                : "옮기기 전 공간의 위키";
+        String next = access.canManage(pending)
+                ? "먼저 「다시 시도」를 눌러 주세요."
+                : "그 공간의 관리자나 최고관리자가 먼저 「다시 시도」를 눌러야 합니다.";
         throw new BusinessException(
-                ErrorCode.DOCUMENT_REMOVAL_PENDING,
-                "옮기기 전 공간 「%s」의 위키에서 이 자료를 아직 빼지 못했습니다. 먼저 「다시 시도」를 눌러 주세요."
-                        .formatted(spaceName)
-        );
+                ErrorCode.DOCUMENT_REMOVAL_PENDING, where + "에서 이 자료를 아직 빼지 못했습니다. " + next);
+    }
+
+    /** 옛 공간에서 빼지 못한 것을 보는 사람에 맞춰 알립니다. 볼 수 없는 공간은 키도 이름도 알리지 않는다. */
+    private record PendingRemovalView(boolean pending, String scopeKey, String spaceName) {
+
+        static PendingRemovalView of(Document document, SpaceAccess access, Map<String, String> spaceNames) {
+            String pending = document.pendingRemovalScopeKey();
+            if (pending == null) {
+                return new PendingRemovalView(false, null, null);
+            }
+            return access.canRead(pending)
+                    ? new PendingRemovalView(true, pending, spaceNames.get(pending))
+                    : new PendingRemovalView(true, null, null);
+        }
     }
 
     /**
@@ -891,6 +921,10 @@ public class DocumentManagementService {
     }
 
     private DocumentDetailResponse toDetail(Document document, DocumentCategory category) {
+        PendingRemovalView pending = PendingRemovalView.of(
+                document, spaceAccessPolicy.resolve(currentMemberProvider.currentMember().memberId()),
+                document.pendingRemovalScopeKey() == null ? Map.of()
+                        : spaceNames(List.of(document.pendingRemovalScopeKey())));
         return new DocumentDetailResponse(
                 String.valueOf(document.id()),
                 document.originalFileName(),
@@ -913,9 +947,9 @@ public class DocumentManagementService {
                 document.createdAt(),
                 "/api/v1/documents/%d/file".formatted(document.id()),
                 relatedWikis(document),
-                document.pendingRemovalScopeKey(),
-                document.pendingRemovalScopeKey() == null ? null
-                        : spaceNames(List.of(document.pendingRemovalScopeKey())).get(document.pendingRemovalScopeKey())
+                pending.pending(),
+                pending.scopeKey(),
+                pending.spaceName()
         );
     }
 
@@ -1043,10 +1077,11 @@ public class DocumentManagementService {
             DocumentUploaderResponse uploader = uploaderNames.containsKey(document.uploaderId())
                     ? new DocumentUploaderResponse(String.valueOf(document.uploaderId()), uploaderNames.get(document.uploaderId()))
                     : null;
+            PendingRemovalView pending = PendingRemovalView.of(document, access, spaceNames);
             return DocumentSummaryResponse.from(
                     document, categoryNames.get(document.documentCategoryId()),
                     spaceNames.get(document.scopeKey()), relatedWikis(document, wikis), uploader,
-                    document.pendingRemovalScopeKey() == null ? null : spaceNames.get(document.pendingRemovalScopeKey()));
+                    pending.pending(), pending.scopeKey(), pending.spaceName());
         });
         return DocumentListResponse.from(mapped);
     }
@@ -1239,13 +1274,16 @@ public class DocumentManagementService {
     /** 고치거나 지울 수 있는 문서인지 확인합니다. 볼 수도 없는 문서는 404 로 숨깁니다. */
     private void requireManageable(CurrentMember member, Document document) {
         SpaceAccess access = spaceAccessPolicy.resolve(member.memberId());
-        boolean manageable = document.isClassified()
-                ? access.canManage(document.scopeKey())
-                : document.uploaderId() == member.memberId();
-        if (!manageable) {
+        if (!isManageable(member, access, document)) {
             throw new BusinessException(
                     isReadable(member, access, document) ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND);
         }
+    }
+
+    private static boolean isManageable(CurrentMember member, SpaceAccess access, Document document) {
+        return document.isClassified()
+                ? access.canManage(document.scopeKey())
+                : document.uploaderId() == member.memberId();
     }
 
     /** 승인 전에는 올린 사람도 자기 자료를 고치거나 지울 수 있습니다. */
