@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class SpaceService {
 
+    private static final String MANAGER_BY_SUPER_ADMIN = "공간 관리자는 최고관리자만 정할 수 있습니다.";
     private static final Comparator<WikiScope> ALL_FIRST =
             Comparator.comparing((WikiScope space) -> !space.isAll()).thenComparing(WikiScope::name);
 
@@ -210,15 +211,20 @@ public class SpaceService {
         SpaceAccess access = access(loginMember);
         findChangeable(scopeKey);
         requireVisible(access, scopeKey);
+        // 넣을 사람을 찾기 전에 넣을 수 있는 사람인지부터 본다. 거꾸로 하면 구성원이 아무 번호나 넣어 보며
+        // 「그런 사람 없음」과 「권한 없음」의 차이로 어떤 계정이 있고 활성인지 알아낸다.
+        if (!access.isSuperAdmin() && !access.canManage(scopeKey)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "공간 관리자만 사람을 넣을 수 있습니다.");
+        }
+        if (!access.isSuperAdmin() && role == SpaceRole.MANAGER) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, MANAGER_BY_SUPER_ADMIN);
+        }
         Member member = memberRepository.findByIdForUpdate(memberId)
                 .filter(Member::isLoginAllowed)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SPACE_MEMBER_NOT_ELIGIBLE));
         SpaceMember existing = spaceMemberRepository.findByScopeKeyAndMemberId(scopeKey, memberId).orElse(null);
-        boolean touchesManager = role == SpaceRole.MANAGER || (existing != null && existing.isManager());
-        if (!access.isSuperAdmin() && (touchesManager || !access.canManage(scopeKey))) {
-            throw new BusinessException(ErrorCode.FORBIDDEN, touchesManager
-                    ? "공간 관리자는 최고관리자만 정할 수 있습니다."
-                    : "공간 관리자만 사람을 넣을 수 있습니다.");
+        if (!access.isSuperAdmin() && existing != null && existing.isManager()) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, MANAGER_BY_SUPER_ADMIN);
         }
         if (existing != null && existing.role() == role) {
             // 같은 요청을 다시 보냈거나 두 사람이 함께 눌렀다. 바뀐 것이 없으니 기록도 남기지 않는다.
