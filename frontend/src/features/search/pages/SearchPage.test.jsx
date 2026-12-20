@@ -3,6 +3,24 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SearchPage from './SearchPage'
 
+// 화면 이동 상태(state)는 그린 HTML 에 남지 않는다. 링크가 넘기는 상태를 적어 두게 바꿔 본다.
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    Link: ({ to, state, children, ...rest }) => (
+      <a href={to} data-state={state ? JSON.stringify(state) : undefined} {...rest}>
+        {children}
+      </a>
+    ),
+  }
+})
+
+const draftOf = (html) =>
+  [...html.matchAll(/href="\/inquiries\/new" data-state="([^"]*)"/g)].map(([, state]) =>
+    JSON.parse(state.replaceAll('&quot;', '"')).inquiryDraft,
+  )
+
 const state = vi.hoisted(() => ({ answer: {}, documents: {}, wikis: {}, asked: null, keyword: null }))
 vi.mock('../queries', () => ({
   useAnswer: (question, { enabled }) => {
@@ -116,9 +134,26 @@ describe('SearchPage', () => {
     expect(html).toContain('휴가 규정')
   })
 
-  it('근거를 찾지 못한 답이면 담당자에게 물어볼 길을 준다', () => {
+  it('근거를 찾지 못한 답이면 담당자에게 물어볼 길을 주고, 물은 말을 채워 둔다', () => {
     state.answer = { data: { answer: '관련 자료를 찾지 못했습니다.', sources: [] }, isFetching: false }
-    expect(render('연차 신청 방법', { ask: '1' })).toContain('href="/inquiries/new"')
+    expect(draftOf(render('연차 신청 방법', { ask: '1' }))[0]).toEqual({ title: '연차 신청 방법', content: '연차 신청 방법' })
+  })
+
+  it('근거가 있는 답이어도 부족하면 물은 말을 채워 담당자에게 물을 수 있다', () => {
+    state.answer = {
+      data: { answer: '쉬는 날 3일 전까지 신청합니다.', sources: [{ type: 'wiki', wikiId: '101', title: '휴가 규정' }] },
+      isFetching: false,
+    }
+    expect(draftOf(render('반차도 3일 전에 신청하나요?', { ask: '1' }))[0]).toEqual({
+      title: '반차도 3일 전에 신청하나요?',
+      content: '반차도 3일 전에 신청하나요?',
+    })
+  })
+
+  it('찾은 자료가 없을 때 담당자에게 물으면 찾던 말을 채워 둔다', () => {
+    state.documents = { hits: [], isLoading: false, truncated: false }
+    state.wikis = { data: { pages: [wikiPage([])] }, isLoading: false, hasNextPage: false }
+    expect(draftOf(render('출장비 정산'))).toContainEqual({ title: '출장비 정산', content: '출장비 정산' })
   })
 
   it('찾은 자료가 없으면 왜 없을 수 있는지 알려 준다', () => {

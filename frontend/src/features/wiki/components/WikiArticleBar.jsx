@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, ListOrdered, Network, Sparkles } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Download, ListOrdered, MessageSquare, Network, Sparkles } from 'lucide-react'
 import { useToast } from '@/components/ui'
+import { draftFromWiki, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { fetchWikiFile } from '../api'
 import WikiTocList from './WikiTocList'
 
-// 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·내려받기다.
+// 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·문의·내려받기다.
 // 본문을 내려도 위에 남는다(`sticky`) — 긴 규정에서 목차로 다른 절에 건너뛸 수 있어야 한다.
 export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRelations, onEdit }) {
   const toast = useToast()
@@ -114,6 +116,11 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
             AI로 고치기
           </button>
         )}
+        {/* 이 페이지로 풀리지 않으면 그 공간의 관리자에게 바로 묻는다. 무엇을 보고 묻는지 채워 넘긴다. */}
+        <Link to="/inquiries/new" state={inquiryDraftState(draftFromWiki(wiki))} className={TOOL}>
+          <MessageSquare className="size-4" />
+          이 페이지에 대해 문의
+        </Link>
         <button type="button" onClick={handleDownload} disabled={downloading} className={TOOL}>
           <Download className="size-4" />
           내려받기

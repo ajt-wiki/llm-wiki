@@ -6,6 +6,7 @@ import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
 import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import WikiSourcePreviewModal from '@/features/wiki/components/WikiSourcePreviewModal'
 import { useWiki, useWikiSpaces } from '@/features/wiki/queries'
+import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { cn } from '@/shared/lib/cn'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { useListConditions } from '@/shared/lib/listAddress'
@@ -72,20 +73,22 @@ function Answer({ query, asked, onAsk }) {
           <ChatMarkdown markdown={data.answer} tone="agent" />
         </div>
         {sources.length > 0 ? (
-          <div className="mt-3.5 flex gap-3 text-sm text-slate-500">
-            <span className="shrink-0 pt-1.5">근거</span>
-            <ul className="min-w-0 space-y-2">
-              {sources.map((source) => (
-                <Source key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} />
-              ))}
-            </ul>
-          </div>
+          <>
+            <div className="mt-3.5 flex gap-3 text-sm text-slate-500">
+              <span className="shrink-0 pt-1.5">근거</span>
+              <ul className="min-w-0 space-y-2">
+                {sources.map((source) => (
+                  <Source key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} />
+                ))}
+              </ul>
+            </div>
+            <p className="mt-3 text-sm text-slate-500">
+              답이 부족하면 <AskPersonLink query={query} />
+            </p>
+          </>
         ) : (
           <p className="mt-3 text-sm text-slate-500">
-            근거로 삼은 위키가 없습니다.{' '}
-            <Link to="/inquiries/new" className="font-semibold text-primary-700 hover:underline">
-              담당자에게 문의하기
-            </Link>
+            근거로 삼은 위키가 없습니다. <AskPersonLink query={query} />
           </p>
         )}
       </div>
@@ -110,6 +113,19 @@ function Answer({ query, asked, onAsk }) {
       </div>
       <p className="mt-3 text-sm text-slate-500">AI가 위키와 일정을 읽고 있습니다. 찾은 자료는 아래에서 먼저 볼 수 있습니다.</p>
     </div>
+  )
+}
+
+// 물어본 말을 문의 쓰기 화면에 채워 넘긴다. 같은 말을 다시 적지 않게 한다.
+function AskPersonLink({ query }) {
+  return (
+    <Link
+      to="/inquiries/new"
+      state={inquiryDraftState(draftFromQuestion(query))}
+      className="focus-ring rounded-sm font-semibold text-primary-700 hover:underline"
+    >
+      담당자에게 문의하기
+    </Link>
   )
 }
 
@@ -219,12 +235,9 @@ function Hits({ query, tab, onTab }) {
               : '낱말을 줄이거나 다른 말로 찾아 보세요. 들어가 있는 공간에서만 찾습니다.'}
           </p>
           {!isError && (
-            <Link
-              to="/inquiries/new"
-              className="focus-ring mt-2 inline-block rounded-sm font-semibold text-primary-700 hover:underline"
-            >
-              담당자에게 문의하기
-            </Link>
+            <p className="mt-2">
+              <AskPersonLink query={query} />
+            </p>
           )}
         </div>
       ) : (
