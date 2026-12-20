@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import lombok.Getter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -25,9 +26,13 @@ import org.hibernate.type.SqlTypes;
  * 문의 엔티티입니다.
  * 등록자(author)와 등록자가 직접 선택한 담당자(assignee)를 함께 보관하며,
  * 첨부 이미지 메타데이터는 별도 테이블 없이 JSON 컬럼에 저장합니다.
+ *
+ * <p>바뀐 컬럼만 고쳐 쓴다. 담당자를 넘기는 사이 답이 달려도, 답을 저장하는 쪽이 읽어 둔 옛 담당자로
+ * 넘긴 담당자를 덮어쓰지 않는다.
  */
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "inquiry")
 public class Inquiry {
 
@@ -89,6 +94,12 @@ public class Inquiry {
      */
     public void attach(List<InquiryAttachment> attachments) {
         this.attachmentRefs = List.copyOf(attachments);
+        touch();
+    }
+
+    /** 다른 담당자에게 넘깁니다. 넘겨받을 사람이 맡을 수 있는지는 부르는 쪽이 잠가서 확인한다. */
+    public void changeAssignee(Member next) {
+        this.assignee = Objects.requireNonNull(next, "담당자는 필수입니다.");
         touch();
     }
 

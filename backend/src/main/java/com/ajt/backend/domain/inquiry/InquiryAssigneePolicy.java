@@ -41,12 +41,20 @@ public class InquiryAssigneePolicy {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE));
     }
 
-    /** 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(DR-027). */
+    /**
+     * 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(DR-027).
+     * 막을 때는 누구의 문의가 몇 건 남았는지와, 넘긴 뒤 다시 하면 된다는 것을 함께 알린다.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void requireNoOrphanedInquiry(Member member) {
-        if (!isEligible(member)
-                && inquiryRepository.existsByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING)) {
-            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
+        if (isEligible(member)) {
+            return;
+        }
+        long pending = inquiryRepository.countByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING);
+        if (pending > 0) {
+            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
+                    "%s 님이 맡아 아직 답하지 않은 문의가 %d건 있습니다. 「담당 문의」에서 다른 담당자에게 넘긴 뒤 다시 해 주세요."
+                            .formatted(member.getName(), pending));
         }
     }
 

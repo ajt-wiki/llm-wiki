@@ -337,6 +337,26 @@ class SpacePermissionConcurrencyTest {
         assertThat(count(ORPHANED_INQUIRY)).isZero();
     }
 
+    @Test
+    @DisplayName("문의를 넘기는 순간 넘겨받을 사람을 비활성화해도 답할 사람 없는 문의가 남지 않는다")
+    void handOverNeverLeavesInquiryWithInactiveAssignee() throws Exception {
+        spaces.putMember(admin(KIM), space("공간"), PARK, SpaceRole.MANAGER);
+        for (int round = 0; round < ROUNDS; round++) {
+            jdbc.update("update member set account_status = 'ACTIVE' where member_id = ?", PARK);
+            long inquiryId = Long.parseLong(inquiries.create(admin(PARK), InquiryCreateRequest.of(
+                    KIM, "연차 문의", "기준이 궁금합니다.", "normal", List.of())).inquiryId());
+
+            List<Object> results = together(
+                    () -> inquiries.changeAssignee(admin(KIM), inquiryId, PARK),
+                    () -> members.updateUser(admin(LEE), PARK, deactivate()));
+
+            assertThat(errorsOf(results)).as("%d번째", round).hasSize(1).isSubsetOf(
+                    ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE, ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
+            assertThat(count(ORPHANED_INQUIRY)).as("%d번째", round).isZero();
+            jdbc.update("delete from inquiry");
+        }
+    }
+
     private static UserUpdateRequest deactivate() {
         UserUpdateRequest request = new UserUpdateRequest();
         request.setAccountStatus("inactive");

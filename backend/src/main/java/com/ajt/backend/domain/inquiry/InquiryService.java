@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.inquiry;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.inquiry.dto.InquiryAnswerResponse;
@@ -80,6 +82,7 @@ public class InquiryService {
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final SpaceMemberRepository spaceMemberRepository;
     private final WikiScopeRepository spaceRepository;
+    private final ActivityLogService activityLog;
 
     public InquiryService(
             InquiryRepository inquiryRepository,
@@ -89,7 +92,8 @@ public class InquiryService {
             InquiryAssigneePolicy assigneePolicy,
             SpaceAccessPolicy spaceAccessPolicy,
             SpaceMemberRepository spaceMemberRepository,
-            WikiScopeRepository spaceRepository
+            WikiScopeRepository spaceRepository,
+            ActivityLogService activityLog
     ) {
         this.inquiryRepository = inquiryRepository;
         this.inquiryReplyRepository = inquiryReplyRepository;
@@ -99,6 +103,7 @@ public class InquiryService {
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.spaceMemberRepository = spaceMemberRepository;
         this.spaceRepository = spaceRepository;
+        this.activityLog = activityLog;
     }
 
     /**
@@ -217,6 +222,39 @@ public class InquiryService {
     public InquiryResponse getInquiry(AuthenticatedMember loginMember, long inquiryId) {
         requireLogin(loginMember);
         Inquiry inquiry = findVisibleInquiry(loginMember, inquiryId);
+        InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId).orElse(null);
+        return InquiryResponse.from(inquiry, reply);
+    }
+
+    /**
+     * 문의를 다른 담당자에게 넘깁니다.
+     * 지금 담당자와 최고관리자는 언제든, 쓴 사람은 답을 받기 전까지만 넘길 수 있습니다. 관계없는 사람에게는
+     * 문의가 있는지도 알리지 않는다(404).
+     *
+     * <p>넘겨받을 사람의 행을 먼저 공유 잠금으로 읽는다. 맡기는 사이 그 사람을 비활성화하거나 관리자에서 빼면
+     * 한쪽이 기다렸다가 상대의 결과를 보고 거절한다. 그다음 문의를 잠가 같은 문의를 동시에 넘기거나 지우지 못하게 한다.
+     */
+    @Transactional
+    public InquiryResponse changeAssignee(AuthenticatedMember loginMember, long inquiryId, long assigneeId) {
+        requireLogin(loginMember);
+        Member next = assigneePolicy.requireEligible(assigneeId);
+        Inquiry inquiry = inquiryRepository.findByIdForUpdate(inquiryId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
+        boolean author = isAuthor(loginMember, inquiry);
+        boolean handler = loginMember.isSuperAdmin() || isAssignee(loginMember, inquiry);
+        if (!author && !handler) {
+            throw new BusinessException(ErrorCode.INQUIRY_NOT_FOUND);
+        }
+        if (!handler && inquiry.getStatus() != InquiryStatus.PENDING) {
+            throw new BusinessException(ErrorCode.INQUIRY_ALREADY_ANSWERED);
+        }
+        Member previous = inquiry.getAssignee();
+        if (!previous.getId().equals(next.getId())) {
+            inquiry.changeAssignee(next);
+            activityLog.record(loginMember.memberId(), ActivityAction.INQUIRY_REASSIGNED, null,
+                    "문의 「%s」".formatted(inquiry.getTitle()),
+                    "%s → %s".formatted(ActivityLogService.nameOf(previous), ActivityLogService.nameOf(next)));
+        }
         InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId).orElse(null);
         return InquiryResponse.from(inquiry, reply);
     }
