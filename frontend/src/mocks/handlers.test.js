@@ -1,7 +1,7 @@
 import { getResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { handlers } from './handlers'
-import { session } from './db'
+import { inquiries, session } from './db'
 import { ACTIVITY_LABELS } from '@/features/activity/activityLabels'
 
 const BASE_URL = 'http://localhost'
@@ -265,17 +265,50 @@ describe('목 서버의 문의 넘기기와 거두기', () => {
 })
 
 describe('목 서버의 공간 관리자 수', () => {
+  // 맡은 문의가 없는 사람을 관리자로 넣고 막는다. 문의가 남은 사람은 막을 수 없다.
+  const NO_INQUIRY = '8'
+
   it('막힌 관리자는 세지 않고 구성원 목록에 계정 상태를 적는다', async () => {
+    await call(SUPER_ADMIN, 'PUT', `/spaces/S-dev/members/${NO_INQUIRY}`, { role: 'manager' })
     const before = (await call(SUPER_ADMIN, 'GET', '/spaces')).body.items.find((space) => space.scopeKey === 'S-dev')
-    await call(SUPER_ADMIN, 'PATCH', `/users/${DEV_MANAGER}`, { accountStatus: 'inactive' })
+    expect((await call(SUPER_ADMIN, 'PATCH', `/users/${NO_INQUIRY}`, { accountStatus: 'inactive' })).status).toBe(200)
     try {
       const after = (await call(SUPER_ADMIN, 'GET', '/spaces')).body.items.find((space) => space.scopeKey === 'S-dev')
       expect(after.managerCount).toBe(before.managerCount - 1)
       const { body } = await call(SUPER_ADMIN, 'GET', '/spaces/S-dev/members')
-      expect(body.items.find((member) => member.userId === DEV_MANAGER).accountStatus).toBe('inactive')
+      expect(body.items.find((member) => member.userId === NO_INQUIRY).accountStatus).toBe('inactive')
     } finally {
-      await call(SUPER_ADMIN, 'PATCH', `/users/${DEV_MANAGER}`, { accountStatus: 'active' })
+      await call(SUPER_ADMIN, 'PATCH', `/users/${NO_INQUIRY}`, { accountStatus: 'active' })
+      await call(SUPER_ADMIN, 'DELETE', `/spaces/S-dev/members/${NO_INQUIRY}`)
     }
+  })
+})
+
+describe('목 서버의 맡은 문의가 남은 사람', () => {
+  const pendingOf = (userId) =>
+    inquiries.filter((inquiry) => inquiry.assignee.assigneeId === userId && inquiry.status === 'pending').length
+
+  it('공간을 지우면 문의를 맡을 수 없게 되는 사람이 있으면 막고, 그 사람과 남은 문의 수를 알려 준다', async () => {
+    // 최고관리자는 개발팀에 들어가 있지 않다. 그래도 서버가 누구를 넘겨야 하는지 알려 준다.
+    const { status, body } = await call(SUPER_ADMIN, 'DELETE', '/spaces/S-dev')
+    expect(status).toBe(409)
+    expect(body.code).toBe('INQUIRY_ASSIGNEE_HAS_PENDING')
+    expect(body.pendingAssignees).toEqual([{ userId: DEV_MANAGER, name: '김민수', pendingCount: pendingOf(DEV_MANAGER) }])
+    expect((await call(SUPER_ADMIN, 'GET', '/spaces')).body.items.map((space) => space.scopeKey)).toContain('S-dev')
+  })
+
+  it('관리자에서 내리거나 빼거나 비활성화해도 같은 까닭으로 막고 아무것도 바꾸지 않는다', async () => {
+    for (const [method, path, body] of [
+      ['PUT', `/spaces/S-dev/members/${DEV_MANAGER}`, { role: 'member' }],
+      ['DELETE', `/spaces/S-dev/members/${DEV_MANAGER}`],
+      ['PATCH', `/users/${DEV_MANAGER}`, { accountStatus: 'inactive' }],
+    ]) {
+      const response = await call(SUPER_ADMIN, method, path, body)
+      expect(response.status, path).toBe(409)
+      expect(response.body.pendingAssignees.map((person) => person.userId)).toEqual([DEV_MANAGER])
+    }
+    const { body } = await call(SUPER_ADMIN, 'GET', '/spaces/S-dev/members')
+    expect(body.items.find((member) => member.userId === DEV_MANAGER)).toMatchObject({ role: 'manager', accountStatus: 'active' })
   })
 })
 

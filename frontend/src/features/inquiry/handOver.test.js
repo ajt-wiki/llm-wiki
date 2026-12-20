@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { handOverOptions, handOverPending, isPendingAssigneeError, managersLeftWithoutDuty } from './handOver'
+import { blockedAssignees, handOverOptions, handOverPending, isPendingAssigneeError } from './handOver'
 
 // 서버처럼 넘기면 그 사람의 대기 목록에서 빠진다.
 function fakeServer(inquiries) {
@@ -54,12 +54,34 @@ describe('비활성화·관리자 해제를 막는 대기 문의 넘기기', () 
     expect(isPendingAssigneeError(undefined)).toBe(false)
   })
 
-  it('공간을 지우면 더는 문의를 맡을 수 없게 되는 관리자를 찾는다', () => {
+  it('넘길 사람은 서버가 막힌 까닭으로 알려 준 사람들이다', () => {
+    // 최고관리자가 들어가 있지 않은 공간은 담당자 후보 목록에 나오지 않는다. 그래서 화면이 짐작하지 않는다.
+    const error = {
+      code: 'INQUIRY_ASSIGNEE_HAS_PENDING',
+      pendingAssignees: [
+        { userId: '7', name: '김관리', pendingCount: 2 },
+        { userId: '9', name: '이관리', pendingCount: 1 },
+      ],
+    }
+    expect(blockedAssignees(error)).toEqual([
+      { userId: '7', name: '김관리', pendingCount: 2 },
+      { userId: '9', name: '이관리', pendingCount: 1 },
+    ])
+  })
+
+  it('서버가 사람을 알려 주지 않으면 하려던 사람으로 넘기고, 다른 까닭이면 넘길 사람이 없다', () => {
+    const fallback = [{ userId: '7', name: '김관리' }]
+    expect(blockedAssignees({ code: 'INQUIRY_ASSIGNEE_HAS_PENDING', pendingAssignees: [] }, fallback)).toEqual(fallback)
+    expect(blockedAssignees({ code: 'SPACE_PROTECTED' }, fallback)).toEqual([])
+  })
+
+  it('공간을 지울 때는 그 공간의 관리자에게 넘기지 않는다. 최고관리자는 남는다', () => {
     const candidates = [
-      { assigneeId: '7', name: '김관리', managedSpaces: [{ scopeKey: 'S-hr', name: '인사' }] },
-      { assigneeId: '8', name: '이관리', managedSpaces: [{ scopeKey: 'S-hr', name: '인사' }, { scopeKey: 'S-dev', name: '개발' }] },
-      { assigneeId: '2', name: '박대표', superAdmin: true, managedSpaces: [{ scopeKey: 'ALL', name: '전체 공개' }, { scopeKey: 'S-hr', name: '인사' }] },
+      { assigneeId: '7', name: '김관리', managedSpaces: [] },
+      { assigneeId: '8', name: '박관리', managedSpaces: [] },
+      { assigneeId: '2', name: '박대표', superAdmin: true, managedSpaces: [] },
+      { assigneeId: '5', name: '최관리', managedSpaces: [{ scopeKey: 'S-dev', name: '개발' }] },
     ]
-    expect(managersLeftWithoutDuty(candidates, 'S-hr')).toEqual([{ userId: '7', name: '김관리' }])
+    expect(handOverOptions(candidates, ['7'], ['7', '8', '2']).map((option) => option.value)).toEqual(['2', '5'])
   })
 })

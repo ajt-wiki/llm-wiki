@@ -6,6 +6,9 @@ import com.ajt.backend.domain.space.SpaceMemberRepository;
 import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.PendingAssigneeResponse;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,14 +50,27 @@ public class InquiryAssigneePolicy {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void requireNoOrphanedInquiry(Member member) {
-        if (isEligible(member)) {
-            return;
+        requireNoOrphanedInquiry(List.of(member));
+    }
+
+    /**
+     * 여러 사람의 자격이 한꺼번에 바뀔 때(공간 삭제) 부릅니다. 막히는 사람을 첫 사람에서 멈추지 않고 모두 알린다.
+     * 자격은 사람마다 정해지므로, 맡을 수 없게 된 사람의 답하지 않은 문의는 어느 공간에서 온 것이든 모두 남는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireNoOrphanedInquiry(List<Member> members) {
+        List<PendingAssigneeResponse> blocked = new ArrayList<>();
+        for (Member member : members) {
+            if (isEligible(member)) {
+                continue;
+            }
+            long pending = inquiryRepository.countByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING);
+            if (pending > 0) {
+                blocked.add(PendingAssigneeResponse.of(member.getId(), member.getName(), pending));
+            }
         }
-        long pending = inquiryRepository.countByAssignee_IdAndStatus(member.getId(), InquiryStatus.PENDING);
-        if (pending > 0) {
-            throw new BusinessException(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
-                    "%s 님이 맡아 아직 답하지 않은 문의가 %d건 있습니다. 본인이나 최고관리자가 「담당 문의」에서 다른 담당자에게 넘긴 뒤 다시 해 주세요."
-                            .formatted(member.getName(), pending));
+        if (!blocked.isEmpty()) {
+            throw new InquiryAssigneeHasPendingException(blocked);
         }
     }
 

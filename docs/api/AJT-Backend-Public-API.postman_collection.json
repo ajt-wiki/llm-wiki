@@ -739,7 +739,7 @@
                 }
               ]
             },
-            "description": "최고관리자가 사용자 이름, 역할, 소속 부서와 계정 상태를 수정합니다.\n사용자 관리 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `userId`: 수정할 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `role`: `member` 또는 `super_admin`\n- `departmentId`: 변경할 부서 ID\n- `accountStatus`: `active` 또는 `inactive`\n\n### 정책\n- 최고관리자만 수정할 수 있습니다. 최고관리자는 여러 명일 수 있습니다.\n- 전달하지 않은 필드는 변경하지 않습니다.\n- 사용자는 삭제하지 않고 비활성화합니다.\n- 답변하지 않은 문의가 남은 담당자를 비활성화하거나, 문의를 받을 수 없는 역할로 바꿀 수 없습니다.\n- 자기 자신을 최고관리자에서 해제하거나 비활성화할 수 없습니다. 두 최고관리자가 동시에 서로를 해제해도 한쪽만 되므로 최고관리자는 항상 한 명 이상 남습니다.\n- 부서는 소속 정보일 뿐이라 바꿔도 볼 수 있는 자료가 달라지지 않습니다. 볼 수 있는 자료는 공간 구성원 API로 바꿉니다.\n- 역할과 계정 상태를 바꾼 사람과 내용은 활동 기록에 남습니다.\n- 사용자 비밀번호는 이 API에서 변경하지 않고 이메일 재설정으로만 변경합니다.\n\n### Response\n- 수정된 사용자 전체 정보(`spaces` 포함).\n\n### Error\n- `400 Bad Request`: 필드값 또는 부서가 유효하지 않음\n- `403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)\n- `404 Not Found`: 존재하지 않는 사용자\n- `409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화, 답변하지 않은 문의가 남은 담당자 등)",
+            "description": "최고관리자가 사용자 이름, 역할, 소속 부서와 계정 상태를 수정합니다.\n사용자 관리 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `userId`: 수정할 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `name`: 변경할 이름\n- `role`: `member` 또는 `super_admin`\n- `departmentId`: 변경할 부서 ID\n- `accountStatus`: `active` 또는 `inactive`\n\n### 정책\n- 최고관리자만 수정할 수 있습니다. 최고관리자는 여러 명일 수 있습니다.\n- 전달하지 않은 필드는 변경하지 않습니다.\n- 사용자는 삭제하지 않고 비활성화합니다.\n- 답변하지 않은 문의가 남은 담당자를 비활성화하거나, 문의를 받을 수 없는 역할로 바꿀 수 없습니다.\n- 자기 자신을 최고관리자에서 해제하거나 비활성화할 수 없습니다. 두 최고관리자가 동시에 서로를 해제해도 한쪽만 되므로 최고관리자는 항상 한 명 이상 남습니다.\n- 부서는 소속 정보일 뿐이라 바꿔도 볼 수 있는 자료가 달라지지 않습니다. 볼 수 있는 자료는 공간 구성원 API로 바꿉니다.\n- 역할과 계정 상태를 바꾼 사람과 내용은 활동 기록에 남습니다.\n- 사용자 비밀번호는 이 API에서 변경하지 않고 이메일 재설정으로만 변경합니다.\n\n### Response\n- 수정된 사용자 전체 정보(`spaces` 포함).\n\n### Error\n- `400 Bad Request`: 필드값 또는 부서가 유효하지 않음\n- `403 Forbidden`: 최고관리자가 아님(`ADMIN_PERMISSION_REQUIRED`)\n- `404 Not Found`: 존재하지 않는 사용자\n- `409 Conflict`: 변경할 수 없는 사용자 상태(미승인 계정·자기 해제·비활성화 등), 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"홍길동\",\n  \"role\": \"member\",\n  \"departmentId\": \"2\",\n  \"accountStatus\": \"active\"\n}",
@@ -1569,7 +1569,7 @@
                 }
               ]
             },
-            "description": "최고관리자가 공간과 그 안의 자료·Wiki·일정을 지웁니다.\n공간 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 지울 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 여러 공간에 걸친 일정은 남은 공간에서 계속 보입니다.\n- 지우는 동안 들어온 업로드·승인은 먼저 시작한 쪽만 됩니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 최고관리자가 아님\n- `404 Not Found`: 존재하지 않는 공간\n- `409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨(`INQUIRY_ASSIGNEE_HAS_PENDING`, 누구의 문의가 몇 건인지 메시지에 적음)"
+            "description": "최고관리자가 공간과 그 안의 자료·Wiki·일정을 지웁니다.\n공간 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 지울 공간 키\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 되돌릴 수 없습니다. 여러 공간에 걸친 일정은 남은 공간에서 계속 보입니다.\n- 지우는 동안 들어온 업로드·승인은 먼저 시작한 쪽만 됩니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 최고관리자가 아님\n- `404 Not Found`: 존재하지 않는 공간\n- `409 Conflict`: 전체 공개 공간임(`SPACE_PROTECTED`), AI가 처리 중인 자료가 있거나, 답변하지 않은 문의의 담당자가 문의를 받을 수 없게 됨(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그렇게 되는 사람 모두와 각자 남은 문의 수. 최고관리자가 들어가 있지 않은 공간까지 따져서 알려 줌)"
           },
           "response": []
         },
@@ -1644,7 +1644,7 @@
                 }
               ]
             },
-            "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`)",
+            "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"member\"\n}",
@@ -1697,7 +1697,7 @@
                     }
                   ]
                 },
-                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`)",
+                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"role\": \"member\"\n}",
@@ -1765,7 +1765,7 @@
                     }
                   ]
                 },
-                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`)",
+                "description": "사람을 공간에 넣거나 역할을 바꿉니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n- `role`: `manager`(보고 고친다) 또는 `member`(보고 올린다)\n\n### 정책\n- 공간 관리자는 자기 공간에 구성원을 넣을 수 있고, 관리자를 지정하는 것은 최고관리자만 합니다.\n- 최고관리자도 자료를 보려면 스스로 들어가야 하며, 들어간 사실이 활동 기록에 남아 공간 관리자가 볼 수 있습니다.\n- 이미 들어가 있으면 역할만 바꿉니다. 같은 요청을 다시 보내도 결과가 같습니다.\n\n### Response\n- 추가되거나 바뀐 구성원\n\n### Error\n- `400 Bad Request`: 허용되지 않은 역할\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 없거나 들어가 있지 않은 공간\n- `409 Conflict`: 가입이 승인된 활성 사용자가 아니거나(`SPACE_MEMBER_NOT_ELIGIBLE`), 답변하지 않은 문의가 남은 담당자의 관리자 역할을 해제함(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"role\": \"member\"\n}",
@@ -1831,7 +1831,7 @@
                 }
               ]
             },
-            "description": "사람을 공간에서 뺍니다. 자기 자신이면 공간에서 나갑니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 뺀 순간부터 그 공간의 자료·Wiki·일정을 볼 수 없습니다. 그 사람이 올린 자료는 남습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자\n- `409 Conflict`: 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`)"
+            "description": "사람을 공간에서 뺍니다. 자기 자신이면 공간에서 나갑니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scopeKey`: 공간 키\n- `userId`: 대상 사용자 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 뺀 순간부터 그 공간의 자료·Wiki·일정을 볼 수 없습니다. 그 사람이 올린 자료는 남습니다.\n\n### Response\n- `204 No Content`\n\n### Error\n- `403 Forbidden`: 권한 없음\n- `404 Not Found`: 공간이 없거나 들어가 있지 않은 사용자\n- `409 Conflict`: 답변하지 않은 문의가 남은 담당자(`INQUIRY_ASSIGNEE_HAS_PENDING`, 오류 본문 `pendingAssignees`에 그 사람과 남은 문의 수)"
           },
           "response": []
         }
