@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -43,9 +44,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * 들어가기 요청을 승인하는 일이 다른 일과 겹쳐도 지킬 것을 실제 PostgreSQL 로 확인합니다.
  *
  * <p>잠금 순서는 사람 → 요청 → 공간이다. 공간 삭제도 요청을 공간보다 먼저 잠근다.
+ *
+ * <p>시험용 PostgreSQL 은 모든 시험이 함께 쓰고 받을 수 있는 연결 수가 정해져 있다. 한 번에 세 연결까지만 쓰므로
+ * 연결을 넷으로 줄이고, 끝나면 이 시험의 스프링 컨텍스트를 닫아 연결을 돌려준다.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = "ajt.local-data.enabled=false")
+@SpringBootTest(properties = {"ajt.local-data.enabled=false", "spring.datasource.hikari.maximum-pool-size=4"})
+@DirtiesContext
 @Timeout(120)
 @DisplayName("들어가기 요청 동시 처리")
 class SpaceJoinRequestConcurrencyTest {
