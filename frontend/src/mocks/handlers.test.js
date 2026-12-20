@@ -256,4 +256,10 @@ describe('목 서버의 문의 넘기기와 거두기', () => {
     const { body } = await call(DEV_MANAGER, 'PATCH', `/inquiries/${id}/assignee`, { assigneeId: MEMBER })
     expect(body.code).toBe('INQUIRY_ASSIGNEE_NOT_ELIGIBLE')
   })
+
+  it('쓴 사람이 거둔 문의는 사라진다', async () => {
+    const id = await ask()
+    expect((await call(MEMBER, 'DELETE', `/inquiries/${id}`)).status).toBe(204)
+    expect((await call(MEMBER, 'GET', `/inquiries/${id}`)).status).toBe(404)
+  })
 })
