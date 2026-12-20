@@ -31,6 +31,10 @@ spring:
       mail.smtp.ssl.enable: true
 
 ajt:
+  company:
+    # 날짜만 받는 조회(이번 주 일정, 달력, 자료·문의의 등록 기간)를 어느 시간대의 하루로 읽을지 정한다.
+    # 시각은 UTC 로 저장하지만 사용자는 이 시간대로 날짜를 말한다(CompanyTime).
+    time-zone: ${AJT_COMPANY_TIME_ZONE:Asia/Seoul}
   auth:
     access-token-secret: ${AJT_ACCESS_TOKEN_SECRET:local-dev-access-token-secret}
     access-token-expiration: ${AJT_ACCESS_TOKEN_EXPIRATION:1h}
