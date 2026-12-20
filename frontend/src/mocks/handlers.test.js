@@ -131,3 +131,19 @@ describe('목 서버의 로그인', () => {
     }
   })
 })
+
+describe('목 서버의 일정 기간', () => {
+  const create = (title, startAt, endAt) =>
+    call(MEMBER, 'POST', '/schedules', { title, visibilityType: 'personal', startAt, endAt })
+
+  it('날짜는 실제 서버처럼 한국 시간의 하루로 읽어, 첫날 아침 8시 일정이 빠지지 않는다', async () => {
+    // 8월 3일 아침 8시 KST = 8월 2일 23시 UTC, 다음 주 월요일 아침 8시 KST = 8월 9일 23시 UTC.
+    await create('기간 시험: 월요일 아침', '2026-08-02T23:00:00Z', '2026-08-02T23:30:00Z')
+    await create('기간 시험: 다음 주 아침', '2026-08-09T23:00:00Z', '2026-08-09T23:30:00Z')
+
+    const { body } = await call(MEMBER, 'GET', '/schedules?startDate=2026-08-03&endDate=2026-08-09')
+
+    const titles = body.items.map((item) => item.title).filter((title) => title.startsWith('기간 시험'))
+    expect(titles).toEqual(['기간 시험: 월요일 아침'])
+  })
+})

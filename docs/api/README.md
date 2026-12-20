@@ -49,6 +49,7 @@ P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장�
 - 업무 오류 코드: 대문자 `SNAKE_CASE`
 - ID: JSON 문자열
 - 날짜·시각: RFC 3339 UTC 문자열
+- 날짜만 받는 조회 조건(`startDate`·`endDate`, `uploadedFrom`·`uploadedTo`, `createdFrom`·`createdTo`): 회사 시간대(백엔드 설정 `ajt.company.time-zone`, 기본 `Asia/Seoul`)의 하루로 읽는다. 시작일 0시부터 종료일 다음 날 0시 전까지다
 - 목록 결과 없음: `[]`
 - 단일 선택값 없음: `null`
 - 페이지 응답: `items`, `page`, `size`, `totalCount`, `totalPages`

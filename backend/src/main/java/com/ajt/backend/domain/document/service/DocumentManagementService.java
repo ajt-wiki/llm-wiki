@@ -1082,11 +1082,11 @@ public class DocumentManagementService {
     }
 
     private Instant parseDateStart(String value) {
-        return parseDate(value).atStartOfDay(ZoneOffset.UTC).toInstant();
+        return com.ajt.backend.global.time.CompanyTime.startOfDay(parseDate(value));
     }
 
     private Instant parseDateEndExclusive(String value) {
-        return parseDate(value).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        return com.ajt.backend.global.time.CompanyTime.endOfDayExclusive(parseDate(value));
     }
 
     private LocalDate parseDate(String value) {
