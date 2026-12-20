@@ -53,24 +53,29 @@ export function normalizeError(error) {
   const res = error.response
   const body = res?.data ?? {}
   const status = res?.status ?? 0
-  const code = body.code ?? (res ? 'UNKNOWN_ERROR' : 'NETWORK_ERROR')
-  // 5xx 의 message 는 개발자용 원문일 확률이 높다(역직렬화 실패·SQL 예외가 그대로 온 사례,
-  // S15P11B106-319). 화면에는 일반 안내 + 코드만 내고, 원문은 raw 로 개발 콘솔에서 본다.
-  // 4xx 는 백엔드가 쓰는 업무 검증 문구이므로 그대로 신뢰한다.
-  const message =
-    code === 'AI_SERVER_UNAVAILABLE'
-      ? '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.'
-      : status >= 500
-        ? `서버 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요. (오류 코드: ${code})`
-        : (body.message ??
-          (res ? '요청 처리 중 오류가 발생했습니다.' : '서버에 연결할 수 없습니다.'))
+  // 504 는 백엔드가 아니라 앞단 프록시가 기다리다 끊은 것이라 공통 오류 본문이 없다.
+  const gatewayTimeout = status === 504 && !body.code
+  const code = body.code ?? (gatewayTimeout ? 'GATEWAY_TIMEOUT' : res ? 'UNKNOWN_ERROR' : 'NETWORK_ERROR')
   return {
     status,
     code,
-    message,
+    message: userMessage({ connected: Boolean(res), status, code, body }),
     fieldErrors: body.fieldErrors ?? [],
     raw: error,
   }
+}
+
+function userMessage({ connected, status, code, body }) {
+  if (code === 'AI_SERVER_UNAVAILABLE') return '지금은 AI와 연결되지 않습니다. 잠시 뒤 다시 해 주세요.'
+  // 백엔드는 끊긴 뒤에도 끝까지 처리했을 수 있다. 바로 다시 누르면 같은 일이 두 번 된다.
+  if (code === 'GATEWAY_TIMEOUT') {
+    return '응답이 너무 늦어 기다리지 못했습니다. 이미 처리됐을 수 있으니 잠시 뒤 결과를 확인해 주세요.'
+  }
+  // 5xx 의 message 는 개발자용 원문일 확률이 높다(역직렬화 실패·SQL 예외가 그대로 온 사례,
+  // S15P11B106-319). 화면에는 일반 안내 + 코드만 내고, 원문은 raw 로 개발 콘솔에서 본다.
+  if (status >= 500) return `서버 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요. (오류 코드: ${code})`
+  // 4xx 는 백엔드가 쓰는 업무 검증 문구이므로 그대로 신뢰한다.
+  return body.message ?? (connected ? '요청 처리 중 오류가 발생했습니다.' : '서버에 연결할 수 없습니다.')
 }
 
 // 응답 인터셉터: 성공은 그대로, 실패는 정규화.
