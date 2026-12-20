@@ -44,5 +44,9 @@ public final class PostgresTestDatabase {
         registry.add("spring.datasource.password", () -> started().getPassword());
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
+        // 시험 클래스마다 스프링 문맥과 연결 풀이 따로 생겨 DB 하나를 함께 쓴다. 쉬는 연결을 쥐고 있지 않게 해
+        // 클래스가 늘어도 PostgreSQL 연결 한도(100)를 넘지 않게 한다.
+        registry.add("spring.datasource.hikari.minimum-idle", () -> "1");
+        registry.add("spring.datasource.hikari.idle-timeout", () -> "10000");
     }
 }
