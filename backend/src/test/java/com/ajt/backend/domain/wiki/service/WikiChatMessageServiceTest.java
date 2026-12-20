@@ -251,9 +251,34 @@ class WikiChatMessageServiceTest {
 
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
                 .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.WIKI_EDIT_IN_PROGRESS);
+                .satisfies(error -> {
+                    assertThat(((BusinessException) error).errorCode()).isEqualTo(ErrorCode.WIKI_EDIT_IN_PROGRESS);
+                    // 관리자가 무엇을 기다려야 하는지 알 수 있게 쉬운 말로 알린다.
+                    assertThat(error.getMessage()).isEqualTo("이 공간에 올린 자료를 위키로 정리하는 중입니다. 끝난 뒤에 다시 해 주세요.");
+                });
         verify(aiClient, never()).editWiki(any(WikiEditRequest.class));
+    }
+
+    @Test
+    @DisplayName("AI가 고치는 사이에 공간의 위키가 바뀌었으면 쉬운 말로 다시 보내 달라고 한다")
+    void explainsWhenWikiChangedMeanwhile() throws Exception {
+        Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(), List.of());
+        adminLoggedIn();
+        given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
+        given(aiJobRepository.existsByScopeKeyAndStatusIn(anyString(), anyCollection())).willReturn(false);
+        // AI 에 보낼 때는 0이었는데, 반영하려고 잠글 때는 다른 사람이 고쳐 1이 됐다.
+        given(wikiScopeRepository.findCurrentVersionForUpdate(SCOPE_KEY)).willReturn(Optional.of(1L));
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
+                "고쳤습니다.", List.of(), List.of(updateChange("817")), List.of(), List.of()));
+
+        assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> {
+                    assertThat(((BusinessException) error).errorCode()).isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+                    assertThat(error.getMessage())
+                            .isEqualTo("고치는 사이에 이 공간의 위키가 바뀌었습니다. 바뀐 내용을 보고 다시 보내 주세요.");
+                });
+        verify(applier, never()).apply(anyString(), any(WikiEditResponse.class));
     }
 
     @Test
