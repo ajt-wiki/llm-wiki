@@ -205,8 +205,9 @@ public class DocumentManagementService {
                     .flatMap(previous -> previous.changeTypeOf(documentId))
                     .map(WikiDocumentChangeType::fromValue)
                     .orElse(WikiDocumentChangeType.DOCUMENT_ADDED);
+            // 지우기를 다시 하면 처음 지운 사람을 그대로 둔다. 「지운 자료」의 지운 사람과 30일 뒤 정리 기록이 그 사람이다.
             job = lastChangeType == WikiDocumentChangeType.DOCUMENT_REMOVED
-                    ? retryRemoval(currentMember.memberId(), document)
+                    ? retryRemoval(lastJob.map(AiJob::requesterId).orElse(currentMember.memberId()), document)
                     : retryReprocess(currentMember.memberId(), document, lastChangeType);
         }
 
