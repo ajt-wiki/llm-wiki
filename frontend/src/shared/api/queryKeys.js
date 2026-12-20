@@ -48,6 +48,8 @@ export const qk = {
     file: (documentId, contentHash) => ['documents', 'file', String(documentId), contentHash ?? null],
     versions: (documentId) => ['documents', 'versions', String(documentId)],
     similar: (documentId, scopeKey) => ['documents', 'similar', String(documentId), scopeKey ?? null],
+    // 「지운 자료」. 자료를 지우거나 되살리면 documents.all 과 함께 새로 읽힌다.
+    deleted: ['documents', 'deleted'],
   },
 
   versionRetention: {

@@ -8,6 +8,7 @@ import {
   canReadSpace,
   currentUser,
   isSuperAdmin,
+  managesAnySpace,
   findSpace,
   findWikiById,
   recordActivity,
@@ -75,7 +76,9 @@ const isApproved = (doc) => doc.approvalStatus === DOCUMENT_APPROVAL.APPROVED
 const isClassified = (doc) => Boolean(doc.documentCategoryId)
 
 // 공간을 정하지 않은 자료는 올린 사람만, 승인 전 자료는 올린 사람과 공간 관리자만 본다.
+// 지운 자료는 「지운 자료」에서만 보인다(서버와 같다).
 function canRead(doc) {
+  if (doc.deletedAt) return false
   if (doc.uploaderId === session.userId) return true
   if (!isClassified(doc)) return false
   return isApproved(doc) ? canReadSpace(doc.scopeKey) : canManageSpace(doc.scopeKey)
@@ -86,6 +89,23 @@ const canChange = (doc) =>
   (doc.uploaderId === session.userId && !isApproved(doc)) || (isClassified(doc) && canManageSpace(doc.scopeKey))
 
 const notFound = () => mockError(404, 'DOCUMENT_NOT_FOUND', '문서가 없거나 접근할 수 없습니다.')
+
+// 지운 자료를 되살릴 수 있는 날 수. 서버 Document.TRASH_DAYS 와 같다.
+const TRASH_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function moveToTrash(doc) {
+  doc.deletedAt = new Date().toISOString()
+  doc.deletedBy = session.userId
+  doc.status = 'uploaded'
+  doc.failureReason = null
+  doc.documentWikiRefs = []
+}
+
+const findDeleted = (documentId) => {
+  const doc = findDocumentById(documentId)
+  return doc?.deletedAt ? doc : null
+}
 
 // 볼 수 있는 문서만 찾는다. 못 보는 문서는 없는 문서와 같은 답을 받는다.
 function findReadable(documentId) {
@@ -501,17 +521,22 @@ export const documentHandlers = [
     const doc = findReadable(params.documentId)
     if (!doc) return notFound()
     if (!canChange(doc)) return forbidden()
-    const index = documents.indexOf(doc)
     if (doc.uploaderId !== session.userId || isApproved(doc)) {
       recordActivity('document_deleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
     }
     const now = new Date().toISOString()
 
-    // 걷어낼 근거가 없으면(Wiki에 반영된 적 없음) 즉시 지운다.
+    // 공간에 들어간 자료는 30일 동안 「지운 자료」에 남긴다. 승인 전이거나 공간을 정하기 전 자료는 바로 지운다.
+    const finish = () => {
+      if (isClassified(doc) && isApproved(doc)) moveToTrash(doc)
+      else documents.splice(documents.indexOf(doc), 1)
+    }
+
+    // 걷어낼 근거가 없으면(Wiki에 반영된 적 없음) 바로 지운다.
     // 실제 백엔드는 파싱 본문 유무로 가르지만 목 DB에는 그 필드가 없다 — 반영된 Wiki 유무가
     // 같은 것을 뜻한다(반영된 적 있으면 파싱 본문도 있었다).
     if (!(doc.documentWikiRefs ?? []).length) {
-      documents.splice(index, 1)
+      finish()
       return HttpResponse.json(
         { deleted: true, reprocessRequired: false, jobId: null, scopeKey: doc.scopeKey, status: 'skipped' },
         { status: 202 },
@@ -529,7 +554,7 @@ export const documentHandlers = [
       doc.status = 'failed'
       doc.failureReason = 'Wiki 걷어내기가 시간 안에 끝나지 않았습니다.'
     } else {
-      documents.splice(index, 1)
+      finish()
     }
     aiJobs.push({
       jobId,
@@ -556,6 +581,54 @@ export const documentHandlers = [
       { deleted: false, reprocessRequired: true, jobId, scopeKey: doc.scopeKey, status: 'deleting' },
       { status: 202 },
     )
+  }),
+
+  // GET /deleted-documents — 관리하는 공간에서 지운 자료. 최근에 지운 것이 먼저다.
+  http.get('/api/v1/deleted-documents', () => {
+    if (!managesAnySpace()) return forbidden()
+    const items = documents
+      .filter((doc) => doc.deletedAt && canManageSpace(doc.scopeKey))
+      .sort((left, right) => right.deletedAt.localeCompare(left.deletedAt))
+      .map((doc) => ({
+        documentId: doc.documentId,
+        originalFileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+        fileSize: doc.fileSize,
+        versionNo: doc.versionNo ?? 1,
+        documentCategoryName: findDocumentCategoryById(doc.documentCategoryId)?.name ?? null,
+        scopeKey: doc.scopeKey,
+        spaceName: findSpace(doc.scopeKey)?.name ?? null,
+        deletedBy: { userId: doc.deletedBy, name: findUserById(doc.deletedBy)?.name ?? null },
+        deletedAt: doc.deletedAt,
+        purgeAt: new Date(new Date(doc.deletedAt).getTime() + TRASH_DAYS * DAY_MS).toISOString(),
+      }))
+    return HttpResponse.json({ items })
+  }),
+
+  // POST /deleted-documents/:documentId/restore — 되살리면 AI 가 다시 읽는다.
+  http.post('/api/v1/deleted-documents/:documentId/restore', ({ params }) => {
+    const doc = findDeleted(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return canReadSpace(doc.scopeKey) ? forbidden() : notFound()
+    doc.deletedAt = null
+    doc.deletedBy = null
+    recordActivity('document_undeleted', { scopeKey: doc.scopeKey, target: doc.originalFileName })
+    const jobId = createJob(doc)
+    return HttpResponse.json({ documentId: doc.documentId, jobId, status: 'waiting' }, { status: 202 })
+  }),
+
+  // DELETE /deleted-documents/:documentId — 기한을 기다리지 않고 파일째 지운다.
+  http.delete('/api/v1/deleted-documents/:documentId', ({ params }) => {
+    const doc = findDeleted(params.documentId)
+    if (!doc) return notFound()
+    if (!canManageSpace(doc.scopeKey)) return canReadSpace(doc.scopeKey) ? forbidden() : notFound()
+    recordActivity('document_purged', {
+      scopeKey: doc.scopeKey,
+      target: doc.originalFileName,
+      detail: '「지운 자료」에서 완전히 지움',
+    })
+    documents.splice(documents.indexOf(doc), 1)
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // POST /documents/:documentId/retry — failed/cancelled, 또는 옮기기 전 공간에서 빼지 못한 자료만 허용
