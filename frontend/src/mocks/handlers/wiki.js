@@ -109,7 +109,8 @@ export const wikiHandlers = [
   }),
 
   // TODO(BE): 실제 응답 확인 후 필드명 수정("작업 상태" 필드 미확정이라 우선 생략)
-  http.get('/api/v1/wikis/:wikiId/chat-messages', ({ params }) => {
+  // 1쪽이 가장 최근이고, 한 쪽 안에서는 시간순이다(서버와 같다).
+  http.get('/api/v1/wikis/:wikiId/chat-messages', ({ request, params }) => {
     const wiki = findWikiById(params.wikiId)
     if (!wiki || !canReadSpace(wiki.scopeKey)) {
       return HttpResponse.json(
@@ -117,7 +118,18 @@ export const wikiHandlers = [
         { status: 404 },
       )
     }
-    return HttpResponse.json({ items: wikiChatMessages[wiki.wikiId] ?? [] })
+    const query = new URL(request.url).searchParams
+    const page = Number(query.get('page') ?? 1)
+    const size = Number(query.get('size') ?? 30)
+    const all = wikiChatMessages[wiki.wikiId] ?? []
+    const end = Math.max(all.length - (page - 1) * size, 0)
+    return HttpResponse.json({
+      items: all.slice(Math.max(end - size, 0), end),
+      page,
+      size,
+      totalCount: all.length,
+      totalPages: Math.ceil(all.length / size),
+    })
   }),
 
   http.post('/api/v1/wikis/:wikiId/chat-messages', async ({ request, params }) => {

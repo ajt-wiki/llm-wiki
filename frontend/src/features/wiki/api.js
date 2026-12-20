@@ -24,10 +24,10 @@ export async function fetchWiki(wikiId) {
   return data
 }
 
-// GET /api/v1/wikis/:wikiId/chat-messages — 관리자 전용
-export async function fetchWikiChatMessages(wikiId) {
-  const { data } = await apiClient.get(`/wikis/${wikiId}/chat-messages`)
-  return data.items ?? []
+// GET /api/v1/wikis/:wikiId/chat-messages?page&size — 관리자 전용. 1쪽이 가장 최근이고 쪽 안은 시간순이다.
+export async function fetchWikiChatMessages(wikiId, params = {}) {
+  const { data } = await apiClient.get(`/wikis/${wikiId}/chat-messages`, { params })
+  return data
 }
 
 // POST /api/v1/wikis/:wikiId/chat-messages — 200 { adminMessage, agentMessage, updatedWiki }

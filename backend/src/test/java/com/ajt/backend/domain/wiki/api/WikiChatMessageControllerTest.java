@@ -39,15 +39,18 @@ class WikiChatMessageControllerTest {
     @Test
     @DisplayName("대화 조회는 items에 발신 주체와 내용을 담아 반환한다")
     void getsChatMessages() throws Exception {
-        given(wikiChatMessageService.getChatMessages(101L)).willReturn(new WikiChatMessageListResponse(List.of(
+        given(wikiChatMessageService.getChatMessages(101L, 2, 20)).willReturn(new WikiChatMessageListResponse(List.of(
                 new WikiChatMessageResponse(
                         "1", "admin", "중복 규정을 정리해줘.", Instant.parse("2026-07-29T09:00:00Z"), "101", "휴가 규정"),
                 new WikiChatMessageResponse(
                         "2", "agent", "반영했습니다.", Instant.parse("2026-07-29T09:00:30Z"), "101", "휴가 규정")
-        )));
+        ), 2, 20, 22, 2));
 
-        mockMvc.perform(get("/api/v1/wikis/101/chat-messages"))
+        mockMvc.perform(get("/api/v1/wikis/101/chat-messages").param("page", "2").param("size", "20"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(2))
+                .andExpect(jsonPath("$.totalCount").value(22))
+                .andExpect(jsonPath("$.totalPages").value(2))
                 .andExpect(jsonPath("$.items[0].messageId").value("1"))
                 .andExpect(jsonPath("$.items[0].senderType").value("admin"))
                 .andExpect(jsonPath("$.items[0].content").value("중복 규정을 정리해줘."))
@@ -60,8 +63,8 @@ class WikiChatMessageControllerTest {
     @Test
     @DisplayName("대화가 없으면 빈 목록을 반환한다")
     void getsEmptyChatMessages() throws Exception {
-        given(wikiChatMessageService.getChatMessages(101L))
-                .willReturn(new WikiChatMessageListResponse(List.of()));
+        given(wikiChatMessageService.getChatMessages(101L, null, null))
+                .willReturn(new WikiChatMessageListResponse(List.of(), 1, 30, 0, 0));
 
         mockMvc.perform(get("/api/v1/wikis/101/chat-messages"))
                 .andExpect(status().isOk())
@@ -147,7 +150,7 @@ class WikiChatMessageControllerTest {
     @Test
     @DisplayName("존재하지 않는 Wiki는 404 WIKI_NOT_FOUND를 반환한다")
     void rejectsUnknownWiki() throws Exception {
-        given(wikiChatMessageService.getChatMessages(999L))
+        given(wikiChatMessageService.getChatMessages(999L, null, null))
                 .willThrow(new BusinessException(ErrorCode.WIKI_NOT_FOUND));
 
         mockMvc.perform(get("/api/v1/wikis/999/chat-messages"))
@@ -158,7 +161,7 @@ class WikiChatMessageControllerTest {
     @Test
     @DisplayName("관리자가 아니면 403을 반환한다")
     void rejectsNonAdmin() throws Exception {
-        given(wikiChatMessageService.getChatMessages(101L))
+        given(wikiChatMessageService.getChatMessages(101L, null, null))
                 .willThrow(new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED));
 
         mockMvc.perform(get("/api/v1/wikis/101/chat-messages"))

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Send } from 'lucide-react'
 import { Button, useToast } from '@/components/ui'
 import { cn } from '@/shared/lib/cn'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { chatTimeline } from '../chatPages'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
 import ChatMarkdown from './ChatMarkdown'
 
@@ -50,14 +51,32 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
   const toast = useToast()
   const [content, setContent] = useState('')
   const listRef = useRef(null)
-  const { data: messages = [], isLoading } = useWikiChatMessages(wikiId)
+  const chat = useWikiChatMessages(wikiId)
+  const { isLoading, hasNextPage, isFetchingNextPage } = chat
+  const messages = chatTimeline(chat.data)
   const sendMutation = useSendWikiChatMessage(wikiId)
   const sending = sendMutation.isPending
   const scopeLabel = useScopeLabel(wikiId)
+  const lastMessageId = messages.at(-1)?.messageId
 
+  // 새 말이 붙을 때만 맨 아래로 내린다. 이전 대화를 위에 불러올 때 내리면 읽으려던 곳을 놓친다.
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
-  }, [messages, sending])
+  }, [lastMessageId, sending])
+
+  // 이전 대화를 위에 붙인 뒤에도 보던 말이 그 자리에 있게 한다.
+  const keptFromBottom = useRef(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list || keptFromBottom.current === null || isFetchingNextPage) return
+    list.scrollTop = list.scrollHeight - keptFromBottom.current
+    keptFromBottom.current = null
+  }, [chat.data, isFetchingNextPage])
+
+  function loadOlder() {
+    if (listRef.current) keptFromBottom.current = listRef.current.scrollHeight - listRef.current.scrollTop
+    chat.fetchNextPage()
+  }
 
   function handleSend() {
     const trimmed = content.trim()
@@ -79,6 +98,11 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
       </header>
 
       <div ref={listRef} className="thin-scroll flex flex-1 flex-col gap-3 overflow-y-auto p-[18px]">
+        {hasNextPage && (
+          <Button variant="ghost" size="sm" onClick={loadOlder} loading={isFetchingNextPage} className="self-center">
+            이전 대화 보기
+          </Button>
+        )}
         {isLoading ? (
           <div className="animate-pulse space-y-3" aria-label="불러오는 중">
             <div className="ml-auto h-10 w-2/3 rounded-xl bg-slate-100" />
