@@ -75,7 +75,7 @@ class DocumentUploadedDateFilterTest {
 
     private void uploadedAt(Member uploader, long category, String fileName, Instant at) {
         Document document = documents.save(Document.uploaded(
-                uploader.getId(), category, "ALL", fileName, "wiki/ALL/sources/" + fileName, "text/markdown", 10));
+                uploader.getId(), category, "ALL", fileName, "wiki/ALL/sources/" + fileName, "text/markdown", 10).approveOnUpload());
         ReflectionTestUtils.setField(document, "createdAt", at);
         documents.flush();
     }

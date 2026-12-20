@@ -137,7 +137,7 @@ class DocumentManagementServiceTest {
     @DisplayName("공간 구성원은 보기만 하고, 들어가 있지 않은 사람에게는 문서가 없는 것처럼 보인다")
     void onlySpaceManagerChangesDocument() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "D2", "사규")));
@@ -166,7 +166,7 @@ class DocumentManagementServiceTest {
     @DisplayName("들어가 있지 않은 공간으로는 문서를 옮길 수 없고, 그 공간이 있다는 것도 알리지 않는다")
     void cannotMoveDocumentToSpaceNotManaged() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
@@ -1045,7 +1045,7 @@ class DocumentManagementServiceTest {
     @DisplayName("문서 목록은 공간 이름과 업로더 이름을 채워 응답한다")
     void findDocumentsFillsSpaceAndUploaderNames() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D1-D2", "rule.md", "wiki/D1-D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D1-D2", "rule.md", "wiki/D1-D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
@@ -1137,7 +1137,7 @@ class DocumentManagementServiceTest {
     @DisplayName("확정 전 문서(카테고리 없음)도 상세 조회된다")
     void readsUnclassifiedDocumentDetail() throws Exception {
         Document document = Document.uploaded(
-                10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L);
+                10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -1159,7 +1159,7 @@ class DocumentManagementServiceTest {
                 "wiki/ALL/sources/15/original.md",
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
     }
 
     /**

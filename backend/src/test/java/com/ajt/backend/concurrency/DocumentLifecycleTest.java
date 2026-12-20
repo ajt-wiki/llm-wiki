@@ -54,7 +54,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -480,6 +479,38 @@ class DocumentLifecycleTest {
                 String.class, uploaded)).isEqualTo("연차규정.md");
         assertThat(jdbc.queryForObject("select attachment_refs -> 0 ->> 'originalFileName' from inquiry",
                 String.class)).isEqualTo("화면.png");
+    }
+
+    @Test
+    @DisplayName("승인 상태를 적지 않고 넣은 자료는 승인 전이 되고, 바꾸는 스크립트는 있던 자료를 건드리지 않는다")
+    void approvalDefaultsToPending() throws IOException {
+        String insert = """
+                insert into document (uploader_id, scope_key, original_file_name, original_path, mime_type, file_size,
+                    status)
+                values (1, 'ALL', ?, 'wiki/ALL/sources/x', 'text/markdown', 1, 'UPLOADED')
+                """;
+        jdbc.update(insert, "새 규정.md");
+        assertThat(jdbc.queryForObject("select approval_status from document where original_file_name = '새 규정.md'",
+                String.class)).isEqualTo("PENDING");
+
+        // 이미 운영 중인 DB 는 옛 기본값(승인)이다. 그 위에서 바꾸는 스크립트를 돌린다. DB 는 다른 시험과 함께 쓰므로
+        // 실패해도 원래 기본값으로 돌려 둔다.
+        String original = jdbc.queryForObject("""
+                select column_default from information_schema.columns
+                where table_name = 'document' and column_name = 'approval_status'
+                """, String.class);
+        try {
+            jdbc.execute("alter table document alter column approval_status set default 'APPROVED'");
+            jdbc.update(insert, "옛 규정.md");
+            jdbc.execute(Files.readString(Path.of("../docs/db/changes/2026-12-21-document-approval-default.sql")));
+            jdbc.update(insert, "다음 규정.md");
+        } catch (IOException | RuntimeException failure) {
+            jdbc.execute("alter table document alter column approval_status set default " + original);
+            throw failure;
+        }
+
+        assertThat(jdbc.queryForList("select approval_status from document order by document_id", String.class))
+                .containsExactly("PENDING", "APPROVED", "PENDING");
     }
 
     private List<String> listedDocuments() {

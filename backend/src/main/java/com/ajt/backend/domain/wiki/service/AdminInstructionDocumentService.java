@@ -88,7 +88,7 @@ public class AdminInstructionDocumentService {
                 > %s
                 """.formatted(markdownTimestamp, adminMemberId, wiki.title(), wikiId, instruction);
 
-        Document document = documentRepository.save(Document.uploaded(
+        Document uploaded = Document.uploaded(
                 adminMemberId,
                 category.id(),
                 wiki.scopeKey(),
@@ -96,7 +96,10 @@ public class AdminInstructionDocumentService {
                 "pending",
                 "text/markdown",
                 markdown.getBytes(StandardCharsets.UTF_8).length
-        ));
+        );
+        // 지시한 공간 관리자가 곧 확인한 사람이다.
+        uploaded.approveOnUpload();
+        Document document = documentRepository.save(uploaded);
 
         List<String> storedPaths = List.of(
                 "wiki/" + wiki.scopeKey() + "/sources/" + document.id() + "/original.md",

@@ -108,7 +108,7 @@ class AiJobCancelServiceTest {
                 "wiki/ALL/sources/%d/original.md".formatted(id),
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
         assign(document, "id", id);
         return document;
     }

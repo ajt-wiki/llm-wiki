@@ -82,7 +82,7 @@ class DocumentWikiTransformationTransactionServiceTest {
 
     private Document processingDocument(long id) throws ReflectiveOperationException {
         Document document = Document.uploaded(
-                10L, 7L, "ALL", "source.md", "wiki/ALL/sources/15/original.md", "text/markdown", 100L);
+                10L, 7L, "ALL", "source.md", "wiki/ALL/sources/15/original.md", "text/markdown", 100L).approveOnUpload();
         assignId(document, id);
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());

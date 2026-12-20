@@ -407,7 +407,7 @@ class WikiPublicationConcurrencyTest {
 
     private Document uploaded(String name) throws IOException {
         Document document = documents.save(
-                Document.uploaded(adminId, categoryId, SCOPE, name, "pending", "text/markdown", 20));
+                Document.uploaded(adminId, categoryId, SCOPE, name, "pending", "text/markdown", 20).approveOnUpload());
         document.changeOriginalPath(sourceFiles.storeOriginal(SCOPE, document.id(), new MockMultipartFile(
                 "file", name, "text/markdown", "문서에서 온 내용".getBytes(StandardCharsets.UTF_8))));
         return documents.save(document);

@@ -582,7 +582,7 @@ class AiJobQueueConcurrencyTest {
         long categoryId = documentCategories.findAllByScopeKeyOrderByNameAsc(scopeKey).stream().findFirst()
                 .orElseGet(() -> documentCategories.save(DocumentCategory.create(scopeKey, "규정", null))).id();
         Document document = documents.save(
-                Document.uploaded(1L, categoryId, scopeKey, name, "pending", "text/markdown", 20));
+                Document.uploaded(1L, categoryId, scopeKey, name, "pending", "text/markdown", 20).approveOnUpload());
         document.changeOriginalPath(sourceFiles.storeOriginal(scopeKey, document.id(), new MockMultipartFile(
                 "file", name, "text/markdown", "본문".getBytes(StandardCharsets.UTF_8))));
         return documents.save(document);
