@@ -1,6 +1,7 @@
 package com.ajt.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
@@ -21,6 +22,7 @@ import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
+import com.ajt.backend.domain.document.service.DeletedDocumentService;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
@@ -32,6 +34,8 @@ import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.domain.wiki.service.WikiQueryService;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.AiClient;
+import com.ajt.backend.global.error.BusinessException;
+import com.ajt.backend.global.error.ErrorCode;
 import com.ajt.backend.global.ai.client.SourceParseRequest;
 import com.ajt.backend.global.ai.client.SourceParseResponse;
 import com.ajt.backend.global.ai.client.SourceType;
@@ -46,6 +50,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -75,6 +80,7 @@ class DocumentLifecycleTest {
 
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentManagementService management;
+    @Autowired private DeletedDocumentService deletedDocuments;
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
     @Autowired private WikiQueryService wikiQueries;
@@ -193,6 +199,83 @@ class DocumentLifecycleTest {
         assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isNull();
         assertThat(documents.findById(moved).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
         assertThat(management.getDocument(moved).pendingRemovalSpaceName()).isNull();
+    }
+
+    @Test
+    @DisplayName("지운 자료는 위키에서 빠진 뒤 「지운 자료」에 30일 남고, 되살리면 AI 가 다시 읽어 위키에 넣는다")
+    void deletedDocumentWaitsInTrashAndCanBeRestored() throws Exception {
+        long deleted = processed("연차규정.md", "연차는 3일 전에 신청");
+        long staying = processed("휴가규정.md", "휴가는 팀장 승인");
+
+        management.delete(deleted);
+        runAll();
+
+        assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs()).containsExactly(staying);
+        assertThat(listedDocuments()).as("목록에서는 빠진다").containsExactly(String.valueOf(staying));
+        assertThatThrownBy(() -> management.getDocument(deleted)).isInstanceOf(BusinessException.class)
+                .extracting(exception -> ((BusinessException) exception).errorCode()).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(storedFiles()).as("파일은 30일 동안 남는다").anyMatch(path -> path.contains("/" + deleted + "/"));
+        assertThat(deletedDocuments.findDeleted().items()).singleElement().satisfies(item -> {
+            assertThat(item.documentId()).isEqualTo(String.valueOf(deleted));
+            assertThat(item.originalFileName()).isEqualTo("연차규정.md");
+            assertThat(item.spaceName()).isEqualTo("전체 공개");
+            assertThat(item.deletedBy().name()).isEqualTo("김관리");
+            assertThat(Duration.between(item.deletedAt(), item.purgeAt())).isEqualTo(Duration.ofDays(30));
+        });
+
+        deletedDocuments.restore(deleted);
+        runAll();
+
+        assertThat(deletedDocuments.findDeleted().items()).isEmpty();
+        assertThat(management.getDocument(deleted).status()).isEqualTo("completed");
+        assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs()).containsExactlyInAnyOrder(staying, deleted);
+    }
+
+    @Test
+    @DisplayName("AI 가 읽기 전에 지운 자료도 「지운 자료」로 가고, 그동안 같은 파일을 다시 올릴 수 있다")
+    void unprocessedDocumentGoesToTrashAndFreesItsFile() {
+        long deleted = upload("연차규정.md", "연차는 3일 전에 신청");
+
+        management.delete(deleted);
+
+        assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
+                .containsExactly(String.valueOf(deleted));
+        long again = upload("연차규정.md", "연차는 3일 전에 신청");
+        assertThatThrownBy(() -> deletedDocuments.restore(deleted)).isInstanceOf(BusinessException.class)
+                .extracting(exception -> ((BusinessException) exception).errorCode())
+                .isEqualTo(ErrorCode.DUPLICATE_DOCUMENT);
+        assertThat(listedDocuments()).containsExactly(String.valueOf(again));
+    }
+
+    @Test
+    @DisplayName("30일이 지난 지운 자료는 지난 버전까지 파일째 지운다")
+    void expiredTrashIsErased() throws Exception {
+        long expired = upload("연차규정.md", "연차는 3일 전에 신청");
+        long recent = upload("휴가규정.md", "휴가는 팀장 승인");
+        management.delete(expired);
+        management.delete(recent);
+        jdbc.update("update document set deleted_at = deleted_at - interval '31 days' where document_id = ?", expired);
+
+        assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
+
+        assertThat(documents.findById(expired)).isEmpty();
+        assertThat(documents.findById(recent)).isPresent();
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/" + expired + "/"));
+        assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
+                .containsExactly(String.valueOf(recent));
+    }
+
+    private List<String> listedDocuments() {
+        return management.findDocuments(1, 50, null, null, null, null, null, null, null, null, null, null, null)
+                .items().stream().map(item -> item.documentId()).toList();
+    }
+
+    /** 저장소에 남아 있는 원본·본문 파일입니다. */
+    private List<String> storedFiles() throws IOException {
+        try (var paths = Files.walk(root)) {
+            return paths.filter(Files::isRegularFile).map(Path::toString)
+                    .filter(path -> path.contains("/sources/")).toList();
+        }
     }
 
     private List<String> evidenceOfLeaveWiki() {

@@ -2,7 +2,7 @@
 
 ## 계약 버전
 
-- 현재 버전: `2.0.0`
+- 현재 버전: `2.0.1`
 - 기준 요구사항: `docs/requirements/요구사항정의서.md` v2.19
 - 공개 API: 84개
 - Spring Boot → FastAPI 내부 API: 5개

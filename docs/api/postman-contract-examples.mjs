@@ -1,4 +1,4 @@
-export const publicContractVersion = "2.0.0";
+export const publicContractVersion = "2.0.1";
 export const internalContractVersion = "1.15.3";
 
 const timestamp = "2026-07-27T09:00:00Z";
@@ -358,6 +358,56 @@ const contracts = {
       httpStatus: 403,
       errorCode: "FORBIDDEN",
       message: "접근 권한이 없습니다.",
+    },
+  },
+  "GET /api/v1/deleted-documents": {
+    success: {
+      httpStatus: 200,
+      body: {
+        items: [
+          {
+            documentId: "15",
+            originalFileName: "취업규칙.pdf",
+            mimeType: "application/pdf",
+            fileSize: 204800,
+            versionNo: 2,
+            documentCategoryName: "사내 규정",
+            scopeKey: "S4f1c2a",
+            spaceName: "신제품 준비",
+            deletedBy: { userId: "1", name: "김관리" },
+            deletedAt: timestamp,
+            purgeAt: "2026-08-26T09:00:00Z",
+          },
+        ],
+      },
+    },
+    error: {
+      httpStatus: 403,
+      errorCode: "FORBIDDEN",
+      message: "접근 권한이 없습니다.",
+    },
+  },
+  "POST /api/v1/deleted-documents/:documentId/restore": {
+    success: {
+      httpStatus: 202,
+      body: {
+        documentId: "15",
+        jobId: "42",
+        status: "waiting",
+      },
+    },
+    error: {
+      httpStatus: 409,
+      errorCode: "DUPLICATE_DOCUMENT",
+      message: "'취업규칙.pdf' 은(는) 이 공간에 이미 있는 '취업규칙_최종.pdf' 와(과) 내용이 같습니다.",
+    },
+  },
+  "DELETE /api/v1/deleted-documents/:documentId": {
+    success: { httpStatus: 204 },
+    error: {
+      httpStatus: 404,
+      errorCode: "NOT_FOUND",
+      message: "요청한 리소스를 찾을 수 없습니다.",
     },
   },
   "POST /api/v1/documents/:documentId/approve": {

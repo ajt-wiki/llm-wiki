@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.question;
 
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
@@ -27,6 +28,7 @@ import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -272,9 +274,21 @@ public class QuestionAskService {
 
         Map<Long, List<Long>> wikiDocumentRefs = new LinkedHashMap<>();
         if (!wikiIds.isEmpty()) {
-            wikiRepository.findAllById(wikiIds).stream()
+            List<Wiki> readableWikis = wikiRepository.findAllById(wikiIds).stream()
                     .filter(wiki -> access.canRead(wiki.scopeKey()))
-                    .forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs()));
+                    .toList();
+            // 근거 자료는 그 위키의 공간에 있는 자료만 보인다. 다른 공간으로 옮겼거나 지운 자료는 뺀다.
+            Map<Long, Document> documentsById = new HashMap<>();
+            documentRepository.findAllById(readableWikis.stream()
+                            .flatMap(wiki -> wiki.documentRefs().stream()).distinct().toList())
+                    .forEach(document -> documentsById.put(document.id(), document));
+            readableWikis.forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs().stream()
+                    .filter(documentId -> {
+                        Document document = documentsById.get(documentId);
+                        return document != null && !document.isDeleted()
+                                && wiki.scopeKey().equals(document.scopeKey());
+                    })
+                    .toList()));
         }
 
         Set<Long> readableScheduleIds = new HashSet<>();

@@ -28,6 +28,7 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
+import com.ajt.backend.domain.document.service.DeletedDocumentService;
 import com.ajt.backend.domain.document.service.DocumentContentHashBackfill;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
@@ -89,6 +90,7 @@ class DocumentVersionConcurrencyTest {
 
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentManagementService management;
+    @Autowired private DeletedDocumentService deletedDocuments;
     @Autowired private DocumentVersionService versions;
     @Autowired private DocumentContentHashBackfill backfill;
     @Autowired private AiJobQueue queue;
@@ -369,7 +371,7 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
-    @DisplayName("자료를 지우면 옛 버전의 기록과 파일도 함께 지운다")
+    @DisplayName("지운 자료는 옛 버전과 함께 「지운 자료」에 남고, 완전히 지울 때 옛 버전의 기록과 파일도 함께 지운다")
     void deletingRemovesOldVersions() throws Exception {
         long id = processed("취업규칙.md", "본문 가");
         management.replaceFile(id, file("취업규칙_v2.md", "본문 나"));
@@ -377,6 +379,8 @@ class DocumentVersionConcurrencyTest {
 
         management.delete(id);
         runNext();
+        assertThat(versionRows.count()).as("되살리면 옛 버전도 그대로 있다").isNotZero();
+        deletedDocuments.erase(id);
 
         assertThat(documents.findById(id)).isEmpty();
         assertThat(versionRows.count()).isZero();
