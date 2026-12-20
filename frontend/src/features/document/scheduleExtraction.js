@@ -19,3 +19,30 @@ export function extractionMessage({ running, found, failed }) {
     description: '찾은 일정은 일정 관리의 승인 대기에 있습니다. 승인하면 달력에 보입니다.',
   }
 }
+
+// 백엔드는 파일은 읽었지만 일정이 하나도 없으면 오류가 아니라 200 no_schedule 로 답한다.
+const NO_SCHEDULE_REASON = '이 파일에서 날짜가 있는 일정을 찾지 못했습니다.'
+
+function failureReason(error) {
+  return error?.fieldErrors?.[0]?.message ?? error?.message ?? '서버에 연결하지 못했습니다.'
+}
+
+/**
+ * 파일마다 보낸 `POST /schedule-sources` 결과(Promise.allSettled)를 찾은 것과 못 찾은 것으로 나눈다.
+ * 일정이 없다는 답도 못 찾은 것이다 — 파일을 읽을 차례에 남겨 다른 파일로 바꾸거나 다시 해 볼 수 있게 한다.
+ */
+export function sortExtractionResults(documents, settled) {
+  const found = []
+  const failed = []
+  documents.forEach((document, index) => {
+    const result = settled[index]
+    if (result?.status !== 'fulfilled') {
+      failed.push({ document, reason: failureReason(result?.reason) })
+    } else if (result.value?.status === 'no_schedule' || (result.value?.draftSchedules ?? []).length === 0) {
+      failed.push({ document, reason: NO_SCHEDULE_REASON })
+    } else {
+      found.push(document)
+    }
+  })
+  return { found, failed }
+}

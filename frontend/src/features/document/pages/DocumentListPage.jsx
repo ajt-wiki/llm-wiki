@@ -23,6 +23,7 @@ import { inUploadOrder } from '../waitingOrder'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
+import { sortExtractionResults } from '../scheduleExtraction'
 import { validateScheduleSourceFile, validateWikiSourceFile } from '../validateWikiSourceFile'
 
 // Figma 4R — 문서 관리 목록. 업로드·처리 현황을 관리자가 확인하는 화면.
@@ -131,10 +132,8 @@ export default function DocumentListPage() {
     )
     finishScheduleExtraction()
 
-    const found = documents.filter((_, index) => results[index].status === 'fulfilled')
-    const failed = documents
-      .map((document, index) => ({ document, reason: uploadErrorMessage(results[index].reason) }))
-      .filter((_, index) => results[index].status === 'rejected')
+    // 일정이 하나도 없다는 답(no_schedule)도 못 찾은 것으로 세어 파일을 남긴다.
+    const { found, failed } = sortExtractionResults(documents, results)
     setScheduleResult({ found: found.length, failed })
     removeDocuments(found.map((document) => document.documentId))
     // 다른 화면으로 옮겨 창을 볼 수 없으면 알림으로 알린다.
