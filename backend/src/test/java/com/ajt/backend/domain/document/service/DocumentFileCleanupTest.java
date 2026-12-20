@@ -305,8 +305,7 @@ class DocumentFileCleanupTest {
     private long processed(String text) throws Exception {
         long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
                 List.of(file("취업규칙.md", text)), categoryOfAll, "ALL")).documentIds().getFirst());
-        jobs.save(AiJob.waiting(1L, "ALL", "ALL/jobs/test", List.of(id)));
-        runNext();
+        runNext();  // 공간 관리자가 공간을 정해 올리면 AI 가 바로 읽는다.
         return id;
     }
 

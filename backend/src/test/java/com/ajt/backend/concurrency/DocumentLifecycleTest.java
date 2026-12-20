@@ -234,7 +234,7 @@ class DocumentLifecycleTest {
     @Test
     @DisplayName("AI 가 읽기 전에 지운 자료도 「지운 자료」로 가고, 그동안 같은 파일을 다시 올릴 수 있다")
     void unprocessedDocumentGoesToTrashAndFreesItsFile() {
-        long deleted = upload("연차규정.md", "연차는 3일 전에 신청");
+        long deleted = waitingForAi("연차규정.md", "연차는 3일 전에 신청");
 
         management.delete(deleted);
 
@@ -250,8 +250,8 @@ class DocumentLifecycleTest {
     @Test
     @DisplayName("30일이 지난 지운 자료는 지난 버전까지 파일째 지운다")
     void expiredTrashIsErased() throws Exception {
-        long expired = upload("연차규정.md", "연차는 3일 전에 신청");
-        long recent = upload("휴가규정.md", "휴가는 팀장 승인");
+        long expired = waitingForAi("연차규정.md", "연차는 3일 전에 신청");
+        long recent = waitingForAi("휴가규정.md", "휴가는 팀장 승인");
         management.delete(expired);
         management.delete(recent);
         jdbc.update("update document set deleted_at = deleted_at - interval '31 days' where document_id = ?", expired);
@@ -263,6 +263,31 @@ class DocumentLifecycleTest {
         assertThat(storedFiles()).noneMatch(path -> path.contains("/" + expired + "/"));
         assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
                 .containsExactly(String.valueOf(recent));
+    }
+
+    @Test
+    @DisplayName("공간 관리자가 공간을 정해 올린 자료는 AI 가 바로 읽고, 구성원이 올린 자료는 승인을 기다린다")
+    void managerUploadsAreReadRightAway() {
+        var response = uploads.upload(DocumentUploadRequest.of(
+                List.of(file("연차규정.md", "연차는 3일 전에 신청"), file("휴가규정.md", "휴가는 팀장 승인")),
+                categoryOfAll, "ALL"));
+        long first = Long.parseLong(response.documentIds().getFirst());
+
+        assertThat(response.jobId()).isNotNull();
+        assertThat(jobs.findAll()).singleElement().satisfies(job -> {
+            assertThat(job.scopeKey()).isEqualTo("ALL");
+            assertThat(job.documentIds()).containsExactlyElementsOf(
+                    response.documentIds().stream().map(Long::parseLong).toList());
+        });
+        runAll();
+        assertThat(documents.findById(first).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
+
+        when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.memberOf("D1"));
+        var pending = uploads.upload(DocumentUploadRequest.of(List.of(file("출장규정.md", "출장은 하루 전 신청")),
+                categoryOfAll, "ALL"));
+        assertThat(pending.approvalStatus()).isEqualTo("pending");
+        assertThat(pending.jobId()).isNull();
+        assertThat(jobs.findAll()).hasSize(1);
     }
 
     private List<String> listedDocuments() {
@@ -293,12 +318,17 @@ class DocumentLifecycleTest {
                 .documentIds().getFirst());
     }
 
+    /** 문서 관리에서 하듯 공간을 정하지 않고 올린 뒤 공간을 정합니다. AI 작업은 아직 시작하지 않았다. */
+    private long waitingForAi(String name, String text) {
+        long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), null, null))
+                .documentIds().getFirst());
+        management.update(id, new DocumentMetadataUpdateRequest(categoryOfAll, "ALL"));
+        return id;
+    }
+
     /** 올리고 AI 가 읽어 위키에 반영할 때까지 돌립니다. */
     private long processed(String name, String text) {
         long id = upload(name, text);
-        if (jobs.findAll().stream().noneMatch(job -> job.documentIds().contains(id))) {
-            jobs.save(AiJob.waiting(1L, "ALL", "ALL/jobs/" + id, List.of(id)));
-        }
         runAll();
         assertThat(documents.findById(id).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
         return id;

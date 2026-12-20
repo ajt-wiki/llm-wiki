@@ -2,11 +2,12 @@ import apiClient from '@/api/client'
 
 // ── Wiki 원본문서 ────────────────────────────────────────────────
 
-// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, approvalStatus, createdAt }
+// POST /api/v1/documents (multipart) — 202 { documentIds, scopeKey, status, approvalStatus, createdAt, jobId }
 //
 // documentCategoryId·scopeKey는 선택이다. 둘 다 없으면 확정 전 업로드이고, 분류는
 // 이후 PATCH로 지정한다 — 하나만 보내면 400이다.
-// 관리하지 않는 공간에 올리면 approvalStatus가 pending이고, 공간 관리자가 승인해야 AI가 읽는다.
+// 관리하는 공간에 올리면 AI가 바로 읽고 그 작업이 jobId다. 관리하지 않는 공간에 올리면
+// approvalStatus가 pending이고 jobId는 null이다 — 공간 관리자가 승인해야 AI가 읽는다.
 // onUploadProgress: axios 진행률 콜백(선택).
 export async function uploadDocuments({ files, documentCategoryId, scopeKey, onUploadProgress }) {
   const form = new FormData()

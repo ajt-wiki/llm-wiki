@@ -1082,7 +1082,8 @@ const publicFolders = [
           "카테고리·공간은 선택입니다. 파일을 고르는 즉시 업로드하고 분류는 그 뒤에 `PATCH /api/v1/documents/{documentId}`로 지정합니다.",
           "둘 다 없으면 확정 전 업로드입니다. 카테고리는 `null`로 저장되고 올린 사람만 봅니다. 공간을 정하면 그 공간으로 옮겨집니다.",
           "둘 중 하나만 보내면 `400`입니다. 카테고리는 공간에 속하므로 반쪽만으로는 검증할 수 없습니다.",
-          "업로드는 AI 작업을 만들지 않습니다. 분류를 확정한 뒤 `POST /api/v1/ai-jobs`로 작업을 만들고 시작합니다.",
+          "공간 관리자가 공간을 정해 올리면 AI가 바로 읽습니다. 함께 올린 파일을 작업 하나로 만들어 시작하고 그 작업이 `jobId`입니다.",
+          "확정 전 업로드와 승인을 기다리는 파일은 AI 작업을 만들지 않습니다(`jobId=null`). 확정 전 업로드는 분류를 마친 뒤 `POST /api/v1/ai-jobs`로, 승인 대기 파일은 승인할 때 작업이 시작됩니다.",
         ],
         response: [
           "`202 Accepted`",
@@ -1090,6 +1091,7 @@ const publicFolders = [
           "`scopeKey`: 문서가 놓인 공간",
           "`approvalStatus`: `approved` 또는 `pending`",
           "`status`: 업로드된 문서 상태(`uploaded`), `createdAt`",
+          "`jobId`: AI가 바로 읽는 작업. 작업을 만들지 않았으면 `null`",
         ],
         errors: [
           "`400 Bad Request`: 파일 형식, 개별 20MB, 최대 20개, 총 100MB, 카테고리 오류, 카테고리·공간 중 하나만 보낸 경우",

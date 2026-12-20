@@ -70,8 +70,11 @@ export function useUploadDocuments() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: uploadDocuments,
-    onSuccess: () => {
+    // 공간 관리자가 공간을 정해 올리면 AI가 바로 읽는다(jobId). 다 읽으면 알림을 띄우도록 지켜본다.
+    onSuccess: (response) => {
+      trackAiJobsFromResponse(response)
       queryClient.invalidateQueries({ queryKey: qk.documents.all })
+      if (response?.jobId) queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
     },
   })
 }
