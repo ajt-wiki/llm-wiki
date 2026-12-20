@@ -61,7 +61,8 @@ class DocumentUploadControllerTest {
                 "D1-D2",
                 "uploaded",
                 "pending",
-                Instant.parse("2026-07-28T13:00:00Z")
+                Instant.parse("2026-07-28T13:00:00Z"),
+                null
         ));
 
         mockMvc.perform(multipart("/api/v1/documents")
