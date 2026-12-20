@@ -1,8 +1,8 @@
 // 오류 정규화 정책 (S15P11B106-319): 5xx 의 서버 message 는 개발자용 원문일 확률이
 // 높아(역직렬화 실패·SQL 예외 원문이 토스트에 뜬 사례) 화면에 내보내지 않는다.
 // 4xx 업무 검증 문구와 네트워크 단절 안내는 기존 그대로다.
-import { describe, expect, it } from 'vitest'
-import { normalizeError, readBlobErrorBody } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import apiClient, { UNAUTHORIZED_EVENT, backgroundRequest, normalizeError, readBlobErrorBody } from './client'
 
 function axiosError(status, body) {
   return { response: status == null ? undefined : { status, data: body } }
@@ -110,5 +110,27 @@ describe('readBlobErrorBody', () => {
     const error = blobError(500, '{깨진')
     await readBlobErrorBody(error)
     expect(normalizeError(error).code).toBe('UNKNOWN_ERROR')
+  })
+})
+
+describe('저절로 다시 묻는 요청', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('로그인이 끝나 401 을 받으면 보통 요청처럼 로그아웃 알림을 보낸다', async () => {
+    const window = new EventTarget()
+    vi.stubGlobal('window', window)
+    const loggedOut = vi.fn()
+    window.addEventListener(UNAUTHORIZED_EVENT, loggedOut)
+    const expired = async (config) => {
+      expect(config.headers.get('X-AJT-Background')).toBe('1')
+      throw { config, response: { status: 401, data: { code: 'INVALID_ACCESS_TOKEN', message: '로그인이 필요합니다.' } } }
+    }
+
+    await expect(apiClient.get('/me/notices', { ...backgroundRequest(), adapter: expired })).rejects.toMatchObject({
+      status: 401,
+    })
+    expect(loggedOut).toHaveBeenCalledTimes(1)
   })
 })

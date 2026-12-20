@@ -25,6 +25,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
 
+    /**
+     * 사람이 누르지 않았는데 화면이 저절로 다시 묻는 요청(메뉴 숫자·알림·AI 작업 진행 확인)에 붙는 표시입니다.
+     * 이런 요청은 인증만 하고 쿠키 수명을 늘리지 않는다.
+     */
+    public static final String BACKGROUND_HEADER = "X-AJT-Background";
+
     private final AccessTokenService accessTokenService;
     private final AuthCookieService authCookieService;
     private final SecurityErrorResponseWriter responseWriter;
@@ -84,7 +90,9 @@ public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
             //   새로 내린다. 예전에는 발급 시점 기준 고정 수명이라 계속 쓰고 있어도 그 시간이 지나면
             //   끊겼다 — FR-USR-005는 「활동이 없는」 세션을 만료하라고 요구한다.
             //   refreshToken을 만들지 않는다(FR-USR-002 금지). 같은 accessToken 쿠키를 다시 내린다.
-            if (accessTokenService.shouldRenew(tokenData)) {
+            // 화면이 저절로 다시 묻는 요청은 활동이 아니다. 이것으로 늘려 주면 켜 두기만 한 창이 영영 로그아웃되지
+            //   않고, 비밀번호를 바꾼 직후 끝난 옛 요청이 옛 번호의 쿠키를 다시 내려 새 쿠키를 덮을 수도 있다.
+            if (!isBackground(request) && accessTokenService.shouldRenew(tokenData)) {
                 response.addHeader(
                         HttpHeaders.SET_COOKIE,
                         authCookieService.createAccessTokenCookie(
@@ -99,5 +107,10 @@ public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
         // 수정: doFilter를 try 밖으로 이동. 인증 이후(컨트롤러 등)에서 난 예외가 토큰 오류(401)로
         //       오인되거나 응답이 이중 기록되는 문제를 막기 위함.
         filterChain.doFilter(request, response);
+    }
+
+    private static boolean isBackground(HttpServletRequest request) {
+        String marker = request.getHeader(BACKGROUND_HEADER);
+        return marker != null && !marker.isBlank();
     }
 }

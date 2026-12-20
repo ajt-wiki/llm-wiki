@@ -65,6 +65,16 @@ class AccessTokenSlidingRenewalTest {
     }
 
     @Test
+    @DisplayName("화면이 저절로 다시 묻는 요청은 인증하지만 절반이 지나도 쿠키를 늘려 주지 않는다")
+    void backgroundRequestDoesNotExtendTheSession() throws Exception {
+        // 켜 두기만 한 창의 메뉴 숫자 갱신이 세션을 이어 주면 활동이 없어도 영영 로그아웃되지 않는다.
+        MockHttpServletResponse response = callFilterAt(atMinutes(45), atMinutes(0), "1");
+
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+    }
+
+    @Test
     @DisplayName("아직 절반이 안 지났으면 쿠키를 다시 내리지 않는다")
     void doesNotTouchTheCookieEarlyInTheSession() throws Exception {
         MockHttpServletResponse response = callFilterAt(atMinutes(10), atMinutes(0));
@@ -83,9 +93,15 @@ class AccessTokenSlidingRenewalTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
-    /** 토큰은 {@code issuedAt} 시점에 만들고, 필터는 {@code requestAt} 시점에 돈다. */
     private MockHttpServletResponse callFilterAt(AccessTokenService atRequest, AccessTokenService atIssue)
             throws Exception {
+        return callFilterAt(atRequest, atIssue, null);
+    }
+
+    /** 토큰은 {@code issuedAt} 시점에 만들고, 필터는 {@code requestAt} 시점에 돈다. */
+    private MockHttpServletResponse callFilterAt(
+            AccessTokenService atRequest, AccessTokenService atIssue, String backgroundHeader
+    ) throws Exception {
         SecurityContextHolder.clearContext();
         Member member = member();
         given(memberRepository.findById(1L)).willReturn(Optional.of(member));
@@ -97,6 +113,9 @@ class AccessTokenSlidingRenewalTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setCookies(new jakarta.servlet.http.Cookie(
                 AuthCookieService.ACCESS_TOKEN_COOKIE_NAME, atIssue.createAccessToken(member)));
+        if (backgroundHeader != null) {
+            request.addHeader(AccessTokenAuthenticationFilter.BACKGROUND_HEADER, backgroundHeader);
+        }
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(request, response, mock(FilterChain.class));

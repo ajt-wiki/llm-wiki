@@ -4,8 +4,8 @@ import { INQUIRY_PRIORITY } from '@/shared/constants/enums'
 // 문의 목록 응답:
 // items=문의 배열, page/size/totalCount/totalPages=페이지 정보
 // 문의 한 건은 inquiryId, title, author, assignee, priority, status, createdAt을 가집니다.
-export async function fetchInquiries(params = {}) {
-  const { data } = await apiClient.get('/inquiries', { params })
+export async function fetchInquiries(params = {}, config = {}) {
+  const { data } = await apiClient.get('/inquiries', { ...config, params })
   return data
 }
 

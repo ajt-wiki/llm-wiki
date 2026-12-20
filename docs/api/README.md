@@ -33,6 +33,8 @@ Frontend는 `AJT Backend Public API`만 호출한다. `AJT FastAPI Internal API`
 
 공개 API 인증은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키를 사용한다. 로그인 응답의 쿠키를 Postman Cookie Jar에 저장하고, 상태 변경 요청 전 `GET /api/v1/auth/csrf`로 받은 `XSRF-TOKEN` 값을 `csrfToken` 환경 변수와 `X-XSRF-TOKEN` 헤더로 전송한다. 로그아웃은 `POST /api/v1/auth/logout`이 인증 쿠키를 만료한다.
 
+인증 쿠키는 남은 수명이 절반 아래일 때 요청이 오면 새로 내려 활동하는 동안 로그인이 이어진다. 화면이 사람의 조작 없이 저절로 다시 묻는 요청(메뉴 숫자·알림·AI 작업 진행 확인)에는 `X-AJT-Background: 1` 헤더를 붙인다. 서버는 이 요청을 인증만 하고 쿠키를 새로 내리지 않아, 켜 두기만 한 창은 정해진 시간이 지나면 로그아웃된다.
+
 ## Saved Example 사용법
 
 P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장되어 있다.
