@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, DataTable, ConfirmDialog, Spinner } from '@/components/ui'
+import { Button, DataTable, ConfirmDialog, Spinner, useToast } from '@/components/ui'
 import ProgressBar from '@/components/ui/ProgressBar'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
@@ -20,6 +20,7 @@ const SETTLED = new Set(['completed', 'failed', 'cancelled'])
 export default function AiJobProgressPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const [cancelOpen, setCancelOpen] = useState(false)
   // 끝난 문서의 요약·실패 사유를 여기서도 볼 수 있게 한다(S15P11B106-300). 예전에는 작업이
   // 전부 끝나 요약 화면으로 넘어갈 때까지 기다려야 했다 — 7건 중 1건이 실패했는데 왜 실패했는지
@@ -120,7 +121,10 @@ export default function AiJobProgressPage() {
         result={selectedResult}
         document={selectedResult ? docById[selectedResult.documentId] : undefined}
         onRetry={(documentId) =>
-          retryMutation.mutate(documentId, { onSuccess: () => setSelectedResult(null) })
+          retryMutation.mutate(documentId, {
+            onSuccess: () => setSelectedResult(null),
+            onError: (error) => toast.error(error?.message ?? '다시 읽지 못했습니다.'),
+          })
         }
         retrying={retryMutation.isPending}
       />

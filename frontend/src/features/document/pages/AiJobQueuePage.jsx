@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, DataTable, Spinner } from '@/components/ui'
+import { Button, DataTable, Spinner, useToast } from '@/components/ui'
 import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useAiJob, useStartAiJob } from '../queries'
@@ -16,6 +16,7 @@ const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 export default function AiJobQueuePage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const [startOpen, setStartOpen] = useState(false)
   const { data: job, isLoading } = useAiJob(jobId)
   const startAiJob = useStartAiJob()
@@ -90,6 +91,7 @@ export default function AiJobQueuePage() {
               setStartOpen(false)
               navigate(`/admin/documents/jobs/${jobId}/progress`)
             },
+            onError: (error) => toast.error(error?.message ?? 'AI 작업을 시작하지 못했습니다.'),
           })
         }}
       />
