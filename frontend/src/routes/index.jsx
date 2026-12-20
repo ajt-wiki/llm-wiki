@@ -81,6 +81,7 @@ export const router = createBrowserRouter([
           {
             element: <SuperAdminRoute />,
             children: [
+              { path: 'admin/users', element: <EmployeeListPage /> },
               { path: 'admin/users/:userId', element: <EmployeeDetailPage /> },
               { path: 'admin/users/:userId/edit', element: <EmployeeEditPage /> },
               { path: 'admin/signup-requests', element: <SignupRequestsPage /> },
@@ -91,7 +92,6 @@ export const router = createBrowserRouter([
           {
             element: <SpaceManagerRoute />,
             children: [
-              { path: 'admin/users', element: <EmployeeListPage /> },
               { path: 'admin/reviews', element: <DocumentReviewPage /> },
               { path: 'admin/activity', element: <ActivityLogPage /> },
               { path: 'admin/inquiries', element: <InquiryManagementPage /> },
