@@ -20,6 +20,7 @@ import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -505,7 +506,8 @@ public class MemberService {
     }
 
     private String generateEmployeeNo() {
-        String prefix = "AJT-%d-".formatted(clock.instant().atZone(java.time.ZoneOffset.UTC).getYear());
+        // 연도는 회사 시간으로 센다. UTC 로 세면 새해 아침 9시 전에 승인한 사람이 지난해 사번을 받는다.
+        String prefix = "AJT-%d-".formatted(clock.instant().atZone(CompanyTime.zone()).getYear());
         int sequence = 1;
         String employeeNo;
         do {
