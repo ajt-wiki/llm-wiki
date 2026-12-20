@@ -263,6 +263,21 @@ class SpaceServiceTest {
         assertThat(latest.detail()).isEqualTo("구성원");
     }
 
+    @Test
+    @DisplayName("같은 역할로 다시 보내면 바뀐 것이 없어 역할 변경 기록을 한 번만 남긴다")
+    void samePutRecordsRoleChangeOnce() {
+        AuthenticatedMember login = auth(superAdmin);
+        spaces.putMember(login, sales, member.getId(), SpaceRole.MANAGER);
+        spaces.putMember(login, sales, member.getId(), SpaceRole.MANAGER);
+        spaces.putMember(auth(manager), sales, outsider.getId(), SpaceRole.MEMBER);
+        spaces.putMember(auth(manager), sales, outsider.getId(), SpaceRole.MEMBER);
+
+        assertThat(activityLogs.find(login, 1, 100, sales).items())
+                .filteredOn(item -> item.action().equals("space_member_role_changed"))
+                .extracting("target", "detail")
+                .containsExactly(tuple("이구성 (member@ajt.com)", "공간 관리자"));
+    }
+
     private Member person(String id, String name) {
         return memberRepository.save(Member.approvedMember(company, id + "@ajt.com", name, "h", id));
     }

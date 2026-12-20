@@ -220,6 +220,10 @@ public class SpaceService {
                     ? "공간 관리자는 최고관리자만 정할 수 있습니다."
                     : "공간 관리자만 사람을 넣을 수 있습니다.");
         }
+        if (existing != null && existing.role() == role) {
+            // 같은 요청을 다시 보냈거나 두 사람이 함께 눌렀다. 바뀐 것이 없으니 기록도 남기지 않는다.
+            return SpaceMemberResponse.of(existing, member);
+        }
         SpaceMember saved;
         if (existing == null) {
             // 들어가기를 기다리던 사람이면 요청도 들어간 것으로 끝낸다. 넣은 사람이 승인한 것으로 남는다.

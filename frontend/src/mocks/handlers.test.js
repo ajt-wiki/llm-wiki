@@ -505,6 +505,21 @@ describe('목 서버의 공간 관리자 수', () => {
   })
 })
 
+describe('목 서버의 활동 기록', () => {
+  it('같은 역할로 다시 보내면 바뀐 것이 없어 역할 변경 기록을 남기지 않는다', async () => {
+    const roleChanges = async () =>
+      (await call(SUPER_ADMIN, 'GET', '/activity-logs?size=100')).body.items.filter(
+        (log) => log.action === 'space_member_role_changed',
+      ).length
+    const before = await roleChanges()
+
+    await call(SUPER_ADMIN, 'PUT', `/spaces/S-dev/members/${MEMBER}`, { role: 'member' })
+    await call(SUPER_ADMIN, 'PUT', `/spaces/S-dev/members/${MEMBER}`, { role: 'member' })
+
+    expect(await roleChanges()).toBe(before)
+  })
+})
+
 describe('목 서버의 맡은 문의가 남은 사람', () => {
   const pendingOf = (userId) =>
     inquiries.filter((inquiry) => inquiry.assignee.assigneeId === userId && inquiry.status === 'pending').length
