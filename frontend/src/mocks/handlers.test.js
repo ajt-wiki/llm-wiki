@@ -278,3 +278,34 @@ describe('목 서버의 공간 관리자 수', () => {
     }
   })
 })
+
+describe('목 서버의 메뉴 알림', () => {
+  it('문의에 답이 오면 쓴 사람에게 알리고, 쓴 사람이 열어 보면 지운다', async () => {
+    const form = new FormData()
+    form.append('assigneeId', DEV_MANAGER)
+    form.append('title', '휴가 문의')
+    form.append('content', '여름 휴가는 며칠인가요?')
+    const id = (await call(MEMBER, 'POST', '/inquiries', form)).body.inquiryId
+    const before = (await call(MEMBER, 'GET', '/me/notices')).body.unreadAnswerCount
+
+    await call(DEV_MANAGER, 'PUT', `/inquiries/${id}/answer`, { content: '사흘입니다.' })
+    expect((await call(MEMBER, 'GET', '/me/notices')).body.unreadAnswerCount).toBe(before + 1)
+    const mine = (await call(MEMBER, 'GET', `/inquiries?memberId=${MEMBER}`)).body.items
+    expect(mine.find((item) => item.inquiryId === id).unreadAnswer).toBe(true)
+
+    await call(DEV_MANAGER, 'GET', `/inquiries/${id}`)
+    expect((await call(MEMBER, 'GET', '/me/notices')).body.unreadAnswerCount).toBe(before + 1)
+    await call(MEMBER, 'GET', `/inquiries/${id}`)
+    expect((await call(MEMBER, 'GET', '/me/notices')).body.unreadAnswerCount).toBe(before)
+  })
+
+  it('반려된 내 자료는 내 자료를 볼 때까지 알린다', async () => {
+    const id = await upload(MEMBER, '출장 규정.md')
+    const before = (await call(MEMBER, 'GET', '/me/notices')).body.newRejectionCount
+    await call(DEV_MANAGER, 'POST', `/documents/${id}/reject`, { reason: '이미 있는 규정입니다.' })
+    expect((await call(MEMBER, 'GET', '/me/notices')).body.newRejectionCount).toBe(before + 1)
+
+    expect((await call(MEMBER, 'POST', '/me/notices/rejections/read')).status).toBe(204)
+    expect((await call(MEMBER, 'GET', '/me/notices')).body.newRejectionCount).toBe(0)
+  })
+})

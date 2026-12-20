@@ -33,12 +33,13 @@ export const DRAFT_SCHEDULES = { status: 'draft' }
 
 // 기간·필터로 일정을 조회하고 캘린더 이벤트로 매핑한다.
 // params: { startDate, endDate, status, visibilityType, scopeKey }
-export function useSchedules(params = {}, { enabled = true } = {}) {
+export function useSchedules(params = {}, { enabled = true, ...options } = {}) {
   return useQuery({
     queryKey: qk.schedules.list(params),
     queryFn: () => fetchSchedules(params),
     select: (items) => items.map(toCalendarEvent),
     enabled,
+    ...options,
   })
 }
 

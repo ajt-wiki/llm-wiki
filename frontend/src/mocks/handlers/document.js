@@ -179,12 +179,14 @@ const contentHashOf = (doc) => `mock-${doc.documentId}-${doc.fileRevision ?? 0}`
 const baseNameOf = (doc) =>
   doc.originalFileName.replace(/\.[^.]+$/, '').replace(/[_\s-]*(v?\d+|개정|최종|수정)+/g, '')
 
+// 다시 검토되면 올린 사람에게 새로 알린다(rejectionSeenAt 을 비운다). 처음부터 있던 목 자료는 본 것으로 둔다.
 function review(doc, approvalStatus, rejectionReason = null) {
   Object.assign(doc, {
     approvalStatus,
     rejectionReason,
     reviewerId: session.userId,
     reviewedAt: new Date().toISOString(),
+    rejectionSeenAt: null,
   })
 }
 

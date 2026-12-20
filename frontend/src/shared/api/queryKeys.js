@@ -3,6 +3,8 @@
 // 무효화(invalidate) 시 접두 배열로 범위를 지정한다. 예: queryClient.invalidateQueries({ queryKey: qk.schedules.all })
 export const qk = {
   me: ['me'],
+  // 메뉴에 띄울 새 답변·새 반려 수
+  notices: ['me', 'notices'],
 
   users: {
     all: ['users'],
