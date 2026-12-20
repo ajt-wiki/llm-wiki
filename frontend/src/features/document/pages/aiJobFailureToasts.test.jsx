@@ -56,6 +56,7 @@ vi.mock('../queries', () => ({
   useAiJob: (jobId) => ({ data: jobId === 'waiting' ? waitingJob : failedJob, isLoading: false }),
   useRetryDocument: failingMutation,
   useStartAiJob: failingMutation,
+  useCancelAiJob: failingMutation,
 }))
 vi.mock('../components/AiJobDocumentSummaryModal', () => ({
   default: (props) => {

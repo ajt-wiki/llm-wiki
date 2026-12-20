@@ -149,7 +149,7 @@ export const aiJobHandlers = [
     }
     if (TERMINAL_JOB_STATUSES.has(job.status)) {
       return HttpResponse.json(
-        errorBody(409, 'AI_JOB_NOT_CANCELLABLE', '이미 종료되었거나 중단할 수 없는 작업입니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
+        errorBody(409, 'RESOURCE_CONFLICT', '이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.', `/api/v1/ai-jobs/${params.jobId}/cancel`),
         { status: 409 },
       )
     }
