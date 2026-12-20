@@ -54,3 +54,7 @@ export async function changeInquiryAssignee(inquiryId, assigneeId) {
   return data
 }
 
+// 답을 받기 전의 문의를 거둡니다. 첨부도 함께 지워집니다.
+export async function deleteInquiry(inquiryId) {
+  await apiClient.delete(`/inquiries/${inquiryId}`)
+}

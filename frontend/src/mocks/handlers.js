@@ -605,6 +605,20 @@ export const handlers = [
     return HttpResponse.json(inquiry)
   }),
 
+  http.delete('/api/v1/inquiries/:inquiryId', ({ params }) => {
+    const me = currentUser()
+    const index = inquiries.findIndex((item) => item.inquiryId === params.inquiryId)
+    const inquiry = inquiries[index]
+    if (!inquiry || (inquiry.author.userId !== me?.userId && inquiry.assignee.assigneeId !== me?.userId)) {
+      return HttpResponse.json(
+        errorBody(403, 'INQUIRY_FORBIDDEN', '문의에 대한 권한이 없습니다.', `/api/v1/inquiries/${params.inquiryId}`),
+        { status: 403 },
+      )
+    }
+    inquiries.splice(index, 1)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
   http.post('/api/v1/questions', async ({ request }) => {
     if (!session.userId) {
       return HttpResponse.json(
