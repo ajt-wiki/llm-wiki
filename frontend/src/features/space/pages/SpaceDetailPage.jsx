@@ -5,7 +5,13 @@ import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { Button, ConfirmDialog, DataTable, EmptyState, Spinner, useToast } from '@/components/ui'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import StateText from '@/components/ui/StateText'
-import { ALL_SCOPE_KEY, SPACE_ROLE_LABELS, SPACE_ROLES } from '@/shared/constants/enums'
+import {
+  ACCOUNT_STATUS,
+  ACCOUNT_STATUS_LABELS,
+  ALL_SCOPE_KEY,
+  SPACE_ROLE_LABELS,
+  SPACE_ROLES,
+} from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import {
@@ -128,7 +134,15 @@ export default function SpaceDetailPage() {
       className: 'cell-name py-2',
       render: (member) => (
         <>
-          <p className="truncate font-semibold text-slate-900">{member.name}</p>
+          <p className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-semibold text-slate-900">{member.name}</span>
+            {/* 막힌 계정은 로그인하지 못해 관리자여도 자료를 승인하지 못한다. 관리자 수에도 세지 않는다. */}
+            {member.accountStatus === ACCOUNT_STATUS.INACTIVE && (
+              <StateText tone="danger" title="로그인할 수 없는 계정입니다">
+                {ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.INACTIVE]}
+              </StateText>
+            )}
+          </p>
           <p className="truncate text-xs text-slate-500">{member.email}</p>
         </>
       ),

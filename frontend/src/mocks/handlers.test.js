@@ -263,3 +263,18 @@ describe('목 서버의 문의 넘기기와 거두기', () => {
     expect((await call(MEMBER, 'GET', `/inquiries/${id}`)).status).toBe(404)
   })
 })
+
+describe('목 서버의 공간 관리자 수', () => {
+  it('막힌 관리자는 세지 않고 구성원 목록에 계정 상태를 적는다', async () => {
+    const before = (await call(SUPER_ADMIN, 'GET', '/spaces')).body.items.find((space) => space.scopeKey === 'S-dev')
+    await call(SUPER_ADMIN, 'PATCH', `/users/${DEV_MANAGER}`, { accountStatus: 'inactive' })
+    try {
+      const after = (await call(SUPER_ADMIN, 'GET', '/spaces')).body.items.find((space) => space.scopeKey === 'S-dev')
+      expect(after.managerCount).toBe(before.managerCount - 1)
+      const { body } = await call(SUPER_ADMIN, 'GET', '/spaces/S-dev/members')
+      expect(body.items.find((member) => member.userId === DEV_MANAGER).accountStatus).toBe('inactive')
+    } finally {
+      await call(SUPER_ADMIN, 'PATCH', `/users/${DEV_MANAGER}`, { accountStatus: 'active' })
+    }
+  })
+})
