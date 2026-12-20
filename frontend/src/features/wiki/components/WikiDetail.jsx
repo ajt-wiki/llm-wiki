@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import SpaceName from '@/components/ui/SpaceName'
+import { isMissing } from '@/shared/lib/loadError'
 import { numberSources, quotesBySource } from '../evidence'
 import { collectFootnotes } from '../footnotes'
 import { extractHeadings, withoutTitleHeading } from '../headings'
@@ -24,7 +26,7 @@ export default function WikiDetail({ wikiId, onEdit }) {
   const [previewDoc, setPreviewDoc] = useState(null)
   const [relationsOpen, setRelationsOpen] = useState(false)
   const [activeId, setActiveId] = useState(null)
-  const { data: wiki, isLoading, isError } = useWiki(wikiId)
+  const { data: wiki, isLoading, isError, error, refetch } = useWiki(wikiId)
   const { data: scopeWikiPage } = useWikis(wiki ? { scopeKey: wiki.scopeKey, size: 100 } : undefined)
 
   const { data: spaces = [] } = useWikiSpaces()
@@ -88,7 +90,13 @@ export default function WikiDetail({ wikiId, onEdit }) {
     )
   }
 
-  if (isError || !wiki) {
+  // 없거나 볼 수 없는 위키(403·404)만 「찾을 수 없다」고 한다. 잠깐 실패한 것은 다시 시도하게 한다.
+  if (!wiki && isError && !isMissing(error)) {
+    return <LoadError error={error} onRetry={refetch} title="위키를 불러오지 못했습니다." />
+  }
+
+  // 받아 둔 위키가 있으면 잠깐 실패해도 그대로 보인다.
+  if (!wiki || isMissing(error)) {
     return (
       <EmptyState
         title="위키를 찾을 수 없습니다"
