@@ -14,6 +14,17 @@ describe('navGroupsFor', () => {
     expect(groups.map((group) => group.label)).toEqual([null, '관리'])
   })
 
+  it('공간 관리자에게는 누를 것 없는 직원 목록을 보이지 않는다', () => {
+    // 공간에 사람을 넣는 일은 「공간」 화면의 「사람 넣기」에서 찾아 넣는다.
+    const groups = navGroupsFor({ isSuperAdmin: false, managesAnySpace: true })
+    expect(groups[1].items.map((item) => item.label)).not.toContain('직원')
+  })
+
+  it('최고관리자는 「관리」에서 직원 목록과 가입 신청을 본다', () => {
+    const groups = navGroupsFor({ isSuperAdmin: true, managesAnySpace: true })
+    expect(groups[1].items.map((item) => item.label)).toContain('직원')
+  })
+
   it('최고관리자만 쓰는 메뉴는 「회사 설정」으로 따로 묶는다', () => {
     const groups = navGroupsFor({ isSuperAdmin: true, managesAnySpace: true })
     expect(groups.map((group) => group.label)).toEqual([null, '관리', '회사 설정'])
