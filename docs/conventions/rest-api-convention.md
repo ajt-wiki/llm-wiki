@@ -700,6 +700,12 @@ POST /api/v1/auth/password-resets
 
 문의 처리 이력, 이메일 알림과 답변 임시 저장은 제공하지 않습니다.
 
+공간의 `managerCount`는 로그인할 수 있는 관리자만 셉니다. 공간 구성원 응답의 `accountStatus`가 `inactive`이면 막힌 계정입니다.
+
+## 8.6 직원 알림
+
+메뉴 숫자는 `GET /api/v1/me/notices`로 받습니다. `unreadAnswerCount`는 작성자가 아직 열어 보지 않은 답, `newRejectionCount`는 올린 사람이 「내 자료」를 본 뒤 반려된 자료의 수입니다. 작성자가 문의 상세를 열면 답을 읽은 것으로 적고, 「내 자료」를 열면 `POST /api/v1/me/notices/rejections/read`로 반려를 본 것으로 적습니다. 둘 다 문의·자료의 수정 시각은 바꾸지 않습니다. 이메일·푸시 알림은 제공하지 않습니다.
+
 ---
 
 # 9. API 명세와 변경 관리
