@@ -20,9 +20,9 @@ const MEMBER_ITEMS = [
   { to: '/', label: '홈', icon: Home, end: true },
   { to: '/wiki', label: '위키', icon: BookOpen },
   { to: '/calendar', label: '달력', icon: Calendar },
-  { to: '/my-documents', label: '내 자료', icon: FolderOpen },
+  { to: '/my-documents', label: '내 자료', icon: FolderOpen, badgeLabel: '반려된 자료' },
   { to: '/spaces', label: '공간', icon: Layers },
-  { to: '/inquiries', label: '문의하기', icon: MessageSquare },
+  { to: '/inquiries', label: '문의하기', icon: MessageSquare, badgeLabel: '새 답변' },
 ]
 
 // 공간을 하나라도 관리하면 보이는 메뉴. 자주 처리할 일을 위에 둔다.

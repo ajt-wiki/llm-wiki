@@ -75,4 +75,14 @@ describe('Sidebar', () => {
     saved({})
     expect(render()).not.toContain('기다리는 일')
   })
+
+  it('직원에게는 문의에 온 답과 반려된 자료를 알린다', () => {
+    saved({})
+    waiting.counts = { '/inquiries': 1, '/my-documents': 2 }
+    const html = render()
+    expect(html).toContain('문의하기</span><span class="sr-only">, 새 답변</span>')
+    expect(html).toContain('내 자료</span><span class="sr-only">, 반려된 자료</span>')
+    saved({ 'sidebar-collapsed': 'true' })
+    expect(render()).toContain('aria-label="내 자료, 반려된 자료 2"')
+  })
 })

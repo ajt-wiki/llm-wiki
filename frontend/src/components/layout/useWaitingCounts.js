@@ -1,20 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { INQUIRY_STATUS } from '@/shared/constants/enums'
+import { BADGE_REFRESH } from '@/shared/api/queryClient'
 import { qk } from '@/shared/api/queryKeys'
+import { fetchNotices } from '@/features/notice/api'
 import { usePendingReviewCount } from '@/features/document/usePendingReviewCount'
 import { fetchInquiries } from '@/features/inquiry/api'
 import { PENDING_SIGNUPS, fetchSignupRequests } from '@/features/member/api'
 import { DRAFT_SCHEDULES, useSchedules } from '@/features/schedule/useSchedules'
 
 /**
- * 메뉴 옆에 적을, 내가 처리하기를 기다리는 일의 개수. { 메뉴 주소: 개수 }
+ * 메뉴 옆에 적을 개수. { 메뉴 주소: 개수 }
+ * 관리자에게는 처리하기를 기다리는 일, 직원에게는 기다리던 결과(문의에 온 답, 반려된 자료)다.
  * 각 화면의 탭과 같은 조건으로 물어 캐시를 함께 쓰므로 숫자가 서로 다르지 않다.
+ * 켜 둔 채로도 맞도록 1분마다, 창으로 돌아올 때 다시 묻는다(BADGE_REFRESH).
  */
 export function useWaitingCounts() {
   const { user, isSuperAdmin, managesAnySpace } = useAuth()
   const reviews = usePendingReviewCount()
-  const drafts = useSchedules(DRAFT_SCHEDULES, { enabled: managesAnySpace })
+  const drafts = useSchedules(DRAFT_SCHEDULES, { enabled: managesAnySpace, ...BADGE_REFRESH })
   const inquiryParams = {
     assigneeId: isSuperAdmin ? undefined : user?.userId,
     status: INQUIRY_STATUS.PENDING,
@@ -25,13 +29,19 @@ export function useWaitingCounts() {
     queryKey: qk.inquiries.list(inquiryParams),
     queryFn: () => fetchInquiries(inquiryParams),
     enabled: managesAnySpace,
+    ...BADGE_REFRESH,
   })
   const signups = useQuery({
     queryKey: qk.signupRequests.list(PENDING_SIGNUPS),
     queryFn: () => fetchSignupRequests(PENDING_SIGNUPS),
     enabled: isSuperAdmin,
+    ...BADGE_REFRESH,
   })
+  // useNotices 와 같은 조회다. 이 파일은 메뉴 숫자만 모으므로 직접 묻는다.
+  const notices = useQuery({ queryKey: qk.notices, queryFn: fetchNotices, enabled: Boolean(user), ...BADGE_REFRESH })
   return {
+    '/inquiries': notices.data?.unreadAnswerCount ?? 0,
+    '/my-documents': notices.data?.newRejectionCount ?? 0,
     '/admin/reviews': reviews,
     '/admin/schedules': drafts.data?.length ?? 0,
     '/admin/inquiries': inquiries.data?.totalCount ?? 0,

@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import {
   departments,
+  documents,
   users,
   signupRequests,
   inquiries,
@@ -25,6 +26,12 @@ import { wikiHandlers } from './handlers/wiki'
 import { spaceHandlers } from './handlers/space'
 
 const inquiryAttachmentFiles = new Map()
+
+// 서버처럼 쓴 사람이 답을 열어 봤는지(authorReadAt)는 응답에 내보내지 않는다. 처음부터 있던 목 문의는 읽은 것으로 둔다.
+const hasUnreadAnswer = (inquiry) => inquiry.status === 'done' && inquiry.authorReadAt === null
+function toInquiryResponse({ authorReadAt: _authorReadAt, ...inquiry }) {
+  return inquiry
+}
 const questionHistory = []
 
 // 실제 서버처럼 같은 이메일로 5번 틀리면 5분 동안 로그인을 막는다(LoginAttemptLimiter).
@@ -437,7 +444,10 @@ export const handlers = [
 
     const start = (page - 1) * size
     return HttpResponse.json({
-      items: items.slice(start, start + size),
+      items: items.slice(start, start + size).map((inquiry) => ({
+        ...toInquiryResponse(inquiry),
+        unreadAnswer: inquiry.author.userId === session.userId && hasUnreadAnswer(inquiry),
+      })),
       page,
       size,
       totalCount: items.length,
@@ -534,7 +544,9 @@ export const handlers = [
         { status: 404 },
       )
     }
-    return HttpResponse.json(inquiry)
+    // 쓴 사람이 열어 보면 「새 답변」 알림을 지운다.
+    if (inquiry.author.userId === session.userId && hasUnreadAnswer(inquiry)) inquiry.authorReadAt = new Date().toISOString()
+    return HttpResponse.json(toInquiryResponse(inquiry))
   }),
 
   http.get('/api/v1/inquiries/:inquiryId/attachments/:attachmentId', ({ params }) => {
@@ -571,7 +583,27 @@ export const handlers = [
     const { content } = await request.json()
     inquiry.answer = { content, answeredAt: new Date().toISOString() }
     inquiry.status = 'done'
+    inquiry.authorReadAt = inquiry.author.userId === session.userId ? new Date().toISOString() : null
     return HttpResponse.json(inquiry.answer)
+  }),
+
+  http.get('/api/v1/me/notices', () =>
+    HttpResponse.json({
+      unreadAnswerCount: inquiries.filter((item) => item.author.userId === session.userId && hasUnreadAnswer(item)).length,
+      newRejectionCount: documents.filter(
+        (doc) => doc.uploaderId === session.userId && doc.approvalStatus === 'rejected' && doc.rejectionSeenAt === null,
+      ).length,
+    }),
+  ),
+
+  http.post('/api/v1/me/notices/rejections/read', () => {
+    const now = new Date().toISOString()
+    documents
+      .filter((doc) => doc.uploaderId === session.userId && doc.approvalStatus === 'rejected' && doc.rejectionSeenAt === null)
+      .forEach((doc) => {
+        doc.rejectionSeenAt = now
+      })
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // 지금 담당자·최고관리자는 언제든, 쓴 사람은 답을 받기 전까지만 넘긴다. 관계없는 사람에게는 문의를 숨긴다.
@@ -602,7 +634,7 @@ export const handlers = [
       })
       inquiry.assignee = { assigneeId: next.userId, name: next.name, department: next.department }
     }
-    return HttpResponse.json(inquiry)
+    return HttpResponse.json(toInquiryResponse(inquiry))
   }),
 
   http.delete('/api/v1/inquiries/:inquiryId', ({ params }) => {
