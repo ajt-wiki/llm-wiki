@@ -69,7 +69,10 @@ public class AiJobCreateService {
         }
 
         List<Long> distinctIds = documentIds.stream().distinct().toList();
-        List<Document> documents = documentRepository.findAllByIdForUpdate(distinctIds);
+        // 지운 자료는 「지운 자료」에서 되살리기 전에는 없는 자료다.
+        List<Document> documents = documentRepository.findAllByIdForUpdate(distinctIds).stream()
+                .filter(document -> !document.isDeleted())
+                .toList();
         if (documents.size() != distinctIds.size()) {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }

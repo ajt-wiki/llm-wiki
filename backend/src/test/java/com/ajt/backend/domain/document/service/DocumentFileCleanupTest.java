@@ -82,6 +82,7 @@ class DocumentFileCleanupTest {
 
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentManagementService management;
+    @Autowired private DeletedDocumentService deletedDocuments;
     @Autowired private DocumentVersionService versions;
     @Autowired private VersionRetentionService retention;
     @Autowired private VersionFileCleanup versionCleanup;
@@ -147,7 +148,7 @@ class DocumentFileCleanupTest {
     }
 
     @Test
-    @DisplayName("자료를 지운 뒤 파일 삭제가 실패해도, 원본·본문·옛 버전 파일을 나중에 지운다")
+    @DisplayName("지운 자료를 30일 뒤 지울 때 파일 삭제가 실패해도, 원본·본문·옛 버전 파일을 나중에 지운다")
     void removesDeletedDocumentFilesLaterWhenDeletingFails() throws Exception {
         long id = processed("취업규칙 1");
         replace(id, "취업규칙 2");
@@ -155,6 +156,10 @@ class DocumentFileCleanupTest {
 
         management.delete(id);
         runNext();
+        cleanUpAsIfAnHourPassed();
+        assertThat(storedFiles()).as("「지운 자료」에 있는 동안은 파일을 지우지 않는다").isNotEmpty();
+        jdbc.update("update document set deleted_at = deleted_at - interval '31 days' where document_id = ?", id);
+        deletedDocuments.purgeExpired();
         assertThat(documents.findById(id)).isEmpty();
         assertThat(storedFiles()).as("지금은 지우지 못했다").isNotEmpty();
 

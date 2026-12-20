@@ -301,7 +301,7 @@ public class WikiQueryService {
 
     /**
      * 위키의 근거 자료입니다. 그 위키의 공간에 있는 자료만 보인다 — 다른 공간으로 옮긴 자료는 옛 공간에서 빼는 일이
-     * 끝나기 전에도 근거로 보이면 안 된다. 옮긴 공간을 볼 수 없는 사람에게 파일을 열어 주게 된다.
+     * 끝나기 전에도 근거로 보이면 안 된다. 옮긴 공간을 볼 수 없는 사람에게 파일을 열어 주게 된다. 지운 자료도 빼고 본다.
      */
     private List<WikiDetailResponse.EvidenceDocument> evidenceDocumentSummaries(
             String scopeKey, List<Long> documentRefs) {
@@ -310,7 +310,7 @@ public class WikiQueryService {
         }
         Map<Long, Document> documentsById = new LinkedHashMap<>();
         documentRepository.findAllById(documentRefs).stream()
-                .filter(document -> scopeKey.equals(document.scopeKey()))
+                .filter(document -> scopeKey.equals(document.scopeKey()) && !document.isDeleted())
                 .forEach(document -> documentsById.put(document.id(), document));
         return documentRefs.stream()
                 .map(documentsById::get)

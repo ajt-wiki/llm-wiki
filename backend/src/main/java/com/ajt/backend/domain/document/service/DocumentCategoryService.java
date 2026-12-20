@@ -124,8 +124,13 @@ public class DocumentCategoryService {
         if (category.isAdminInstruction()) {
             throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
         }
-        if (documentRepository.existsByDocumentCategoryId(category.id())) {
+        if (documentRepository.existsByDocumentCategoryIdAndDeletedAtIsNull(category.id())) {
             throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_IN_USE);
+        }
+        // 지운 자료만 남았으면 그 자료를 되살릴 자리가 없어지므로 지금은 지우지 않는다. 30일이 지나면 저절로 풀린다.
+        if (documentRepository.existsByDocumentCategoryId(category.id())) {
+            throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_IN_USE,
+                    "「지운 자료」에 이 카테고리의 자료가 남아 있습니다. 그 자료를 완전히 지우거나 30일이 지난 뒤에 지울 수 있습니다.");
         }
         documentCategoryRepository.delete(category);
     }

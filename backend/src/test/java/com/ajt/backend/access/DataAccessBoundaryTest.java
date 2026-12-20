@@ -55,6 +55,7 @@ class DataAccessBoundaryTest {
     @Autowired WikiRepository wikiRepo;
     @Autowired WikiCategoryRepository wikiCategoryRepo;
     @Autowired DocumentManagementService documents;
+    @Autowired DeletedDocumentService deletedDocuments;
     @Autowired AiJobQueryService jobQuery;
     @Autowired AiJobCancelService jobCancel;
     @Autowired AiJobStartService jobStart;
@@ -210,9 +211,17 @@ class DataAccessBoundaryTest {
         long byMember = document(salesMember, sales, "구성원이올린것.md");
         login(salesManager);
         documents.delete(byMember);
-        assertThat(documentRepo.findById(byMember)).isEmpty();
+        assertThat(documentRepo.findById(byMember).orElseThrow().isDeleted()).isTrue();
         assertError(ErrorCode.NOT_FOUND, () -> documents.delete(hrDoc));
         assertError(ErrorCode.FORBIDDEN, () -> documents.delete(allDoc));
+        assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.originalFileName())
+                .containsExactly("구성원이올린것.md");
+
+        login(hrManager);
+        assertThat(deletedDocuments.findDeleted().items()).as("다른 공간에서 지운 자료는 보이지 않는다").isEmpty();
+        assertError(ErrorCode.NOT_FOUND, () -> deletedDocuments.restore(byMember));
+        login(salesMember);
+        assertError(ErrorCode.FORBIDDEN, () -> deletedDocuments.findDeleted());
     }
 
     @Test @DisplayName("두 공간에 들어가 있으면 둘 다 보고, 관리하는 쪽만 고친다")
@@ -223,7 +232,7 @@ class DataAccessBoundaryTest {
         assertThat(listedFiles()).contains("영업계획.md", "2026_연봉조정안.md");
         assertError(ErrorCode.FORBIDDEN, () -> documents.delete(salesDoc));
         documents.delete(hrDoc);
-        assertThat(documentRepo.findById(hrDoc)).isEmpty();
+        assertThat(documentRepo.findById(hrDoc).orElseThrow().isDeleted()).isTrue();
     }
 
     @Test @DisplayName("전체 공개 자료는 누구나 보고 최고관리자만 지운다")
@@ -236,7 +245,7 @@ class DataAccessBoundaryTest {
         }
         login(superAdmin);
         documents.delete(allDoc);
-        assertThat(documentRepo.findById(allDoc)).isEmpty();
+        assertThat(documentRepo.findById(allDoc).orElseThrow().isDeleted()).isTrue();
     }
 
     @Test @DisplayName("분류하기 전에 올린 파일은 올린 사람에게만 보인다")
