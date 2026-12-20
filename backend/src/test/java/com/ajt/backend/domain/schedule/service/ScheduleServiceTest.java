@@ -291,6 +291,34 @@ class ScheduleServiceTest {
     }
 
     @Test
+    @DisplayName("목록: 일정을 고칠 수 있는 사람에게만 어느 파일에서 찾았는지 함께 준다(FR-SCH-009)")
+    void listShowsSourceDocumentOnlyToManagers() {
+        Member manager = member("mgr@ajt.com");
+        Member reader = member("reader@ajt.com");
+        String scopeKey = space("개발", manager, SpaceRole.MANAGER);
+        join(scopeKey, reader, SpaceRole.MEMBER);
+        Schedule extracted = scheduleIn(manager.getId(), "코드 리뷰 데이", scopeKey);
+        extracted.linkSource("sg-1", "schedule-sources/sg-1/original/source.xlsx", "8월_일정.xlsx",
+                "schedule-sources/sg-1/parsed/content.md");
+        scheduleRepository.save(extracted);
+        scheduleRepository.save(scheduleIn(manager.getId(), "손으로 넣은 회의", scopeKey));
+
+        ScheduleListResponse managed = scheduleService.list(authOf(manager), FROM, TO, null, null, null);
+        ScheduleListResponse read = scheduleService.list(authOf(reader), FROM, TO, null, null, null);
+
+        assertThat(managed.items()).extracting(ScheduleListResponse.Item::title, item -> item.sourceDocument() == null
+                        ? null : item.sourceDocument().originalFileName())
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("코드 리뷰 데이", "8월_일정.xlsx"),
+                        org.assertj.core.groups.Tuple.tuple("손으로 넣은 회의", null));
+        assertThat(managed.items()).filteredOn(item -> item.sourceDocument() != null)
+                .singleElement()
+                .satisfies(item -> assertThat(item.sourceDocument().sourceFileUrl())
+                        .isEqualTo("/api/v1/schedules/%s/source-file".formatted(item.scheduleId())));
+        assertThat(read.items()).extracting(ScheduleListResponse.Item::sourceDocument).containsOnlyNulls();
+    }
+
+    @Test
     @DisplayName("목록: 관리자는 draft 일정도 함께 조회한다")
     void listReturnsDraftForAdmin() {
         Department dev = departmentRepository.save(new Department("개발부"));
