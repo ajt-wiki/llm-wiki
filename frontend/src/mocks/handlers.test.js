@@ -105,6 +105,17 @@ describe('목 서버의 공간 권한', () => {
     })
     expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_retention_changed')
   })
+
+  it('위키 본문 검색은 들어가 있는 공간에서만 본문 토막과 함께 찾는다', async () => {
+    const { body } = await call(MEMBER, 'GET', `/wiki-search?${new URLSearchParams({ keyword: '석 달' })}`)
+    expect(body.items[0]).toMatchObject({ wikiId: '102', title: '복지 포인트 안내', spaceName: '인사 규정' })
+    expect(body.items[0].snippet).toContain('석 달마다')
+    expect(body.items[0].snippet).not.toContain('[^1]')
+
+    const coding = `/wiki-search?${new URLSearchParams({ keyword: '들여쓰기' })}`
+    expect((await call(MEMBER, 'GET', coding)).body.totalCount).toBe(1)
+    expect((await call(SUPER_ADMIN, 'GET', coding)).body.totalCount).toBe(0)
+  })
 })
 
 describe('목 서버의 로그인', () => {

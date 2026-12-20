@@ -77,6 +77,8 @@ export const qk = {
     list: (filters) => ['wikis', 'list', filters ?? {}],
     detail: (wikiId) => ['wikis', 'detail', String(wikiId)],
     chat: (wikiId) => ['wikis', 'detail', String(wikiId), 'chat'],
+    // 본문 검색. `wikis` 접두 안에 두어 위키가 바뀌면 함께 무효화된다.
+    search: (keyword) => ['wikis', 'search', keyword],
   },
 
   inquiries: {
