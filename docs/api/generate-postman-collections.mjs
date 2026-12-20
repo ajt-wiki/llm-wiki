@@ -186,6 +186,7 @@ const publicFolders = [
           "JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.",
           "`role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.",
           "`spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.",
+          "같은 이메일로 15분 안에 5번, 한 접속 주소에서 50번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않고, 로그인에 성공하면 그 이메일의 횟수를 지웁니다.",
         ],
         response: [
           "`Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)",
@@ -196,7 +197,7 @@ const publicFolders = [
         errors: [
           "`400 Bad Request`: 이메일 또는 비밀번호 형식 오류",
           "`401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정",
-          "`429 Too Many Requests`: 로그인 요청 횟수 제한 초과",
+          "`429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
         ],
       }),
     }),

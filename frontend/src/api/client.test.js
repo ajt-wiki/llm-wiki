@@ -30,6 +30,12 @@ describe('normalizeError', () => {
     expect(normalized.message).toBe('같은 파일이 이미 있습니다.')
   })
 
+  it('로그인을 여러 번 틀려 막히면 몇 분 뒤에 다시 하라는 서버 문구를 그대로 보여준다', () => {
+    const message = '로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요.'
+    const normalized = normalizeError(axiosError(429, { code: 'TOO_MANY_LOGIN_ATTEMPTS', message }))
+    expect(normalized.message).toBe(message)
+  })
+
   it('응답 자체가 없으면 연결 안내를 보여준다', () => {
     const normalized = normalizeError(axiosError(null))
     expect(normalized.code).toBe('NETWORK_ERROR')

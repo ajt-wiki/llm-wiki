@@ -19,6 +19,7 @@ import com.ajt.backend.domain.member.SignupStatus;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.global.auth.AccessTokenService;
 import com.ajt.backend.global.auth.AuthenticatedMember;
+import com.ajt.backend.global.auth.LoginAttemptLimiter;
 import com.ajt.backend.global.auth.PasswordResetCodeStore;
 import com.ajt.backend.global.auth.PasswordResetRateLimiter;
 import com.ajt.backend.global.error.BusinessException;
@@ -43,6 +44,7 @@ public class AuthService {
     // 수정: 링크 토큰(PasswordResetTokenService) → 인증번호 방식으로 교체. 코드 저장소 + 메일 발송기를 사용한다.
     private final PasswordResetCodeStore passwordResetCodeStore;
     private final PasswordResetRateLimiter passwordResetRateLimiter;
+    private final LoginAttemptLimiter loginAttemptLimiter;
     private final EmailSender emailSender;
     private final SpaceService spaceService;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -54,6 +56,7 @@ public class AuthService {
             AccessTokenService accessTokenService,
             PasswordResetCodeStore passwordResetCodeStore,
             PasswordResetRateLimiter passwordResetRateLimiter,
+            LoginAttemptLimiter loginAttemptLimiter,
             EmailSender emailSender,
             SpaceService spaceService
     ) {
@@ -63,6 +66,7 @@ public class AuthService {
         this.accessTokenService = accessTokenService;
         this.passwordResetCodeStore = passwordResetCodeStore;
         this.passwordResetRateLimiter = passwordResetRateLimiter;
+        this.loginAttemptLimiter = loginAttemptLimiter;
         this.emailSender = emailSender;
         this.spaceService = spaceService;
     }
@@ -85,14 +89,25 @@ public class AuthService {
     /**
      * AUTH-02 로그인입니다.
      * 승인 완료이면서 활성 상태인 회원만 accessToken을 받을 수 있습니다.
+     *
+     * <p>같은 이메일이나 접속 주소로 여러 번 틀리면 잠시 막는다({@link LoginAttemptLimiter}). 막힌 동안은
+     * 맞는 비밀번호도 확인하지 않고, 이번 실패로 막혔으면 다음 시도를 기다리게 하지 않고 바로 알린다.
+     * 없는 이메일도 똑같이 세어, 막히는지로 가입 여부를 알 수 없게 한다.
      */
     @Transactional(readOnly = true)
-    public LoginResult login(LoginRequest request) {
+    public LoginResult login(LoginRequest request, String clientIp) {
         String email = Member.normalizeEmail(request.email());
+        loginAttemptLimiter.checkAllowed(email, clientIp);
         Member member = memberRepository.findByEmail(email)
                 .filter(found -> passwordEncoder.matches(request.password(), found.getPasswordHash()))
                 .filter(this::canLogin)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
+                .orElse(null);
+        if (member == null) {
+            loginAttemptLimiter.recordFailure(email, clientIp);
+            loginAttemptLimiter.checkAllowed(email, clientIp);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        loginAttemptLimiter.recordSuccess(email);
 
         return new LoginResult(
                 accessTokenService.createAccessToken(member),
