@@ -26,11 +26,16 @@ function advanceJob(job) {
   const stageIndex = STAGE_SEQUENCE.indexOf(current.currentStage)
   const nextStageIndex = stageIndex + 1
 
+  // 다른 공간으로 옮겨 간 자료를 옛 공간에서 빼는 작업은 자료의 상태를 건드리지 않는다(서버와 같다).
+  const doc = findDocumentById(current.documentId)
+  const ownsDocument = doc && doc.scopeKey === job.scopeKey
+
   if (nextStageIndex >= STAGE_SEQUENCE.length) {
     current.status = 'completed'
     current.summary = `${current.documentId}번 문서를 근거로 Wiki를 반영했습니다.`
-    const doc = findDocumentById(current.documentId)
-    if (doc) doc.status = 'completed'
+    if (ownsDocument) doc.status = 'completed'
+    // 옛 공간에서 빼기를 마쳤거나, 되돌려 옮긴 공간에 남은 옛 본문을 바꿨다. 그때에야 표시가 풀린다.
+    if (doc && doc.pendingRemovalScopeKey === job.scopeKey) doc.pendingRemovalScopeKey = null
 
     const remaining = job.documentResults.some((r) => !TERMINAL_DOC_STATUSES.has(r.status))
     if (!remaining) {
@@ -42,8 +47,7 @@ function advanceJob(job) {
 
   current.currentStage = STAGE_SEQUENCE[nextStageIndex]
   current.status = nextStageIndex === 0 ? 'parsing' : 'processing'
-  const doc = findDocumentById(current.documentId)
-  if (doc) doc.status = current.status
+  if (ownsDocument) doc.status = current.status
 }
 
 export const aiJobHandlers = [
