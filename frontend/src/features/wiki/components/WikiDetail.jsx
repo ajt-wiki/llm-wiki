@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { EmptyState } from '@/components/ui'
 import LoadError from '@/components/ui/LoadError'
 import SpaceName from '@/components/ui/SpaceName'
+import { dayLabel } from '@/shared/lib/dateLabel'
 import { isMissing } from '@/shared/lib/loadError'
 import { numberSources, quotesBySource } from '../evidence'
 import { collectFootnotes } from '../footnotes'
@@ -105,13 +106,16 @@ export default function WikiDetail({ wikiId, onEdit }) {
     )
   }
 
+  // data-print-root: 「인쇄·PDF로 저장」을 누르면 이 칸만 찍힌다(index.css 의 인쇄 규칙).
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-print-root>
       {/* 왼쪽 목록에서 다른 공간을 골라도 본문은 그대로라, 이 글이 어느 공간의 것인지 여기에 적는다. */}
       {spaceName && <SpaceName scopeKey={wiki.scopeKey} name={spaceName} className="mb-2 text-sm text-slate-600" />}
       <h1 className="text-[1.625rem] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-[1.8125rem]">
         {wiki.title}
       </h1>
+      {/* 화면에서는 아래 도구 줄에 적는다. 종이에는 도구 줄을 찍지 않으니 여기에 남긴다. */}
+      <p className="mt-1 hidden text-sm print:block">{dayLabel(wiki.updatedAt)}에 바뀜</p>
       <WikiArticleBar
         wiki={wiki}
         headings={headings}
