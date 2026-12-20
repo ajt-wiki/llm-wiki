@@ -50,6 +50,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -288,6 +289,32 @@ class DocumentLifecycleTest {
         assertThat(pending.approvalStatus()).isEqualTo("pending");
         assertThat(pending.jobId()).isNull();
         assertThat(jobs.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("맥에서 자모로 풀어 보낸 한글 파일 이름도 붙여 저장해 검색에 걸리고, 이미 저장된 이름은 한 번 고쳐 쓴다")
+    void decomposedKoreanFileNamesAreComposed() throws IOException {
+        String decomposed = Normalizer.normalize("연차규정.md", Normalizer.Form.NFD);
+        long uploaded = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file(decomposed, "연차는 3일 전에 신청")), null, null)).documentIds().getFirst());
+
+        assertThat(documents.findById(uploaded).orElseThrow().originalFileName()).isEqualTo("연차규정.md");
+        assertThat(management.findDocuments(1, 50, null, null, null, "연차", null, null, null, null, null, null, null)
+                .items()).extracting(item -> item.documentId()).containsExactly(String.valueOf(uploaded));
+
+        // 고치기 전에 올라와 자모로 풀린 채 저장된 이름들
+        jdbc.update("update document set original_file_name = ? where document_id = ?", decomposed, uploaded);
+        jdbc.update("insert into inquiry (member_id, assignee_id, title, content, priority, status, attachment_refs) "
+                + "values (1, 1, '문의', '내용', 'NORMAL', 'PENDING', ?::jsonb)",
+                "[{\"attachmentId\":\"a\",\"originalFileName\":\"" + Normalizer.normalize("화면.png", Normalizer.Form.NFD)
+                        + "\",\"storedPath\":\"p\",\"mimeType\":\"image/png\",\"size\":1}]");
+
+        jdbc.execute(Files.readString(Path.of("../docs/db/changes/2026-12-20-file-name-nfc.sql")));
+
+        assertThat(jdbc.queryForObject("select original_file_name from document where document_id = ?",
+                String.class, uploaded)).isEqualTo("연차규정.md");
+        assertThat(jdbc.queryForObject("select attachment_refs -> 0 ->> 'originalFileName' from inquiry",
+                String.class)).isEqualTo("화면.png");
     }
 
     private List<String> listedDocuments() {

@@ -1072,7 +1072,7 @@ const publicFolders = [
         summary: "Wiki 생성에 사용할 원본문서를 업로드합니다.",
         usage: "자료 올리기 화면에서 사용합니다.",
         requestBody: [
-          "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다.",
+          "`files`: TXT, MD, PDF, DOCX 파일. 최대 20건, 파일당 20MB, 총 100MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.",
           "`documentCategoryId`(선택): 카테고리 ID. 확정 전 업로드는 보내지 않습니다.",
           "`scopeKey`(선택): 올릴 공간. `documentCategoryId`와 함께 보냅니다.",
         ],
@@ -1238,7 +1238,7 @@ const publicFolders = [
         summary: "기존 문서 ID를 유지하면서 원본 파일을 교체합니다.",
         usage: "원본문서 상세 관리 화면에서 사용합니다.",
         pathParams: ["`documentId`: 파일을 교체할 문서 ID"],
-        requestBody: ["`file`: 새 원본문서 파일. 형식 규칙은 업로드와 같습니다. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다."],
+        requestBody: ["`file`: 새 원본문서 파일. 형식 규칙은 업로드와 같습니다. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다."],
         policy: [
           "새 처리 결과가 정상 반영될 때까지 기존 파일이 현재 버전입니다.",
           "반영되면 기존 파일은 지난 버전으로 남고 `versionNo`가 1 늘어납니다.",
@@ -1960,7 +1960,7 @@ const publicFolders = [
         summary: "일정 추출에 사용할 원본문서를 업로드합니다.",
         usage: "관리자 일정 문서 업로드 화면에서 사용합니다.",
         requestBody: [
-          "`file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다.",
+          "`file`: TXT, MD, DOCX, PDF, CSV, XLSX. 파일당 20MB. 브라우저가 형식을 비우거나 `application/octet-stream`으로 보내면 파일 앞부분이 확장자에 맞을 때 받고 확장자의 대표 형식으로 저장합니다. 자모로 풀린 한글 파일 이름(NFD)은 붙인 꼴(NFC)로 저장합니다.",
           "`visibilityType`: `all` 또는 `space`",
           "`scopeKeys`: 공간 일정일 때 보여 줄 공간 목록. 모두 관리하는 공간이어야 합니다",
         ],
