@@ -3,13 +3,18 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import HomePage from './HomePage'
 
-const data = vi.hoisted(() => ({ wikis: undefined, schedules: undefined, spaces: [] }))
+const data = vi.hoisted(() => ({ wikis: undefined, schedules: undefined, spaces: [], failed: {} }))
+const FAILURE = { status: 500, code: 'INTERNAL_ERROR' }
+const result = (value, failed) =>
+  failed
+    ? { data: undefined, isLoading: false, isError: true, error: FAILURE, refetch: async () => {} }
+    : { data: value, isLoading: !value }
 vi.mock('@/features/wiki/queries', () => ({
-  useWikis: () => ({ data: data.wikis, isLoading: !data.wikis }),
+  useWikis: () => result(data.wikis, data.failed.wikis),
   useWikiSpaces: () => ({ data: data.spaces }),
 }))
 vi.mock('@/features/schedule/useSchedules', () => ({
-  useSchedules: () => ({ data: data.schedules, isLoading: !data.schedules }),
+  useSchedules: () => result(data.schedules, data.failed.schedules),
 }))
 
 const render = () =>
@@ -23,6 +28,7 @@ beforeEach(() => {
   data.wikis = { items: [] }
   data.schedules = []
   data.spaces = [{ scopeKey: 'S-hr', name: '인사 규정' }]
+  data.failed = {}
 })
 
 describe('HomePage', () => {
@@ -48,5 +54,20 @@ describe('HomePage', () => {
     const html = render()
     expect(html).toContain('전사 회의')
     expect(html).toMatch(/href="\/calendar\?date=\d{4}-\d{2}-\d{2}"/)
+  })
+
+  it('최근 위키를 불러오지 못했으면 위키가 없다고 하지 않고 다시 시도하게 한다', () => {
+    data.failed.wikis = true
+    const html = render()
+    expect(html).toContain('위키를 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('아직 위키가 없습니다')
+  })
+
+  it('일정을 불러오지 못했으면 남은 일정이 없다고 하지 않는다', () => {
+    data.failed.schedules = true
+    const html = render()
+    expect(html).toContain('일정을 불러오지 못했습니다.')
+    expect(html).not.toContain('이번 주에 남은 일정이 없습니다')
   })
 })

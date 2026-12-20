@@ -67,7 +67,9 @@ function combineHits(results) {
       { idOf: (hit) => hit.id, timeOf: (hit) => hit.at },
     ),
     isLoading: results.some((result) => result.isLoading),
+    isFetching: results.some((result) => result.isFetching),
     isError: results.length > 0 && results.every((result) => result.isError),
+    refetch: () => Promise.all(results.filter((result) => result.isError).map((result) => result.refetch())),
     truncated: pages.some((page) => page && (page.totalCount ?? 0) > page.items.length),
   }
 }

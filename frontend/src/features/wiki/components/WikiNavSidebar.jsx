@@ -2,8 +2,10 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Search } from 'lucide-react'
 import { Select } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import { cn } from '@/shared/lib/cn'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { groupByCategory } from '../wikiGroups'
 import { useWikiCategories, useWikis, useWikiSpaces } from '../queries'
 
@@ -17,7 +19,9 @@ export default function WikiNavSidebar({ scopeKey, onScopeChange, selectedWikiId
   const { data: categories = [] } = useWikiCategories(scopeKey)
   const filters = useMemo(() => ({ scopeKey, size: 100 }), [scopeKey])
   // 공간이 정해지기 전에 조회하면 전 범위 목록을 한 번 받아 트리가 깜빡인다.
-  const { data: wikiPage, isLoading } = useWikis(filters, { enabled: Boolean(scopeKey) })
+  const listQuery = useWikis(filters, { enabled: Boolean(scopeKey) })
+  const { data: wikiPage, isLoading } = listQuery
+  const listError = loadErrorOf(listQuery)
   // 공간에 위키가 100개를 넘으면 받아 온 목록에 없는 위키가 있으므로 서버에서 찾는다.
   const overflow = (wikiPage?.totalCount ?? 0) > (wikiPage?.items?.length ?? 0)
   const term = useDeferredValue(keyword.trim())
@@ -69,6 +73,14 @@ export default function WikiNavSidebar({ scopeKey, onScopeChange, selectedWikiId
               <div key={width} className="h-4 rounded bg-slate-100" style={{ width: `${width}%` }} />
             ))}
           </div>
+        ) : listError ? (
+          <LoadError
+            compact
+            error={listError}
+            onRetry={listQuery.refetch}
+            title="위키 목록을 불러오지 못했습니다."
+            className="px-2 pt-4"
+          />
         ) : groups.length === 0 ? (
           <div className="px-2 pt-4 text-sm leading-6 text-slate-600">
             <p>{term ? '이 공간에는 이런 이름의 위키가 없습니다.' : '이 공간에는 아직 위키가 없습니다.'}</p>
