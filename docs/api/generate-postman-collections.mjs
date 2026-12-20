@@ -1757,6 +1757,7 @@ const publicFolders = [
           "순서: 찾는 어절이 더 많이 든 Wiki → 제목에 든 어절이 많은 Wiki → 찾은 부분이 검색어와 더 닮은 Wiki → 최근에 고친 Wiki",
           "영문은 대소문자를 가리지 않습니다(쓴 그대로·소문자·대문자·첫 글자 대문자 꼴로 찾습니다).",
           "본문은 AI 검색과 같은 pg_bigm 색인(`wiki_search_chunk`)에서 찾습니다.",
+          "Wiki 맨 앞의 YAML 머리말(`---` 줄 사이의 설명·날짜·태그·분류)은 찾지 않고 `snippet`에도 넣지 않습니다.",
         ],
         response: [
           "`items[]`: wikiId, title, scopeKey, spaceName, section, snippet, updatedAt",
