@@ -178,6 +178,59 @@ class WikiSearchServicePostgresTest {
         assertThat(second.totalPages()).isEqualTo(3);
     }
 
+    /** 위키 파일은 맨 앞에 YAML 머리말(--- … ---)이 있고, 색인 첫 토막에 그대로 들어간다. */
+    private void seedPageWithFrontMatter() {
+        jdbc.execute("""
+                insert into wiki (wiki_id, wiki_category_id, scope_key, title, summary, wiki_path, updated_at) values
+                    (6, 1, 'ALL', '경조사 휴가 안내', '결혼·사망 등 경조사별 휴가 일수와 신청 방법', '/ALL/6.md',
+                     '2026-08-01 09:00:00')
+                """);
+        jdbc.execute("""
+                insert into wiki_search_chunk (wiki_id, scope_key, chunk_index, breadcrumb, content, content_hash) values
+                    (6, 'ALL', 0, null, '---
+                title: 경조사 휴가 안내
+                description: 결혼·사망 등 경조사별 휴가 일수와 신청 방법
+                date: 2025-01-01
+                tags: [휴가, 경조사, 근태, 근무 정책]
+                category: 근무 정책
+                ---
+                결혼이나 상을 당하면 경조사 휴가를 따로 준다.
+
+                ---
+
+                경조금은 따로 안내한다.', 'g'),
+                    (6, 'ALL', 1, '경조사 휴가 안내 > 일수', '## 일수
+                본인 결혼은 5일, 부모상은 5일이다.', 'h')
+                """);
+    }
+
+    @Test
+    @DisplayName("위키 맨 앞 머리말(설명·날짜·태그·분류)에만 든 말로는 찾지 않는다")
+    void ignoresWordsOnlyInFrontMatter() {
+        seedPageWithFrontMatter();
+
+        // 「근태」는 태그에만, 「category」·「date」는 머리말 이름에만 있다.
+        assertThat(service.search("근태", null, null).items()).isEmpty();
+        assertThat(service.search("category", null, null).items()).isEmpty();
+        assertThat(service.search("date", null, null).totalCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("찾은 위키의 미리보기에 머리말을 보여 주지 않는다")
+    void neverShowsFrontMatterInSnippet() {
+        seedPageWithFrontMatter();
+
+        WikiSearchResultResponse found = service.search("상을 당하면", null, null).items().stream()
+                .filter(item -> item.wikiId().equals("6"))
+                .findFirst()
+                .orElseThrow();
+
+        // 머리말 뒤 본문의 가로줄(---)까지 머리말로 떼지 않는다.
+        assertThat(found.snippet())
+                .isEqualTo("결혼이나 상을 당하면 경조사 휴가를 따로 준다. 경조금은 따로 안내한다.")
+                .doesNotContain("description", "tags", "category", "date:", "---");
+    }
+
     @Test
     @DisplayName("글자나 숫자가 없는 검색어는 아무것도 내지 않는다")
     void returnsNothingWithoutWords() {
