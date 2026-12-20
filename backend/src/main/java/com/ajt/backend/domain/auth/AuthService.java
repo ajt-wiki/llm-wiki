@@ -90,8 +90,9 @@ public class AuthService {
      * AUTH-02 로그인입니다.
      * 승인 완료이면서 활성 상태인 회원만 accessToken을 받을 수 있습니다.
      *
-     * <p>같은 이메일이나 접속 주소로 여러 번 틀리면 잠시 막는다({@link LoginAttemptLimiter}). 막힌 동안은
-     * 맞는 비밀번호도 확인하지 않고, 이번 실패로 막혔으면 다음 시도를 기다리게 하지 않고 바로 알린다.
+     * <p>같은 주소에서 같은 이메일로, 한 주소에서, 여러 주소에서 한 이메일로 여러 번 틀리면 잠시 막는다
+     * ({@link LoginAttemptLimiter}). 막힌 동안은 맞는 비밀번호도 확인하지 않고, 이번 실패로 막혔으면 다음 시도를
+     * 기다리게 하지 않고 바로 알린다.
      * 없는 이메일도 똑같이 세어, 막히는지로 가입 여부를 알 수 없게 한다.
      */
     @Transactional(readOnly = true)
@@ -107,7 +108,7 @@ public class AuthService {
             loginAttemptLimiter.checkAllowed(email, clientIp);
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
-        loginAttemptLimiter.recordSuccess(email);
+        loginAttemptLimiter.recordSuccess(email, clientIp);
 
         return new LoginResult(
                 accessTokenService.createAccessToken(member),
