@@ -78,6 +78,7 @@ export function useSendWikiChatMessage(wikiId) {
     },
     onError: (error, content, context) => {
       if (context?.previousMessages) queryClient.setQueryData(chatKey, context.previousMessages)
+      else queryClient.invalidateQueries({ queryKey: chatKey })
     },
     onSuccess: (reply) => {
       queryClient.setQueryData(qk.wikis.detail(wikiId), reply.updatedWiki)
