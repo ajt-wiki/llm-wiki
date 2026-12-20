@@ -31,3 +31,16 @@ describe('AI 작업 진행 폴링 쿼리', () => {
     expect(sent.map((request) => request.config?.headers?.[BACKGROUND_HEADER])).toEqual(['1', undefined])
   })
 })
+
+describe('AI 작업 진행 폴링이 실패했을 때', () => {
+  it('없거나 볼 수 없는 작업이면 2초마다 다시 묻지 않는다', () => {
+    const query = createAiJobPollingQuery('42')
+    expect(query.refetchInterval({ state: { data: undefined, error: { status: 404 } } })).toBe(false)
+    expect(query.refetchInterval({ state: { data: undefined, error: { status: 403 } } })).toBe(false)
+  })
+
+  it('잠깐 실패한 것이면 계속 물어 되살아나면 바로 보인다', () => {
+    const query = createAiJobPollingQuery('42')
+    expect(query.refetchInterval({ state: { data: undefined, error: { status: 503 } } })).toBe(2000)
+  })
+})
