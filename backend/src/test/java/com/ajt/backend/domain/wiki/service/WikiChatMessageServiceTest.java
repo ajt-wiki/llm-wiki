@@ -170,6 +170,7 @@ class WikiChatMessageServiceTest {
         assertThat(response.agentMessage().wikiId()).isEqualTo("101");
         assertThat(response.agentMessage().wikiTitle()).isEqualTo("휴가 규정");
         verify(applier).apply(eq(SCOPE_KEY), any(WikiEditResponse.class));
+        verify(adminInstructionDocumentService, never()).discard(anyLong());
     }
 
     @Test
@@ -328,6 +329,7 @@ class WikiChatMessageServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
         verify(adminInstructionDocumentService).create(101L, ADMIN_ID, "정리해줘.");
+        verify(adminInstructionDocumentService).discard(817L);
         verify(wikiChatMessageRepository, never()).save(any(WikiChatMessage.class));
         verify(applier, never()).apply(anyString(), any(WikiEditResponse.class));
     }

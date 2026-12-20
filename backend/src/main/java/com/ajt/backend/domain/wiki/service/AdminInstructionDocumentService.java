@@ -4,6 +4,8 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
+import com.ajt.backend.domain.document.service.DocumentEraser;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
@@ -24,6 +26,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+/**
+ * AI 로 위키를 고칠 때 관리자의 지시를 근거 자료로 남깁니다.
+ *
+ * <p>AI 가 그 자료를 근거로 달아야 하므로 AI 를 부르기 전에 만들어 커밋한다. 고치지 못하고 끝나면
+ * {@link #discard} 로 지운다 — 승인된 자료라 남겨 두면 모든 구성원의 자료 목록과 위키의 근거에 보인다.
+ */
 @Service
 public class AdminInstructionDocumentService {
 
@@ -39,17 +47,23 @@ public class AdminInstructionDocumentService {
     private final DocumentRepository documentRepository;
     private final DocumentCategoryRepository documentCategoryRepository;
     private final DocumentFileStorage fileStorage;
+    private final WikiScopeRepository wikiScopeRepository;
+    private final DocumentEraser documentEraser;
 
     public AdminInstructionDocumentService(
             WikiRepository wikiRepository,
             DocumentRepository documentRepository,
             DocumentCategoryRepository documentCategoryRepository,
-            DocumentFileStorage fileStorage
+            DocumentFileStorage fileStorage,
+            WikiScopeRepository wikiScopeRepository,
+            DocumentEraser documentEraser
     ) {
         this.wikiRepository = wikiRepository;
         this.documentRepository = documentRepository;
         this.documentCategoryRepository = documentCategoryRepository;
         this.fileStorage = fileStorage;
+        this.wikiScopeRepository = wikiScopeRepository;
+        this.documentEraser = documentEraser;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -111,6 +125,25 @@ public class AdminInstructionDocumentService {
             }
             throw exception;
         }
+    }
+
+    /**
+     * 고치지 못한 지시의 자료를 지웁니다. 위키의 근거 목록에서 걷어내고 행을 지우며, 파일은 정리 목록에 적은 뒤
+     * 커밋되면 지운다. 이미 지워졌으면 아무것도 하지 않는다.
+     *
+     * <p>위키 반영과 같은 공간 행을 먼저 잠근다. 근거 목록을 통째로 다시 쓰므로, 그사이 반영된 근거를 덮어쓰지 않게 한다.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void discard(long documentId) {
+        Document document = documentRepository.findById(documentId).orElse(null);
+        if (document == null) {
+            return;
+        }
+        wikiScopeRepository.findCurrentVersionForUpdate(document.scopeKey());
+        wikiRepository.findAllByScopeKey(document.scopeKey()).stream()
+                .filter(wiki -> wiki.documentRefs().contains(documentId))
+                .forEach(wiki -> wiki.removeDocumentRef(documentId));
+        documentEraser.erase(document);
     }
 
     private boolean registerRollbackCleanup(List<String> storedPaths) {
