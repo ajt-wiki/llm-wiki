@@ -186,7 +186,7 @@ export default function DocumentCategoryPage() {
         scopeKey={editing?.scopeKey}
         category={editing}
         spaceName={spaceNames.get(editing?.scopeKey)}
-        documentCount={editing ? (documentCounts[editing.documentCategoryId] ?? 0) : 0}
+        documentCount={editing?.documentCount ?? 0}
         onClose={() => setEditing(null)}
         onSaved={() => setEditing(null)}
       />
