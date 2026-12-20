@@ -34,6 +34,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +54,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class WikiChatMessageService {
 
+    private static final Logger log = LoggerFactory.getLogger(WikiChatMessageService.class);
     private static final List<AiJobStatus> UNFINISHED_JOB_STATUSES =
             List.of(AiJobStatus.WAITING, AiJobStatus.PROCESSING);
 
@@ -121,6 +124,8 @@ public class WikiChatMessageService {
      * <p>AI 응답은 몇 분씩 걸린다. 그동안 트랜잭션을 열어 두면 DB 연결을 하나씩 붙잡아, 기다리는
      * 사람이 연결 수만큼만 있어도 서비스 전체가 멈춘다. 그래서 준비와 반영만 짧은 트랜잭션으로 하고,
      * 그 사이에 위키가 바뀌지 않았는지는 공간 버전으로 확인한다.
+     *
+     * <p>지시 자료는 AI 가 근거로 달아야 해서 부르기 전에 커밋한다. 반영하지 못하고 끝나면 지운다.
      */
     public WikiChatReplyResponse sendChatMessage(long wikiId, String content) {
         CurrentMember currentMember = currentMemberProvider.currentMember();
@@ -128,9 +133,24 @@ public class WikiChatMessageService {
         // 자기 트랜잭션을 따로 여는 작업이라 준비 트랜잭션 안에서 부르면 연결을 두 개 쓴다.
         long adminInstructionDocumentId = adminInstructionDocumentService.create(
                 wikiId, currentMember.memberId(), draft.instruction());
-        WikiEditResponse response = requestEdit(draft, adminInstructionDocumentId);
-        return transaction.execute(status ->
-                publishEdit(currentMember, draft, adminInstructionDocumentId, response));
+        try {
+            WikiEditResponse response = requestEdit(draft, adminInstructionDocumentId);
+            return transaction.execute(status ->
+                    publishEdit(currentMember, draft, adminInstructionDocumentId, response));
+        } catch (RuntimeException failure) {
+            discardInstruction(adminInstructionDocumentId, failure);
+            throw failure;
+        }
+    }
+
+    /** 지우지 못해도 사용자에게는 원래 실패를 알린다. 남은 자료는 관리자가 자료 목록에서 지울 수 있다. */
+    private void discardInstruction(long documentId, RuntimeException failure) {
+        try {
+            adminInstructionDocumentService.discard(documentId);
+        } catch (RuntimeException cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
+            log.warn("반영하지 못한 관리자 지시 자료를 지우지 못했습니다: documentId={}", documentId, cleanupFailure);
+        }
     }
 
     private EditDraft prepareEdit(CurrentMember currentMember, long wikiId, String content) {

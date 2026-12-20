@@ -1,12 +1,14 @@
 package com.ajt.backend.domain.wiki.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -28,14 +30,22 @@ import com.ajt.backend.domain.wiki.storage.WikiFileMutation;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.capability.WikiCapabilityService;
 import com.ajt.backend.global.ai.client.AiClient;
+import com.ajt.backend.global.ai.client.AiClientException;
+import com.ajt.backend.global.ai.client.AiClientFailureType;
 import com.ajt.backend.global.ai.client.WikiEditRequest;
 import com.ajt.backend.global.ai.client.WikiEditResponse;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.Evidence;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.RelationChange;
+import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
+import com.ajt.backend.global.error.BusinessException;
+import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.FieldErrorResponse;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -156,6 +166,51 @@ class WikiChatMessageServiceTransactionIntegrationTest {
         Wiki stored = wikiRepository.findById(sourceWiki.id()).orElseThrow();
         assertThat(stored.documentRefs()).containsExactly(instructionDocumentId);
         assertThat(stored.wikiRefs()).containsExactly(targetWiki.id());
+    }
+
+    @Test
+    @DisplayName("AI가 고치지 못하면 미리 만든 관리자 지시 자료와 위키 연결을 지우고 파일도 지운다")
+    void discardsInstructionDocumentWhenAiFails() throws Exception {
+        // 예전에는 지시 자료가 먼저 커밋된 채 남아, 승인된 자료로 모든 구성원의 자료 목록과
+        // 위키의 근거 목록에 보였다. 아무것도 고치지 못한 지시가 근거가 되면 안 된다.
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willThrow(new AiClientException(
+                AiClientFailureType.SERVER_ERROR, 500, "WIKI_EDIT_FAILED", "Wiki 수정에 실패했습니다.",
+                List.<FieldErrorResponse>of(), null));
+
+        assertThatThrownBy(() -> service.sendChatMessage(sourceWiki.id(), "휴가 일수를 4일로 바꿔줘."))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
+
+        assertInstructionDiscarded();
+    }
+
+    @Test
+    @DisplayName("AI 답을 반영하다 거절해도 관리자 지시 자료와 위키 연결을 지운다")
+    void discardsInstructionDocumentWhenPublishRejects() throws Exception {
+        // 지시 자료를 근거로 달지 않은 변경은 반영 단계에서 거절된다. 이때도 자료가 남으면 안 된다.
+        given(aiClient.editWiki(any(WikiEditRequest.class))).willReturn(new WikiEditResponse(
+                "고쳤습니다.",
+                List.of(),
+                List.of(new WikiChange("update", String.valueOf(sourceWiki.id()), null,
+                        String.valueOf(sourceWiki.wikiCategoryId()), sourceWiki.wikiPath(), "휴가 규정",
+                        "# 휴가 규정\n4일", List.of(new Evidence("999", "[^1]", "다른 자료", "4일")))),
+                List.of(),
+                List.of()));
+
+        assertThatThrownBy(() -> service.sendChatMessage(sourceWiki.id(), "휴가 일수를 4일로 바꿔줘."))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
+
+        assertInstructionDiscarded();
+    }
+
+    private void assertInstructionDiscarded() throws Exception {
+        ArgumentCaptor<Long> documentId = ArgumentCaptor.forClass(Long.class);
+        verify(documentFileStorage).storeSynthesizedOriginal(eq(SCOPE_KEY), documentId.capture(), anyString());
+        assertThat(documentRepository.findAll()).isEmpty();
+        assertThat(wikiRepository.findById(sourceWiki.id()).orElseThrow().documentRefs()).isEmpty();
+        verify(documentFileStorage).delete(sourcePath(documentId.getValue(), "original.md"));
+        verify(documentFileStorage).delete(sourcePath(documentId.getValue(), "parsed.md"));
     }
 
     private Wiki persistWiki(long categoryId, String title) {
