@@ -15,15 +15,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 로그인 실패를 이메일·접속 주소별로 세어 잠시 막는지 확인합니다.
+ * 로그인 실패를 이메일·접속 주소의 쌍, 접속 주소, 이메일별로 세어 잠시 막는지 확인합니다.
  *
- * <p>막지 않으면 같은 계정에 비밀번호를 끝없이 넣어 볼 수 있다.
+ * <p>막지 않으면 같은 계정에 비밀번호를 끝없이 넣어 볼 수 있다. 이메일만으로 막으면 남이 일부러 틀려
+ * 다른 사람(최고관리자)을 계속 못 들어오게 할 수 있다.
  */
 @DisplayName("로그인 시도 제한")
 class LoginAttemptLimiterTest {
 
     private static final String EMAIL = "kim@ajt.com";
     private static final String IP = "203.0.113.7";
+    private static final String OTHER_IP = "198.51.100.99";
 
     private MutableClock clock;
     private LoginAttemptLimiter limiter;
@@ -35,16 +37,39 @@ class LoginAttemptLimiterTest {
     }
 
     @Test
-    @DisplayName("같은 이메일로 5번 틀리면 5분 동안 막고 몇 분 남았는지 알려 준다")
-    void locksEmailAfterFiveFailures() {
+    @DisplayName("같은 주소에서 같은 이메일로 5번 틀리면 그 주소에서 5분 동안 막고 몇 분 남았는지 알려 준다")
+    void locksEmailAtAddressAfterFiveFailures() {
         failTimes(EMAIL, IP, 4);
         assertThatCode(() -> limiter.checkAllowed(EMAIL, IP)).doesNotThrowAnyException();
 
         limiter.recordFailure(EMAIL, IP);
 
-        assertLocked(EMAIL, "203.0.113.99", "로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요.");
+        assertLocked(EMAIL, IP, "로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요.");
         clock.advance(Duration.ofSeconds(150));
         assertLocked(EMAIL, IP, "로그인 시도가 너무 많습니다. 3분 뒤에 다시 시도해 주세요.");
+    }
+
+    @Test
+    @DisplayName("남이 다른 주소에서 내 이메일로 일부러 틀려도 나는 내 자리에서 로그인할 수 있다")
+    void failuresElsewhereDoNotLockTheOwner() {
+        failTimes(EMAIL, IP, 5);
+
+        assertThatCode(() -> limiter.checkAllowed(EMAIL, OTHER_IP)).doesNotThrowAnyException();
+        assertThatCode(() -> limiter.checkAllowed("other@ajt.com", IP)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("여러 주소에서 한 이메일로 15분 안에 100번 틀리면 어느 주소에서든 그 이메일을 막는다")
+    void locksEmailEverywhereAfterDistributedGuessing() {
+        // 주소마다 4번씩이라 주소별 한도에는 닿지 않는다.
+        for (int i = 0; i < 99; i++) {
+            limiter.recordFailure(EMAIL, "203.0.113." + (i / 4));
+        }
+        assertThatCode(() -> limiter.checkAllowed(EMAIL, OTHER_IP)).doesNotThrowAnyException();
+
+        limiter.recordFailure(EMAIL, "203.0.113.200");
+
+        assertLocked(EMAIL, OTHER_IP, "로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요.");
     }
 
     @Test
@@ -58,10 +83,10 @@ class LoginAttemptLimiterTest {
     }
 
     @Test
-    @DisplayName("로그인에 성공하면 그 이메일의 틀린 횟수를 지운다")
-    void successResetsEmailFailures() {
+    @DisplayName("로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지운다")
+    void successResetsFailuresOfThatPair() {
         failTimes(EMAIL, IP, 4);
-        limiter.recordSuccess(EMAIL);
+        limiter.recordSuccess(EMAIL, IP);
         failTimes(EMAIL, IP, 4);
 
         assertThatCode(() -> limiter.checkAllowed(EMAIL, IP)).doesNotThrowAnyException();
