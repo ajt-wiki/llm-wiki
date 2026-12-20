@@ -7,6 +7,7 @@ import {
   canManageSpace,
   credentials,
   currentUser,
+  canReadSpace,
   findSpace,
   findUserById,
   isSuperAdmin,
@@ -17,7 +18,7 @@ import {
   spaceMembers,
   toUserResponse,
 } from './db'
-import { ROLES, SPACE_ROLES } from '@/shared/constants/enums'
+import { ALL_SCOPE_KEY, ROLES, SPACE_ROLES } from '@/shared/constants/enums'
 import { documentHandlers } from './handlers/document'
 import { aiJobHandlers } from './handlers/aiJob'
 import { wikiHandlers } from './handlers/wiki'
@@ -451,10 +452,20 @@ export const handlers = [
         canAnswerInquiry(user)
         && (!keyword || user.name.toLowerCase().includes(keyword)),
       )
+      .sort((left, right) => left.name.localeCompare(right.name, 'ko'))
       .map((user) => ({
         assigneeId: user.userId,
         name: user.name,
         department: user.department,
+        superAdmin: isSuperAdmin(user),
+        // 서버와 같이 묻는 사람이 볼 수 있는 공간만 알린다. 최고관리자는 전체 공개 공간을 맨 앞에 둔다.
+        managedSpaces: [
+          ...(isSuperAdmin(user) ? [findSpace(ALL_SCOPE_KEY)] : []),
+          ...spaceMembers
+            .filter((item) => item.userId === user.userId && item.role === SPACE_ROLES.MANAGER && canReadSpace(item.scopeKey))
+            .map((item) => findSpace(item.scopeKey))
+            .sort((left, right) => left.name.localeCompare(right.name, 'ko')),
+        ].map(({ scopeKey, name }) => ({ scopeKey, name })),
       }))
     return HttpResponse.json({ items })
   }),

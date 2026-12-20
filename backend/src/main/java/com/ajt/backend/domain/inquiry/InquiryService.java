@@ -1,10 +1,14 @@
 package com.ajt.backend.domain.inquiry;
 
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.inquiry.dto.InquiryAnswerResponse;
+import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeCandidateResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeListResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryAttachmentDownload;
 import com.ajt.backend.domain.inquiry.dto.InquiryCreateRequest;
 import com.ajt.backend.domain.inquiry.dto.InquiryListResponse;
+import com.ajt.backend.domain.inquiry.dto.InquiryManagedSpaceResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryResponse;
 import com.ajt.backend.domain.inquiry.dto.InquirySummaryResponse;
 import com.ajt.backend.domain.inquiry.storage.InquiryFileStorage;
@@ -13,7 +17,9 @@ import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.member.SignupStatus;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
 import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
@@ -32,10 +38,16 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -65,24 +77,34 @@ public class InquiryService {
     private final MemberRepository memberRepository;
     private final InquiryFileStorage fileStorage;
     private final InquiryAssigneePolicy assigneePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final SpaceMemberRepository spaceMemberRepository;
+    private final WikiScopeRepository spaceRepository;
 
     public InquiryService(
             InquiryRepository inquiryRepository,
             InquiryReplyRepository inquiryReplyRepository,
             MemberRepository memberRepository,
             InquiryFileStorage fileStorage,
-            InquiryAssigneePolicy assigneePolicy
+            InquiryAssigneePolicy assigneePolicy,
+            SpaceAccessPolicy spaceAccessPolicy,
+            SpaceMemberRepository spaceMemberRepository,
+            WikiScopeRepository spaceRepository
     ) {
         this.inquiryRepository = inquiryRepository;
         this.inquiryReplyRepository = inquiryReplyRepository;
         this.memberRepository = memberRepository;
         this.fileStorage = fileStorage;
         this.assigneePolicy = assigneePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
+        this.spaceMemberRepository = spaceMemberRepository;
+        this.spaceRepository = spaceRepository;
     }
 
     /**
      * INQ-09 문의 담당자 후보 조회입니다.
-     * 승인·활성 상태의 최고관리자와 공간 관리자를 반환합니다.
+     * 승인·활성 상태의 최고관리자와 공간 관리자를, 각자 관리하는 공간과 함께 반환합니다.
+     * 공간은 묻는 사람이 볼 수 있는 것만 알린다. 들어가 있지 않은 공간은 이름도 숨긴다.
      */
     @Transactional(readOnly = true)
     public InquiryAssigneeListResponse findAssignees(AuthenticatedMember loginMember, String keyword) {
@@ -91,7 +113,37 @@ public class InquiryService {
         //  길이·문자 제한 등 검증 규칙이 확정되면 INVALID_INQUIRY_FILTER로 검증을 추가한다.
         List<Member> candidates = memberRepository.findAll(assigneeSpecification(keyword),
                 Sort.by(Sort.Direction.ASC, "name"));
-        return InquiryAssigneeListResponse.from(candidates);
+        Set<String> visible = spaceAccessPolicy.resolve(loginMember.memberId()).readableScopeKeys();
+        Map<Long, List<String>> managedKeys = spaceMemberRepository
+                .findAllByMemberIdIn(candidates.stream().map(Member::getId).toList()).stream()
+                .filter(SpaceMember::isManager)
+                .filter(spaceMember -> visible.contains(spaceMember.scopeKey()))
+                .collect(Collectors.groupingBy(SpaceMember::memberId,
+                        Collectors.mapping(SpaceMember::scopeKey, Collectors.toList())));
+        Map<String, WikiScope> spaces = spaceRepository
+                .findAllById(managedKeys.values().stream().flatMap(List::stream).distinct().toList()).stream()
+                .collect(Collectors.toMap(WikiScope::scopeKey, Function.identity()));
+        return new InquiryAssigneeListResponse(candidates.stream()
+                .map(candidate -> InquiryAssigneeCandidateResponse.of(candidate,
+                        managedSpacesOf(candidate, managedKeys.getOrDefault(candidate.getId(), List.of()), spaces)))
+                .toList());
+    }
+
+    /** 최고관리자는 전체 공개 공간을 관리한다. 그 공간을 맨 앞에, 나머지는 이름 순으로 둔다. */
+    private static List<InquiryManagedSpaceResponse> managedSpacesOf(
+            Member candidate, List<String> scopeKeys, Map<String, WikiScope> spaces
+    ) {
+        List<InquiryManagedSpaceResponse> managed = new ArrayList<>();
+        if (candidate.isSuperAdmin()) {
+            managed.add(InquiryManagedSpaceResponse.from(WikiScope.all()));
+        }
+        scopeKeys.stream()
+                .map(spaces::get)
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(WikiScope::name))
+                .map(InquiryManagedSpaceResponse::from)
+                .forEach(managed::add);
+        return managed;
     }
 
     /**

@@ -14,8 +14,8 @@ import {
 import { qk } from '@/shared/api/queryKeys'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { createInquiry, fetchInquiryAssignees } from '../api'
+import { assigneeLabel } from '../assignees'
 import { INQUIRY_CONTENT_MAX_LENGTH, INQUIRY_TITLE_MAX_LENGTH, inquiryErrors } from '../inquiryForm'
-import { personLabel } from '../personLabel'
 
 const MAX_TOTAL_SIZE = 100 * 1024 * 1024
 const NO_ITEMS = []
@@ -97,9 +97,10 @@ export default function CreateInquiryPage() {
           required
           error={shown.assigneeId}
           placeholder="누구에게 물어볼까요?"
+          hint="찾던 자료가 있는 공간의 관리자에게 물으면 답이 빠릅니다."
           value={assigneeId}
           onChange={(event) => setAssigneeId(event.target.value)}
-          options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: personLabel(assignee) }))}
+          options={assignees.map((assignee) => ({ value: assignee.assigneeId, label: assigneeLabel(assignee) }))}
         />
         <Input
           label="제목"
