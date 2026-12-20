@@ -263,6 +263,9 @@ function Hits({ query, tab, onTab }) {
           )}
           {shownDocuments.length > 0 && <ul className={cn(shownWikis.length > 0 && 'mt-3')}>{shownDocuments.map(item)}</ul>}
           {isError && <LoadError compact onRetry={retry} title="일부 자료는 찾지 못했습니다." className="mt-3" />}
+          <p className="pt-4 text-sm text-slate-500">
+            찾는 내용이 없으면 <AskPersonLink query={query} />
+          </p>
         </>
       )}
       {showDocuments && documents.truncated && !isLoading && (

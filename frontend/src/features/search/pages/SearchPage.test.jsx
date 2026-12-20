@@ -150,6 +150,14 @@ describe('SearchPage', () => {
     })
   })
 
+  it('찾은 자료가 있어도 목록 끝에서 찾던 말을 채워 담당자에게 물을 수 있다', () => {
+    const html = render('출장비 정산')
+    expect(state.asked).toBeNull()
+    expect(html).toContain('찾는 내용이 없으면')
+    expect(html.indexOf('찾는 내용이 없으면')).toBeGreaterThan(html.indexOf('_사용_안내.docx'))
+    expect(draftOf(html)).toEqual([{ title: '출장비 정산', content: '출장비 정산' }])
+  })
+
   it('찾은 자료가 없을 때 담당자에게 물으면 찾던 말을 채워 둔다', () => {
     state.documents = { hits: [], isLoading: false, truncated: false }
     state.wikis = { data: { pages: [wikiPage([])] }, isLoading: false, hasNextPage: false }
