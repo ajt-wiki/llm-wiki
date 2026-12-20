@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button, DataTable, Spinner, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import SpaceName from '@/components/ui/SpaceName'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { useAiJob, useCancelAiJob, useStartAiJob } from '../queries'
@@ -19,7 +20,7 @@ export default function AiJobQueuePage() {
   const navigate = useNavigate()
   const toast = useToast()
   const [startOpen, setStartOpen] = useState(false)
-  const { data: job, isLoading } = useAiJob(jobId)
+  const { data: job, isLoading, isError, error, refetch } = useAiJob(jobId)
   const startAiJob = useStartAiJob()
   const cancelAiJob = useCancelAiJob()
 
@@ -57,6 +58,18 @@ export default function AiJobQueuePage() {
     },
   ]
 
+  if (!job && isError) {
+    return (
+      <LoadError
+        error={error}
+        onRetry={refetch}
+        title="AI가 읽을 자료를 불러오지 못했습니다."
+        missingTitle="없거나 볼 수 없는 작업입니다."
+        backTo="/admin/documents/summaries"
+        backLabel="요약 목록으로"
+      />
+    )
+  }
   if (isLoading) {
     return (
       <div className="flex justify-center py-16">

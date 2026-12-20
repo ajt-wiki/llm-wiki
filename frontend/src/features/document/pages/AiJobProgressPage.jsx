@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { DataTable, Spinner, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import ProgressBar from '@/components/ui/ProgressBar'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
@@ -26,7 +27,7 @@ export default function AiJobProgressPage() {
   // 전부 끝나 요약 화면으로 넘어갈 때까지 기다려야 했다 — 7건 중 1건이 실패했는데 왜 실패했는지
   // 확인할 방법이 없었다.
   const [selectedResult, setSelectedResult] = useState(null)
-  const { job, documentResults, progress, isFinished, cancel } = useAiJobPolling(jobId)
+  const { job, documentResults, progress, isFinished, cancel, error, refetch } = useAiJobPolling(jobId)
 
   // 종료 상태(completed/failed/cancelled)에 도달하면 요약 화면으로 자동 이동한다.
   useEffect(() => {
@@ -63,6 +64,18 @@ export default function AiJobProgressPage() {
     },
   ]
 
+  if (!job && error) {
+    return (
+      <LoadError
+        error={error}
+        onRetry={refetch}
+        title="진행 상황을 불러오지 못했습니다."
+        missingTitle="없거나 볼 수 없는 작업입니다."
+        backTo="/admin/documents/summaries"
+        backLabel="요약 목록으로"
+      />
+    )
+  }
   if (!job) {
     return (
       <div className="flex justify-center py-16">
