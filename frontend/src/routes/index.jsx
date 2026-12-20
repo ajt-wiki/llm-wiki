@@ -23,6 +23,7 @@ import AiJobProgressPage from '@/features/document/pages/AiJobProgressPage'
 import AiJobSummaryPage from '@/features/document/pages/AiJobSummaryPage'
 import AiJobSummaryListPage from '@/features/document/pages/AiJobSummaryListPage'
 import DocumentCategoryPage from '@/features/document/pages/DocumentCategoryPage'
+import DeletedDocumentsPage from '@/features/document/pages/DeletedDocumentsPage'
 import WikiPage from '@/features/wiki/pages/WikiPage'
 import EmployeeListPage from '@/features/member/pages/EmployeeListPage'
 import EmployeeDetailPage from '@/features/member/pages/EmployeeDetailPage'
@@ -105,6 +106,7 @@ export const router = createBrowserRouter([
               { path: 'admin/documents/jobs/:jobId/summary', element: <AiJobSummaryPage /> },
               { path: 'admin/documents/summaries', element: <AiJobSummaryListPage /> },
               { path: 'admin/documents/categories', element: <DocumentCategoryPage /> },
+              { path: 'admin/documents/deleted', element: <DeletedDocumentsPage /> },
             ],
           },
         ],

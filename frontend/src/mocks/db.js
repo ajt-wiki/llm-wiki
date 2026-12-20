@@ -638,10 +638,11 @@ export const aiJobs = [
   },
 ]
 
-// 예시 자료의 번호가 이어지지 않아 개수로 세면 이미 있는 번호를 다시 준다. 가장 큰 번호 다음부터 준다.
-let nextDocumentId = Math.max(0, ...documents.map((doc) => Number(doc.documentId) || 0)) + 1
-let nextJobId = aiJobs.length + 1
-let nextCategoryId = documentCategories.length + 1
+// 목 자료의 ID 는 1부터 이어지지 않는다. 개수로 세면 이미 있는 ID 를 다시 내줘 다른 자료를 건드린다.
+const nextIdAfter = (items, key) => Math.max(0, ...items.map((item) => Number(item[key]) || 0)) + 1
+let nextDocumentId = nextIdAfter(documents, 'documentId')
+let nextJobId = nextIdAfter(aiJobs, 'jobId')
+let nextCategoryId = nextIdAfter(documentCategories, 'documentCategoryId')
 
 export function issueDocumentId() {
   return String(nextDocumentId++)

@@ -34,7 +34,8 @@ function toDetail(wiki) {
   const evidenceDocuments = wiki.evidenceDocumentIds
     .map((documentId) => {
       const doc = findDocumentById(documentId)
-      if (!doc) return null
+      // 서버처럼 그 위키 공간에 있는 자료만 근거로 보인다. 옮겼거나 지운 자료는 뺀다.
+      if (!doc || doc.deletedAt || doc.scopeKey !== wiki.scopeKey) return null
       return { documentId: doc.documentId, originalFileName: doc.originalFileName, downloadUrl: `/api/v1/documents/${doc.documentId}/file` }
     })
     .filter(Boolean)
