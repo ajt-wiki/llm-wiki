@@ -43,7 +43,7 @@ export default function WikiSourcePreviewModal({ open, onClose, evidenceDocument
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.response?.status === 403) toast.error('내려받을 권한이 없습니다.')
+      if (error?.status === 403) toast.error('내려받을 권한이 없습니다.')
       else toast.error('파일을 내려받지 못했습니다.')
     }
   }

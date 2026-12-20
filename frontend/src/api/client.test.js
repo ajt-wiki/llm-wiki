@@ -2,7 +2,7 @@
 // 높아(역직렬화 실패·SQL 예외 원문이 토스트에 뜬 사례) 화면에 내보내지 않는다.
 // 4xx 업무 검증 문구와 네트워크 단절 안내는 기존 그대로다.
 import { describe, expect, it } from 'vitest'
-import { normalizeError } from './client'
+import { normalizeError, readBlobErrorBody } from './client'
 
 function axiosError(status, body) {
   return { response: status == null ? undefined : { status, data: body } }
@@ -71,5 +71,35 @@ describe('normalizeError', () => {
   it('원문은 raw 로 남는다 — 개발 콘솔 진단용', () => {
     const error = axiosError(500, { message: '원문' })
     expect(normalizeError(error).raw).toBe(error)
+  })
+})
+
+describe('readBlobErrorBody', () => {
+  const blobError = (status, body, type = 'application/json') => ({
+    response: { status, data: new Blob([typeof body === 'string' ? body : JSON.stringify(body)], { type }) },
+  })
+
+  it('파일을 받으려다 실패하면 JSON 오류 본문을 읽어 까닭이 화면까지 가게 한다', async () => {
+    // 내려받기는 responseType: blob 이라 오류 본문도 Blob 으로 온다. 읽지 않으면 410 의 까닭이 사라진다.
+    const error = blobError(410, { code: 'VERSION_FILE_REMOVED', message: '보관 기간이 지나 파일을 정리한 버전입니다.' })
+    await readBlobErrorBody(error)
+    expect(normalizeError(error)).toMatchObject({
+      status: 410,
+      code: 'VERSION_FILE_REMOVED',
+      message: '보관 기간이 지나 파일을 정리한 버전입니다.',
+    })
+  })
+
+  it('JSON 이 아닌 본문은 건드리지 않는다', async () => {
+    const error = blobError(504, '<html>504</html>', 'text/html')
+    await readBlobErrorBody(error)
+    expect(error.response.data).toBeInstanceOf(Blob)
+    expect(normalizeError(error).code).toBe('GATEWAY_TIMEOUT')
+  })
+
+  it('JSON 이라더니 읽을 수 없으면 그대로 둔다', async () => {
+    const error = blobError(500, '{깨진')
+    await readBlobErrorBody(error)
+    expect(normalizeError(error).code).toBe('UNKNOWN_ERROR')
   })
 })

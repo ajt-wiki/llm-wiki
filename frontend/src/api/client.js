@@ -86,12 +86,26 @@ function userMessage({ connected, status, code, body }) {
   return body.message ?? (connected ? '요청 처리 중 오류가 발생했습니다.' : '서버에 연결할 수 없습니다.')
 }
 
+// 파일 내려받기는 responseType: 'blob' 이라 오류 본문(공통 오류 JSON)도 Blob 으로 온다.
+// 읽지 않으면 403·410(VERSION_FILE_REMOVED) 같은 까닭이 사라지고 「요청 처리 중 오류」만 남는다.
+// JSON 이 아닌 본문(앞단 프록시의 HTML 등)과 읽을 수 없는 본문은 그대로 둔다.
+export async function readBlobErrorBody(error) {
+  const data = error?.response?.data
+  if (typeof Blob === 'undefined' || !(data instanceof Blob) || !/json/i.test(data.type)) return
+  try {
+    error.response.data = JSON.parse(await data.text())
+  } catch {
+    // 깨진 본문이면 정규화가 상태 코드만으로 안내한다.
+  }
+}
+
 // 응답 인터셉터: 성공은 그대로, 실패는 정규화.
 // 부팅 시 인증 확인(GET /me)처럼 401을 정상 흐름으로 처리해야 하는 요청은
 // config.skipAuthRedirect === true 를 주면 전역 로그아웃 이벤트를 발생시키지 않는다.
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    await readBlobErrorBody(error)
     const normalized = normalizeError(error)
     const skipRedirect = error.config?.skipAuthRedirect
     if (normalized.status === 401 && !skipRedirect) {
