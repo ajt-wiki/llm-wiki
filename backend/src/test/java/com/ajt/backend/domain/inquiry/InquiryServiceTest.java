@@ -523,6 +523,32 @@ class InquiryServiceTest {
                 .containsExactly("최고관리자");
     }
 
+    @Test
+    @DisplayName("담당자 후보마다 맡은 공간을 함께 주되, 묻는 사람이 볼 수 있는 공간만 알려 준다")
+    void findAssigneesTellsWhichSpacesEachCandidateManages() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member asker = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member manager = memberRepository.save(approvedMember(department, "kim@ajt.com", "김관리", "AJT-2026-0002"));
+        Member superAdmin = memberRepository.save(superAdmin(department));
+        WikiScope rules = spaceRepository.save(WikiScope.create("인사 규정"));
+        WikiScope pay = spaceRepository.save(WikiScope.create("임원 보수"));
+        spaceMemberRepository.save(SpaceMember.of(rules.scopeKey(), asker.getId(), SpaceRole.MEMBER));
+        spaceMemberRepository.save(SpaceMember.of(rules.scopeKey(), manager.getId(), SpaceRole.MANAGER));
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(pay.scopeKey(), manager.getId(), SpaceRole.MANAGER));
+
+        InquiryAssigneeListResponse response = inquiryService.findAssignees(login(asker), null);
+
+        assertThat(response.items()).extracting("name").containsExactly("김관리", "최고관리자");
+        var kim = response.items().getFirst();
+        assertThat(kim.superAdmin()).isFalse();
+        // 들어가 있지 않은 공간(임원 보수)은 이름도 알리지 않는다.
+        assertThat(kim.managedSpaces()).extracting("scopeKey", "name")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(rules.scopeKey(), "인사 규정"));
+        var admin = response.items().get(1);
+        assertThat(admin.superAdmin()).isTrue();
+        assertThat(admin.managedSpaces()).extracting("scopeKey").containsExactly(WikiScope.ALL_KEY);
+    }
+
     // 로그인 사용자 정보를 만드는 헬퍼입니다.
     private AuthenticatedMember login(Member member) {
         return new AuthenticatedMember(member.getId(), member.getEmail(), member.getRole());
