@@ -10,9 +10,31 @@ import org.junit.jupiter.api.Test;
 class DocumentTest {
 
     @Test
-    void cancelsOnlyWaitingDocument() {
+    @DisplayName("새로 만든 자료는 따로 승인하기 전까지 승인 전이라 AI 가 읽지 않는다")
+    void newDocumentWaitsForApprovalByDefault() {
         Document document = Document.uploaded(10L, 3L, "ALL", "규정.md",
                 "documents/ALL/1/original.md", "text/markdown", 100L);
+
+        assertThat(document.approval()).isEqualTo(DocumentApproval.PENDING);
+        assertThatThrownBy(document::startParsing).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("확인할 필요가 없는 자료는 올릴 때 바로 승인하고, AI 가 읽기 시작한 뒤에는 그렇게 승인하지 못한다")
+    void approvesOnUploadOnlyBeforeProcessing() {
+        Document document = Document.uploaded(10L, 3L, "ALL", "규정.md",
+                "documents/ALL/1/original.md", "text/markdown", 100L).approveOnUpload();
+
+        assertThat(document.approval()).isEqualTo(DocumentApproval.APPROVED);
+        assertThat(document.reviewedBy()).isNull();
+        document.startParsing();
+        assertThatThrownBy(document::approveOnUpload).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void cancelsOnlyWaitingDocument() {
+        Document document = Document.uploaded(10L, 3L, "ALL", "규정.md",
+                "documents/ALL/1/original.md", "text/markdown", 100L).approveOnUpload();
 
         document.cancel();
 
@@ -30,7 +52,7 @@ class DocumentTest {
                 "documents/D1-D2/1/original.pdf",
                 "application/pdf",
                 100L
-        );
+        ).approveOnUpload();
 
         document.startParsing();
         document.completeParsing("documents/D1-D2/1/parsed.md");
@@ -51,7 +73,7 @@ class DocumentTest {
                 "documents/ALL/1/original.md",
                 "text/markdown",
                 100L
-        );
+        ).approveOnUpload();
 
         document.startParsing();
         document.failParsing("FastAPI 응답 시간이 초과되었습니다.");
@@ -65,7 +87,7 @@ class DocumentTest {
     void failReplaceMarksUploadedDocumentFailed() {
         Document document = Document.uploaded(
                 10L, 3L, "ALL", "규정.md",
-                "documents/ALL/1/original.md", "text/markdown", 100L);
+                "documents/ALL/1/original.md", "text/markdown", 100L).approveOnUpload();
 
         document.failReplace("파일 교체 확정(staging→최종 이동) 실패로 문서 처리에 실패했습니다.");
 
@@ -79,7 +101,7 @@ class DocumentTest {
     void failReplaceRejectsInProgressDocument() {
         Document document = Document.uploaded(
                 10L, 3L, "ALL", "규정.md",
-                "documents/ALL/1/original.md", "text/markdown", 100L);
+                "documents/ALL/1/original.md", "text/markdown", 100L).approveOnUpload();
         document.startParsing();
 
         assertThatThrownBy(() -> document.failReplace("실패"))
@@ -97,7 +119,7 @@ class DocumentTest {
                 "documents/ALL/1/original.md",
                 "text/markdown",
                 100L
-        );
+        ).approveOnUpload();
         document.startParsing();
 
         assertThatThrownBy(document::startParsing)
@@ -116,7 +138,7 @@ class DocumentTest {
                 "pending",
                 "text/markdown",
                 100L
-        );
+        ).approveOnUpload();
 
         document.changeOriginalPath("ALL/12/original.md");
 

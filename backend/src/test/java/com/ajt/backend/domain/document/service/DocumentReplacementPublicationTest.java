@@ -165,7 +165,7 @@ class DocumentReplacementPublicationTest {
     }
 
     private Document seedSource() throws IOException {
-        Document document = documents.save(Document.uploaded(10L, null, "ALL", "old.md", "pending", "text/markdown", 20));
+        Document document = documents.save(Document.uploaded(10L, null, "ALL", "old.md", "pending", "text/markdown", 20).approveOnUpload());
         document.changeOriginalPath(sourceFiles.storeOriginal("ALL", document.id(), upload("old.md", "3일 전 신청")));
         document.startParsing();
         document.completeParsing(sourceFiles.storeParsedMarkdown("ALL", document.id(), "# 원본\n3일 전 신청"));

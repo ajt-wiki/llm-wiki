@@ -274,7 +274,7 @@ class SpaceServiceTest {
     private long document(String scopeKey) {
         DocumentCategory category = categoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).getFirst();
         return documentRepository.saveAndFlush(Document.uploaded(manager.getId(), category.id(), scopeKey,
-                "규정.md", "wiki/" + scopeKey + "/sources/규정.md", "text/markdown", 1L)).id();
+                "규정.md", "wiki/" + scopeKey + "/sources/규정.md", "text/markdown", 1L).approveOnUpload()).id();
     }
 
     private long schedule(String... scopeKeys) {

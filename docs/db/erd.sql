@@ -165,8 +165,8 @@ CREATE TABLE document (
     failure_reason VARCHAR(1000) NULL,
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    -- 공간 관리자가 승인해야 위키에 쓴다. 관리자가 올린 자료는 바로 APPROVED 다.
-    approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED',
+    -- 공간 관리자가 승인해야 위키에 쓴다. 관리자가 올린 자료는 바로 APPROVED 다. 넣는 쪽이 늘 직접 적고, 빠뜨리면 승인 전이다.
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
     rejection_reason VARCHAR(500) NULL,
     reviewed_by BIGINT NULL,
     reviewed_at TIMESTAMP(6) NULL,

@@ -792,7 +792,7 @@ class DocumentParseWorkerTest {
                 "wiki/ALL/sources/" + id + "/original.md",
                 "text/markdown",
                 100L
-        );
+        ).approveOnUpload();
         assignId(document, id);
         return document;
     }
