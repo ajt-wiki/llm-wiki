@@ -24,6 +24,7 @@ import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DeletedDocumentService;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
+import com.ajt.backend.domain.document.service.DocumentVersionService;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.domain.wiki.api.WikiDetailResponse;
@@ -55,6 +56,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -82,6 +84,7 @@ class DocumentLifecycleTest {
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentManagementService management;
     @Autowired private DeletedDocumentService deletedDocuments;
+    @Autowired private DocumentVersionService versions;
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
     @Autowired private WikiQueryService wikiQueries;
@@ -100,6 +103,8 @@ class DocumentLifecycleTest {
 
     /** 켜 두면 전체 공개 공간에서 자료를 빼는 AI 요청이 실패한다. */
     private final AtomicBoolean removalFails = new AtomicBoolean();
+    /** 공간에서 자료를 빼 달라고 AI 에 보낸 요청들 */
+    private final List<WikiTransformationRequest> removals = new CopyOnWriteArrayList<>();
     private long categoryOfAll;
     private long categoryOfD1;
     private Wiki leaveWiki;
@@ -139,6 +144,7 @@ class DocumentLifecycleTest {
         wikiFiles.storeWikiMarkdown(leaveWiki.wikiPath(), "# 연차 안내");
         leaveWiki = wikis.save(leaveWiki);
         removalFails.set(false);
+        removals.clear();
 
         when(currentMember.currentMember()).thenReturn(new CurrentMember(1L));
         when(scopePolicy.resolve(anyLong())).thenReturn(TestSpaces.superAdmin());
@@ -155,6 +161,7 @@ class DocumentLifecycleTest {
             }
             String current = wikiFiles.readWikiMarkdown(wikis.findById(leaveWiki.id()).orElseThrow().wikiPath());
             if (request.changeType() == WikiDocumentChangeType.DOCUMENT_REMOVED) {
+                removals.add(request);
                 if (removalFails.get()) {
                     throw new IllegalStateException("AI 서버가 응답하지 않습니다");
                 }
@@ -165,7 +172,9 @@ class DocumentLifecycleTest {
                         List.of(), List.of());
             }
             // 본문이 파일 이름으로 인용해야 근거로 남는다. 인용이 없으면 빼기 전에 기록만 지운다.
-            String fileName = documents.findById(Long.parseLong(request.documentId())).orElseThrow().originalFileName();
+            // 파일을 바꾸는 중이면 반영된 뒤의 이름(바꾼 파일 이름)으로 인용한다.
+            String fileName = request.replacementFileName() != null ? request.replacementFileName()
+                    : documents.findById(Long.parseLong(request.documentId())).orElseThrow().originalFileName();
             return new WikiTransformationResponse("반영했습니다", List.of(), List.of(update(
                     current + "\n" + request.documentId() + "번 자료 내용[^" + fileName + "]", request.documentId())),
                     List.of(), List.of());
@@ -264,6 +273,41 @@ class DocumentLifecycleTest {
         assertThat(storedFiles()).noneMatch(path -> path.contains("/" + expired + "/"));
         assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
                 .containsExactly(String.valueOf(recent));
+    }
+
+    @Test
+    @DisplayName("옛 공간에서 빼지 못한 자료는 그 사이 본문 파일이 바뀌어도 옛 공간에 있던 본문으로 빼고, 빼기 전에는 파일을 바꾸거나 되돌리거나 합칠 수 없다")
+    void retryRemovesTheTextThatWasInTheOldSpace() throws Exception {
+        long moved = processed("연차규정.md", "연차는 3일 전에 신청");
+        management.replaceFile(moved, file("연차규정_v2.md", "연차는 5일 전에 신청"));
+        runAll();
+        processed("휴가규정.md", "휴가는 팀장 승인");  // 위키가 옮긴 자료만 근거로 삼으면 AI 없이 위키째 지운다.
+        removalFails.set(true);
+        management.update(moved, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+        runAll();
+        assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isEqualTo("ALL");
+
+        long other = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("출장규정.md", "출장은 하루 전 신청")), null, null)).documentIds().getFirst());
+        assertRemovalPending(() -> management.replaceFile(moved, file("연차규정_v3.md", "연차는 7일 전에 신청")));
+        assertRemovalPending(() -> versions.restore(moved, 1));
+        assertRemovalPending(() -> versions.mergeAsNewVersion(moved, other, null));
+
+        // 새 공간의 본문 파일이 그 사이 달라졌다. 옛 공간의 위키에 든 것은 여전히 옮기기 전 본문이다.
+        Files.writeString(root.resolve(documents.findById(moved).orElseThrow().parsedPath()), "# 전혀 다른 본문");
+        removalFails.set(false);
+        removals.clear();
+        management.retry(moved);
+        runAll();
+
+        assertThat(removals).singleElement().satisfies(request ->
+                assertThat(request.removedParsedMarkdown()).isEqualTo("# 연차는 5일 전에 신청"));
+        assertThat(documents.findById(moved).orElseThrow().pendingRemovalScopeKey()).isNull();
+    }
+
+    private static void assertRemovalPending(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class, error ->
+                assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_REMOVAL_PENDING));
     }
 
     @Test
