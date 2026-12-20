@@ -106,3 +106,28 @@ describe('목 서버의 공간 권한', () => {
     expect((await call(DEV_MANAGER, 'GET', '/activity-logs')).body.items[0].action).toBe('document_retention_changed')
   })
 })
+
+describe('목 서버의 로그인', () => {
+  const login = (email, password) => call(null, 'POST', '/auth/login', { email, password })
+
+  it('같은 이메일로 5번 틀리면 몇 분 뒤에 다시 하라고 알리고, 그동안은 맞는 비밀번호도 받지 않는다', async () => {
+    for (let i = 0; i < 4; i += 1) {
+      expect((await login('minsu.kim@ajt.co.kr', '틀린 비밀번호')).status).toBe(401)
+    }
+    const locked = await login('minsu.kim@ajt.co.kr', '틀린 비밀번호')
+    expect(locked.status).toBe(429)
+    expect(locked.body).toMatchObject({
+      code: 'TOO_MANY_LOGIN_ATTEMPTS',
+      message: '로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요.',
+    })
+    expect((await login('minsu.kim@ajt.co.kr', 'password123!')).status).toBe(429)
+  })
+
+  it('로그인에 성공하면 틀린 횟수를 다시 0부터 센다', async () => {
+    for (let i = 0; i < 4; i += 1) await login('admin@ajt.com', '틀린 비밀번호')
+    expect((await login('admin@ajt.com', 'password123!')).status).toBe(200)
+    for (let i = 0; i < 4; i += 1) {
+      expect((await login('admin@ajt.com', '틀린 비밀번호')).status).toBe(401)
+    }
+  })
+})

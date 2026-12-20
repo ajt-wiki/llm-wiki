@@ -49,9 +49,10 @@ public class AuthController {
     @PostMapping("/login")
     public LoginResponse login(
             @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse response
     ) {
-        LoginResult result = authService.login(request);
+        LoginResult result = authService.login(request, httpRequest.getRemoteAddr());
         response.addHeader(
                 HttpHeaders.SET_COOKIE,
                 authCookieService.createAccessTokenCookie(result.accessToken()).toString()
