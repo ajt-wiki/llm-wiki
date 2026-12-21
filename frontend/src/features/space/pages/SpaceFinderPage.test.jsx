@@ -129,4 +129,10 @@ describe('SpaceFinderPage', () => {
     // 목록이 결과를 담아 나왔는지는 그 조회 상태로 판단한다.
     expect(seen.list).toMatchObject({ data: data.spaces, isSuccess: true })
   })
+  it('좁은 화면에서는 관리자·인원·내 상태를 공간 이름 아래에 쌓고 단추는 옆에 남겨 옆으로 밀지 않아도 보인다', () => {
+    const html = render()
+    expect(html).not.toMatch(/class="[^"]*(?<![\w:-])min-w-\[700px\]/)
+    expect(html).toMatch(/<div class="[^"]*sm:hidden[^"]*">.*관리자.*인원.*내 상태.*요청함/)
+    expect(html.match(/>들어가기 요청</g)).toHaveLength(1)
+  })
 })

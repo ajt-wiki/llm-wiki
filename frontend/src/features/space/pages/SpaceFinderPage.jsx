@@ -130,7 +130,8 @@ export default function SpaceFinderPage() {
         loading={isLoading}
         error={spacesQuery.error}
         onRetry={spacesQuery.refetch}
-        tableClassName="min-w-[700px]"
+        tableClassName="sm:min-w-[700px]"
+        stackOnNarrow
         emptyState={<EmptyState title="아직 찾을 수 있는 공간이 없습니다" />}
       />
 
