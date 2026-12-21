@@ -31,7 +31,10 @@ jobs:
       # PostgreSQL 시험은 Testcontainers 로 Docker 위에서 돈다. ubuntu-latest 에는 Docker 가 있다.
       - name: 시험
         working-directory: backend
-        run: ./gradlew test --no-daemon
+        # Maven Central 이 가끔 429 로 거절해 첫 의존성 받기만 세 번까지 다시 한다.
+        run: |
+          for i in 1 2 3; do ./gradlew --no-daemon testClasses && break; [ "$i" = 3 ] && exit 1; sleep 30; done
+          ./gradlew test --no-daemon
       - name: 건너뛴 시험이 없는지 확인
         if: always()
         run: node scripts/check-no-skipped-tests.mjs backend/build/test-results/test
@@ -80,7 +83,8 @@ jobs:
           python-version: '3.12'
           enable-cache: true
           cache-dependency-glob: ai/uv.lock
-      - run: uv run --frozen pytest -q -p no:cacheprovider
+      # deepagents 묶음(langchain 등)을 쓰는 시험이 있어 선택 의존성까지 설치한다.
+      - run: uv run --frozen --all-extras pytest -q -p no:cacheprovider
 
   contracts:
     name: API 계약·산출물 정합성
