@@ -69,7 +69,11 @@ public interface WikiSearchChunkRepository extends JpaRepository<WikiSearchChunk
      *
      * <ul>
      *   <li>{@code hits}: 청크 찾기. {@code like any(patterns)} 라 {@code ft_wiki_search_content}(pg_bigm) 인덱스를 탄다.
-     *       pg_bigm 의 LIKE 는 대소문자를 가리므로 영문은 호출하는 쪽이 대소문자 꼴을 패턴에 함께 넣는다.</li>
+     *       pg_bigm 의 LIKE 는 대소문자를 가리므로 영문은 호출하는 쪽이 대소문자 꼴을 패턴에 함께 넣는다.
+     *       인덱스로 고른 청크에서 위키 맨 앞 YAML 머리말({@code ---} 줄 사이의 설명·날짜·태그·분류)을 떼고({@code body})
+     *       남은 본문으로 다시 거른다. 머리말에만 든 말로는 찾지 않고 미리보기에도 머리말이 나오지 않는다. 색인은 AI 검색
+     *       ({@link #searchByScopeKey})과 함께 쓰므로 그대로 두고, 사람이 쓰는 이 검색에서만 뗀다. 머리말은 첫 청크
+     *       맨 앞에만 있다(다른 청크는 제목 줄로 시작한다).</li>
      *   <li>{@code words}: 소문자로 바꾼 찾는 말. 찾은 청크 안에서만 몇 개가 들었는지 센다(순위용).</li>
      *   <li>{@code best}: 위키마다 찾는 말이 가장 많이 든 청크 하나. 결과의 미리보기가 된다.</li>
      *   <li>{@code pages}: 본문이나 제목에 찾는 말이 든 위키. 제목은 위키 행 수만큼만 보므로 인덱스 없이 본다.</li>
@@ -82,12 +86,17 @@ public interface WikiSearchChunkRepository extends JpaRepository<WikiSearchChunk
                 select distinct word from unnest(string_to_array(:words, ' ')) as word
             ),
             hits as (
-                select c.wiki_id, c.chunk_index, c.breadcrumb, c.content,
-                       (select count(*) from words where lower(c.content) like '%' || words.word || '%') as terms,
-                       bigm_similarity(c.content, :query) as similarity
-                from wiki_search_chunk c
-                where c.scope_key in (:scopeKeys)
-                  and c.content like any (string_to_array(:patterns, ' '))
+                select c.wiki_id, c.chunk_index, c.breadcrumb, c.body as content,
+                       (select count(*) from words where lower(c.body) like '%' || words.word || '%') as terms,
+                       bigm_similarity(c.body, :query) as similarity
+                from (
+                    select chunk.wiki_id, chunk.chunk_index, chunk.breadcrumb,
+                           regexp_replace(chunk.content, '^---\\n.*?\\n---(\\n|$)', '') as body
+                    from wiki_search_chunk chunk
+                    where chunk.scope_key in (:scopeKeys)
+                      and chunk.content like any (string_to_array(:patterns, ' '))
+                ) c
+                where c.body like any (string_to_array(:patterns, ' '))
             ),
             best as (
                 select distinct on (h.wiki_id) h.wiki_id, h.breadcrumb, h.content, h.similarity

@@ -3,11 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PenLine } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, EmptyState, Pagination, Spinner } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { SectionTabs } from '@/components/layout/SectionBar'
 import SplitView, { SplitList } from '@/components/layout/SplitView'
 import { INQUIRY_STATUS_LABELS } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchInquiries, fetchInquiry } from '../api'
 import { resolveSelectedInquiryId } from '../inquirySelection'
@@ -33,6 +35,7 @@ export default function EmployeeInquiriesPage() {
   const tabs = useInquiryTabs(mine)
   const listQuery = useQuery({ queryKey: qk.inquiries.list(params), queryFn: () => fetchInquiries(params) })
   const inquiries = listQuery.data?.items ?? NO_ITEMS
+  const listError = loadErrorOf(listQuery)
 
   useEffect(() => {
     const next = resolveSelectedInquiryId(inquiries, selectedId, listQuery.isFetching)
@@ -74,6 +77,8 @@ export default function EmployeeInquiriesPage() {
         <div className="flex justify-center py-24">
           <Spinner />
         </div>
+      ) : listError ? (
+        <LoadError error={listError} onRetry={listQuery.refetch} className="py-24" />
       ) : inquiries.length === 0 ? (
         <EmptyState
           title={filter === INQUIRY_STATUS_FILTER.ALL ? '아직 보낸 문의가 없습니다' : '여기에 해당하는 문의가 없습니다'}
@@ -113,6 +118,14 @@ export default function EmployeeInquiriesPage() {
         >
           {detailQuery.data ? (
             <MyInquiryArticle inquiry={detailQuery.data} onWithdrawn={() => setSelectedId(null)} />
+          ) : detailQuery.isError ? (
+            <LoadError
+              error={detailQuery.error}
+              onRetry={detailQuery.refetch}
+              title="문의를 불러오지 못했습니다."
+              missingTitle="없거나 볼 수 없는 문의입니다."
+              className="py-24"
+            />
           ) : (
             <div className="flex justify-center py-24">
               <Spinner />

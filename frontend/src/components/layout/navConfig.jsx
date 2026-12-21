@@ -21,7 +21,7 @@ const MEMBER_ITEMS = [
   { to: '/wiki', label: '위키', icon: BookOpen },
   { to: '/calendar', label: '달력', icon: Calendar },
   { to: '/my-documents', label: '내 자료', icon: FolderOpen, badgeLabel: '반려된 자료' },
-  { to: '/spaces', label: '공간', icon: Layers },
+  { to: '/spaces', label: '공간', icon: Layers, badgeLabel: '들어가기 요청' },
   { to: '/inquiries', label: '문의하기', icon: MessageSquare, badgeLabel: '새 답변' },
 ]
 
@@ -60,6 +60,7 @@ export const ROUTE_LABELS = {
   '/calendar': '달력',
   '/my-documents': '내 자료',
   '/spaces': '공간',
+  '/spaces/find': '공간 찾기',
   '/inquiries': '문의하기',
   '/inquiries/new': '문의 쓰기',
   '/schedules': '일정',
@@ -91,6 +92,7 @@ export function getPageTitle(pathname) {
   if (/^\/admin\/documents\/jobs\/[^/]+$/.test(pathname)) return 'AI 작업 대기'
   if (pathname === '/admin/documents/categories') return '카테고리 관리'
   if (/^\/wiki\/[^/]+$/.test(pathname)) return '위키'
+  if (pathname === '/spaces/find') return '공간 찾기'
   if (/^\/spaces\/[^/]+$/.test(pathname)) return '공간 구성원'
   return ROUTE_LABELS[pathname] ?? 'AJT'
 }

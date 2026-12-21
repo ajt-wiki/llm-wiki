@@ -92,6 +92,8 @@ export default function InquiryManagementPage() {
         inquiries={inquiries}
         showStatus={filter === INQUIRY_STATUS_FILTER.ALL}
         loading={query.isLoading}
+        error={query.error}
+        onRetry={query.refetch}
         emptyState={
           <EmptyState title={keyword || departmentId ? '조건에 맞는 문의가 없습니다' : EMPTY_TITLES[filter]} />
         }

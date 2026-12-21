@@ -51,6 +51,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -419,6 +422,63 @@ class AiJobQueueConcurrencyTest {
     }
 
     @Test
+    @DisplayName("배포로 서버를 여러 번 다시 켜도 처리하던 작업은 실패로 끝나지 않고 다시 켠 서버가 이어서 처리한다")
+    void restartsDoNotUseUpAttempts() throws Exception {
+        Document document = uploaded("규정.md");
+        waiting("ALL", document);
+        AtomicReference<CountDownLatch> release = new AtomicReference<>();
+        AtomicReference<CountDownLatch> started = new AtomicReference<>();
+        AtomicInteger answered = new AtomicInteger();
+        AtomicBoolean dying = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            started.get().countDown();
+            try {
+                assertThat(release.get().await(20, TimeUnit.SECONDS)).isTrue();
+                if (dying.get()) {
+                    throw new ServerDied();
+                }
+                return transformed(invocation.getArgument(0));
+            } finally {
+                answered.incrementAndGet();
+            }
+        }).when(aiClient).transformWiki(any());
+
+        for (int restart = 1; restart <= AiJobQueueConcurrencyTest.RESTARTS; restart++) {
+            started.set(new CountDownLatch(1));
+            release.set(new CountDownLatch(1));
+            AiJobQueueRunner runner = new AiJobQueueRunner(queue, worker,
+                    new AiJobQueueProperties(true, 1, Duration.ofMillis(100), Duration.ofMinutes(2)));
+            runner.start();
+            assertThat(started.get().await(20, TimeUnit.SECONDS)).as("%d번째 켬", restart).isTrue();
+            runner.stop();
+            // 꺼지는 서버는 AI 응답을 받기 전에 사라진다.
+            int before = answered.get();
+            release.get().countDown();
+            waitUntil(() -> answered.get() > before);
+            TimeUnit.MILLISECONDS.sleep(300);
+            // 꺼진 서버가 돌려놓지 못했다면 다음 서버는 임대가 끝난 뒤에 이어받는다.
+            letLeaseExpire(jobs.findAll().getFirst());
+        }
+
+        dying.set(false);
+        started.set(new CountDownLatch(1));
+        release.set(new CountDownLatch(0));
+        AiJobQueueRunner runner = new AiJobQueueRunner(queue, worker,
+                new AiJobQueueProperties(true, 1, Duration.ofMillis(100), Duration.ofMinutes(2)));
+        runner.start();
+        try {
+            waitUntil(() -> jobs.findAll().getFirst().status() != AiJobStatus.WAITING
+                    && jobs.findAll().getFirst().status() != AiJobStatus.PROCESSING);
+        } finally {
+            runner.stop();
+        }
+        assertThat(jobs.findAll().getFirst().status()).isEqualTo(AiJobStatus.COMPLETED);
+        assertThat(documents.findById(document.id()).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
+    }
+
+    private static final int RESTARTS = 3;
+
+    @Test
     @DisplayName("AI 응답이 임대 시간보다 오래 걸려도 살아 있는 작업자의 작업은 빼앗기지 않는다")
     void livingWorkerKeepsItsJob() throws Exception {
         waiting("ALL", uploaded("긴문서.md"));
@@ -582,7 +642,7 @@ class AiJobQueueConcurrencyTest {
         long categoryId = documentCategories.findAllByScopeKeyOrderByNameAsc(scopeKey).stream().findFirst()
                 .orElseGet(() -> documentCategories.save(DocumentCategory.create(scopeKey, "규정", null))).id();
         Document document = documents.save(
-                Document.uploaded(1L, categoryId, scopeKey, name, "pending", "text/markdown", 20));
+                Document.uploaded(1L, categoryId, scopeKey, name, "pending", "text/markdown", 20).approveOnUpload());
         document.changeOriginalPath(sourceFiles.storeOriginal(scopeKey, document.id(), new MockMultipartFile(
                 "file", name, "text/markdown", "본문".getBytes(StandardCharsets.UTF_8))));
         return documents.save(document);

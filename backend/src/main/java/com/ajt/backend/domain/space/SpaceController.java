@@ -6,6 +6,7 @@ import com.ajt.backend.domain.space.dto.SpaceMemberResponse;
 import com.ajt.backend.domain.space.dto.SpaceNameRequest;
 import com.ajt.backend.domain.space.dto.SpaceResponse;
 import com.ajt.backend.domain.space.dto.SpaceRoleRequest;
+import com.ajt.backend.domain.space.dto.SpaceVisibilityRequest;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
@@ -55,6 +56,16 @@ public class SpaceController {
             @Valid @RequestBody SpaceNameRequest request
     ) {
         return spaceService.rename(loginMember, scopeKey, request.name());
+    }
+
+    /** 들어가 있지 않은 직원의 「공간 찾기」에서 숨기거나 다시 보이게 한다. */
+    @PutMapping("/{scopeKey}/visibility")
+    public SpaceResponse changeVisibility(
+            @AuthenticationPrincipal AuthenticatedMember loginMember,
+            @PathVariable String scopeKey,
+            @Valid @RequestBody SpaceVisibilityRequest request
+    ) {
+        return spaceService.changeVisibility(loginMember, scopeKey, request.hidden());
     }
 
     @DeleteMapping("/{scopeKey}")

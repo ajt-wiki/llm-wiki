@@ -15,11 +15,13 @@ import com.ajt.backend.domain.member.dto.UserSummaryResponse;
 import com.ajt.backend.domain.member.dto.UserUpdateRequest;
 import com.ajt.backend.domain.space.SpaceAccess;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceManagerGuard;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.SpaceNeedingManagerResponse;
 import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
@@ -53,6 +55,7 @@ public class MemberService {
     private final InquiryAssigneePolicy inquiryAssigneePolicy;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final SpaceService spaceService;
+    private final SpaceManagerGuard managerGuard;
     private final ActivityLogService activityLog;
     private final Clock clock;
     // 수정(S15P11B106-72): 사번 재시도는 승인 1회(approveSignupOnce)를 트랜잭션 단위로 실행하는데, 같은 빈의
@@ -66,6 +69,7 @@ public class MemberService {
             InquiryAssigneePolicy inquiryAssigneePolicy,
             SpaceAccessPolicy spaceAccessPolicy,
             SpaceService spaceService,
+            SpaceManagerGuard managerGuard,
             ActivityLogService activityLog,
             Clock clock,
             ObjectProvider<MemberService> selfProvider
@@ -75,6 +79,7 @@ public class MemberService {
         this.inquiryAssigneePolicy = inquiryAssigneePolicy;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.spaceService = spaceService;
+        this.managerGuard = managerGuard;
         this.activityLog = activityLog;
         this.clock = clock;
         this.selfProvider = selfProvider;
@@ -146,13 +151,16 @@ public class MemberService {
     public UserResponse updateUser(AuthenticatedMember loginMember, Long userId, UserUpdateRequest request) {
         // 최고관리자들의 수정을 한 줄로 세운 뒤 내가 아직 최고관리자인지 본다. 잠그지 않으면 두 사람이 동시에
         // 서로를 해제해 최고관리자가 한 명도 남지 않을 수 있다.
-        if (loginMember == null || memberRepository.lockActiveSuperAdmins().stream()
-                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
+        // 고칠 사람도 함께 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
+        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 공간 삭제처럼 번호순으로 한 번에 잠근다.
+        List<Member> locked = loginMember == null ? List.of() : memberRepository.lockActiveSuperAdminsAnd(userId);
+        if (loginMember == null || locked.stream()
+                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()) && admin.isSuperAdmin())) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
         }
-        // 고칠 사람도 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
-        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 최고관리자들 다음에 잠가 순서를 지킨다.
-        Member member = memberRepository.findByIdForUpdate(userId)
+        Member member = locked.stream()
+                .filter(candidate -> candidate.getId().equals(userId))
+                .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:
@@ -177,6 +185,10 @@ public class MemberService {
         //   본인이 관리자 권한을 잃어 관리자 화면에 못 들어가는 운영 사고가 나므로 409로 거절한다. 이름·부서 등
         //   권한과 무관한 필드의 본인 수정은 허용한다.
         rejectSelfPrivilegeRemoval(loginMember, member, role, accountStatus);
+        // 바꾸기 전에 그 사람이 관리하는 공간을 잠그고 본다. 막힌 계정은 자료를 승인하지 못한다.
+        List<SpaceNeedingManagerResponse> stranded = accountStatus == AccountStatus.INACTIVE
+                ? managerGuard.strandedIfBlocked(member)
+                : List.of();
         Role oldRole = member.getRole();
         AccountStatus oldStatus = member.getAccountStatus();
 
@@ -188,9 +200,15 @@ public class MemberService {
         // 공간에서 뺄 때처럼 바꾼 상태를 먼저 써 두고 남은 문의를 본다. 검사가 DB 를 읽어도 바뀐 값을 본다.
         memberRepository.flush();
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        SpaceManagerGuard.requireNone(stranded);
         if (member.getRole() != oldRole) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
                     ActivityLogService.nameOf(member), member.getRole() == Role.SUPER_ADMIN ? "최고관리자로 지정" : "최고관리자 해제");
+        }
+        if (member.getAccountStatus() != oldStatus && member.getAccountStatus() == AccountStatus.INACTIVE) {
+            // 막힌 사람은 들어와도 로그인하지 못한다. 관리자가 처리할 요청으로 남겨 두지 않는다. 사람 행을 잠근 뒤라
+            // 같은 사람의 요청·승인과 겹치지 않는다.
+            spaceService.dropPendingJoinRequestsOf(member.getId());
         }
         if (member.getAccountStatus() != oldStatus) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_STATUS_CHANGED, null,

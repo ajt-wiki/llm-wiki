@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import { Button, Spinner, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import SpaceName from '@/components/ui/SpaceName'
 import { DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { isMissing } from '@/shared/lib/loadError'
 import { DocumentPreview } from '../preview'
 import {
   useApproveDocument,
@@ -20,7 +22,7 @@ import DocumentRejectDialog from './DocumentRejectDialog'
 export default function DocumentReviewPanel({ documentId, onDecided = () => {} }) {
   const toast = useToast()
   const [rejecting, setRejecting] = useState(false)
-  const { data: document, isError } = useDocument(documentId)
+  const { data: document, isError, error, refetch } = useDocument(documentId)
   const { data: similar = [], isLoading: comparing } = useSimilarDocuments(documentId, document?.scopeKey)
   const approveMutation = useApproveDocument()
   const mergeMutation = useMergeDocumentAsVersion()
@@ -30,11 +32,16 @@ export default function DocumentReviewPanel({ documentId, onDecided = () => {} }
   // 처리한 자료는 곧 목록에서 빠진다. 그때까지 버튼을 다시 누를 수 없게 한다.
   const done = approveMutation.isSuccess || mergeMutation.isSuccess || rejectMutation.isSuccess
 
-  if (isError && !done) {
+  // 없는 자료면 다른 관리자가 처리했거나 거둔 것이다. 잠깐 실패한 것이면 다시 시도하게 한다.
+  if (isError && !done && (!document || isMissing(error))) {
     return (
-      <p className="px-6 py-24 text-center text-sm text-slate-600">
-        다른 관리자가 처리했거나 올린 사람이 거둔 자료입니다.
-      </p>
+      <LoadError
+        error={error}
+        onRetry={refetch}
+        title="자료를 불러오지 못했습니다."
+        missingTitle="다른 관리자가 처리했거나 올린 사람이 거둔 자료입니다."
+        className="py-24"
+      />
     )
   }
   if (!document || done) {

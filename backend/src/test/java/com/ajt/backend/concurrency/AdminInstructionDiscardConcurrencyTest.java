@@ -1,6 +1,7 @@
 package com.ajt.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.service.CurrentMember;
@@ -11,20 +12,25 @@ import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
+import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.service.AdminInstructionDocumentService;
+import com.ajt.backend.domain.wiki.service.WikiChatMessageService;
 import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.ai.client.AiClient;
+import com.ajt.backend.global.ai.client.WikiEditResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.support.PostgresTestDatabase;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +47,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * AI 로 고치지 못한 지시 자료를 지우는 것과 공간 삭제가 겹쳐도 서로 기다리다 멈추지 않는지 실제 PostgreSQL 로 확인합니다.
+ * AI 로 고치지 못한 지시 자료를 지우거나 근거에서 거두는 것과 공간 삭제가 겹쳐도 서로 기다리다 멈추지 않는지 실제
+ * PostgreSQL 로 확인합니다.
  *
  * <p>공간 삭제는 문서 → 카테고리 → 공간 순으로 잠근다. 지시 자료를 지울 때 공간을 먼저 잠그면, 공간 삭제가 그 문서를
  * 잠근 채 공간을 기다리고 이쪽은 공간을 잠근 채 문서를 기다려 DB 가 한쪽을 멈춘다. 경합 순서를 매번 같게 만들려고
@@ -57,6 +64,7 @@ class AdminInstructionDiscardConcurrencyTest {
 
     @Autowired private SpaceService spaces;
     @Autowired private AdminInstructionDocumentService instructions;
+    @Autowired private WikiChatMessageService chat;
     @Autowired private WikiRepository wikis;
     @Autowired private WikiCategoryRepository wikiCategories;
     @Autowired private WikiFileStorage wikiFiles;
@@ -130,6 +138,43 @@ class AdminInstructionDiscardConcurrencyTest {
 
         assertThat(resultOf(holder)).isEqualTo("놓음");
         assertThat(resultOf(discard)).isEqualTo("지시 자료 지움");
+        assertThat(resultOf(deletion)).isEqualTo("공간 지움");
+        assertThat(count("document")).isZero();
+        assertThat(count("wiki_scope where scope_key = '" + scopeKey + "'")).isZero();
+    }
+
+    @Test
+    @DisplayName("AI 가 아무것도 고치지 않아 지시 자료를 근거에서 거두는 사이 공간을 지워도 둘 다 끝난다")
+    void unchangedEditAndSpaceDeletionDoNotDeadlock() throws Exception {
+        String scopeKey = spaces.create(admin(), "영업").scopeKey();
+        long wikiId = wiki(scopeKey);
+
+        // 지시 자료가 만들어지고 AI 가 답하는 사이에 위키 행을 붙잡는다. 반영은 공간을 잠근 뒤 대화를 남기다 여기서 선다.
+        CountDownLatch wikiHeld = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicReference<Future<Object>> holder = new AtomicReference<>();
+        when(aiClient.editWiki(any())).thenAnswer(invocation -> {
+            holder.set(threads.submit(() -> transactions.execute(status -> {
+                jdbc.queryForList("select wiki_id from wiki where wiki_id = ? for update", wikiId);
+                wikiHeld.countDown();
+                await(release);
+                return "놓음";
+            })));
+            await(wikiHeld);
+            return new WikiEditResponse("바꿀 것이 없습니다", List.of(), List.of(), List.of(), List.of());
+        });
+
+        Future<Object> edit = threads.submit(() -> chat.sendChatMessage(wikiId, "연차 일수를 15일로 고쳐 주세요."));
+        awaitWaiting(1);
+        Future<Object> deletion = threads.submit(() -> {
+            spaces.delete(admin(), scopeKey);
+            return "공간 지움";
+        });
+        awaitWaiting(2);
+        release.countDown();
+
+        assertThat(resultOf(holder.get())).isEqualTo("놓음");
+        assertThat(resultOf(edit)).isInstanceOf(WikiChatReplyResponse.class);
         assertThat(resultOf(deletion)).isEqualTo("공간 지움");
         assertThat(count("document")).isZero();
         assertThat(count("wiki_scope where scope_key = '" + scopeKey + "'")).isZero();

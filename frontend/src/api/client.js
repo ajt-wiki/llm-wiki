@@ -58,6 +58,7 @@ apiClient.interceptors.request.use(async (config) => {
 // 백엔드 공통 오류 envelope: { timestamp, status, error, code, message, path, fieldErrors }
 // 애플리케이션에서 다루기 쉬운 형태로 정규화한다.
 // pendingAssignees 는 맡은 문의 때문에 막혔을 때(INQUIRY_ASSIGNEE_HAS_PENDING)만 온다: [{ userId, name, pendingCount }]
+// spacesNeedingManager 는 승인할 관리자가 남지 않아 막혔을 때(SPACE_MANAGER_REQUIRED)만 온다: [{ scopeKey, name, pendingCount }]
 export function normalizeError(error) {
   const res = error.response
   const body = res?.data ?? {}
@@ -71,6 +72,7 @@ export function normalizeError(error) {
     message: userMessage({ connected: Boolean(res), status, code, body }),
     fieldErrors: body.fieldErrors ?? [],
     pendingAssignees: body.pendingAssignees ?? [],
+    spacesNeedingManager: body.spacesNeedingManager ?? [],
     raw: error,
   }
 }

@@ -83,7 +83,7 @@ class NoticeServiceTest {
     @DisplayName("반려된 내 자료는 내 자료를 볼 때까지 알리고, 다시 반려되면 또 알린다")
     void newRejectionUntilSeen() {
         Document document = documentRepository.saveAndFlush(Document.uploaded(employee.getId(), null, WikiScope.ALL_KEY,
-                "규정.md", "wiki/ALL/sources/규정.md", "text/markdown", 1L));
+                "규정.md", "wiki/ALL/sources/규정.md", "text/markdown", 1L).approveOnUpload());
         document.requestApproval();
         document.reject(manager.getId(), "오래된 규정입니다.");
         documentRepository.saveAndFlush(document);

@@ -61,6 +61,12 @@ public class ActivityLogService {
         return "%s (%s)".formatted(member.getName(), member.getEmail());
     }
 
+    /** {@link #nameOf(Member)} 와 같되 번호로 찾습니다. 없는 사람이면 「알 수 없음」. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String nameOf(long memberId) {
+        return memberRepository.findById(memberId).map(ActivityLogService::nameOf).orElse("알 수 없음");
+    }
+
     /** 관리하는 공간의 기록을 최신순으로 보여 줍니다. 최고관리자에게는 모든 공간의 권한 변경도 보여 준다. */
     @Transactional(readOnly = true)
     public ActivityLogListResponse find(AuthenticatedMember loginMember, int page, int size, String scopeKey) {

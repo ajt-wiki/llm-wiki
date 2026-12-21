@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 // 메뉴 숫자는 화면을 오래 켜 두어도 맞아야 한다. 묻는 조건을 모아 확인한다.
 const asked = vi.hoisted(() => [])
-const answers = vi.hoisted(() => ({ 'me/notices': { unreadAnswerCount: 2, newRejectionCount: 1 } }))
+const answers = vi.hoisted(() => ({
+  'me/notices': { unreadAnswerCount: 2, newRejectionCount: 1, pendingJoinRequestCount: 3, joinRequestResultCount: 1 },
+}))
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (options) => {
     asked.push(options)
@@ -39,6 +41,12 @@ describe('useWaitingCounts', () => {
     renderToStaticMarkup(<Probe onCounts={(value) => (counts = value)} />)
     expect(counts['/inquiries']).toBe(2)
     expect(counts['/my-documents']).toBe(1)
+  })
+
+  it('「공간」에는 승인할 들어가기 요청과 아직 보지 않은 내 요청의 결과를 더해 적는다', () => {
+    let counts
+    renderToStaticMarkup(<Probe onCounts={(value) => (counts = value)} />)
+    expect(counts['/spaces']).toBe(4)
   })
 
   it('모든 메뉴 숫자는 1분마다, 그리고 창으로 돌아올 때 다시 묻는다', () => {

@@ -274,15 +274,35 @@ export const spaces = [
   { scopeKey: ALL_SCOPE_KEY, name: '전체 공개' },
   { scopeKey: 'S-hr', name: '인사 규정' },
   { scopeKey: 'S-dev', name: '개발팀' },
+  { scopeKey: 'S-sales', name: '영업팀' },
 ]
 
 // 홍길동은 두 공간의 구성원, 김민수는 개발팀 관리자. 최고관리자(김관리)는 개발팀에 들어가 있지 않다.
+// 영업팀은 이지은이 관리하고 홍길동은 들어가 있지 않아 「공간 찾기」에서 들어가기를 요청해 볼 수 있다.
 export const spaceMembers = [
   { scopeKey: 'S-hr', userId: '2', role: SPACE_ROLES.MANAGER, joinedAt: '2026-07-01T02:00:00Z' },
   { scopeKey: 'S-hr', userId: '6', role: SPACE_ROLES.MANAGER, joinedAt: '2026-07-01T02:10:00Z' },
   { scopeKey: 'S-hr', userId: '1', role: SPACE_ROLES.MEMBER, joinedAt: '2026-07-02T02:00:00Z' },
   { scopeKey: 'S-dev', userId: '3', role: SPACE_ROLES.MANAGER, joinedAt: '2026-07-01T02:00:00Z' },
   { scopeKey: 'S-dev', userId: '1', role: SPACE_ROLES.MEMBER, joinedAt: '2026-07-02T02:00:00Z' },
+  { scopeKey: 'S-sales', userId: '4', role: SPACE_ROLES.MANAGER, joinedAt: '2026-07-01T02:00:00Z' },
+  { scopeKey: 'S-sales', userId: '5', role: SPACE_ROLES.MEMBER, joinedAt: '2026-07-03T02:00:00Z' },
+]
+
+// 들어가기 요청. 공간과 사람마다 한 줄이다. status: pending | approved | rejected
+// 한소희가 개발팀에 요청해 두어 김민수의 메뉴에 숫자가 보인다.
+export const joinRequests = [
+  {
+    requestId: '1',
+    scopeKey: 'S-dev',
+    userId: '8',
+    reason: '배포 절차 자료를 같이 봐야 합니다.',
+    status: 'pending',
+    requestedAt: '2026-07-20T01:00:00Z',
+    decidedBy: null,
+    decidedAt: null,
+    resultSeenAt: null,
+  },
 ]
 
 // 목 세션. HttpOnly 쿠키를 흉내 내는 대신 메모리에 로그인한 사람을 둔다.
@@ -336,6 +356,42 @@ export function blockedByPendingInquiries(people, ignoreMembership) {
     .filter((person) => person.pendingCount > 0)
 }
 
+const canSignIn = (user) =>
+  user?.signupStatus === SIGNUP_STATUS.APPROVED && user.accountStatus === ACCOUNT_STATUS.ACTIVE
+
+export const managedScopeKeys = (userId) =>
+  spaceMembers.filter((item) => item.userId === userId && item.role === SPACE_ROLES.MANAGER).map((item) => item.scopeKey)
+
+// 서버 SpaceManagerGuard와 같다. 이 사람이 승인할 수 없게 되면, 승인을 기다리는 자료가 있는데 승인할 활성 관리자가
+// 남지 않는 공간. 들어가 있지 않은 최고관리자는 세지 않는다. [{ scopeKey, name, pendingCount }]
+export function spacesLeftWithoutManager(user, scopeKeys) {
+  if (!canSignIn(user)) return []
+  return [...new Set(scopeKeys)]
+    .sort()
+    .filter(
+      (scopeKey) =>
+        !spaceMembers.some(
+          (item) =>
+            item.scopeKey === scopeKey
+            && item.role === SPACE_ROLES.MANAGER
+            && item.userId !== user.userId
+            && canSignIn(findUserById(item.userId)),
+        ),
+    )
+    .map((scopeKey) => ({
+      scopeKey,
+      name: findSpace(scopeKey)?.name,
+      pendingCount: documents.filter(
+        (doc) =>
+          doc.scopeKey === scopeKey
+          && doc.approvalStatus === DOCUMENT_APPROVAL.PENDING
+          && doc.documentCategoryId
+          && !doc.deletedAt,
+      ).length,
+    }))
+    .filter((space) => space.name && space.pendingCount > 0)
+}
+
 // 로그인·GET /me·GET /users/:id 응답의 사용자 모양
 export function toUserResponse(user) {
   return {
@@ -378,6 +434,7 @@ export const documentCategories = [
   { documentCategoryId: '2', scopeKey: 'S-hr', name: '복리후생', description: '휴가, 경조사 등 복리후생 안내' },
   { documentCategoryId: '3', scopeKey: 'S-dev', name: '개발 가이드', description: '사내 개발 표준' },
   { documentCategoryId: '4', scopeKey: ALL_SCOPE_KEY, name: '공지', description: '모든 직원에게 알리는 자료' },
+  { documentCategoryId: '5', scopeKey: 'S-sales', name: '기본', description: '' },
   ...libraryCategories,
 ]
 

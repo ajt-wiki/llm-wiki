@@ -140,7 +140,7 @@ class InternalWikiQuerySecurityTest {
     void returnsQueryGatewayResourcesWithinCapabilityScope() throws Exception {
         wikiScopeRepository.save(WikiScope.all());
         WikiCategory category = wikiCategoryRepository.save(WikiCategory.create("ALL", "휴가", null));
-        Document document = Document.uploaded(1L, 1L, "ALL", "취업규칙.pdf", "original.pdf", "application/pdf", 1L);
+        Document document = Document.uploaded(1L, 1L, "ALL", "취업규칙.pdf", "original.pdf", "application/pdf", 1L).approveOnUpload();
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md");
         document = documentRepository.save(document);

@@ -555,7 +555,7 @@ class WikiChatMessageServiceTest {
                 "wiki/ALL/sources/%d/original.pdf".formatted(id),
                 "application/pdf",
                 1024L
-        );
+        ).approveOnUpload();
         assign(document, "id", id);
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/%d/parsed.md".formatted(id));

@@ -33,6 +33,24 @@ export function pendingAssigneeError(people, path = '') {
   )
 }
 
+// 승인할 관리자가 남지 않아 막힘(SPACE_MANAGER_REQUIRED). 서버처럼 그런 공간을 모두 싣는다.
+export function spaceManagerRequiredError(spaces, path = '') {
+  const where = spaces.map((space) => `「${space.name}」 ${space.pendingCount}건`).join(', ')
+  return HttpResponse.json(
+    {
+      timestamp: new Date().toISOString(),
+      status: 409,
+      error: 'SPACE_MANAGER_REQUIRED',
+      code: 'SPACE_MANAGER_REQUIRED',
+      message: `승인을 기다리는 자료가 있는데 이대로면 승인할 관리자가 남지 않습니다(${where}). 그 자료를 먼저 처리하거나 다른 관리자를 정한 뒤 다시 해 주세요.`,
+      path,
+      fieldErrors: [],
+      spacesNeedingManager: spaces,
+    },
+    { status: 409 },
+  )
+}
+
 const IN_PROGRESS = new Set(['parsing', 'processing', 'deleting'])
 const ACTIVE_JOB = new Set(['waiting', 'processing'])
 

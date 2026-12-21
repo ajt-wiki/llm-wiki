@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
+import LoadError from '@/components/ui/LoadError'
 import Spinner from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui'
 import Segmented from '@/components/ui/Segmented'
@@ -13,6 +14,7 @@ import { qk } from '@/shared/api/queryKeys'
 import { sanitizePlainName } from '@/shared/lib/sanitizePlainName'
 import { useAuth } from '@/hooks/useAuth'
 import HandOverInquiriesDialog from '@/features/inquiry/components/HandOverInquiriesDialog'
+import SpacesNeedingManager from '@/features/space/components/SpacesNeedingManager'
 import { blockedAssignees } from '@/features/inquiry/handOver'
 import { fetchDepartments, fetchUser, updateUser } from '../api'
 
@@ -32,6 +34,8 @@ export default function EmployeeEditPage() {
   // 답하지 않은 문의를 맡은 사람은 끄거나 내릴 수 없다. 그 문의를 넘길 사람을 고르게 한다(퇴사자 정리).
   // 서버가 알려 준 막힌 사람들 [{ userId, name, pendingCount }]. 막히지 않았으면 null.
   const [handingOver, setHandingOver] = useState(null)
+  // 끄면 승인을 기다리는 자료를 맡을 관리자가 없어지는 공간들. 그 공간에 다른 관리자를 정해야 끌 수 있다.
+  const [needsManager, setNeedsManager] = useState([])
 
   useEffect(() => {
     if (!userQuery.data) return
@@ -47,6 +51,7 @@ export default function EmployeeEditPage() {
 
   const mutation = useMutation({
     mutationFn: () => updateUser(userId, form),
+    onMutate: () => setNeedsManager([]),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: qk.users.all })
       toast.success('직원 정보가 저장되었습니다.')
@@ -55,12 +60,30 @@ export default function EmployeeEditPage() {
     onError: (error) => {
       const people = blockedAssignees(error, [{ userId, name: userQuery.data?.name ?? '이 직원' }])
       if (people.length > 0) setHandingOver(people)
+      else if (error.spacesNeedingManager?.length > 0) setNeedsManager(error.spacesNeedingManager)
       else toast.error(error.message ?? '직원 정보를 저장하지 못했습니다.')
     },
   })
 
   if (userQuery.isLoading) return <div className="flex justify-center py-24"><Spinner /></div>
   const employee = userQuery.data
+
+  // 직원 정보를 받지 못했는데 빈 칸을 보이면, 그대로 저장해 이름과 역할을 지울 수 있다.
+  if (!employee && userQuery.isError) {
+    return (
+      <section>
+        <SectionBar>
+          <BackLink to="/admin/users">직원</BackLink>
+        </SectionBar>
+        <LoadError
+          error={userQuery.error}
+          onRetry={userQuery.refetch}
+          title="직원 정보를 불러오지 못했습니다."
+          missingTitle="없거나 볼 수 없는 직원입니다."
+        />
+      </section>
+    )
+  }
 
   return (
     <section>
@@ -119,6 +142,7 @@ export default function EmployeeEditPage() {
             {isSelf ? '내 계정은 막을 수 없습니다.' : '비활성으로 바꾸면 바로 로그인할 수 없습니다.'}
           </p>
         </div>
+        <SpacesNeedingManager spaces={needsManager} className="sm:col-span-2" />
         <div className="flex gap-2 border-t border-slate-200 pt-5 sm:col-span-2">
           <Button type="submit" loading={mutation.isPending}>
             저장

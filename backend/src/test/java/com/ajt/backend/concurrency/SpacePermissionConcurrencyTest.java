@@ -303,6 +303,39 @@ class SpacePermissionConcurrencyTest {
     }
 
     @Test
+    @DisplayName("승인을 기다리는 자료가 있는 공간에서 두 관리자가 동시에 나가도 한 명은 남는다")
+    void twoManagersCannotLeaveTogether() throws Exception {
+        String scopeKey = space("공간");
+        spaces.putMember(admin(KIM), scopeKey, PARK, SpaceRole.MANAGER);
+        long categoryId = Long.parseLong(categories.createCategory(
+                admin(KIM), new DocumentCategoryCreateRequest(scopeKey, "규정", null)).categoryId());
+        jdbc.update("""
+                insert into document (uploader_id, document_category_id, scope_key, original_file_name, original_path,
+                    mime_type, file_size, status, approval_status)
+                values (?, ?, ?, '출장.md', 'wiki/출장.md', 'text/markdown', 1, 'UPLOADED', 'PENDING')
+                """, PARK, categoryId, scopeKey);
+        AuthenticatedMember park = new AuthenticatedMember(PARK, "park@example.test", Role.MEMBER);
+        for (int round = 0; round < ROUNDS; round++) {
+            List<Object> results = together(
+                    () -> {
+                        spaces.removeMember(admin(KIM), scopeKey, KIM);
+                        return "김최고 나감";
+                    },
+                    () -> {
+                        spaces.removeMember(park, scopeKey, PARK);
+                        return "박사원 나감";
+                    });
+
+            assertThat(errorsOf(results)).as("%d번째", round).containsExactly(ErrorCode.SPACE_MANAGER_REQUIRED);
+            assertThat(count("space_member where role = 'MANAGER'")).as("%d번째", round).isEqualTo(1);
+            jdbc.update("""
+                    insert into space_member (scope_key, member_id, role) values (?, ?, 'MANAGER'), (?, ?, 'MANAGER')
+                    on conflict do nothing
+                    """, scopeKey, KIM, scopeKey, PARK);
+        }
+    }
+
+    @Test
     @DisplayName("문의를 맡기는 순간 공간 관리자에서 빠져도 답할 사람 없는 문의가 남지 않는다")
     void inquiryNeverLosesItsAssignee() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {

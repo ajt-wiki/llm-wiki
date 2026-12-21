@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Download, FileText } from 'lucide-react'
 import { Button, Modal, Spinner, useToast } from '@/components/ui'
 import { fetchDocumentFile } from '@/features/document/api'
+import { fileErrorText } from '@/features/document/fileErrorText'
 import { DocumentPreview } from '@/features/document/preview'
 import { useDocument } from '@/features/document/queries'
 import { useAuth } from '@/hooks/useAuth'
@@ -43,8 +44,7 @@ export default function WikiSourcePreviewModal({ open, onClose, evidenceDocument
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      if (error?.status === 403) toast.error('내려받을 권한이 없습니다.')
-      else toast.error('파일을 내려받지 못했습니다.')
+      toast.error(fileErrorText(error, { forbidden: '내려받을 권한이 없습니다.', fallback: '파일을 내려받지 못했습니다.' }))
     }
   }
 

@@ -49,7 +49,16 @@ function Result({ document, onReplace, onWithdraw }) {
 
 // 내가 올린 자료. 함께 올린 파일은 올린 날과 공간, 카테고리가 모두 같아 묶음마다 한 번만 적는다.
 // 승인 전에는 올린 사람이 바꾸거나 거둘 수 있고, 승인된 뒤에는 어느 위키가 되었는지 보여 준다.
-export default function MyDocumentTable({ documents, loading, emptyState, canManageSpace, onReplace, onWithdraw }) {
+export default function MyDocumentTable({
+  documents,
+  loading,
+  emptyState,
+  error,
+  onRetry,
+  canManageSpace,
+  onReplace,
+  onWithdraw,
+}) {
   const columns = [
     {
       key: 'uploadedAt',
@@ -110,6 +119,8 @@ export default function MyDocumentTable({ documents, loading, emptyState, canMan
       rowKey="documentId"
       loading={loading}
       emptyState={emptyState}
+      error={error}
+      onRetry={onRetry}
       tableClassName="min-w-[600px]"
     />
   )

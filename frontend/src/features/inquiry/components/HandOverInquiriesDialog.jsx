@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ConfirmDialog, Select, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { qk } from '@/shared/api/queryKeys'
 import { changeInquiryAssignee, fetchInquiries, fetchInquiryAssignees } from '../api'
 import { handOverOptions, handOverPending } from '../handOver'
@@ -16,9 +17,9 @@ export default function HandOverInquiriesDialog({ people, keepOutIds = [], onClo
   const toast = useToast()
   const [toId, setToId] = useState('')
   const [tried, setTried] = useState(false)
-  const { data } = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
+  const assigneesQuery = useQuery({ queryKey: qk.inquiries.assignees, queryFn: () => fetchInquiryAssignees() })
   const fromIds = people.map((person) => String(person.userId))
-  const options = handOverOptions(data?.items ?? [], fromIds, keepOutIds.map(String))
+  const options = handOverOptions(assigneesQuery.data?.items ?? [], fromIds, keepOutIds.map(String))
   const pendingCount = people.reduce((sum, person) => sum + (person.pendingCount ?? 0), 0)
 
   const mutation = useMutation({
@@ -52,7 +53,19 @@ export default function HandOverInquiriesDialog({ people, keepOutIds = [], onClo
         value={toId}
         placeholder="담당자 선택"
         options={options}
-        error={tried && !toId ? '넘겨받을 사람을 골라 주세요.' : undefined}
+        error={
+          !assigneesQuery.data && assigneesQuery.isError ? (
+            <LoadError
+              compact
+              error={assigneesQuery.error}
+              onRetry={assigneesQuery.refetch}
+              title="담당자 목록을 불러오지 못했습니다."
+              className="inline text-xs leading-normal text-inherit"
+            />
+          ) : tried && !toId ? (
+            '넘겨받을 사람을 골라 주세요.'
+          ) : undefined
+        }
         onChange={(event) => setToId(event.target.value)}
       />
     </ConfirmDialog>

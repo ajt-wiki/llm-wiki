@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Send } from 'lucide-react'
 import { Button } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { cn } from '@/shared/lib/cn'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
 import { composerReducer, emptyComposer } from '../chatComposer'
@@ -108,6 +109,8 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
             <div className="ml-auto h-10 w-2/3 rounded-xl bg-slate-100" />
             <div className="h-16 w-4/5 rounded-xl bg-slate-100" />
           </div>
+        ) : !chat.data && chat.isError ? (
+          <LoadError compact error={chat.error} onRetry={chat.refetch} title="지난 대화를 불러오지 못했습니다." />
         ) : messages.length === 0 ? (
           <p className="text-sm leading-6 text-slate-500">
             예: 「신청 기한을 3일 전에서 5일 전으로 바꿔 줘」, 「반차 설명을 표로 정리해 줘」
