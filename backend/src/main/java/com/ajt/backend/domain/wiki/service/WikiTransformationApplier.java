@@ -16,6 +16,7 @@ import com.ajt.backend.global.ai.client.WikiTransformationResponse.IndexEntry;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.RelationChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse.WikiChange;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
+import com.ajt.backend.global.text.TextLimit;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.text.Normalizer;
@@ -50,6 +51,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Component
 public class WikiTransformationApplier {
+
+    /** {@code wiki.title}·{@code wiki.summary} 칸의 길이입니다. */
+    private static final int TITLE_MAX_LENGTH = 200;
+    private static final int SUMMARY_MAX_LENGTH = 500;
 
     private static final Logger log = LoggerFactory.getLogger(WikiTransformationApplier.class);
 
@@ -502,7 +507,7 @@ public class WikiTransformationApplier {
             switch (action(change.action())) {
                 case ACTION_CREATE -> {
                     long categoryId = resolveCategoryId(scopeKey, change.wikiCategoryRef(), categoryIdsByRef);
-                    Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, change.title()));
+                    Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, aiTitle(change.title())));
                     created.assignStoragePath(requireCreateWikiPath(change));
                     created.addDocumentRefs(evidenceDocumentIds(publication == null ? originDocumentId : null, change.evidence()));
                     String contentMarkdown = requireContent(change);
@@ -518,7 +523,7 @@ public class WikiTransformationApplier {
                 case ACTION_UPDATE -> {
                     Wiki wiki = findWiki(scopeKey, change.wikiId());
                     if (isPresent(change.title())) {
-                        wiki.changeTitle(change.title());
+                        wiki.changeTitle(aiTitle(change.title()));
                     }
                     if (isPresent(change.wikiCategoryRef())) {
                         wiki.changeCategory(resolveCategoryId(scopeKey, change.wikiCategoryRef(), categoryIdsByRef));
@@ -634,6 +639,15 @@ public class WikiTransformationApplier {
         target.removeWikiRef(source.id());
     }
 
+    /** AI 가 쓴 제목입니다. 칸보다 길다고 공간 전체 반영을 실패시키지 않고 앞부분만 남긴다. */
+    private static String aiTitle(String title) {
+        return aiText(title, TITLE_MAX_LENGTH);
+    }
+
+    private static String aiText(String text, int maxLength) {
+        return text == null ? null : TextLimit.cut(text.strip(), maxLength);
+    }
+
     /**
      * AI 가 준 항목은 목차의 모양이 아니라 <b>요약의 제안</b>이다. 목차 파일 자체는
      * DB 로 그린다({@link #liveEntries}) — AI 가 언급하지 않은 Wiki 가 빠지거나, AI 가 항목을
@@ -652,7 +666,7 @@ public class WikiTransformationApplier {
             if (wiki == null) {
                 continue;
             }
-            wiki.changeSummary(indexEntry.summary());
+            wiki.changeSummary(aiText(indexEntry.summary(), SUMMARY_MAX_LENGTH));
         }
     }
 

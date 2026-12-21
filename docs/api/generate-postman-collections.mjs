@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -2683,6 +2683,7 @@ const internalFolders = [
         changeType: "document_replaced",
         parsedMarkdown: "# 취업 규칙\n본문...",
         removedParsedMarkdown: "# 기존 취업 규칙\n이전 본문...",
+        replacementFileName: "취업규칙-개정.pdf",
         wikiCapability: "{{wikiCapability}}",
         scopeVersion: 47,
       }),
@@ -2696,6 +2697,7 @@ const internalFolders = [
           "`changeType`: `document_added`, `document_removed` 또는 `document_replaced`",
           "`parsedMarkdown`: added·replaced의 새 문서 파싱 결과; removed에서는 생략",
           "`removedParsedMarkdown`: removed·replaced의 제거 또는 교체 전 문서 파싱 결과",
+          "`replacementFileName`(선택): 공개 전 교체 후보의 파일명. 기존 공개 원본 이름은 조회 API에서 확인합니다.",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 현재 Wiki를 전혀 읽지 못한 채 변환하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
         ],
@@ -3762,19 +3764,30 @@ const environment = {
   _postman_exported_using: "Codex",
 };
 
-mkdirSync(outputDir, { recursive: true });
-writeFileSync(
-  `${outputDir}/AJT-Backend-Public-API.postman_collection.json`,
-  `${JSON.stringify(publicCollection, null, 2)}\n`,
-);
-writeFileSync(
-  `${outputDir}/AJT-FastAPI-Internal-API.postman_collection.json`,
-  `${JSON.stringify(internalCollection, null, 2)}\n`,
-);
-writeFileSync(
-  `${outputDir}/AJT-Local.postman_environment.json`,
-  `${JSON.stringify(environment, null, 2)}\n`,
-);
+// `--check`: 파일을 쓰지 않고 저장된 JSON 이 지금 생성기 결과와 같은지만 본다.
+// 생성된 JSON 을 손으로 고치면 다음 생성 때 사라지므로 CI 에서 이 차이를 막는다.
+const outputs = [
+  ["AJT-Backend-Public-API.postman_collection.json", publicCollection],
+  ["AJT-FastAPI-Internal-API.postman_collection.json", internalCollection],
+  ["AJT-Local.postman_environment.json", environment],
+].map(([name, value]) => [`${outputDir}/${name}`, `${JSON.stringify(value, null, 2)}\n`]);
+
+if (process.argv.includes("--check")) {
+  const stale = outputs
+    .filter(([path, text]) => !existsSync(path) || readFileSync(path, "utf8") !== text)
+    .map(([path]) => path.slice(outputDir.length + 1));
+  if (stale.length) {
+    console.error(
+      `생성기 결과와 다른 파일: ${stale.join(", ")}\n` +
+        "계약은 generate-postman-collections.mjs 또는 postman-contract-examples.mjs 에서 고치고 " +
+        "`node docs/api/generate-postman-collections.mjs` 로 다시 만든다.",
+    );
+    process.exit(1);
+  }
+} else {
+  mkdirSync(outputDir, { recursive: true });
+  for (const [path, text] of outputs) writeFileSync(path, text);
+}
 
 console.log(
   JSON.stringify(

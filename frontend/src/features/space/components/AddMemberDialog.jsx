@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Modal, Spinner } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import SearchField from '@/components/ui/SearchField'
 import { ACCOUNT_STATUS, SIGNUP_STATUS, SPACE_ROLES } from '@/shared/constants/enums'
 import { qk } from '@/shared/api/queryKeys'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { fetchUsers } from '@/features/member/api'
 
 // 공간에 넣을 사람을 찾아 넣는다. 여러 명을 이어서 넣을 수 있게 창을 닫지 않는다.
@@ -17,10 +19,12 @@ export default function AddMemberDialog({ spaceName, memberIds, pending, onClose
     signupStatus: SIGNUP_STATUS.APPROVED,
     sort: 'name,asc',
   }
-  const { data, isLoading, isError } = useQuery({
+  const query = useQuery({
     queryKey: qk.users.list(params),
     queryFn: () => fetchUsers(params),
   })
+  const { data, isLoading } = query
+  const error = loadErrorOf(query)
   const users = data?.items ?? []
 
   return (
@@ -32,7 +36,9 @@ export default function AddMemberDialog({ spaceName, memberIds, pending, onClose
             <Spinner />
           </div>
         )}
-        {isError && <p className="py-8 text-center text-sm text-slate-500">직원 목록을 불러오지 못했습니다.</p>}
+        {error && (
+          <LoadError compact error={error} onRetry={query.refetch} title="직원 목록을 불러오지 못했습니다." className="py-8 text-center" />
+        )}
         {data && users.length === 0 && (
           <p className="py-8 text-center text-sm text-slate-500">찾는 사람이 없습니다.</p>
         )}

@@ -173,3 +173,36 @@ describe('줄 전체를 눌러 열기', () => {
     expect(press({ selected: 'a@ajt.com' })).not.toHaveBeenCalled()
   })
 })
+
+describe('DataTable 좁은 화면', () => {
+  const columns = [
+    { key: 'name', header: '공간' },
+    { key: 'role', header: '내 역할' },
+    { key: 'actions', header: '', render: () => <button type="button">들어가기 요청</button> },
+  ]
+  const render = () =>
+    renderToStaticMarkup(
+      <DataTable columns={columns} rows={[{ name: '인사 규정', role: '구성원' }]} rowKey="name" tableClassName="sm:min-w-[640px]" stackOnNarrow />,
+    )
+  // 첫 칸 안의 좁은 화면용 묶음.
+  const narrowBlock = (html) => html.match(/<td[^>]*>(.*?)<\/td>/)[1].match(/<div class="[^"]*sm:hidden[^"]*">(.*)<\/div>/)?.[1] ?? ''
+
+  it('stackOnNarrow 면 좁은 화면에서 머리글 있는 열을 숨기고 첫 칸 아래에 머리글을 붙여 쌓는다', () => {
+    const html = render()
+    const block = narrowBlock(html)
+    expect(block).toContain('내 역할')
+    expect(block).toContain('구성원')
+    // 숨기는 열은 머리글과 칸 모두 좁은 화면에서만 숨긴다.
+    expect(html.match(/<th[^>]*max-sm:hidden/g)).toHaveLength(1)
+    expect(html.match(/<td[^>]*max-sm:hidden/g)).toHaveLength(1)
+    // 머리글 없는 단추 열은 숨기지 않아 옆으로 밀지 않아도 보이고, 두 번 그리지도 않는다.
+    expect(block).not.toContain('들어가기 요청')
+    expect(html.match(/>들어가기 요청</g)).toHaveLength(1)
+  })
+
+  it('주지 않으면 좁은 화면용 묶음을 그리지 않는다', () => {
+    const html = renderToStaticMarkup(<DataTable columns={columns} rows={[{ name: '인사 규정', role: '구성원' }]} rowKey="name" />)
+    expect(html).not.toContain('max-sm:hidden')
+    expect(html).not.toContain('sm:hidden')
+  })
+})

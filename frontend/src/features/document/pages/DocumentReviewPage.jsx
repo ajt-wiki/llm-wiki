@@ -21,6 +21,8 @@ export default function DocumentReviewPage() {
   const { data, isLoading, error, refetch } = useDocuments(PENDING_REVIEWS)
   // 목록에는 내가 다른 공간에 올리고 승인을 기다리는 자료도 섞여 온다.
   const documents = (data?.items ?? []).filter((document) => canManageSpace(document.scopeKey))
+  // 한 번에 100건만 받는다. 서버에 더 있으면 개수가 전부인 것처럼 보이지 않게 한다.
+  const more = Boolean(data && data.totalCount > data.items.length)
   const groups = groupReviews(documents, sort).map((group) =>
     sort === 'space' ? { ...group, mark: <SpaceTab scopeKey={group.key} className="h-3 w-2" /> } : group,
   )
@@ -83,7 +85,7 @@ export default function DocumentReviewPage() {
                 className="h-8 py-0"
               />
             </div>
-            <span className="text-xs font-semibold text-slate-500 tabular-nums">{documents.length}개</span>
+            <span className="text-xs font-semibold text-slate-500 tabular-nums">{documents.length}개{more && ' 이상'}</span>
           </div>
           <SplitList
             groups={groups}
