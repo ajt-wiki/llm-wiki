@@ -11,6 +11,7 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: false, canManageSpace: () => false }),
 }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
+vi.mock('@/features/notice/useNotices', () => ({ useNotices: () => ({ data: undefined }) }))
 vi.mock('../queries', () => {
   const mutation = () => ({ mutate: () => {}, isPending: false })
   return {
@@ -21,6 +22,10 @@ vi.mock('../queries', () => {
     useRemoveSpaceMember: mutation,
     useRenameSpace: mutation,
     useDeleteSpace: mutation,
+    useJoinRequests: () => ({ data: [] }),
+    useApproveJoinRequest: mutation,
+    useRejectJoinRequest: mutation,
+    useSetSpaceHidden: mutation,
   }
 })
 
