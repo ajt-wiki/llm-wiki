@@ -8,9 +8,11 @@
 | --- | --- |
 | `backend/` | Spring Boot (Gradle, Java) API 서버 |
 | `frontend/` | React 19 + Vite + Tailwind 4 |
+| `ai/` | FastAPI (Python, uv) AI 서버 |
 | `docs/` | 공통 문서 단일 관리 지점 (Single Source of Truth) |
 | `docs/api/` | API 계약 (Postman Collection) |
-| `Jenkinsfile` | CI 파이프라인 |
+| `.github/workflows/ci.yml` | PR·develop 검사 (GitHub Actions: 백엔드·화면·AI 시험, API 계약·산출물 정합성) |
+| `Jenkinsfile` | 빌드·시험·배포 파이프라인 |
 
 ## 공통 문서 (docs/)
 
@@ -41,9 +43,9 @@
 - Jira 티켓 생성·상태 변경, Notion 공유
 - PR 승인과 리뷰 대기 (`docs/conventions/rest-api-convention.md`의 사전 리뷰 포함)
 - 분야별 담당자만 수정할 수 있다는 제한과 확인 절차 (`ai/CLAUDE.md`의 「담당 범위」). 범위 대신 PR로 알린다.
-- `scripts/validate-artifact-consistency.mjs` 통과 조건. MySQL과 예전 요구사항 문서를 기준으로 만든 검사라 지금 문서에서는 실패한다. 스크립트를 고치기 전까지 통과 기준으로 쓰지 않는다.
 
 ## API 계약 (docs/api/)
 
 `docs/api/` 컬렉션은 프론트·Spring Boot·FastAPI가 함께 쓰는 개발 계약이다.
 계약과 다르게 구현하지 않으며, 변경은 `docs/api/README.md`의 계약 변경 절차를 따른다.
+CI는 `node docs/api/generate-postman-collections.mjs --check`, `node docs/api/validate-postman-collections.mjs`, `node scripts/validate-artifact-consistency.mjs`(지금 PostgreSQL ERD·문서 기준)가 모두 통과해야 한다.
