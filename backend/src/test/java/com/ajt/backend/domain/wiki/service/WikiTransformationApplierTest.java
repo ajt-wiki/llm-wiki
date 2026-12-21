@@ -196,6 +196,27 @@ class WikiTransformationApplierTest {
     }
 
     @Test
+    @DisplayName("AI 가 제목·요약을 칸보다 길게 써도 공간 전체 반영이 실패하지 않고 앞부분만 남긴다")
+    void cutsLongAiTitleAndSummary() {
+        String longTitle = "휴가 " + "가".repeat(300);
+        WikiTransformationResponse response = new WikiTransformationResponse(
+                "반영했습니다.",
+                List.of(new CategoryChange("create", null, "category-temp-1", "휴가")),
+                List.of(new WikiChange(
+                        "create", null, "wiki-temp-1", "category-temp-1",
+                        "wiki/ALL/pages/leave-policy.md", longTitle, "# 휴가\n연차는 15일", List.of())),
+                List.of(),
+                List.of(new IndexEntry("wiki-temp-1", 1, longTitle, "요약 " + "나".repeat(600)))
+        );
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
+
+        Wiki created = savedWikis.get(0);
+        assertThat(created.title()).hasSize(200).startsWith("휴가 가").endsWith("…");
+        assertThat(created.summary()).hasSize(500).startsWith("요약 나").endsWith("…");
+    }
+
+    @Test
     @DisplayName("근거 문서를 Wiki의 문서 참조에 더한다")
     void mergesEvidenceDocumentRefs() {
         WikiTransformationResponse response = new WikiTransformationResponse(
