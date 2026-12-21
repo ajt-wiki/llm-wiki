@@ -71,7 +71,7 @@ export default function DocumentListPage() {
     size: 100,
   })
   const unclassifiedQuery = useDocuments({ status: 'uploaded', classified: false, size: 100 })
-  // 공간을 정하지 않은 자료는 올린 지 30일이 지나면 서버가 알리지 않고 지운다.
+  // 공간을 정하지 않은 자료는 올리거나 파일을 바꾼 지 30일이 지나면 서버가 알리지 않고 지운다.
   const unclassifiedCount = unclassifiedQuery.data?.items?.length ?? 0
   const pendingDocuments = [
     ...(unclassifiedQuery.data?.items ?? []),
