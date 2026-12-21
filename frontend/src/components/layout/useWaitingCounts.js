@@ -24,7 +24,8 @@ export function useWaitingCounts() {
     '/my-documents': notices.data?.newRejectionCount ?? 0,
     // 승인할 들어가기 요청과 내 요청의 결과. 둘 다 「공간」에서 시작해 찾아간다.
     '/spaces': (notices.data?.pendingJoinRequestCount ?? 0) + (notices.data?.joinRequestResultCount ?? 0),
-    '/admin/reviews': reviews.count ?? 0,
+    // 다 받지 못했으면 정확한 수처럼 보이지 않게 「+」를 붙인다.
+    '/admin/reviews': reviews.more && reviews.count > 0 ? `${reviews.count}+` : (reviews.count ?? 0),
     '/admin/schedules': drafts.data?.length ?? 0,
     '/admin/inquiries': inquiries.data?.totalCount ?? 0,
     '/admin/users': signups.data?.totalCount ?? 0,
@@ -32,7 +33,8 @@ export function useWaitingCounts() {
 }
 
 /**
- * 홈의 「처리할 일」. 관리자가 처리하기를 기다리는 일을 종류마다 [{ key, label, count, to, error, refetch }]로 준다.
+ * 홈의 「처리할 일」. 관리자가 처리하기를 기다리는 일을 종류마다 [{ key, label, count, more, to, error, refetch }]로 준다.
+ * more 는 다 세지 못해 count 보다 더 있을 수 있다는 뜻이다.
  * 메뉴 숫자와 같은 조회라 숫자가 서로 다르지 않다. 아직 받지 못했으면 count 는 undefined, 받지 못했으면 error 가 있다.
  * 공간을 관리하지 않는 직원에게는 빈 목록이다.
  */
@@ -40,9 +42,11 @@ export function useWaitingWork() {
   const { isSuperAdmin, managesAnySpace } = useAuth()
   const { reviews, drafts, inquiries, signups, notices } = useWaitingQueries()
   if (!managesAnySpace) return []
-  const item = (key, label, to, query, count) => ({ key, label, to, count, error: loadErrorOf(query), refetch: query.refetch })
+  const item = (key, label, to, query, count, more = false) => ({
+    key, label, to, count, more, error: loadErrorOf(query), refetch: query.refetch,
+  })
   const work = [
-    item('reviews', '승인을 기다리는 자료', '/admin/reviews', reviews.query, reviews.count),
+    item('reviews', '승인을 기다리는 자료', '/admin/reviews', reviews.query, reviews.count, reviews.more),
     // 내 요청의 결과는 빼고 내가 승인할 요청만 센다.
     item('joinRequests', '들어가기 요청', '/spaces', notices, notices.data?.pendingJoinRequestCount),
     item('inquiries', '답을 기다리는 문의', '/admin/inquiries', inquiries, inquiries.data?.totalCount),
