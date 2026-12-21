@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.model;
 
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,6 +20,9 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "ai_job")
 public class AiJob {
+
+    /** AI 오류 본문이 길어도 실패로 남도록 이 길이에 맞춘다. */
+    private static final int FAILURE_REASON_MAX_LENGTH = 1000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -78,7 +82,7 @@ public class AiJob {
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
 
-    @Column(name = "failure_reason", length = 1000)
+    @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
     // 시각은 Instant로 다룬다(S15P11B106-276). LocalDateTime은 시간대가 없어 서버 JVM의 기본
@@ -199,7 +203,7 @@ public class AiJob {
             this.failureReason = null;
         } else {
             this.status = AiJobStatus.FAILED;
-            this.failureReason = firstFailureReason(documentResults);
+            this.failureReason = TextLimit.cut(firstFailureReason(documentResults), FAILURE_REASON_MAX_LENGTH);
         }
         this.finishedAt = Instant.now();
         release();
@@ -211,7 +215,7 @@ public class AiJob {
     public void fail(String failureReason) {
         requireProcessing();
         this.status = AiJobStatus.FAILED;
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.finishedAt = Instant.now();
         release();
     }

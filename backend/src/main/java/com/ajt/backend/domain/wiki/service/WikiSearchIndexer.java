@@ -3,6 +3,7 @@ package com.ajt.backend.domain.wiki.service;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
 import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository;
+import com.ajt.backend.global.text.TextLimit;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -17,6 +18,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class WikiSearchIndexer {
 
+    /** {@code wiki_search_chunk.breadcrumb} 칸의 길이입니다. */
+    private static final int BREADCRUMB_MAX_LENGTH = 500;
     private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
 
     private final WikiSearchChunkRepository chunkRepository;
@@ -74,7 +77,9 @@ public class WikiSearchIndexer {
     ) {
         String content = current.toString().strip();
         if (!content.isEmpty()) {
-            String breadcrumb = headings.isEmpty() ? null : String.join(" > ", headings);
+            // 제목줄은 AI 가 쓴 글이라 길 수 있다. 칸(500자)을 넘으면 위키 반영까지 실패하므로 앞부분만 남긴다.
+            String breadcrumb = headings.isEmpty() ? null
+                    : TextLimit.cut(String.join(" > ", headings), BREADCRUMB_MAX_LENGTH);
             chunks.add(WikiSearchChunk.create(
                     wiki.id(), wiki.scopeKey(), chunkIndex, breadcrumb, content, sha256(content)
             ));

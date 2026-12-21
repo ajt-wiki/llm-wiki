@@ -582,7 +582,10 @@ public class DocumentManagementService {
         requireMovable(admin, document, newScopeKey);
 
         // 리뷰(#4): 새 카테고리가 없으면 404로 처리한다(계약의 400 "카테고리·범위 조합 오류"로 볼 여지도 있으나 방어적으로 404).
-        DocumentCategory category = documentCategoryRepository.findById(request.documentCategoryId())
+        // 자료 → 카테고리 순으로 읽기 잠금을 건다(공간 삭제와 같은 순서). 카테고리를 지우는 중이면 끝나길 기다렸다가
+        // 없다고 알리고, 옮기는 중에 지우러 오면 삭제가 이 자료까지 보고 「사용 중」으로 멈춘다. 잠그지 않으면 어느 쪽이든
+        // 외래 키 오류(500)로 끝났다.
+        DocumentCategory category = documentCategoryRepository.findByIdForShare(request.documentCategoryId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND));
         if (!category.belongsToScope(newScopeKey)) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "카테고리와 공간이 일치하지 않습니다.");
