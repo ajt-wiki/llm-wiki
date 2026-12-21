@@ -264,6 +264,18 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
+    @DisplayName("이름이 255자를 넘는 파일은 AI 를 부르기 전에 알아듣게 거절한다")
+    void rejectsTooLongFileName() {
+        MultipartFile longName = new MockMultipartFile(
+                "file", "가".repeat(253) + ".md", "text/markdown", "# 일정".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> service.upload(admin(), longName, "all", null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("파일 이름이 너무 깁니다. 255자 이하로 줄여서 올려 주세요.");
+        verify(aiClient, never()).parseSource(any());
+    }
+
+    @Test
     @DisplayName("personal 공개 범위는 거절한다")
     void rejectsPersonalVisibility() {
         assertThatThrownBy(() -> service.upload(admin(), xlsx(), "personal", null))
