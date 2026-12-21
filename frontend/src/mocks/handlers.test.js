@@ -688,6 +688,18 @@ describe('목 서버의 공간 찾기와 들어가기 요청', () => {
     expect(members.items.map((member) => member.userId)).not.toContain(MEMBER)
   })
 
+  it('들어가 있지 않은 사람이 승인·거절하면 있는 요청도 없는 요청처럼 답한다', async () => {
+    const request = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).body
+    try {
+      for (const action of ['approve', 'reject']) {
+        const outsider = await call(DEV_MANAGER, 'POST', `/space-join-requests/${request.requestId}/${action}`)
+        expect([outsider.status, outsider.body.code]).toEqual([404, 'SPACE_JOIN_REQUEST_NOT_FOUND'])
+      }
+    } finally {
+      await call(MEMBER, 'DELETE', `/space-join-requests/${request.requestId}`)
+    }
+  })
+
   it('거절되면 다시 요청할 수 있고, 기다리는 요청은 요청한 사람만 거둔다', async () => {
     const first = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).body
     expect((await call(SALES_MANAGER, 'POST', `/space-join-requests/${first.requestId}/reject`)).body).toMatchObject({
