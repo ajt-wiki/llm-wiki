@@ -126,6 +126,15 @@ class DocumentUploadRequestTest {
                 .isInstanceOf(DocumentUploadValidationException.class);
     }
 
+    @Test
+    @DisplayName("이름이 255자를 넘는 파일은 저장할 칸에 들어가지 않아 알아듣게 거부한다")
+    void rejectsTooLongFileName() {
+        assertThatThrownBy(() -> DocumentUploadRequest.of(
+                List.of(file("가".repeat(253) + ".md", "text/markdown", 10)), 3L, "ALL"))
+                .isInstanceOf(DocumentUploadValidationException.class)
+                .hasMessage("파일 이름이 너무 깁니다. 255자 이하로 줄여서 올려 주세요.");
+    }
+
     private MultipartFile file(String name, String contentType, long size) {
         MultipartFile file = mock(MultipartFile.class);
         given(file.getOriginalFilename()).willReturn(name);
