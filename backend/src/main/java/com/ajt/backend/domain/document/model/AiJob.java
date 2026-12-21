@@ -70,6 +70,10 @@ public class AiJob {
     @Column(name = "attempt", nullable = false)
     private int attempt;
 
+    /** 서버가 꺼지기 전에 대기로 돌려놓은 횟수입니다. 시도 횟수에서 빼고 센다. */
+    @Column(name = "restart_count", nullable = false)
+    private int restartCount;
+
     /** 이 시각까지 작업자가 갱신하지 않으면 멈춘 것으로 보고 다른 작업자가 이어받습니다. */
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
@@ -150,6 +154,17 @@ public class AiJob {
         requireProcessing();
         status = AiJobStatus.WAITING;
         leaseExpiresAt = null;
+    }
+
+    /** 서버가 꺼지기 전에 다시 대기로 돌려놓습니다. 작업이 서버를 죽인 것이 아니라 시도로 세지 않는다. */
+    public void handBack() {
+        requeue();
+        restartCount++;
+    }
+
+    /** 작업자가 사라져 이어받은 횟수입니다. 서버를 정상적으로 다시 켠 것은 세지 않는다. */
+    public int abandonedAttempts() {
+        return attempt - restartCount;
     }
 
     /**
