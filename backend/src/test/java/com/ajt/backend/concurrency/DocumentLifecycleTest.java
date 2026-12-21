@@ -10,6 +10,7 @@ import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -24,6 +25,7 @@ import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DeletedDocumentService;
+import com.ajt.backend.domain.document.service.DocumentDuplicates;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.service.DocumentVersionService;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
@@ -64,6 +66,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -100,6 +103,7 @@ class DocumentLifecycleTest {
     @Autowired private WikiFileStorage wikiFiles;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactions;
+    @Autowired private DocumentDuplicates duplicates;
 
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private SpaceAccessPolicy scopePolicy;
@@ -274,6 +278,24 @@ class DocumentLifecycleTest {
 
         assertThat(deletedDocuments.findDeleted().items()).singleElement()
                 .satisfies(item -> assertThat(item.deletedBy().name()).isEqualTo("김관리"));
+    }
+
+    @Test
+    @DisplayName("같은 파일은 DB 의 거절 이름으로 알아보고, 다른 제약에 걸린 저장은 파일 이름이 그 이름을 담아도 같은 파일이라 하지 않는다")
+    void duplicateIsToldByConstraintNameNotMessageText() {
+        long first = processed("연차규정.md", "연차는 3일 전에 신청");
+        String hash = documents.findById(first).orElseThrow().contentHash();
+
+        Document copy = Document.uploaded(1L, categoryOfAll, "ALL", "사본.md", "ALL/sources/copy.md", "text/markdown", 10);
+        copy.recordContentHash(hash);
+        assertThatThrownBy(() -> duplicates.saveAndFlush(copy)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DUPLICATE_DOCUMENT));
+
+        // PostgreSQL 은 CHECK 위반 설명에 행 전체를 싣는다. 파일 이름에 인덱스 이름이 들어 있어도 속지 않는다.
+        Document tooBig = Document.uploaded(1L, categoryOfAll, "ALL", "uk_document_scope_content.md",
+                "ALL/sources/big.md", "text/markdown", 30_000_000);
+        assertThatThrownBy(() -> duplicates.saveAndFlush(tooBig))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
