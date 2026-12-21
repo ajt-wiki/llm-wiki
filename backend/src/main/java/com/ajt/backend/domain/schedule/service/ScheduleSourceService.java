@@ -237,6 +237,9 @@ public class ScheduleSourceService {
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, "파일당 최대 크기는 20MB입니다.");
         }
+        if (UploadFileType.isNameTooLong(file)) {
+            throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, UploadFileType.NAME_TOO_LONG_MESSAGE);
+        }
         return UploadFileType.check(file, ALLOWED_MIME_TYPES).orElseThrow(() -> new BusinessException(
                 ErrorCode.INVALID_SCHEDULE_SOURCE,
                 "TXT, MD, DOCX, PDF, CSV, XLSX 파일만 업로드할 수 있습니다."));
