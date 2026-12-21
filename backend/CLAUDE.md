@@ -16,6 +16,8 @@
 ./gradlew bootRun    # 로컬 실행
 ```
 
+`concurrency/` 시험은 Testcontainers PostgreSQL 이라 Docker 가 없으면 말없이 건너뛴다. CI 는 건너뛴 시험이 있으면 실패한다 (`../scripts/check-no-skipped-tests.mjs`).
+
 ## 규칙
 
 - API는 `../docs/conventions/rest-api-convention.md`와 `../docs/api/` 계약을 따른다. 계약에 없는 API를 임의로 만들지 않는다.
