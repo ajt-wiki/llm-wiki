@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.model;
 
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,6 +19,9 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "document")
 public class Document {
+
+    /** AI 오류 본문이 길어도 실패로 남도록 이 길이에 맞춘다. */
+    private static final int FAILURE_REASON_MAX_LENGTH = 1000;
 
     /** 지운 자료를 되살릴 수 있는 날 수입니다. 지나면 지난 버전까지 파일째 지운다. */
     public static final int TRASH_DAYS = 30;
@@ -101,7 +105,7 @@ public class Document {
     @Column(name = "status", nullable = false, length = 30)
     private DocumentStatus status;
 
-    @Column(name = "failure_reason", length = 1000)
+    @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
     @Enumerated(EnumType.STRING)
@@ -236,7 +240,7 @@ public class Document {
     /** 이어서 처리하기를 포기한 문서를 실패로 남깁니다. 실패로 남아야 관리자가 다시 시도하거나 지울 수 있다. */
     public void failInterrupted(String failureReason) {
         if (isInProgress()) {
-            this.failureReason = failureReason;
+            this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
             this.status = DocumentStatus.FAILED;
         }
     }
@@ -297,7 +301,7 @@ public class Document {
 
     public void failParsing(String failureReason) {
         ensureParsing();
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -308,7 +312,7 @@ public class Document {
         if (status != DocumentStatus.PROCESSING) {
             throw new IllegalStateException("PROCESSING 상태의 문서만 변환 실패로 처리할 수 있습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -336,7 +340,7 @@ public class Document {
         if (status != DocumentStatus.DELETING) {
             throw new IllegalStateException("DELETING 상태의 문서만 삭제 실패로 처리할 수 있습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -399,7 +403,7 @@ public class Document {
         if (isInProgress()) {
             throw new IllegalStateException("처리 중인 문서는 교체 실패로 표시할 수 없습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
