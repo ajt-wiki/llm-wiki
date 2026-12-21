@@ -713,6 +713,13 @@ export const handlers = [
         { status: 400 },
       )
     }
+    // AI 서버가 죽었거나 답을 만들지 못한 경우를 화면에서 볼 수 있게 한다. 서버(AiClientErrorMapper)의 기본 안내와 같다.
+    if (question.includes('AI 오류')) {
+      return HttpResponse.json(
+        errorBody(503, 'AI_SERVER_UNAVAILABLE', '답변을 처리 중 문제가 생겼습니다. 잠시 후 다시 시도해주세요.', '/api/v1/questions'),
+        { status: 503 },
+      )
+    }
 
     const conversationId = body.conversationId || `chat-${Date.now()}`
     const questionId = String(Date.now())
