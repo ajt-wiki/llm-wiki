@@ -87,7 +87,8 @@ public class WikiScope {
         this.name = requireName(name);
     }
 
-    private static String requireName(String name) {
+    /** 공간 이름으로 쓸 수 있는지 보고 앞뒤 공백을 뗀 이름을 돌려줍니다. */
+    public static String requireName(String name) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("공간 이름을 입력해주세요.");
         }

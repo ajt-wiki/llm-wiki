@@ -130,12 +130,14 @@ public class SpaceService {
     @Transactional
     public SpaceResponse rename(AuthenticatedMember loginMember, String scopeKey, String name) {
         requireSuperAdmin(loginMember);
-        WikiScope space = findChangeable(scopeKey);
+        WikiScope space = findChangeableForUpdate(scopeKey);
         String oldName = space.name();
-        named(() -> {
-            space.rename(name);
-            return space;
-        });
+        String newName = named(() -> WikiScope.requireName(name));
+        // 고치기 전에 확인한다. 고친 뒤 제약에 걸리면 바뀐 이름이 남아 같은 트랜잭션의 다음 조회 때 다시 쓰려 한다.
+        if (spaceRepository.findByName(newName).filter(other -> !other.scopeKey().equals(scopeKey)).isPresent()) {
+            throw new BusinessException(ErrorCode.SPACE_NAME_DUPLICATED);
+        }
+        space.rename(newName);
         rejectingRace(ErrorCode.SPACE_NAME_DUPLICATED, () -> spaceRepository.saveAndFlush(space));
         activityLog.record(loginMember.memberId(), ActivityAction.SPACE_RENAMED, scopeKey,
                 space.name(), "바꾸기 전: " + oldName);
@@ -149,7 +151,7 @@ public class SpaceService {
     @Transactional
     public SpaceResponse changeVisibility(AuthenticatedMember loginMember, String scopeKey, boolean hidden) {
         SpaceAccess access = access(loginMember);
-        WikiScope space = findChangeable(scopeKey);
+        WikiScope space = findChangeableForUpdate(scopeKey);
         requireVisible(access, scopeKey);
         if (!access.isSuperAdmin() && !access.canManage(scopeKey)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "공간 관리자만 공간 찾기에서 숨길 수 있습니다.");
@@ -392,8 +394,19 @@ public class SpaceService {
     }
 
     private WikiScope findChangeable(String scopeKey) {
-        WikiScope space = spaceRepository.findById(scopeKey)
-                .orElseThrow(() -> new BusinessException(ErrorCode.SPACE_NOT_FOUND));
+        return requireChangeable(spaceRepository.findById(scopeKey));
+    }
+
+    /**
+     * 공간 행을 잠그고 읽습니다. 저장하면 모든 칸을 다시 쓰므로, 잠그지 않고 읽으면 그 사이 AI 반영이 올린 판 번호와 목차
+     * 위치를 예전 값으로 되돌린다.
+     */
+    private WikiScope findChangeableForUpdate(String scopeKey) {
+        return requireChangeable(spaceRepository.findByIdForUpdate(scopeKey));
+    }
+
+    private static WikiScope requireChangeable(Optional<WikiScope> found) {
+        WikiScope space = found.orElseThrow(() -> new BusinessException(ErrorCode.SPACE_NOT_FOUND));
         if (space.isAll()) {
             throw new BusinessException(ErrorCode.SPACE_PROTECTED);
         }
