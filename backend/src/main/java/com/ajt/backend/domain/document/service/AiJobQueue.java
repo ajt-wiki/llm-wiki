@@ -107,6 +107,30 @@ public class AiJobQueue {
      *
      * @return 다시 대기로 돌리거나 실패로 마감한 작업 수
      */
+    /**
+     * 서버가 꺼지기 전에 처리하던 작업을 대기로 돌려놓습니다. 다시 켠 서버나 다른 서버가 임대를 기다리지 않고 바로
+     * 이어받고, 시도 횟수에도 세지 않는다. 그 사이 손을 뗀 작업이면 아무것도 하지 않는다.
+     *
+     * <p>아직 AI 응답을 기다리던 작업자가 응답을 받아도 주인이 아니라서 반영하지 못한다(임대를 비운다).
+     *
+     * @return 돌려놓았으면 {@code true}
+     */
+    public boolean handBack(AiJob claimed) {
+        return Boolean.TRUE.equals(transaction.execute(status -> aiJobRepository.findByIdForUpdate(claimed.id())
+                .filter(job -> job.isHeldBy(claimed) && job.status() == AiJobStatus.PROCESSING)
+                .map(job -> {
+                    List<Document> documents = documentRepository.findAllById(job.documentIds()).stream()
+                            .filter(document -> job.scopeKey().equals(document.scopeKey()))
+                            .toList();
+                    documents.forEach(Document::resetInterrupted);
+                    job.handBack();
+                    documentRepository.saveAll(documents);
+                    aiJobRepository.save(job);
+                    return true;
+                })
+                .orElse(false)));
+    }
+
     public int recoverAbandoned() {
         return transaction.execute(status -> {
             List<AiJob> abandoned =
@@ -118,7 +142,7 @@ public class AiJobQueue {
 
     private void recover(AiJob job) {
         List<Document> documents = documentRepository.findAllById(job.documentIds());
-        if (job.status() == AiJobStatus.CANCELLED || job.attempt() >= MAX_ATTEMPTS) {
+        if (job.status() == AiJobStatus.CANCELLED || job.abandonedAttempts() >= MAX_ATTEMPTS) {
             // 옛 공간에서 빼던 자료는 새 공간의 작업이 맡고 있다. 멈추면 빼지 못했다고 적고 상태는 그대로 둔다.
             documents = documents.stream()
                     .filter(document -> !PendingRemovals.recordIfMovedAway(documentRepository, job, document))
@@ -136,7 +160,7 @@ public class AiJobQueue {
                 document.cancel();
             });
             job.release();
-        } else if (job.attempt() >= MAX_ATTEMPTS) {
+        } else if (job.abandonedAttempts() >= MAX_ATTEMPTS) {
             documents.forEach(document -> failAbandoned(job, document));
             job.fail(ABANDONED_REASON);
             log.error("작업자가 {}번 사라져 AI 작업을 멈춥니다: jobId={}, scopeKey={}",

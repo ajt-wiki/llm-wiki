@@ -293,6 +293,9 @@ CREATE TABLE ai_job (
     removed_markdown TEXT NULL,
     -- 작업자가 집어 간 횟수. 집을 때마다 늘어나므로 지금 주인이 누구인지 구별하는 값으로도 쓴다.
     attempt INT NOT NULL DEFAULT 0,
+    -- 배포 등으로 서버가 꺼지기 전에 처리하던 작업을 대기로 돌려놓은 횟수. 시도 횟수에서 빼고 세어,
+    -- 서버를 다시 켠 것만으로 작업이 「여러 번 중단됨」으로 실패하지 않게 한다.
+    restart_count INT NOT NULL DEFAULT 0,
     -- 이 시각까지 작업자가 갱신하지 않으면 멈춘 것으로 보고 다른 작업자가 이어받는다.
     lease_expires_at TIMESTAMP(6) NULL,
     failure_reason VARCHAR(1000) NULL,
