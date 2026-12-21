@@ -205,7 +205,10 @@ class SpaceJoinRequestServiceTest {
         assertError(ErrorCode.FORBIDDEN, () -> joinRequests.approve(auth(member), id));
         assertError(ErrorCode.FORBIDDEN, () -> joinRequests.reject(auth(member), id));
         Member stranger = person("stranger", "정모름");
-        assertError(ErrorCode.SPACE_NOT_FOUND, () -> joinRequests.approve(auth(stranger), id));
+        // 들어가 있지 않은 사람에게는 있는 요청도 없는 요청과 똑같이 답한다. 다르면 번호를 넣어 보며 요청이 있는지 알아낸다.
+        assertError(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND, () -> joinRequests.approve(auth(stranger), id));
+        assertError(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND, () -> joinRequests.reject(auth(stranger), id));
+        assertError(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND, () -> joinRequests.approve(auth(stranger), 999_999L));
         assertError(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND, () -> joinRequests.approve(auth(manager), 999_999L));
 
         assertThat(joinRequests.approve(auth(superAdmin), id).status()).isEqualTo("approved");

@@ -991,7 +991,7 @@ const publicFolders = [
         response: ["승인된 요청(`status`: `approved`)"],
         errors: [
           "`403 Forbidden`: 공간 관리자가 아닌 구성원",
-          "`404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)",
+          "`404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)",
           "`409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)",
         ],
       }),
@@ -1011,7 +1011,7 @@ const publicFolders = [
         response: ["거절된 요청(`status`: `rejected`)"],
         errors: [
           "`403 Forbidden`: 공간 관리자가 아닌 구성원",
-          "`404 Not Found`: 요청이 없음(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)",
+          "`404 Not Found`: 요청이 없음. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)",
           "`409 Conflict`: 이미 승인한 요청(`SPACE_JOIN_REQUEST_DECIDED`)",
         ],
       }),

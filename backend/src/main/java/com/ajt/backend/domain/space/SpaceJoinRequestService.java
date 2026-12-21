@@ -220,6 +220,10 @@ public class SpaceJoinRequestService {
         SpaceAccess access = access(loginMember);
         SpaceJoinRequestRepository.Target target = requestRepository.findTarget(requestId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND));
+        if (!access.isSuperAdmin() && !access.canRead(target.getScopeKey())) {
+            // 공간 밖 사람에게 「공간 없음」으로 답하면 「요청 없음」과 달라, 번호를 넣어 보며 요청이 있는지 알아낸다.
+            throw new BusinessException(ErrorCode.SPACE_JOIN_REQUEST_NOT_FOUND);
+        }
         requireDecider(access, target.getScopeKey());
         memberRepository.findByIdForUpdate(target.getMemberId());
         return requestRepository.findByIdForUpdate(requestId)
