@@ -31,10 +31,12 @@ jobs:
       # PostgreSQL 시험은 Testcontainers 로 Docker 위에서 돈다. ubuntu-latest 에는 Docker 가 있다.
       - name: 시험
         working-directory: backend
-        # Maven Central 이 가끔 429 로 거절해 첫 의존성 받기만 세 번까지 다시 한다.
+        # GitHub 러너에서 Maven Central 이 429 로 거절해 CI 에서만 Google 사본에서 받는다.
+        # 그래도 일시적으로 실패하면 첫 의존성 받기만 세 번까지 다시 한다.
         run: |
-          for i in 1 2 3; do ./gradlew --no-daemon testClasses && break; [ "$i" = 3 ] && exit 1; sleep 30; done
-          ./gradlew test --no-daemon
+          M=--init-script=../.github/gradle/maven-mirror.init.gradle
+          for i in 1 2 3; do ./gradlew --no-daemon $M testClasses && break; [ "$i" = 3 ] && exit 1; sleep 30; done
+          ./gradlew test --no-daemon $M
       - name: 건너뛴 시험이 없는지 확인
         if: always()
         run: node scripts/check-no-skipped-tests.mjs backend/build/test-results/test
