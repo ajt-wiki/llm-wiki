@@ -760,3 +760,12 @@ describe('목 서버의 공간 찾기와 들어가기 요청', () => {
     expect((await call(MEMBER, 'GET', '/company-spaces')).body.items.map((item) => item.scopeKey)).not.toContain(space.scopeKey)
   })
 })
+
+describe('목 서버의 AI 대화', () => {
+  it('질문에 「AI 오류」가 들어 있으면 서버처럼 AI 답을 받지 못했다고 503 으로 알린다', async () => {
+    const { status, body } = await call(MEMBER, 'POST', '/questions', { question: 'AI 오류 연차 신청은 어떻게 하나요?' })
+    expect(status).toBe(503)
+    expect(body.code).toBe('AI_SERVER_UNAVAILABLE')
+    expect(body.message).toBe('답변을 처리 중 문제가 생겼습니다. 잠시 후 다시 시도해주세요.')
+  })
+})
