@@ -8,7 +8,12 @@ const data = vi.hoisted(() => ({ spaces: [], error: null }))
 const seen = vi.hoisted(() => ({ count: 0 }))
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: auth.isSuperAdmin }) }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
-vi.mock('@/features/notice/useNotices', () => ({ useSeeJoinRequestResults: () => (seen.count += 1) }))
+vi.mock('@/features/notice/useNotices', () => ({
+  useSeeJoinRequestResults: (list) => {
+    seen.count += 1
+    seen.list = list
+  },
+}))
 vi.mock('../queries', () => {
   const mutation = () => ({ mutate: () => {}, isPending: false })
   return {
@@ -117,9 +122,11 @@ describe('SpaceFinderPage', () => {
     expect(html).not.toContain('아직 찾을 수 있는 공간이 없습니다')
   })
 
-  it('열면 내 요청의 결과를 본 것으로 적는다', () => {
+  it('열면 화면에 나온 공간 목록을 보고 내 요청의 결과를 본 것으로 적는다', () => {
     seen.count = 0
     render()
     expect(seen.count).toBe(1)
+    // 목록이 결과를 담아 나왔는지는 그 조회 상태로 판단한다.
+    expect(seen.list).toMatchObject({ data: data.spaces, isSuccess: true })
   })
 })
