@@ -4,11 +4,11 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const FAILURE = vi.hoisted(() => ({ status: 500, code: 'INTERNAL_ERROR', message: '서버 처리 중 문제가 발생했습니다.' }))
-const state = vi.hoisted(() => ({ spaces: null, members: null }))
+const state = vi.hoisted(() => ({ spaces: null, members: null, requests: null, manager: false }))
 const SPACE = { scopeKey: 'S-hr', name: '인사 규정', memberCount: 1, managerCount: 1, myRole: 'member' }
 const failed = { data: undefined, isLoading: false, isError: true, error: FAILURE, refetch: async () => {} }
 vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: false, canManageSpace: () => false }),
+  useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: false, canManageSpace: () => state.manager }),
 }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
 vi.mock('@/features/notice/useNotices', () => ({ useNotices: () => ({ data: undefined }) }))
@@ -22,7 +22,7 @@ vi.mock('../queries', () => {
     useRemoveSpaceMember: mutation,
     useRenameSpace: mutation,
     useDeleteSpace: mutation,
-    useJoinRequests: () => ({ data: [] }),
+    useJoinRequests: () => state.requests,
     useApproveJoinRequest: mutation,
     useRejectJoinRequest: mutation,
     useSetSpaceHidden: mutation,
@@ -45,6 +45,8 @@ const renderDetail = () =>
 beforeEach(() => {
   state.spaces = failed
   state.members = { data: [], isLoading: false }
+  state.requests = { data: [] }
+  state.manager = false
 })
 
 describe('공간을 불러오지 못했을 때', () => {
@@ -68,5 +70,15 @@ describe('공간을 불러오지 못했을 때', () => {
     const html = renderDetail()
     expect(html).toContain('목록을 불러오지 못했습니다.')
     expect(html).not.toContain('아직 들어온 사람이 없습니다')
+  })
+
+  it('관리자가 들어가기 요청을 불러오지 못했으면 요청 자리에 불러오지 못했다고 알리고 다시 시도하게 한다', () => {
+    state.spaces = { data: [{ ...SPACE, myRole: 'manager', pendingRequestCount: 2 }], isLoading: false }
+    state.members = { data: [], isLoading: false }
+    state.requests = failed
+    state.manager = true
+    const html = renderDetail()
+    expect(html).toContain('들어가기 요청을 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
   })
 })

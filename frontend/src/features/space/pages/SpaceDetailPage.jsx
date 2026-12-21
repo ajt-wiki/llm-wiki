@@ -48,7 +48,10 @@ export default function SpaceDetailPage() {
   const { data: members = [], isLoading: membersLoading } = membersQuery
   // 들어가기 요청은 그 공간의 관리자와 최고관리자가 처리한다.
   const decides = isSuperAdmin || canManageSpace(scopeKey)
-  const { data: requests = NO_REQUESTS } = useJoinRequests(scopeKey, { enabled: decides })
+  const requestsQuery = useJoinRequests(scopeKey, { enabled: decides })
+  const { data: requests = NO_REQUESTS } = requestsQuery
+  // 불러오지 못했으면 요청 자리를 없애지 않는다. 메뉴 숫자는 요청이 있다고 하는데 화면에서 사라지면 처리할 길이 없다.
+  const requestsFailed = decides && requestsQuery.isError && !requestsQuery.data
   const [adding, setAdding] = useState(false)
   const [rejecting, setRejecting] = useState(null)
   const [removing, setRemoving] = useState(null)
@@ -282,7 +285,7 @@ export default function SpaceDetailPage() {
       ),
     },
   ]
-  const showRequests = decides && requests.length > 0
+  const showRequests = decides && (requests.length > 0 || requestsFailed)
 
   return (
     <section>
@@ -357,9 +360,23 @@ export default function SpaceDetailPage() {
 
       {showRequests && (
         <div className="mb-6">
-          <h3 className="text-base font-bold text-slate-900">들어가기 요청 {requests.length}건</h3>
-          <p className="mt-0.5 mb-3 text-sm text-slate-600">승인하면 구성원으로 들어옵니다.</p>
-          <DataTable columns={requestColumns} rows={requests} rowKey="requestId" tableClassName="min-w-[700px]" />
+          <h3 className="text-base font-bold text-slate-900">
+            들어가기 요청{requestsFailed ? '' : ` ${requests.length}건`}
+          </h3>
+          {requestsFailed ? (
+            <LoadError
+              compact
+              className="mt-1"
+              error={requestsQuery.error}
+              onRetry={requestsQuery.refetch}
+              title="들어가기 요청을 불러오지 못했습니다."
+            />
+          ) : (
+            <>
+              <p className="mt-0.5 mb-3 text-sm text-slate-600">승인하면 구성원으로 들어옵니다.</p>
+              <DataTable columns={requestColumns} rows={requests} rowKey="requestId" tableClassName="min-w-[700px]" />
+            </>
+          )}
         </div>
       )}
       {showRequests && <h3 className="mb-3 text-base font-bold text-slate-900">구성원 {members.length}명</h3>}
