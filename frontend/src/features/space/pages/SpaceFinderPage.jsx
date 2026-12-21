@@ -24,7 +24,7 @@ export default function SpaceFinderPage() {
   const requestMutation = useRequestJoin()
   const cancelMutation = useCancelJoinRequest()
   const enterMutation = usePutSpaceMember()
-  useSeeJoinRequestResults()
+  useSeeJoinRequestResults(spacesQuery)
 
   const onError = (error) => toast.error(error?.message ?? '처리하지 못했습니다. 다시 시도해주세요.')
 
