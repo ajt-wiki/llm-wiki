@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SpaceFinderPage from './SpaceFinderPage'
 
 const auth = vi.hoisted(() => ({ isSuperAdmin: false }))
-const data = vi.hoisted(() => ({ spaces: [] }))
+const data = vi.hoisted(() => ({ spaces: [], error: null }))
 const seen = vi.hoisted(() => ({ count: 0 }))
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { userId: '1' }, isSuperAdmin: auth.isSuperAdmin }) }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
@@ -12,7 +12,10 @@ vi.mock('@/features/notice/useNotices', () => ({ useSeeJoinRequestResults: () =>
 vi.mock('../queries', () => {
   const mutation = () => ({ mutate: () => {}, isPending: false })
   return {
-    useCompanySpaces: () => ({ data: data.spaces, isLoading: false }),
+    useCompanySpaces: () =>
+      data.error
+        ? { data: undefined, isLoading: false, isError: true, error: data.error, refetch: async () => {} }
+        : { data: data.spaces, isLoading: false, isSuccess: true },
     useRequestJoin: mutation,
     useCancelJoinRequest: mutation,
     usePutSpaceMember: mutation,
@@ -40,6 +43,7 @@ const request = (status, more) => ({
 
 beforeEach(() => {
   auth.isSuperAdmin = false
+  data.error = null
   data.spaces = [
     { scopeKey: 'S-dev', name: '개발팀', managers: [{ userId: '3', name: '김민수' }], memberCount: 2, myStatus: 'member', myRequest: null, canRequest: false },
     {
@@ -103,6 +107,14 @@ describe('SpaceFinderPage', () => {
     expect(html).not.toContain('>들어가기 요청<')
     expect(html.match(/>들어가기</g)).toHaveLength(2)
     expect(html).toContain('href="/spaces/S-sales"')
+  })
+
+  it('공간을 불러오지 못하면 찾을 공간이 없다고 하지 않고 다시 시도하게 한다', () => {
+    data.error = { status: 500, code: 'INTERNAL_ERROR', message: '서버 처리 중 문제가 발생했습니다.' }
+    const html = render()
+    expect(html).toContain('목록을 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('아직 찾을 수 있는 공간이 없습니다')
   })
 
   it('열면 내 요청의 결과를 본 것으로 적는다', () => {
