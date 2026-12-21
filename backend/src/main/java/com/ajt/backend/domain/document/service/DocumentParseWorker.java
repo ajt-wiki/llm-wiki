@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -54,7 +55,9 @@ public class DocumentParseWorker {
     private final DocumentWikiTransformationTransactionService transactionService;
     private final AiJobProgressRecorder progress;
     private final DocumentEraser eraser;
+    private final AiCallRetry aiRetry;
 
+    @Autowired
     public DocumentParseWorker(
             DocumentRepository documentRepository,
             DocumentFileStorage fileStorage,
@@ -62,7 +65,8 @@ public class DocumentParseWorker {
             WikiTransformationService wikiTransformationService,
             DocumentWikiTransformationTransactionService transactionService,
             AiJobProgressRecorder progress,
-            DocumentEraser eraser
+            DocumentEraser eraser,
+            AiCallRetry aiRetry
     ) {
         this.documentRepository = documentRepository;
         this.fileStorage = fileStorage;
@@ -71,6 +75,21 @@ public class DocumentParseWorker {
         this.transactionService = transactionService;
         this.progress = progress;
         this.eraser = eraser;
+        this.aiRetry = aiRetry;
+    }
+
+    /** AI 를 다시 부르지 않는 작업자입니다. 시험에서 쓴다. */
+    DocumentParseWorker(
+            DocumentRepository documentRepository,
+            DocumentFileStorage fileStorage,
+            AiClient aiClient,
+            WikiTransformationService wikiTransformationService,
+            DocumentWikiTransformationTransactionService transactionService,
+            AiJobProgressRecorder progress,
+            DocumentEraser eraser
+    ) {
+        this(documentRepository, fileStorage, aiClient, wikiTransformationService, transactionService, progress, eraser,
+                AiCallRetry.once());
     }
 
     /**
@@ -161,8 +180,8 @@ public class DocumentParseWorker {
                 return;
             }
 
-            var versioned = wikiTransformationService.requestForReplacement(
-                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName());
+            var versioned = callAi(job, () -> wikiTransformationService.requestForReplacement(
+                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName()));
             var prepared = transactionService.prepareReplacement(job.scopeKey(), versioned);
             transactionService.publishReplacement(job, document.id(), job.scopeKey(), replacement, versioned, prepared);
         } catch (AiClientException exception) {
@@ -177,9 +196,9 @@ public class DocumentParseWorker {
         if (fileStorage.load(replacement.parsedPath()).isReadable()) {
             return fileStorage.readText(replacement.parsedPath());
         }
-        SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+        SourceParseResponse response = callAi(job, () -> aiClient.parseSource(new SourceParseRequest(
                 UUID.randomUUID().toString(), SourceType.WIKI, String.valueOf(document.id()),
-                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType()));
+                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType())));
         progress.whileHeld(job, () -> writeText(replacement.parsedPath(), response.parsedMarkdown()));
         return response.parsedMarkdown();
     }
@@ -208,14 +227,14 @@ public class DocumentParseWorker {
     ) {
         String parsedMarkdown;
         try {
-            SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+            SourceParseResponse response = callAi(job, () -> aiClient.parseSource(new SourceParseRequest(
                     UUID.randomUUID().toString(),
                     SourceType.WIKI,
                     String.valueOf(document.id()),
                     fileStorage.load(document.originalPath()),
                     document.originalFileName(),
                     document.mimeType()
-            ));
+            )));
             parsedMarkdown = response.parsedMarkdown();
             progress.whileHeld(job, () -> {
                 // 수정(S15P11B106-174): 자료 선택 단계가 없어졌다. 참조 목록은 변환이 끝난 뒤
@@ -484,7 +503,7 @@ public class DocumentParseWorker {
             Function<VersionedTransformation, AiJob.DocumentParseResult> publish
     ) {
         for (int attempt = 1; ; attempt++) {
-            VersionedTransformation transformation = request.get();
+            VersionedTransformation transformation = callAi(job, request);
             try {
                 progress.complete(job, () -> publish.apply(transformation));
                 return;
@@ -495,6 +514,11 @@ public class DocumentParseWorker {
                 log.info("반영하기 전에 위키가 바뀌어 새 내용으로 다시 요청합니다({}/{})", attempt, MAX_PUBLISH_ATTEMPTS);
             }
         }
+    }
+
+    /** AI 가 잠깐 안 되면 작업이 아직 이 작업자의 것일 때만 다시 부릅니다. */
+    private <T> T callAi(AiJob job, Supplier<T> request) {
+        return aiRetry.call(() -> progress.isRunning(job), request);
     }
 
     private String storeParsedMarkdown(Document document, String parsedMarkdown) {

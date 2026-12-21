@@ -55,6 +55,9 @@ ajt:
   ai-job-queue:
     # 이 서버가 동시에 처리할 AI 작업 수. 같은 공간의 작업은 이 값과 상관없이 하나씩만 처리한다.
     workers: ${AI_JOB_WORKERS:2}
+    # AI 서버가 잠깐 안 될 때(닿지 않음·시간 초과·5xx·429) 한 작업 안에서 부르는 최대 횟수와 첫 대기 시간(매번 두 배).
+    ai-tries: ${AI_JOB_AI_TRIES:3}
+    ai-retry-delay: ${AI_JOB_AI_RETRY_DELAY:10s}
   document:
     storage:
       root-path: ${DOCUMENT_STORAGE_ROOT:build/ajt-documents}
