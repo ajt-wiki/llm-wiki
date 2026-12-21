@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import DataTable from './DataTable'
+import EmptyState from './EmptyState'
 import { pressRow } from './pressRow'
 
 // 열 너비 고정(table-fixed)은 상단 카드 필터로 행이 바뀌어도 열 위치가 그대로여야 한다는
@@ -106,6 +107,35 @@ describe('DataTable 묶음', () => {
 
   it('파일은 모두 나온다', () => {
     for (const name of ['가', '나', '다']) expect(html).toContain(`>${name}</`)
+  })
+})
+
+describe('DataTable 불러오지 못했을 때', () => {
+  const columns = [{ key: 'name', header: '이름' }]
+  const failure = { status: 500, code: 'INTERNAL_ERROR', message: '서버 처리 중 문제가 발생했습니다.' }
+  const empty = <EmptyState title="조건에 맞는 직원이 없습니다" />
+
+  it('목록을 불러오지 못했으면 비었다고 하지 않고 다시 시도하게 한다', () => {
+    const html = renderToStaticMarkup(
+      <DataTable columns={columns} rows={[]} error={failure} onRetry={() => {}} emptyState={empty} />,
+    )
+    expect(html).toContain('목록을 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+    expect(html).not.toContain('조건에 맞는 직원이 없습니다')
+  })
+
+  it('정말 비었을 때만 비었다고 한다', () => {
+    const html = renderToStaticMarkup(<DataTable columns={columns} rows={[]} emptyState={empty} />)
+    expect(html).toContain('조건에 맞는 직원이 없습니다')
+    expect(html).not.toContain('불러오지 못했습니다')
+  })
+
+  it('이미 받은 줄이 있으면 다시 받다 실패해도 그 줄을 계속 보인다', () => {
+    const html = renderToStaticMarkup(
+      <DataTable columns={columns} rows={[{ id: 1, name: '김민수' }]} error={failure} onRetry={() => {}} />,
+    )
+    expect(html).toContain('김민수')
+    expect(html).not.toContain('불러오지 못했습니다')
   })
 })
 

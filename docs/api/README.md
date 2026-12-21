@@ -2,9 +2,9 @@
 
 ## 계약 버전
 
-- 현재 버전: `2.1.0`
+- 현재 버전: `2.2.0`
 - 기준 요구사항: `docs/requirements/요구사항정의서.md` v2.19
-- 공개 API: 88개
+- 공개 API: 96개
 - Spring Boot → FastAPI 내부 API: 5개
 - FastAPI → Spring Boot Wiki 조회 API: 8개
 - FastAPI → Spring Boot 일정 조회 API: 2개
@@ -80,7 +80,7 @@ Wiki 변환·문맥 선택 오류 응답은 공통 오류 구조에 선택 필�
 
 필드 오류가 없으면 `fieldErrors`는 빈 배열로 반환한다.
 
-답하지 않은 문의를 맡은 사람이 담당 자격을 잃어 막힌 오류(`INQUIRY_ASSIGNEE_HAS_PENDING`)에는 선택 필드 `pendingAssignees`가 붙는다. 막힌 사람을 모두 담는다: `[{ "userId": "7", "name": "김관리", "pendingCount": 2 }]`. 화면은 이 사람들의 문의만 넘긴 뒤 같은 요청을 다시 보낸다. 다른 오류에는 이 필드가 없다. 권한이 없는 데이터의 존재를 숨겨야 하는 상세 조회는 요구사항에 따라 `404 Not Found`를 사용할 수 있다.
+답하지 않은 문의를 맡은 사람이 담당 자격을 잃어 막힌 오류(`INQUIRY_ASSIGNEE_HAS_PENDING`)에는 선택 필드 `pendingAssignees`가 붙는다. 막힌 사람을 모두 담는다: `[{ "userId": "7", "name": "김관리", "pendingCount": 2 }]`. 화면은 이 사람들의 문의만 넘긴 뒤 같은 요청을 다시 보낸다. 다른 오류에는 이 필드가 없다. 승인을 기다리는 자료가 있는 공간에 활성 관리자가 남지 않게 되어 막힌 오류(`SPACE_MANAGER_REQUIRED`)에는 선택 필드 `spacesNeedingManager`가 붙는다: `[{ "scopeKey": "S4f1c2a9b8d7e", "name": "영업", "pendingCount": 3 }]`. 화면은 그 공간에 다른 관리자를 정하게 한 뒤 같은 요청을 다시 보낸다. 권한이 없는 데이터의 존재를 숨겨야 하는 상세 조회는 요구사항에 따라 `404 Not Found`를 사용할 수 있다.
 
 ## P0 공개 API
 

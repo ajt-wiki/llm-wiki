@@ -36,6 +36,12 @@ class SpaceDeletionLock {
             """
             select document_category_id from document_category where scope_key = ?
             order by document_category_id for update
+            """,
+            // 승인은 요청한 사람과 요청을 잠근 채 구성원을 넣으며 외래 키로 공간을 기다린다. 공간을 먼저 잠그고
+            // 요청을 지우려 하면 서로를 기다리므로 요청도 공간보다 먼저 잠근다.
+            """
+            select space_join_request_id from space_join_request where scope_key = ?
+            order by space_join_request_id for update
             """);
 
     private final MemberRepository memberRepository;

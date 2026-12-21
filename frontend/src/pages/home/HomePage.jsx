@@ -1,9 +1,11 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import LoadError from '@/components/ui/LoadError'
 import BigSearch from '@/features/search/components/BigSearch'
 import { useSchedules } from '@/features/schedule/useSchedules'
 import { useWikiSpaces, useWikis } from '@/features/wiki/queries'
 import { dayLabel } from '@/shared/lib/dateLabel'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { restOfWeek, upcomingSchedules } from './thisWeek'
 
 const ROW = 'focus-ring flex items-baseline gap-3 border-b border-slate-200 py-2.5 text-sm'
@@ -41,7 +43,9 @@ function Section({ title, to, linkLabel, children }) {
 }
 
 function RecentWikis() {
-  const { data, isLoading } = useWikis({ size: 5, sort: 'updatedAt,desc' })
+  const query = useWikis({ size: 5, sort: 'updatedAt,desc' })
+  const { data, isLoading } = query
+  const error = loadErrorOf(query)
   const { data: spaces = [] } = useWikiSpaces()
   const wikis = data?.items ?? []
   const nameOf = (scopeKey) => spaces.find((space) => space.scopeKey === scopeKey)?.name
@@ -50,6 +54,8 @@ function RecentWikis() {
     <Section title="최근에 바뀐 위키" to="/wiki" linkLabel="모두 보기">
       {isLoading ? (
         <Loading />
+      ) : error ? (
+        <LoadError compact error={error} onRetry={query.refetch} title="위키를 불러오지 못했습니다." className="py-2.5" />
       ) : wikis.length === 0 ? (
         <p className="py-2.5 text-sm leading-6 text-slate-500">
           아직 위키가 없습니다.{' '}
@@ -85,13 +91,17 @@ function RecentWikis() {
 
 function ThisWeek() {
   const range = useMemo(() => restOfWeek(), [])
-  const { data = [], isLoading } = useSchedules(range)
+  const query = useSchedules(range)
+  const { data = [], isLoading } = query
+  const error = loadErrorOf(query)
   const schedules = upcomingSchedules(data)
 
   return (
     <Section title="이번 주 일정" to="/calendar" linkLabel="달력 보기">
       {isLoading ? (
         <Loading />
+      ) : error ? (
+        <LoadError compact error={error} onRetry={query.refetch} title="일정을 불러오지 못했습니다." className="py-2.5" />
       ) : schedules.length === 0 ? (
         <p className="py-2.5 text-sm text-slate-500">이번 주에 남은 일정이 없습니다.</p>
       ) : (

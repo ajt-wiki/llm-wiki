@@ -8,6 +8,7 @@ import com.ajt.backend.domain.document.model.VersionRetention;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.VersionRetentionRepository;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -62,13 +63,13 @@ public class VersionFileCleanup {
 
     /** @return 지운 버전의 수 */
     public int cleanUp() {
-        Integer keepCount = retentionRepository.find().map(VersionRetention::keepCount).orElse(null);
-        if (keepCount == null) {
+        VersionRetention retention = retentionRepository.find().orElse(null);
+        if (retention == null || retention.keepCount() == null) {
             return 0;
         }
         int removed = 0;
         for (long documentId : versionRepository.findDocumentIdsWithExpiredFiles(
-                keepCount, VersionRetentionService.replacedBefore())) {
+                retention.keepCount(), VersionRetentionService.cleanupCutoff(retention, Instant.now()))) {
             try {
                 removed += transaction.execute(status -> cleanUp(documentId));
             } catch (RuntimeException exception) {
@@ -92,7 +93,8 @@ public class VersionFileCleanup {
             return 0;
         }
         List<DocumentVersion> expired = versionRepository.findAllById(versionRepository.findExpiredIds(
-                        documentId, retention.keepCount(), VersionRetentionService.replacedBefore())).stream()
+                        documentId, retention.keepCount(), VersionRetentionService.cleanupCutoff(retention, Instant.now())))
+                .stream()
                 .sorted(Comparator.comparingInt(DocumentVersion::versionNo))
                 .toList();
         if (expired.isEmpty()) {

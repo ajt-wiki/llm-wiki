@@ -76,8 +76,9 @@ public class AiJobQueueRunner implements DocumentParseJobLauncher, SmartLifecycl
     }
 
     /**
-     * 새 작업을 집지 않습니다. 처리 중인 작업은 AI 응답이 몇 분씩 걸려 기다리지 않는다 — 임대가 끝나면 다른
-     * 서버나 다시 켜진 이 서버가 이어받는다.
+     * 새 작업을 집지 않습니다. 처리 중인 작업은 AI 응답이 몇 분씩 걸려 기다리지 않고 대기로 돌려놓는다 — 다른 서버나
+     * 다시 켜진 이 서버가 바로 이어받는다. 배포로 다시 켠 것은 시도 횟수에 세지 않는다. 돌려놓지 못한 작업은
+     * 임대가 끝나면 이어받는다.
      */
     @Override
     public void stop() {
@@ -87,6 +88,15 @@ public class AiJobQueueRunner implements DocumentParseJobLauncher, SmartLifecycl
         running = false;
         clock.shutdownNow();
         workers.shutdown();
+        for (AiJob job : held.values()) {
+            try {
+                if (queue.handBack(job)) {
+                    log.info("서버가 꺼져 처리하던 AI 작업을 대기로 돌려놓습니다: jobId={}", job.id());
+                }
+            } catch (RuntimeException exception) {
+                log.warn("처리하던 AI 작업을 돌려놓지 못했습니다. 임대가 끝나면 이어받습니다: jobId={}", job.id(), exception);
+            }
+        }
     }
 
     @Override

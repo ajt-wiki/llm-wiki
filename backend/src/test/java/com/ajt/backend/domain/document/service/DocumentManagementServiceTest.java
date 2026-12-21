@@ -33,7 +33,6 @@ import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.DocumentVersionRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
-import com.ajt.backend.domain.document.storage.DocumentFileMutation;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
@@ -72,7 +71,6 @@ class DocumentManagementServiceTest {
     private final AiJobRepository aiJobRepository = mock(AiJobRepository.class);
     private final DocumentParseJobLauncher parseJobLauncher = mock(DocumentParseJobLauncher.class);
     private final DocumentFileStorage documentFileStorage = mock(DocumentFileStorage.class);
-    private final DocumentFileMutation documentFileMutation = mock(DocumentFileMutation.class);
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final WikiScopeRepository wikiScopeRepository = mock(WikiScopeRepository.class);
     private final SpaceAccessPolicy spaceAccessPolicy = superAdminScopePolicy();
@@ -137,7 +135,7 @@ class DocumentManagementServiceTest {
     @DisplayName("공간 구성원은 보기만 하고, 들어가 있지 않은 사람에게는 문서가 없는 것처럼 보인다")
     void onlySpaceManagerChangesDocument() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "D2", "사규")));
@@ -166,7 +164,7 @@ class DocumentManagementServiceTest {
     @DisplayName("들어가 있지 않은 공간으로는 문서를 옮길 수 없고, 그 공간이 있다는 것도 알리지 않는다")
     void cannotMoveDocumentToSpaceNotManaged() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D2", "rule.md", "wiki/D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(20L));
@@ -704,9 +702,8 @@ class DocumentManagementServiceTest {
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 취업규칙\n본문");
-        given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
-        given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
-        given(documentFileMutation.parsedPath()).willReturn("wiki/D1-D3/sources/15/parsed.md");
+        given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
+                .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of());
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
@@ -752,9 +749,8 @@ class DocumentManagementServiceTest {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
-        given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
-        given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
-        given(documentFileMutation.parsedPath()).willReturn(null);
+        given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
+                .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of());
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
@@ -794,11 +790,11 @@ class DocumentManagementServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_EDIT_IN_PROGRESS);
 
-        verify(documentFileStorage, never()).moveToScope(any(), any(), any(), anyLong());
+        verify(documentFileStorage, never()).copyAsReplacement(any(), anyLong(), any());
     }
 
     @Test
-    @DisplayName("공간 이동 뒤 작업 생성이 실패하면 파일 이동을 되돌린다")
+    @DisplayName("공간 이동 뒤 작업 생성이 실패해도 옛 파일은 건드리지 않는다")
     void rollsBackFilesWhenScopeReprocessCreationFails() throws Exception {
         Document document = processedDocument();
         assignId(document, 15L);
@@ -807,9 +803,8 @@ class DocumentManagementServiceTest {
         given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document), List.of());
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of(), List.of(document));
-        given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L))).willReturn(documentFileMutation);
-        given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
-        given(documentFileMutation.parsedPath()).willReturn(null);
+        given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
+                .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
         given(aiJobRepository.save(any(AiJob.class))).willThrow(new IllegalStateException("작업 저장 실패"));
 
         assertThatThrownBy(() -> service.update(
@@ -817,7 +812,8 @@ class DocumentManagementServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("작업 저장 실패");
 
-        verify(documentFileMutation).rollback();
+        // 파일은 복사만 했다. 트랜잭션이 되돌려지면 복사본을 지우고, 옛 파일은 그대로 DB 가 가리킨다.
+        verify(documentFileStorage, never()).delete(anyString());
     }
 
     @Test
@@ -1045,7 +1041,7 @@ class DocumentManagementServiceTest {
     @DisplayName("문서 목록은 공간 이름과 업로더 이름을 채워 응답한다")
     void findDocumentsFillsSpaceAndUploaderNames() throws Exception {
         Document document = Document.uploaded(
-                10L, 7L, "D1-D2", "rule.md", "wiki/D1-D2/sources/15/original.md", "text/markdown", 1024L);
+                10L, 7L, "D1-D2", "rule.md", "wiki/D1-D2/sources/15/original.md", "text/markdown", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
@@ -1099,18 +1095,18 @@ class DocumentManagementServiceTest {
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
         given(documentCategoryRepository.findById(7L))
                 .willReturn(Optional.of(category(7L, "D1-D3", "부서규정")));
-        given(documentFileStorage.moveToScope(anyString(), any(), eq("D1-D3"), eq(15L)))
-                .willReturn(documentFileMutation);
-        given(documentFileMutation.originalPath()).willReturn("wiki/D1-D3/sources/15/original.md");
-        given(documentFileMutation.parsedPath()).willReturn(null);
+        given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
+                .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
 
         DocumentUpdateResponse response = service.update(
                 15L, new DocumentMetadataUpdateRequest(7L, "D1-D3"));
 
         assertThat(response.jobId()).isNull();
         assertThat(document.scopeKey()).isEqualTo("D1-D3");
-        assertThat(document.originalPath()).isEqualTo("wiki/D1-D3/sources/15/original.md");
-        verify(documentFileStorage).moveToScope(anyString(), any(), eq("D1-D3"), eq(15L));
+        assertThat(document.originalPath()).isEqualTo("wiki/D1-D3/sources/15/versions/v1/original.md");
+        // 옮기지 않고 복사한다. 옛 파일은 커밋 전까지 다른 요청이 읽고, 커밋되면 정리 목록에 적혀 나중에 지워진다.
+        verify(documentFileStorage).copyAsReplacement("D1-D3", 15L, "wiki/ALL/sources/15/original.md");
+        verify(documentFileStorage, never()).delete(anyString());
         verify(aiJobRepository, never()).save(any(AiJob.class));
     }
 
@@ -1137,7 +1133,7 @@ class DocumentManagementServiceTest {
     @DisplayName("확정 전 문서(카테고리 없음)도 상세 조회된다")
     void readsUnclassifiedDocumentDetail() throws Exception {
         Document document = Document.uploaded(
-                10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L);
+                10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf", "application/pdf", 1024L).approveOnUpload();
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
@@ -1159,7 +1155,7 @@ class DocumentManagementServiceTest {
                 "wiki/ALL/sources/15/original.md",
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
     }
 
     /**

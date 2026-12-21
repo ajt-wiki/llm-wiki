@@ -119,7 +119,9 @@ public class DocumentCategoryService {
      */
     @Transactional
     public void deleteCategory(AuthenticatedMember loginMember, Long categoryId) {
-        DocumentCategory category = findCategory(categoryId);
+        // 쓰기 잠금으로 잡아, 이 카테고리에 자료를 올리는 중이면 끝나길 기다렸다가 그 자료까지 보고 판단한다.
+        DocumentCategory category = documentCategoryRepository.findByIdForUpdate(categoryId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND));
         requireManageableScope(loginMember, category.scopeKey(), ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND);
         if (category.isAdminInstruction()) {
             throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);

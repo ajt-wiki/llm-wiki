@@ -76,6 +76,14 @@ public class DocumentEraser {
         });
     }
 
+    /**
+     * 커밋되면 더는 가리키지 않을 파일을 정리 목록에 적습니다. 바로 지우지 않아 옛 경로를 읽던 요청은 끝까지 읽고,
+     * 정리 작업이 한 시간 뒤 DB 가 가리키지 않을 때 지운다. 롤백되면 행이 그대로 가리키므로 남는다.
+     */
+    void retire(List<String> paths) {
+        fileCleanup.retireOrFail(paths.stream().filter(Objects::nonNull).filter(path -> !path.isBlank()).toList());
+    }
+
     private void deleteQuietly(String path) {
         try {
             fileStorage.delete(path);

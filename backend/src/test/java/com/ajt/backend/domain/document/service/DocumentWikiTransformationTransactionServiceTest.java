@@ -34,7 +34,7 @@ class DocumentWikiTransformationTransactionServiceTest {
     void appliesWikiChangesThenCompletesTheDocument() throws Exception {
         Document document = processingDocument(15L);
         WikiTransformationResponse response = response("반영 완료");
-        given(documentRepository.findById(15L)).willReturn(Optional.of(document));
+        given(documentRepository.findByIdForUpdate(15L)).willReturn(Optional.of(document));
         given(applier.apply("ALL", 15L, 7L, response)).willReturn(List.of(101L));
         DocumentWikiTransformationTransactionService service =
                 new DocumentWikiTransformationTransactionService(documentRepository, applier);
@@ -82,7 +82,7 @@ class DocumentWikiTransformationTransactionServiceTest {
 
     private Document processingDocument(long id) throws ReflectiveOperationException {
         Document document = Document.uploaded(
-                10L, 7L, "ALL", "source.md", "wiki/ALL/sources/15/original.md", "text/markdown", 100L);
+                10L, 7L, "ALL", "source.md", "wiki/ALL/sources/15/original.md", "text/markdown", 100L).approveOnUpload();
         assignId(document, id);
         document.startParsing();
         document.completeParsing("wiki/ALL/sources/15/parsed.md", List.of());

@@ -9,6 +9,11 @@ describe('navGroupsFor', () => {
     expect(labelsOf(groups)).toEqual([[null, ['홈', '위키', '달력', '내 자료', '공간', '문의하기']]])
   })
 
+  it('「공간」 옆 숫자는 들어가기 요청이라고 읽어 준다', () => {
+    const [common] = navGroupsFor({ isSuperAdmin: false, managesAnySpace: false })
+    expect(common.items.find((item) => item.to === '/spaces').badgeLabel).toBe('들어가기 요청')
+  })
+
   it('공간 관리자에게는 「관리」 묶음이 더해진다', () => {
     const groups = navGroupsFor({ isSuperAdmin: false, managesAnySpace: true })
     expect(groups.map((group) => group.label)).toEqual([null, '관리'])
@@ -36,6 +41,11 @@ describe('getPageTitle', () => {
   it('문서 관리의 세 화면은 아래 탭이 구분하므로 제목은 같다', () => {
     const paths = ['/admin/documents', '/admin/documents/source', '/admin/documents/summaries']
     expect(paths.map(getPageTitle)).toEqual(['문서 관리', '문서 관리', '문서 관리'])
+  })
+
+  it('공간 찾기는 공간 구성원 화면과 제목이 다르다', () => {
+    expect(getPageTitle('/spaces/find')).toBe('공간 찾기')
+    expect(getPageTitle('/spaces/S-hr')).toBe('공간 구성원')
   })
 
   it('찾은 결과와 달력에도 제목이 있다', () => {
