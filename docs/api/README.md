@@ -133,7 +133,7 @@ FastAPI 내부 API 5개는 모두 P0다.
 2. 요청·응답 Example을 먼저 수정한다.
 3. 프론트엔드·공개 백엔드·AI 서버 중 영향받는 담당자가 변경을 확인한다.
 4. 하위 호환 변경은 patch, 호환되지 않는 변경은 minor 이상으로 `contractVersion`을 올린다.
-5. `node postman/generate-postman-collections.mjs`를 실행한다.
+5. `node docs/api/generate-postman-collections.mjs`를 실행하고 `node docs/api/validate-postman-collections.mjs`로 확인한다.
 6. `node scripts/validate-artifact-consistency.mjs`가 통과한 컬렉션만 팀에 공유한다.
 
-생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. 계약 변경은 `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 수행한다.
+생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. CI는 `node docs/api/generate-postman-collections.mjs --check`로 저장된 JSON이 생성기 결과와 같은지 확인한다. 계약 변경은 `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 수행한다.

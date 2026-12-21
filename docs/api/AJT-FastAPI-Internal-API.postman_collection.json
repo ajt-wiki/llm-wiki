@@ -324,7 +324,7 @@
             "description": "새 문서를 분석해 Wiki 변경 결과를 생성합니다.\nSpring Boot의 전역 직렬 Wiki 변환 작업에서 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `jobId`, `documentId`, `scopeKey`\n- `changeType`: `document_added`, `document_removed` 또는 `document_replaced`\n- `parsedMarkdown`: added·replaced의 새 문서 파싱 결과; removed에서는 생략\n- `removedParsedMarkdown`: removed·replaced의 제거 또는 교체 전 문서 파싱 결과\n- `replacementFileName`(선택): 공개 전 교체 후보의 파일명. 기존 공개 원본 이름은 조회 API에서 확인합니다.\n- `wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 현재 Wiki를 전혀 읽지 못한 채 변환하게 됩니다\n- `scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다\n\n### 정책\n- 다른 scopeKey의 문서와 Wiki는 사용하지 않습니다.\n- 현재 목차·카테고리·Wiki 본문을 전달하지 않습니다. 에이전트가 Wiki 조회 API로 직접 읽습니다.\n- FastAPI는 Wiki 조회 API 외의 실제 Wiki 본문·파일 경로·DB 정보에 접근하지 않습니다.\n- Wiki 및 Wiki 카테고리 생성·수정·병합·제거 결과를 반환할 수 있습니다.\n- 새 Wiki와 카테고리는 temp 참조값을 사용하고 Spring Boot가 실제 ID를 발급합니다.\n- FastAPI는 구조화된 변경 결과만 반환하고 Spring Boot가 링크·관계를 검증 후 반영합니다.\n- 응답의 `wikiPath`가 필수인 이유: Wiki 본문의 내부 링크는 `](pages/{pageKey}.md)`처럼 파일명 기준입니다. 경로 없이 `pages/{wikiId}.md`로 적재하면 그 링크가 어느 페이지도 가리키지 못하고 병합·제거 시 끊어질 링크를 판별할 수 없습니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `summary`: 문서별 작업 요약\n- `categoryChanges`, `wikiChanges`, `relationChanges`\n- `wikiChanges[].wikiCategoryRef`: 그 Wiki가 속할 카테고리. 같은 응답의 `tempCategoryId` 또는 기존 `wikiCategoryId`\n- `wikiChanges[].wikiPath`: `action`이 `create`일 때만. 에이전트가 발급한 신규 페이지 경로 (DR-016)\n- `wikiChanges[].evidence`(선택): 문서 ID, 각주, 위치와 인용 근거. Wiki-원본문서 연결은 오직 이 필드로만 전달됩니다 — Spring Boot는 `evidence`를 `wiki.document_refs`에 반영하고, 여기엔 항상 그 변경이 속한 원본문서 ID가 포함됩니다.\n- `relationChanges`는 Wiki-Wiki 관계 전용입니다. Wiki-원본문서 연결은 `relationChanges`가 아니라 위 `wikiChanges[].evidence`가 전달합니다.\n- `relationChanges[].action`: `add` 또는 `remove`\n- `relationChanges[].type`: 항상 `wiki_wiki`\n- `relationChanges[].sourceWikiRef`: 관계의 출발 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `relationChanges[].targetWikiRef`: 관계의 대상 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `indexEntries`: AI가 정한 목차 구조·순서·제목·요약\n- `indexEntries[].wikiRef`, `order`, `title`, `summary`\n\n### Error\n- `400 Bad Request`: 현재 Wiki 구조 또는 요청값 오류\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `WIKI_TRANSFORMATION_FAILED`; 오류 본문의 `failureStage`는 실패 단계를 제공합니다.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"D1-D2\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
+              "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"S4f1c2a\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -359,7 +359,7 @@
                 "description": "새 문서를 분석해 Wiki 변경 결과를 생성합니다.\nSpring Boot의 전역 직렬 Wiki 변환 작업에서 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `jobId`, `documentId`, `scopeKey`\n- `changeType`: `document_added`, `document_removed` 또는 `document_replaced`\n- `parsedMarkdown`: added·replaced의 새 문서 파싱 결과; removed에서는 생략\n- `removedParsedMarkdown`: removed·replaced의 제거 또는 교체 전 문서 파싱 결과\n- `replacementFileName`(선택): 공개 전 교체 후보의 파일명. 기존 공개 원본 이름은 조회 API에서 확인합니다.\n- `wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 현재 Wiki를 전혀 읽지 못한 채 변환하게 됩니다\n- `scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다\n\n### 정책\n- 다른 scopeKey의 문서와 Wiki는 사용하지 않습니다.\n- 현재 목차·카테고리·Wiki 본문을 전달하지 않습니다. 에이전트가 Wiki 조회 API로 직접 읽습니다.\n- FastAPI는 Wiki 조회 API 외의 실제 Wiki 본문·파일 경로·DB 정보에 접근하지 않습니다.\n- Wiki 및 Wiki 카테고리 생성·수정·병합·제거 결과를 반환할 수 있습니다.\n- 새 Wiki와 카테고리는 temp 참조값을 사용하고 Spring Boot가 실제 ID를 발급합니다.\n- FastAPI는 구조화된 변경 결과만 반환하고 Spring Boot가 링크·관계를 검증 후 반영합니다.\n- 응답의 `wikiPath`가 필수인 이유: Wiki 본문의 내부 링크는 `](pages/{pageKey}.md)`처럼 파일명 기준입니다. 경로 없이 `pages/{wikiId}.md`로 적재하면 그 링크가 어느 페이지도 가리키지 못하고 병합·제거 시 끊어질 링크를 판별할 수 없습니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `summary`: 문서별 작업 요약\n- `categoryChanges`, `wikiChanges`, `relationChanges`\n- `wikiChanges[].wikiCategoryRef`: 그 Wiki가 속할 카테고리. 같은 응답의 `tempCategoryId` 또는 기존 `wikiCategoryId`\n- `wikiChanges[].wikiPath`: `action`이 `create`일 때만. 에이전트가 발급한 신규 페이지 경로 (DR-016)\n- `wikiChanges[].evidence`(선택): 문서 ID, 각주, 위치와 인용 근거. Wiki-원본문서 연결은 오직 이 필드로만 전달됩니다 — Spring Boot는 `evidence`를 `wiki.document_refs`에 반영하고, 여기엔 항상 그 변경이 속한 원본문서 ID가 포함됩니다.\n- `relationChanges`는 Wiki-Wiki 관계 전용입니다. Wiki-원본문서 연결은 `relationChanges`가 아니라 위 `wikiChanges[].evidence`가 전달합니다.\n- `relationChanges[].action`: `add` 또는 `remove`\n- `relationChanges[].type`: 항상 `wiki_wiki`\n- `relationChanges[].sourceWikiRef`: 관계의 출발 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `relationChanges[].targetWikiRef`: 관계의 대상 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `indexEntries`: AI가 정한 목차 구조·순서·제목·요약\n- `indexEntries[].wikiRef`, `order`, `title`, `summary`\n\n### Error\n- `400 Bad Request`: 현재 Wiki 구조 또는 요청값 오류\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `WIKI_TRANSFORMATION_FAILED`; 오류 본문의 `failureStage`는 실패 단계를 제공합니다.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"D1-D2\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
+                  "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"S4f1c2a\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -409,7 +409,7 @@
                 "description": "새 문서를 분석해 Wiki 변경 결과를 생성합니다.\nSpring Boot의 전역 직렬 Wiki 변환 작업에서 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `jobId`, `documentId`, `scopeKey`\n- `changeType`: `document_added`, `document_removed` 또는 `document_replaced`\n- `parsedMarkdown`: added·replaced의 새 문서 파싱 결과; removed에서는 생략\n- `removedParsedMarkdown`: removed·replaced의 제거 또는 교체 전 문서 파싱 결과\n- `replacementFileName`(선택): 공개 전 교체 후보의 파일명. 기존 공개 원본 이름은 조회 API에서 확인합니다.\n- `wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 현재 Wiki를 전혀 읽지 못한 채 변환하게 됩니다\n- `scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다\n\n### 정책\n- 다른 scopeKey의 문서와 Wiki는 사용하지 않습니다.\n- 현재 목차·카테고리·Wiki 본문을 전달하지 않습니다. 에이전트가 Wiki 조회 API로 직접 읽습니다.\n- FastAPI는 Wiki 조회 API 외의 실제 Wiki 본문·파일 경로·DB 정보에 접근하지 않습니다.\n- Wiki 및 Wiki 카테고리 생성·수정·병합·제거 결과를 반환할 수 있습니다.\n- 새 Wiki와 카테고리는 temp 참조값을 사용하고 Spring Boot가 실제 ID를 발급합니다.\n- FastAPI는 구조화된 변경 결과만 반환하고 Spring Boot가 링크·관계를 검증 후 반영합니다.\n- 응답의 `wikiPath`가 필수인 이유: Wiki 본문의 내부 링크는 `](pages/{pageKey}.md)`처럼 파일명 기준입니다. 경로 없이 `pages/{wikiId}.md`로 적재하면 그 링크가 어느 페이지도 가리키지 못하고 병합·제거 시 끊어질 링크를 판별할 수 없습니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `summary`: 문서별 작업 요약\n- `categoryChanges`, `wikiChanges`, `relationChanges`\n- `wikiChanges[].wikiCategoryRef`: 그 Wiki가 속할 카테고리. 같은 응답의 `tempCategoryId` 또는 기존 `wikiCategoryId`\n- `wikiChanges[].wikiPath`: `action`이 `create`일 때만. 에이전트가 발급한 신규 페이지 경로 (DR-016)\n- `wikiChanges[].evidence`(선택): 문서 ID, 각주, 위치와 인용 근거. Wiki-원본문서 연결은 오직 이 필드로만 전달됩니다 — Spring Boot는 `evidence`를 `wiki.document_refs`에 반영하고, 여기엔 항상 그 변경이 속한 원본문서 ID가 포함됩니다.\n- `relationChanges`는 Wiki-Wiki 관계 전용입니다. Wiki-원본문서 연결은 `relationChanges`가 아니라 위 `wikiChanges[].evidence`가 전달합니다.\n- `relationChanges[].action`: `add` 또는 `remove`\n- `relationChanges[].type`: 항상 `wiki_wiki`\n- `relationChanges[].sourceWikiRef`: 관계의 출발 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `relationChanges[].targetWikiRef`: 관계의 대상 Wiki. 같은 응답의 `tempWikiId` 또는 기존 `wikiId`\n- `indexEntries`: AI가 정한 목차 구조·순서·제목·요약\n- `indexEntries[].wikiRef`, `order`, `title`, `summary`\n\n### Error\n- `400 Bad Request`: 현재 Wiki 구조 또는 요청값 오류\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `WIKI_TRANSFORMATION_FAILED`; 오류 본문의 `failureStage`는 실패 단계를 제공합니다.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"D1-D2\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
+                  "raw": "{\n  \"jobId\": \"42\",\n  \"documentId\": \"15\",\n  \"scopeKey\": \"S4f1c2a\",\n  \"changeType\": \"document_replaced\",\n  \"parsedMarkdown\": \"# 취업 규칙\\n본문...\",\n  \"removedParsedMarkdown\": \"# 기존 취업 규칙\\n이전 본문...\",\n  \"replacementFileName\": \"취업규칙-개정.pdf\",\n  \"wikiCapability\": \"{{wikiCapability}}\",\n  \"scopeVersion\": 47\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -747,7 +747,7 @@
             "description": "에이전트가 목차를 보고 필요한 Wiki 본문과 일정을 직접 조회해 답변을 생성합니다.\nWiki·일정 챗봇 질문 처리에서 내부 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `questionId`, `conversationId`, `question`\n- `conversationMessages`: 같은 사용자 대화의 이전 질문·답변. AI가 최근 12개·4,000자로 자릅니다\n- `wikiIndexes`: 권한 있는 공간별 scopeKey와 index.md 내용\n- `wikiIndexes[].wikiCapability`: 그 범위의 Wiki 조회 API 호출에 실을 열람 허가. **범위마다 하나씩 필수로 발급합니다.** 빠진 범위는 AI가 조회할 수 없어 그 범위의 Wiki는 답변 근거가 되지 못합니다\n\n### 정책\n- 본문과 일정 목록을 전달하지 않습니다. 에이전트가 Wiki 조회 API와 일정 조회 API로 직접 읽습니다.\n- `sources`는 에이전트가 실제로 읽은 Wiki·일정 **중 답변에 사용한 것**입니다. 에이전트가 사용했다고 신고해도 실제로 읽지 않은 자료는 출처가 되지 않습니다.\n- `questionType`은 에이전트가 **질문 맥락을 보고 판단**합니다 (FR-QNA-002). 읽은 자료의 종류로 정하지 않습니다.\n- 근거를 찾아봤지만 없으면 `200`에 빈 `sources`로 정보가 부족함을 안내합니다 (FR-QNA-007). 조회를 아예 시도하지 않은 실행만 `NO_WIKI_OR_SCHEDULE_WAS_READ` 실패입니다.\n- 일정 기간은 에이전트가 질문에 맞춰 정합니다. 백엔드가 미리 고르지 않습니다.\n- AI는 25초 안에 응답합니다. 백엔드 읽기 타임아웃은 그보다 넉넉해야 합니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `answer`: 생성된 답변. 근거가 없으면 정보가 부족하다는 안내입니다\n- `sources`: 답변에 사용한 출처 배열. `type`·`wikiId` 또는 `scheduleId`·`title`. 백엔드가 `answer_source.source_title`에 제목을 저장하므로 `title`은 필수입니다\n- `questionType`: `wiki` | `schedule` | `mixed`. 백엔드가 `question` 테이블에 저장합니다\n\n### Error\n- `400 Bad Request`: `INVALID_ANSWER_REQUEST`\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `NO_WIKI_OR_SCHEDULE_WAS_READ` · `WIKI_QUERY_FAILED` · `SCHEDULE_QUERY_FAILED` · `AGENT_TURN_LIMIT_REACHED` · `AGENT_TIMED_OUT` · `MODEL_CALL_FAILED` · `ANSWER_WAS_EMPTY`",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"D1-D2\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
+              "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"S4f1c2a\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -782,7 +782,7 @@
                 "description": "에이전트가 목차를 보고 필요한 Wiki 본문과 일정을 직접 조회해 답변을 생성합니다.\nWiki·일정 챗봇 질문 처리에서 내부 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `questionId`, `conversationId`, `question`\n- `conversationMessages`: 같은 사용자 대화의 이전 질문·답변. AI가 최근 12개·4,000자로 자릅니다\n- `wikiIndexes`: 권한 있는 공간별 scopeKey와 index.md 내용\n- `wikiIndexes[].wikiCapability`: 그 범위의 Wiki 조회 API 호출에 실을 열람 허가. **범위마다 하나씩 필수로 발급합니다.** 빠진 범위는 AI가 조회할 수 없어 그 범위의 Wiki는 답변 근거가 되지 못합니다\n\n### 정책\n- 본문과 일정 목록을 전달하지 않습니다. 에이전트가 Wiki 조회 API와 일정 조회 API로 직접 읽습니다.\n- `sources`는 에이전트가 실제로 읽은 Wiki·일정 **중 답변에 사용한 것**입니다. 에이전트가 사용했다고 신고해도 실제로 읽지 않은 자료는 출처가 되지 않습니다.\n- `questionType`은 에이전트가 **질문 맥락을 보고 판단**합니다 (FR-QNA-002). 읽은 자료의 종류로 정하지 않습니다.\n- 근거를 찾아봤지만 없으면 `200`에 빈 `sources`로 정보가 부족함을 안내합니다 (FR-QNA-007). 조회를 아예 시도하지 않은 실행만 `NO_WIKI_OR_SCHEDULE_WAS_READ` 실패입니다.\n- 일정 기간은 에이전트가 질문에 맞춰 정합니다. 백엔드가 미리 고르지 않습니다.\n- AI는 25초 안에 응답합니다. 백엔드 읽기 타임아웃은 그보다 넉넉해야 합니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `answer`: 생성된 답변. 근거가 없으면 정보가 부족하다는 안내입니다\n- `sources`: 답변에 사용한 출처 배열. `type`·`wikiId` 또는 `scheduleId`·`title`. 백엔드가 `answer_source.source_title`에 제목을 저장하므로 `title`은 필수입니다\n- `questionType`: `wiki` | `schedule` | `mixed`. 백엔드가 `question` 테이블에 저장합니다\n\n### Error\n- `400 Bad Request`: `INVALID_ANSWER_REQUEST`\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `NO_WIKI_OR_SCHEDULE_WAS_READ` · `WIKI_QUERY_FAILED` · `SCHEDULE_QUERY_FAILED` · `AGENT_TURN_LIMIT_REACHED` · `AGENT_TIMED_OUT` · `MODEL_CALL_FAILED` · `ANSWER_WAS_EMPTY`",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"D1-D2\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
+                  "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"S4f1c2a\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -832,7 +832,7 @@
                 "description": "에이전트가 목차를 보고 필요한 Wiki 본문과 일정을 직접 조회해 답변을 생성합니다.\nWiki·일정 챗봇 질문 처리에서 내부 호출합니다. 호출은 한 번이며 자료 선택 단계가 따로 없습니다.\n\n### Authorization\n- `X-Internal-API-Key` 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `questionId`, `conversationId`, `question`\n- `conversationMessages`: 같은 사용자 대화의 이전 질문·답변. AI가 최근 12개·4,000자로 자릅니다\n- `wikiIndexes`: 권한 있는 공간별 scopeKey와 index.md 내용\n- `wikiIndexes[].wikiCapability`: 그 범위의 Wiki 조회 API 호출에 실을 열람 허가. **범위마다 하나씩 필수로 발급합니다.** 빠진 범위는 AI가 조회할 수 없어 그 범위의 Wiki는 답변 근거가 되지 못합니다\n\n### 정책\n- 본문과 일정 목록을 전달하지 않습니다. 에이전트가 Wiki 조회 API와 일정 조회 API로 직접 읽습니다.\n- `sources`는 에이전트가 실제로 읽은 Wiki·일정 **중 답변에 사용한 것**입니다. 에이전트가 사용했다고 신고해도 실제로 읽지 않은 자료는 출처가 되지 않습니다.\n- `questionType`은 에이전트가 **질문 맥락을 보고 판단**합니다 (FR-QNA-002). 읽은 자료의 종류로 정하지 않습니다.\n- 근거를 찾아봤지만 없으면 `200`에 빈 `sources`로 정보가 부족함을 안내합니다 (FR-QNA-007). 조회를 아예 시도하지 않은 실행만 `NO_WIKI_OR_SCHEDULE_WAS_READ` 실패입니다.\n- 일정 기간은 에이전트가 질문에 맞춰 정합니다. 백엔드가 미리 고르지 않습니다.\n- AI는 25초 안에 응답합니다. 백엔드 읽기 타임아웃은 그보다 넉넉해야 합니다.\n- `wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.\n\n### Response\n- `answer`: 생성된 답변. 근거가 없으면 정보가 부족하다는 안내입니다\n- `sources`: 답변에 사용한 출처 배열. `type`·`wikiId` 또는 `scheduleId`·`title`. 백엔드가 `answer_source.source_title`에 제목을 저장하므로 `title`은 필수입니다\n- `questionType`: `wiki` | `schedule` | `mixed`. 백엔드가 `question` 테이블에 저장합니다\n\n### Error\n- `400 Bad Request`: `INVALID_ANSWER_REQUEST`\n- `401 Unauthorized`: 내부 API 키 오류\n- `500 Internal Server Error`: `NO_WIKI_OR_SCHEDULE_WAS_READ` · `WIKI_QUERY_FAILED` · `SCHEDULE_QUERY_FAILED` · `AGENT_TURN_LIMIT_REACHED` · `AGENT_TIMED_OUT` · `MODEL_CALL_FAILED` · `ANSWER_WAS_EMPTY`",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"D1-D2\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
+                  "raw": "{\n  \"questionId\": \"500\",\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차 규정과 다음 휴가 일정을 알려줘.\",\n  \"conversationMessages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"연차 신청 방법을 알려줘.\"\n    },\n    {\n      \"role\": \"assistant\",\n      \"content\": \"연차 신청 절차는 다음과 같습니다.\"\n    }\n  ],\n  \"wikiIndexes\": [\n    {\n      \"scopeKey\": \"S4f1c2a\",\n      \"indexMarkdown\": \"# 사내 규정\\n- [휴가 규정](pages/101.md)\",\n      \"wikiCapability\": \"{{wikiCapability}}\"\n    }\n  ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -876,7 +876,7 @@
               }
             ],
             "url": {
-              "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=D1-D2&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
+              "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=S4f1c2a&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -888,7 +888,7 @@
               "query": [
                 {
                   "key": "scopeKey",
-                  "value": "D1-D2",
+                  "value": "S4f1c2a",
                   "description": "조회 범위"
                 },
                 {
@@ -919,7 +919,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=D1-D2&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=S4f1c2a&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -931,7 +931,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     },
                     {
@@ -977,7 +977,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=D1-D2&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-search?scopeKey=S4f1c2a&query=%EC%97%B0%EC%B0%A8%20%EC%9D%B4%EC%9B%94&limit=10",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -989,7 +989,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     },
                     {
@@ -1037,7 +1037,7 @@
               }
             ],
             "url": {
-              "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=D1-D2&limit=200",
+              "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=S4f1c2a&limit=200",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -1049,7 +1049,7 @@
               "query": [
                 {
                   "key": "scopeKey",
-                  "value": "D1-D2",
+                  "value": "S4f1c2a",
                   "description": "조회 범위"
                 },
                 {
@@ -1081,7 +1081,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=D1-D2&limit=200",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=S4f1c2a&limit=200",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1093,7 +1093,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     },
                     {
@@ -1140,7 +1140,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=D1-D2&limit=200",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wiki-pages?scopeKey=S4f1c2a&limit=200",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1152,7 +1152,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     },
                     {
@@ -1201,7 +1201,7 @@
               }
             ],
             "url": {
-              "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=D1-D2",
+              "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=S4f1c2a",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -1215,7 +1215,7 @@
               "query": [
                 {
                   "key": "scopeKey",
-                  "value": "D1-D2",
+                  "value": "S4f1c2a",
                   "description": "조회 범위"
                 }
               ],
@@ -1242,7 +1242,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1256,7 +1256,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
@@ -1298,7 +1298,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/content?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1312,7 +1312,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
@@ -1356,7 +1356,7 @@
               }
             ],
             "url": {
-              "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=D1-D2",
+              "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=S4f1c2a",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -1370,7 +1370,7 @@
               "query": [
                 {
                   "key": "scopeKey",
-                  "value": "D1-D2",
+                  "value": "S4f1c2a",
                   "description": "조회 범위"
                 }
               ],
@@ -1397,7 +1397,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1411,7 +1411,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
@@ -1453,7 +1453,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/wikis/:wikiId/relations?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1467,7 +1467,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
@@ -1719,7 +1719,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"scopeVersion\": 47,\n  \"scopeKey\": \"D1-D2\",\n  \"indexMarkdown\": \"# 목차\\n\\n## 휴가 및 근태\\n- [휴가 규정](pages/a3f2c1d4.md) — 연차와 반차 사용 기준\\n\"\n}"
+              "body": "{\n  \"scopeVersion\": 47,\n  \"scopeKey\": \"S4f1c2a\",\n  \"indexMarkdown\": \"# 목차\\n\\n## 휴가 및 근태\\n- [휴가 규정](pages/a3f2c1d4.md) — 연차와 반차 사용 기준\\n\"\n}"
             },
             {
               "name": "404 Not Found - 대표 오류",
@@ -1922,7 +1922,7 @@
               }
             ],
             "url": {
-              "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=D1-D2",
+              "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=S4f1c2a",
               "host": [
                 "{{backendBaseUrl}}"
               ],
@@ -1936,7 +1936,7 @@
               "query": [
                 {
                   "key": "scopeKey",
-                  "value": "D1-D2",
+                  "value": "S4f1c2a",
                   "description": "조회 범위"
                 }
               ],
@@ -1963,7 +1963,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -1977,7 +1977,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
@@ -2019,7 +2019,7 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=D1-D2",
+                  "raw": "{{backendBaseUrl}}/internal/v1/documents/:documentId/parsed?scopeKey=S4f1c2a",
                   "host": [
                     "{{backendBaseUrl}}"
                   ],
@@ -2033,7 +2033,7 @@
                   "query": [
                     {
                       "key": "scopeKey",
-                      "value": "D1-D2",
+                      "value": "S4f1c2a",
                       "description": "조회 범위"
                     }
                   ],
