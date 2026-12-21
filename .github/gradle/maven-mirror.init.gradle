@@ -1,0 +1,21 @@
+// CI 전용: GitHub 러너에서 Maven Central 이 429 로 자주 거절해 같은 내용을 담은 Google 사본에서 받는다.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+settingsEvaluated { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = mirror }
+        gradlePluginPortal()
+    }
+}
+
+allprojects {
+    def useMirror = { RepositoryHandler repos ->
+        repos.withType(MavenArtifactRepository).configureEach { repo ->
+            if (repo.url.toString().startsWith('https://repo.maven.apache.org')) {
+                repo.url = mirror
+            }
+        }
+    }
+    useMirror(buildscript.repositories)
+    useMirror(repositories)
+}

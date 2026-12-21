@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ClipboardCheck } from 'lucide-react'
 import { EmptyState, Select, Spinner } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import SplitView, { SplitList } from '@/components/layout/SplitView'
 import { useAuth } from '@/hooks/useAuth'
@@ -17,7 +18,7 @@ export default function DocumentReviewPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const sort = reviewSortOf(searchParams.get('sort'))
   const [selectedId, setSelectedId] = useState(null)
-  const { data, isLoading } = useDocuments(PENDING_REVIEWS)
+  const { data, isLoading, error, refetch } = useDocuments(PENDING_REVIEWS)
   // 목록에는 내가 다른 공간에 올리고 승인을 기다리는 자료도 섞여 온다.
   const documents = (data?.items ?? []).filter((document) => canManageSpace(document.scopeKey))
   const groups = groupReviews(documents, sort).map((group) =>
@@ -53,6 +54,8 @@ export default function DocumentReviewPage() {
       </div>
     )
   }
+
+  if (!data && error) return <LoadError error={error} onRetry={refetch} className="py-24" />
 
   if (!selected) {
     return (

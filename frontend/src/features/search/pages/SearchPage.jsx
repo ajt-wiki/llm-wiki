@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, CalendarDays, RotateCw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
 import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import WikiSourcePreviewModal from '@/features/wiki/components/WikiSourcePreviewModal'
@@ -183,7 +184,9 @@ function Hits({ query, tab, onTab }) {
   const showWikis = tab !== 'document'
   const showDocuments = tab !== 'wiki'
   const isLoading = (showWikis && wikis.isLoading) || (showDocuments && documents.isLoading)
-  const isError = (!showWikis || wikis.isError) && (!showDocuments || documents.isError)
+  // 보이는 쪽 하나라도 찾지 못했으면, 찾은 것이 없을 때 「없습니다」 대신 찾지 못했다고 알린다.
+  const isError = (showWikis && wikis.isError) || (showDocuments && documents.isError)
+  const retry = () => Promise.all([showWikis && wikis.refetch(), showDocuments && documents.refetch()])
   const shownWikis = showWikis ? wikiHits : []
   const shownDocuments = showDocuments ? documents.hits : []
   const item = (hit) => (
@@ -234,7 +237,11 @@ function Hits({ query, tab, onTab }) {
               ? '잠시 뒤에 다시 찾아 주세요.'
               : '낱말을 줄이거나 다른 말로 찾아 보세요. 들어가 있는 공간에서만 찾습니다.'}
           </p>
-          {!isError && (
+          {isError ? (
+            <Button variant="outline" size="sm" onClick={retry} loading={wikis.isFetching || documents.isFetching} className="mt-3">
+              <RotateCw className="size-4" /> 다시 시도
+            </Button>
+          ) : (
             <p className="mt-2">
               <AskPersonLink query={query} />
             </p>
@@ -255,6 +262,10 @@ function Hits({ query, tab, onTab }) {
             </Button>
           )}
           {shownDocuments.length > 0 && <ul className={cn(shownWikis.length > 0 && 'mt-3')}>{shownDocuments.map(item)}</ul>}
+          {isError && <LoadError compact onRetry={retry} title="일부 자료는 찾지 못했습니다." className="mt-3" />}
+          <p className="pt-4 text-sm text-slate-500">
+            찾는 내용이 없으면 <AskPersonLink query={query} />
+          </p>
         </>
       )}
       {showDocuments && documents.truncated && !isLoading && (

@@ -283,8 +283,10 @@ public class LocalDataInitializer {
         }
 
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
-        Document document = documentRepository.save(Document.uploaded(
-                uploaderId, documentCategoryId, scopeKey, fileName, "pending", mimeType, bytes.length));
+        Document sample = Document.uploaded(
+                uploaderId, documentCategoryId, scopeKey, fileName, "pending", mimeType, bytes.length);
+        sample.approveOnUpload();
+        Document document = documentRepository.save(sample);
         String originalPath = documentFileStorage.storeOriginal(
                 scopeKey, document.id(), new InMemoryMultipartFile(fileName, mimeType, bytes));
         document.changeOriginalPath(originalPath);

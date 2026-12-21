@@ -10,6 +10,7 @@ import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.DocumentStatus;
 import com.ajt.backend.domain.document.model.WikiScope;
@@ -24,6 +25,7 @@ import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DeletedDocumentService;
+import com.ajt.backend.domain.document.service.DocumentDuplicates;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.service.DocumentVersionService;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
@@ -64,8 +66,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -98,6 +102,8 @@ class DocumentLifecycleTest {
     @Autowired private WikiCategoryRepository wikiCategories;
     @Autowired private WikiFileStorage wikiFiles;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactions;
+    @Autowired private DocumentDuplicates duplicates;
 
     @MockitoBean private CurrentMemberProvider currentMember;
     @MockitoBean private SpaceAccessPolicy scopePolicy;
@@ -253,6 +259,46 @@ class DocumentLifecycleTest {
     }
 
     @Test
+    @DisplayName("위키에서 빼지 못한 삭제를 다른 관리자가 다시 시도해도 「지운 자료」에는 처음 지운 사람이 남는다")
+    void retriedDeletionKeepsWhoDeletedIt() throws Exception {
+        jdbc.update("""
+                insert into member (department_id, email, name, password_hash, role, signup_status, account_status)
+                values (1, 'lee@example.test', '이관리', 'x', 'SUPER_ADMIN', 'APPROVED', 'ACTIVE')
+                """);
+        long deleted = processed("연차규정.md", "연차는 3일 전에 신청");
+        processed("휴가규정.md", "휴가는 팀장 승인");
+        removalFails.set(true);
+        management.delete(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.FAILED);
+
+        removalFails.set(false);
+        when(currentMember.currentMember()).thenReturn(new CurrentMember(2L));
+        management.retry(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.COMPLETED);
+
+        assertThat(deletedDocuments.findDeleted().items()).singleElement()
+                .satisfies(item -> assertThat(item.deletedBy().name()).isEqualTo("김관리"));
+    }
+
+    @Test
+    @DisplayName("같은 파일은 DB 의 거절 이름으로 알아보고, 다른 제약에 걸린 저장은 파일 이름이 그 이름을 담아도 같은 파일이라 하지 않는다")
+    void duplicateIsToldByConstraintNameNotMessageText() {
+        long first = processed("연차규정.md", "연차는 3일 전에 신청");
+        String hash = documents.findById(first).orElseThrow().contentHash();
+
+        Document copy = Document.uploaded(1L, categoryOfAll, "ALL", "사본.md", "ALL/sources/copy.md", "text/markdown", 10);
+        copy.recordContentHash(hash);
+        assertThatThrownBy(() -> duplicates.saveAndFlush(copy)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DUPLICATE_DOCUMENT));
+
+        // PostgreSQL 은 CHECK 위반 설명에 행 전체를 싣는다. 파일 이름에 인덱스 이름이 들어 있어도 속지 않는다.
+        Document tooBig = Document.uploaded(1L, categoryOfAll, "ALL", "uk_document_scope_content.md",
+                "ALL/sources/big.md", "text/markdown", 30_000_000);
+        assertThatThrownBy(() -> duplicates.saveAndFlush(tooBig))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     @DisplayName("AI 가 읽기 전에 지운 자료도 「지운 자료」로 가고, 그동안 같은 파일을 다시 올릴 수 있다")
     void unprocessedDocumentGoesToTrashAndFreesItsFile() {
         long deleted = waitingForAi("연차규정.md", "연차는 3일 전에 신청");
@@ -284,6 +330,42 @@ class DocumentLifecycleTest {
         assertThat(storedFiles()).noneMatch(path -> path.contains("/" + expired + "/"));
         assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
                 .containsExactly(String.valueOf(recent));
+    }
+
+    @Test
+    @DisplayName("공간을 정하지 않고 올린 지 30일이 지난 자료는 매일 정리할 때 파일째 지운다")
+    void unclassifiedUploadsExpireAfterThirtyDays() throws Exception {
+        long forgotten = unclassified("연차규정.md", "연차는 3일 전에 신청");
+        long recent = unclassified("휴가규정.md", "휴가는 팀장 승인");
+        long classified = waitingForAi("출장규정.md", "출장은 하루 전에 신청");
+        String forgottenPath = documents.findById(forgotten).orElseThrow().originalPath();
+        jdbc.update("update document set created_at = created_at - interval '31 days',"
+                + " updated_at = updated_at - interval '31 days' where document_id in (?, ?)", forgotten, classified);
+        jdbc.update("update document set created_at = created_at - interval '29 days',"
+                + " updated_at = updated_at - interval '29 days' where document_id = ?", recent);
+
+        assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
+
+        assertThat(documents.findById(forgotten)).isEmpty();
+        assertThat(documents.findById(recent)).isPresent();
+        assertThat(documents.findById(classified)).isPresent();
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/" + forgotten + "/"));
+        assertThat(retiredPaths()).as("다른 자료처럼 정리 목록에 적는다").contains(forgottenPath);
+    }
+
+    @Test
+    @DisplayName("공간을 정하지 않은 자료라도 최근에 파일을 바꿨으면 올린 지 30일이 지나도 지우지 않는다")
+    void unclassifiedUploadWithRecentlyReplacedFileIsKept() throws Exception {
+        long replaced = unclassified("연차규정.md", "연차는 3일 전에 신청");
+        long forgotten = unclassified("휴가규정.md", "휴가는 팀장 승인");
+        jdbc.update("update document set created_at = created_at - interval '31 days',"
+                + " updated_at = updated_at - interval '31 days' where document_id in (?, ?)", replaced, forgotten);
+        management.replaceFile(replaced, file("연차규정_v2.md", "연차는 5일 전에 신청"));
+
+        assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
+
+        assertThat(documents.findById(replaced)).as("방금 파일을 바꾼 자료").isPresent();
+        assertThat(documents.findById(forgotten)).isEmpty();
     }
 
     @Test
@@ -482,6 +564,79 @@ class DocumentLifecycleTest {
                 String.class)).isEqualTo("화면.png");
     }
 
+    @Test
+    @DisplayName("올린 자료의 공간을 정하는 일이 커밋되기 전에는 옛 파일을 그대로 읽고, 되돌려지면 새로 만든 파일만 지운다")
+    void choosingSpaceKeepsOldFileUntilCommit() throws IOException {
+        long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("연차규정.md", "연차는 3일 전에 신청")), null, null)).documentIds().getFirst());
+        String before = documents.findById(id).orElseThrow().originalPath();
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+            management.update(id, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+            // 아직 커밋 전이다. 다른 요청은 DB 에서 옛 경로를 읽어 그 파일을 연다.
+            assertThat(root.resolve(before)).as("커밋 전 옛 파일").hasContent("연차는 3일 전에 신청");
+            throw new IllegalStateException("되돌린다");
+        })).hasMessage("되돌린다");
+        assertThat(documents.findById(id).orElseThrow().originalPath()).isEqualTo(before);
+        assertThat(storedFiles()).containsExactly(root.resolve(before).toString());
+
+        management.update(id, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+
+        String after = documents.findById(id).orElseThrow().originalPath();
+        assertThat(after).startsWith("wiki/D1/sources/" + id + "/");
+        assertThat(root.resolve(after)).hasContent("연차는 3일 전에 신청");
+        // 옛 파일은 바로 지우지 않는다. 옛 경로를 읽던 요청이 끝날 시간을 준 뒤 정리 작업이 지운다.
+        assertThat(root.resolve(before)).exists();
+        assertThat(retiredPaths()).contains(before);
+    }
+
+    @Test
+    @DisplayName("승인 상태를 적지 않고 넣은 자료는 승인 전이 되고, 바꾸는 스크립트는 있던 자료를 건드리지 않는다")
+    void approvalDefaultsToPending() throws IOException {
+        String insert = """
+                insert into document (uploader_id, scope_key, original_file_name, original_path, mime_type, file_size,
+                    status)
+                values (1, 'ALL', ?, 'wiki/ALL/sources/x', 'text/markdown', 1, 'UPLOADED')
+                """;
+        jdbc.update(insert, "새 규정.md");
+        assertThat(jdbc.queryForObject("select approval_status from document where original_file_name = '새 규정.md'",
+                String.class)).isEqualTo("PENDING");
+
+        // 이미 운영 중인 DB 는 옛 기본값(승인)이다. 그 위에서 바꾸는 스크립트를 돌린다. DB 는 다른 시험과 함께 쓰므로
+        // 실패해도 원래 기본값으로 돌려 둔다.
+        String original = jdbc.queryForObject("""
+                select column_default from information_schema.columns
+                where table_name = 'document' and column_name = 'approval_status'
+                """, String.class);
+        try {
+            jdbc.execute("alter table document alter column approval_status set default 'APPROVED'");
+            jdbc.update(insert, "옛 규정.md");
+            jdbc.execute(Files.readString(Path.of("../docs/db/changes/2026-12-21-document-approval-default.sql")));
+            jdbc.update(insert, "다음 규정.md");
+        } catch (IOException | RuntimeException failure) {
+            jdbc.execute("alter table document alter column approval_status set default " + original);
+            throw failure;
+        }
+
+        assertThat(jdbc.queryForList("select approval_status from document order by document_id", String.class))
+                .containsExactly("PENDING", "APPROVED", "PENDING");
+    }
+
+    /** 정리 작업이 나중에 지우도록 적어 둔 파일입니다. */
+    private List<String> retiredPaths() throws IOException {
+        Path queue = root.resolve(".retired-publications");
+        if (!Files.exists(queue)) {
+            return List.of();
+        }
+        try (var entries = Files.list(queue)) {
+            List<String> paths = new ArrayList<>();
+            for (Path entry : entries.toList()) {
+                paths.addAll(Files.readAllLines(entry));
+            }
+            return paths;
+        }
+    }
+
     private List<String> listedDocuments() {
         return management.findDocuments(1, 50, null, null, null, null, null, null, null, null, null, null, null)
                 .items().stream().map(item -> item.documentId()).toList();
@@ -507,6 +662,12 @@ class DocumentLifecycleTest {
 
     private long upload(String name, String text) {
         return Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "ALL"))
+                .documentIds().getFirst());
+    }
+
+    /** 문서 관리에서 하듯 공간을 정하지 않고 올립니다. */
+    private long unclassified(String name, String text) {
+        return Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), null, null))
                 .documentIds().getFirst());
     }
 

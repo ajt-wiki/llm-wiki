@@ -10,6 +10,8 @@ public enum ActivityAction {
     SPACE_MEMBER_REMOVED,
     /** 최고관리자가 스스로 공간에 들어갔습니다. 그때부터 그 공간의 자료를 볼 수 있다. */
     SPACE_ENTERED,
+    /** 들어가 있지 않은 직원의 「공간 찾기」에서 공간을 숨기거나 다시 보이게 했습니다. */
+    SPACE_VISIBILITY_CHANGED,
     SIGNUP_APPROVED,
     SIGNUP_REJECTED,
     USER_ROLE_CHANGED,

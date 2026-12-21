@@ -118,7 +118,10 @@ public class DocumentVersionService {
         DocumentVersion version = findVersionWithFile(documentId, versionNo);
         Resource resource = fileStorage.load(version.originalPath());
         if (!resource.isReadable()) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
+            // 버전을 찾은 뒤 하루 한 번 도는 보관 정리가 그 파일을 지웠을 수 있다. 정리는 DB 에 적고 커밋한 뒤에
+            // 파일을 지우므로 지금 다시 읽으면 안다. 그렇다면 그냥 없다고 하지 않고 정리됐다고 알린다.
+            throw new BusinessException(versionRepository.isFileRemoved(documentId, versionNo)
+                    ? ErrorCode.VERSION_FILE_REMOVED : ErrorCode.NOT_FOUND);
         }
         return new DocumentFileDownload(resource, version.originalFileName(), version.mimeType());
     }

@@ -28,7 +28,7 @@ export default function MyDocumentsPage() {
   useSeeRejections()
 
   const mine = { uploaderId: user.userId }
-  const { data, isLoading } = useDocuments(
+  const { data, isLoading, error, refetch } = useDocuments(
     {
       ...mine,
       approvalStatus: approvalStatus || undefined,
@@ -71,6 +71,8 @@ export default function MyDocumentsPage() {
       <MyDocumentTable
         documents={data?.items ?? NO_ITEMS}
         loading={isLoading}
+        error={error}
+        onRetry={refetch}
         canManageSpace={canManageSpace}
         onReplace={setReplacing}
         onWithdraw={setWithdrawing}

@@ -15,7 +15,7 @@ function getDocumentType(doc) {
 
 // 업로드 화면의 대기 목록. 공간과 카테고리를 줄마다 정한다.
 // renderAction 으로 마지막 칸(목록에서 빼기)을 받는다.
-export default function DocumentTable({ documents, loading, emptyState, renderAction, onQueueMetadataChange }) {
+export default function DocumentTable({ documents, loading, emptyState, error, onRetry, renderAction, onQueueMetadataChange }) {
   const columns = [
     {
       key: 'originalFileName',
@@ -67,6 +67,8 @@ export default function DocumentTable({ documents, loading, emptyState, renderAc
       rowKey="documentId"
       loading={loading}
       emptyState={emptyState}
+      error={error}
+      onRetry={onRetry}
       tableClassName="min-w-[760px]"
     />
   )

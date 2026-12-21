@@ -2,6 +2,7 @@ package com.ajt.backend.global.error;
 
 import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
 import com.ajt.backend.domain.inquiry.InquiryAssigneeHasPendingException;
+import com.ajt.backend.domain.space.SpaceManagerRequiredException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -60,6 +61,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .status(errorCode.status())
                 .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI())
                         .withPendingAssignees(exception.pendingAssignees()));
+    }
+
+    /** 관리자를 정해야 하는 공간을 모두 싣는다. 화면이 그 공간들로 가는 길을 보여 준다. */
+    @ExceptionHandler(SpaceManagerRequiredException.class)
+    ResponseEntity<ErrorResponse> handleSpaceManagerRequired(
+            SpaceManagerRequiredException exception,
+            HttpServletRequest request
+    ) {
+        ErrorCode errorCode = exception.errorCode();
+        return ResponseEntity
+                .status(errorCode.status())
+                .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI())
+                        .withSpacesNeedingManager(exception.spacesNeedingManager()));
     }
 
     @ExceptionHandler(DocumentUploadValidationException.class)

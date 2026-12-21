@@ -17,6 +17,7 @@ import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceManagerGuard;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.auth.AuthenticatedMember;
@@ -55,6 +56,8 @@ class MemberServiceApprovalRetryTest {
     @Mock
     private SpaceService spaceService;
     @Mock
+    private SpaceManagerGuard managerGuard;
+    @Mock
     private ActivityLogService activityLog;
     @Mock
     private ObjectProvider<MemberService> selfProvider;
@@ -66,7 +69,7 @@ class MemberServiceApprovalRetryTest {
         Clock clock = Clock.fixed(Instant.parse("2026-07-31T00:00:00Z"), ZoneOffset.UTC);
         memberService = new MemberService(
                 memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
-                activityLog, clock, selfProvider);
+                managerGuard, activityLog, clock, selfProvider);
         when(spaceAccessPolicy.resolve(99L)).thenReturn(TestSpaces.superAdmin());
         // self 프록시 호출이 실제 인스턴스 메서드를 그대로 실행하도록 한다(트랜잭션 경계는 이 단위테스트의 관심사가 아님).
         when(selfProvider.getObject()).thenReturn(memberService);
@@ -99,7 +102,7 @@ class MemberServiceApprovalRetryTest {
         Clock newYearMorning = Clock.fixed(Instant.parse("2026-12-31T15:30:00Z"), ZoneOffset.UTC);
         MemberService service = new MemberService(
                 memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
-                activityLog, newYearMorning, selfProvider);
+                managerGuard, activityLog, newYearMorning, selfProvider);
         when(selfProvider.getObject()).thenReturn(service);
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
         when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);

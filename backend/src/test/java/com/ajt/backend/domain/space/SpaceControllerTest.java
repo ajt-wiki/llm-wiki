@@ -11,9 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
+import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.inquiry.Inquiry;
 import com.ajt.backend.domain.inquiry.InquiryPriority;
 import com.ajt.backend.domain.inquiry.InquiryRepository;
+import com.ajt.backend.domain.member.AccountStatus;
 import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
@@ -46,6 +50,8 @@ class SpaceControllerTest {
     @Autowired private MemberRepository memberRepository;
     @Autowired private AccessTokenService accessTokenService;
     @Autowired private InquiryRepository inquiryRepository;
+    @Autowired private DocumentRepository documentRepository;
+    @Autowired private DocumentCategoryRepository categoryRepository;
 
     @Test
     @DisplayName("공간을 만들고 이름을 바꾸고 사람을 넣고 빼고 지운다")
@@ -147,6 +153,52 @@ class SpaceControllerTest {
                 .andExpect(jsonPath("$.code").value("INQUIRY_ASSIGNEE_HAS_PENDING"))
                 .andExpect(jsonPath("$.pendingAssignees", hasSize(1)))
                 .andExpect(jsonPath("$.pendingAssignees[0].name").value("김영업"));
+    }
+
+    @Test
+    @DisplayName("마지막 관리자를 막으면 관리자를 정해야 할 공간을 승인 대기 수와 함께 알려 주고, 맡은 문의가 있으면 그것을 먼저 알린다")
+    void deactivationConflictNamesSpacesNeedingManager() throws Exception {
+        Department company = departmentRepository.save(new Department("본사"));
+        Member admin = memberRepository.save(Member.approved(
+                company, "admin@ajt.com", "최고관리자", "h", "AJT-2026-9999", Role.SUPER_ADMIN));
+        Member kim = person(company, "kim", "김영업");
+        String sales = createSpace(admin, "영업");
+        send(admin, put(sales + "/members/{id}", kim.getId()), "{\"role\": \"manager\"}");
+        send(admin, delete(sales + "/members/{id}", admin.getId()), null).andExpect(status().isNoContent());
+        String scopeKey = sales.substring(sales.lastIndexOf('/') + 1);
+        long categoryId = categoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).getFirst().id();
+        for (int i = 0; i < 2; i++) {
+            Document document = Document.uploaded(kim.getId(), categoryId, scopeKey,
+                    "규정" + i + ".md", "wiki/" + scopeKey + "/sources/규정" + i + ".md", "text/markdown", 1L);
+            document.requestApproval();
+            documentRepository.saveAndFlush(document);
+        }
+        Inquiry inquiry = inquiryRepository.saveAndFlush(
+                Inquiry.create(person(company, "author", "최직원"), kim, "문의", "내용", InquiryPriority.NORMAL));
+
+        send(admin, patch("/api/v1/users/{id}", kim.getId()), "{\"accountStatus\": \"inactive\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INQUIRY_ASSIGNEE_HAS_PENDING"))
+                .andExpect(jsonPath("$.spacesNeedingManager").doesNotExist());
+        inquiry.markAnswered();
+        inquiryRepository.saveAndFlush(inquiry);
+        // 실패한 요청은 실제로는 되돌려진다. 이 시험은 한 트랜잭션이라 직접 되돌린다.
+        kim.updateByAdmin(null, null, null, AccountStatus.ACTIVE);
+        memberRepository.saveAndFlush(kim);
+
+        send(admin, patch("/api/v1/users/{id}", kim.getId()), "{\"accountStatus\": \"inactive\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SPACE_MANAGER_REQUIRED"))
+                .andExpect(jsonPath("$.pendingAssignees").doesNotExist())
+                .andExpect(jsonPath("$.spacesNeedingManager", hasSize(1)))
+                .andExpect(jsonPath("$.spacesNeedingManager[0].scopeKey").value(scopeKey))
+                .andExpect(jsonPath("$.spacesNeedingManager[0].name").value("영업"))
+                .andExpect(jsonPath("$.spacesNeedingManager[0].pendingCount").value(2));
+        kim.updateByAdmin(null, null, null, AccountStatus.ACTIVE);
+        memberRepository.saveAndFlush(kim);
+        send(kim, delete(sales + "/members/{id}", kim.getId()), null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.spacesNeedingManager[0].pendingCount").value(2));
     }
 
     @Test

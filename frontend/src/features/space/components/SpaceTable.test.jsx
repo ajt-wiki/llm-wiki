@@ -34,6 +34,11 @@ describe('SpaceTable', () => {
     expect(render({ ...all, canManage: false })).toContain('보기')
   })
 
+  it('기다리는 들어가기 요청이 있으면 공간 이름 아래에 알린다', () => {
+    expect(render({ joinRequestCount: 2 })).toContain('들어가기 요청 2건')
+    expect(render({ joinRequestCount: 0 })).not.toContain('들어가기 요청')
+  })
+
   it('승인할 사람이 없는 공간과 들어가 있지 않은 공간을 알린다', () => {
     const html = render({ managerCount: 0, myRole: null })
     expect(html).toContain('관리자 없음')

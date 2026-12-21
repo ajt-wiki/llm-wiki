@@ -4,6 +4,7 @@ import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import java.sql.SQLException;
 import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
 public class DocumentDuplicates {
 
     static final String UNIQUE_INDEX = "uk_document_scope_content";
+    private static final String UNIQUE_VIOLATION = "23505";
 
     private final DocumentRepository documentRepository;
 
@@ -59,13 +61,47 @@ public class DocumentDuplicates {
         }
     }
 
-    Document saveAndFlush(Document document) {
+    public Document saveAndFlush(Document document) {
         return rejectingRace(() -> documentRepository.saveAndFlush(document));
     }
 
-    private static boolean isDuplicate(DataIntegrityViolationException exception) {
-        String message = exception.getMostSpecificCause().getMessage();
-        return message != null && message.contains(UNIQUE_INDEX);
+    /**
+     * 유니크 위반(SQLState {@value #UNIQUE_VIOLATION})이고 걸린 인덱스가 {@value #UNIQUE_INDEX} 인지 봅니다.
+     *
+     * <p>오류 문구에서 이름을 찾지 않는다. CHECK 위반의 설명에는 행 전체가 실려 파일 이름에 인덱스 이름이 들어 있으면
+     * 같은 파일로 잘못 알린다. 이름은 PostgreSQL 이 따로 알려 주는 값(드라이버는 실행할 때만 있어 리플렉션으로 읽는다)이나
+     * Hibernate 가 뽑은 값을 쓴다.
+     */
+    static boolean isDuplicate(DataIntegrityViolationException exception) {
+        boolean uniqueViolation = false;
+        String constraint = null;
+        for (Throwable cause = exception; cause != null && cause != cause.getCause(); cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation && constraint == null) {
+                constraint = violation.getConstraintName();
+            }
+            if (cause instanceof SQLException sql && UNIQUE_VIOLATION.equals(sql.getSQLState())) {
+                uniqueViolation = true;
+                String reported = serverReportedConstraint(sql);
+                if (reported != null) {
+                    constraint = reported;
+                }
+            }
+        }
+        return uniqueViolation && constraint != null && UNIQUE_INDEX.equalsIgnoreCase(withoutSchema(constraint));
+    }
+
+    private static String serverReportedConstraint(SQLException exception) {
+        try {
+            Object serverMessage = exception.getClass().getMethod("getServerErrorMessage").invoke(exception);
+            return serverMessage == null
+                    ? null : (String) serverMessage.getClass().getMethod("getConstraint").invoke(serverMessage);
+        } catch (ReflectiveOperationException | ClassCastException notPostgres) {
+            return null;
+        }
+    }
+
+    private static String withoutSchema(String constraint) {
+        return constraint.substring(constraint.lastIndexOf('.') + 1);
     }
 
     private static BusinessException duplicate(String message) {

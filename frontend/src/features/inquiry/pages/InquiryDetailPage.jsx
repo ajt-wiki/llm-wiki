@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Button, ConfirmDialog, EmptyState, Spinner, Textarea, useToast } from '@/components/ui'
 import LeaveGuard from '@/components/ui/LeaveGuard'
+import LoadError from '@/components/ui/LoadError'
 import FactList from '@/components/ui/FactList'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { INQUIRY_STATUS } from '@/shared/constants/enums'
@@ -29,7 +30,7 @@ export default function InquiryDetailPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [changing, setChanging] = useState(false)
   const { user, isSuperAdmin } = useAuth()
-  const { data: inquiry, isLoading } = useQuery({
+  const { data: inquiry, isLoading, isError, error, refetch } = useQuery({
     queryKey: qk.inquiries.detail(inquiryId),
     queryFn: () => fetchInquiry(inquiryId),
   })
@@ -120,6 +121,13 @@ export default function InquiryDetailPage() {
             ]}
           />
         </div>
+      ) : isError ? (
+        <LoadError
+          error={error}
+          onRetry={refetch}
+          title="문의를 불러오지 못했습니다."
+          missingTitle="없거나 볼 수 없는 문의입니다."
+        />
       ) : (
         <EmptyState title="문의를 찾을 수 없습니다" />
       )}

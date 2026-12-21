@@ -213,7 +213,7 @@ class AiJobCreateServiceTest {
                 "wiki/" + scopeKey + "/sources/" + id + "/original.md",
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
         assignId(document, id);
         return document;
     }

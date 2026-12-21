@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +48,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -199,6 +203,41 @@ class VersionRetentionTest {
     }
 
     @Test
+    @DisplayName("저장한 뒤의 정리는 저장하기 전에 보여 준 것보다 더 지우지 않는다")
+    void cleanupAfterSavingRemovesNoMoreThanPreview() throws Exception {
+        long id = documentWithOldVersions("취업규칙", 3);
+        allReplacedAgo(Duration.ZERO);
+        replacedAgo(id, 1, OLD);
+        // 남길 개수를 넘었지만 미리 볼 때는 아직 30일이 안 됐다가, 저장한 직후 30일을 넘기는 버전
+        replacedAt(id, 2, Instant.now().minus(Duration.ofDays(30)).plusMillis(300));
+
+        VersionFilesSummary preview = retention.preview(SUPER_ADMIN, 1);
+        assertThat(preview.count()).isEqualTo(1);
+        retention.change(SUPER_ADMIN, 1);
+        Thread.sleep(1000);
+
+        assertThat(cleanup.cleanUp()).as("보여 준 만큼만 지운다").isEqualTo(preview.count());
+        assertThat(versions.findVersions(id).items()).extracting(DocumentVersionListResponse.Item::fileRemoved)
+                .containsExactly(false, false, false, true);
+    }
+
+    @Test
+    @DisplayName("받으려는 사이 그 버전이 정리되면, 파일이 없다고 하지 않고 보관 기간이 지나 정리됐다고 알린다")
+    void downloadRacingCleanupSaysVersionWasCleaned() throws Exception {
+        long id = documentWithOldVersions("취업규칙", 2);
+        allReplacedAgo(OLD);
+        retention.change(SUPER_ADMIN, 1);
+        // 버전을 찾은 뒤 파일을 열기 직전에 정리가 끝난다.
+        doAnswer(invocation -> {
+            assertThat(threads.submit(cleanup::cleanUp).get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            return invocation.callRealMethod();
+        }).when(fileStorage).load(anyString());
+
+        assertThatThrownBy(() -> versions.downloadVersion(id, 1))
+                .isInstanceOfSatisfying(BusinessException.class, VersionRetentionTest::assertRemoved);
+    }
+
+    @Test
     @DisplayName("정리된 버전은 받을 수도 되돌릴 수도 없다고 알려 준다")
     void removedVersionIsGone() throws Exception {
         long id = documentWithOldVersions("취업규칙", 2);
@@ -216,7 +255,8 @@ class VersionRetentionTest {
     @DisplayName("바뀐 지 30일이 안 된 파일은 개수를 넘어도 남긴다")
     void keepsRecentlyReplacedFiles() throws Exception {
         long id = documentWithOldVersions("취업규칙", 3);
-        replacedAgo(id, 1, Duration.ofDays(30).plusHours(1));
+        // 30일은 날짜로 센다. 오늘 0시(회사 시간)에서 30일 전보다 먼저 바뀐 파일만 지운다.
+        replacedAgo(id, 1, OLD);
         replacedAgo(id, 2, Duration.ofDays(30).minusHours(1));
         replacedAgo(id, 3, Duration.ZERO);
         retention.change(SUPER_ADMIN, 1);
@@ -549,6 +589,11 @@ class VersionRetentionTest {
     private void allReplacedAgo(Duration ago) {
         jdbc.update("update document_version set replaced_at = (now() at time zone 'UTC') - make_interval(secs => ?)",
                 ago.toSeconds());
+    }
+
+    private void replacedAt(long documentId, int versionNo, Instant at) {
+        jdbc.update("update document_version set replaced_at = ? where document_id = ? and version_no = ?",
+                LocalDateTime.ofInstant(at, ZoneOffset.UTC), documentId, versionNo);
     }
 
     private void replacedAgo(long documentId, int versionNo, Duration ago) {

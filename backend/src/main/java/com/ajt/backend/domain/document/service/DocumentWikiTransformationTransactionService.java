@@ -157,7 +157,9 @@ public class DocumentWikiTransformationTransactionService {
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
                 replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
         if (!replacement.merged()) {
-            recordReplacement(job.requesterId(), document, previousFileName, previousVersionNo, replacement);
+            // 다시 시도한 사람이 아니라 파일을 바꾸거나 되돌린 사람의 일로 남기고, 다시 시도한 사람은 덧붙인다.
+            String retriedBy = uploaderId == job.requesterId() ? null : activityLog.nameOf(job.requesterId());
+            recordReplacement(uploaderId, document, previousFileName, previousVersionNo, replacement, retriedBy);
         }
         // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
         duplicates.saveAndFlush(document);
@@ -174,17 +176,18 @@ public class DocumentWikiTransformationTransactionService {
      */
     private void recordReplacement(
             long actorId, Document document, String previousFileName, int previousVersionNo,
-            DocumentReplacement replacement
+            DocumentReplacement replacement, String retriedBy
     ) {
         String versions = "%d번째 → %d번째 버전".formatted(previousVersionNo, document.versionNo());
+        String retried = retriedBy == null ? "" : " · 다시 시도: " + retriedBy;
         if (replacement.restoredVersionNo() != null) {
             activityLog.record(actorId, ActivityAction.DOCUMENT_RESTORED, document.scopeKey(), previousFileName,
-                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions));
+                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions) + retried);
             return;
         }
         String renamed = previousFileName.equals(replacement.fileName()) ? "" : ", 새 이름: " + replacement.fileName();
         activityLog.record(actorId, ActivityAction.DOCUMENT_REPLACED, document.scopeKey(), previousFileName,
-                versions + renamed);
+                versions + renamed + retried);
     }
 
     /** 작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다. */
@@ -195,7 +198,9 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
-        Document document = documentRepository.findById(documentId)
+        // 자료를 공간보다 먼저 잠근다. 공간 삭제와 같은 순서(자료 → 카테고리 → 공간)라야 반영 뒤 자료를 고칠 때
+        // 그 자료를 잠근 채 공간을 기다리는 삭제와 서로 멈추지 않는다.
+        Document document = documentRepository.findByIdForUpdate(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("문서를 찾을 수 없습니다: " + documentId));
         List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, transformation.scopeVersion(), response);
         document.completeProcessing(affectedWikiIds);
@@ -217,6 +222,8 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
+        // 반영 뒤 부른 쪽이 이 자료를 고치거나 지운다. 추가 반영처럼 자료를 공간보다 먼저 잠근다.
+        documentRepository.findByIdForUpdate(documentId);
         WikiTransformationApplier.RemovedDocumentResult removed = applier.applyRemovedDocument(
                 scopeKey, documentId, transformation.scopeVersion(), response);
         return new WikiTransformationResult(

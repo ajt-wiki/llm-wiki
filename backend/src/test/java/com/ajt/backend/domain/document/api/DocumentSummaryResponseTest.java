@@ -22,7 +22,7 @@ class DocumentSummaryResponseTest {
     void keepsNullCategoryIdAsNull() {
         DocumentSummaryResponse response = DocumentSummaryResponse.from(
                 Document.uploaded(10L, null, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf",
-                        "application/pdf", 1024L),
+                        "application/pdf", 1024L).approveOnUpload(),
                 null,
                 "전체 공개",
                 List.of(),
@@ -38,7 +38,7 @@ class DocumentSummaryResponseTest {
     void serializesCategoryIdAsString() {
         DocumentSummaryResponse response = DocumentSummaryResponse.from(
                 Document.uploaded(10L, 7L, "ALL", "rule.pdf", "wiki/ALL/sources/15/original.pdf",
-                        "application/pdf", 1024L),
+                        "application/pdf", 1024L).approveOnUpload(),
                 "취업규칙",
                 "전체 공개",
                 List.of(),

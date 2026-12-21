@@ -9,7 +9,7 @@ import FileCell from './FileCell'
 
 // 끝난 AI 작업. 자료 하나의 결과가 한 줄이고, 이름을 누르면 무엇이 바뀌었는지 본다.
 // rows=[{ job, result }], docById=자료 상세
-export default function AiJobResultTable({ rows, docById, loading, emptyState, onOpen }) {
+export default function AiJobResultTable({ rows, docById, loading, emptyState, error, onRetry, onOpen }) {
   const columns = [
     {
       key: 'file',
@@ -62,6 +62,8 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, o
       rowKey={({ job, result }) => `${job.jobId}-${result.documentId}`}
       loading={loading}
       emptyState={emptyState}
+      error={error}
+      onRetry={onRetry}
       tableClassName="min-w-[720px]"
     />
   )

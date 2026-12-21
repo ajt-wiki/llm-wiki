@@ -107,7 +107,7 @@ class DataAccessBoundaryTest {
         long category = categoryRepo.findAllByScopeKeyOrderByNameAsc(space).stream().findFirst()
                 .orElseGet(() -> categoryRepo.save(DocumentCategory.create(space, "일반", null))).id();
         return documentRepo.save(Document.uploaded(uploader.getId(), category, space, name,
-                "wiki/" + space + "/sources/" + name, "text/markdown", 1L)).id();
+                "wiki/" + space + "/sources/" + name, "text/markdown", 1L).approveOnUpload()).id();
     }
 
     long wiki(String space, String title) {
@@ -251,7 +251,7 @@ class DataAccessBoundaryTest {
     @Test @DisplayName("분류하기 전에 올린 파일은 올린 사람에게만 보인다")
     void unclassifiedUploadIsPrivate() {
         long draft = documentRepo.save(Document.uploaded(hrManager.getId(), null, "ALL", "희망퇴직안.md",
-                "wiki/ALL/sources/d.md", "text/markdown", 1L)).id();
+                "wiki/ALL/sources/d.md", "text/markdown", 1L).approveOnUpload()).id();
         for (Member other : List.of(superAdmin, salesManager, salesMember, outsider)) {
             login(other);
             assertThat(listedFiles()).doesNotContain("희망퇴직안.md");

@@ -201,7 +201,7 @@ class DocumentCategoryServiceTest {
         // 화면이 문서 목록 앞쪽 100개로 세면 101번째부터는 빠져 「0개」로 보이고 지우기가 409 로 실패했다.
         for (int index = 0; index < 101; index++) {
             documentRepository.save(Document.uploaded(manager.getId(), rules.id(), managed,
-                    "rule-" + index + ".pdf", "original/rule-" + index + ".pdf", "application/pdf", 100L));
+                    "rule-" + index + ".pdf", "original/rule-" + index + ".pdf", "application/pdf", 100L).approveOnUpload());
         }
 
         assertThat(documentCategoryService.findCategories(auth(manager), managed).items())
@@ -219,7 +219,7 @@ class DocumentCategoryServiceTest {
     void deleteCategoryRejectsCategoryInUse() {
         DocumentCategory category = documentCategoryRepository.save(DocumentCategory.create("ALL", "공통", null));
         documentRepository.save(Document.uploaded(
-                superAdmin.getId(), category.id(), "ALL", "rule.pdf", "original/rule.pdf", "application/pdf", 100L));
+                superAdmin.getId(), category.id(), "ALL", "rule.pdf", "original/rule.pdf", "application/pdf", 100L).approveOnUpload());
 
         assertThatThrownBy(() -> documentCategoryService.deleteCategory(auth(superAdmin), category.id()))
                 .isInstanceOf(BusinessException.class)

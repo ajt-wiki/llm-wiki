@@ -1,4 +1,5 @@
 import { Button, Modal } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import ProgressBar from '@/components/ui/ProgressBar'
 import StepList from '@/components/ui/StepList'
 import { useAiJobsPolling } from '../hooks/useAiJobPolling'
@@ -8,7 +9,7 @@ import { buildAiJobProgress, documentStagesFor } from '../aiJobProgress'
 // 공간이 섞여 있으면 작업이 여러 개로 나뉘므로 jobIds 여러 개를 한 창에 합쳐 보여 준다.
 export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], documentCount = 0, onBackground, onDone }) {
   // 닫혀 있는 동안에는 폴링하지 않는다.
-  const { jobs, documentResults, progress, isFinished } = useAiJobsPolling(open ? jobIds : [])
+  const { jobs, documentResults, progress, isFinished, error, refetch } = useAiJobsPolling(open ? jobIds : [])
   const { current, groups } = buildAiJobProgress(jobs, jobRefs)
   const total = documentResults.length || documentCount
   const percent = total ? Math.round((progress.completed / total) * 100) : 0
@@ -38,6 +39,7 @@ export default function AiJobProgressDialog({ open, jobIds, jobRefs = [], docume
         {progress.failed > 0 && <span className="font-semibold text-rose-700">{progress.failed}개 실패</span>}
       </p>
       <ProgressBar percent={percent} label="읽은 자료" className="mt-2" />
+      {error && <LoadError compact error={error} onRetry={refetch} title="진행 상황을 불러오지 못했습니다." className="mt-3" />}
 
       {current && (
         <div className="mt-5">

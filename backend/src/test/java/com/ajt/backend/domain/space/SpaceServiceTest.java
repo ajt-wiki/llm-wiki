@@ -263,8 +263,127 @@ class SpaceServiceTest {
         assertThat(latest.detail()).isEqualTo("구성원");
     }
 
+    @Test
+    @DisplayName("같은 역할로 다시 보내면 바뀐 것이 없어 역할 변경 기록을 한 번만 남긴다")
+    void samePutRecordsRoleChangeOnce() {
+        AuthenticatedMember login = auth(superAdmin);
+        spaces.putMember(login, sales, member.getId(), SpaceRole.MANAGER);
+        spaces.putMember(login, sales, member.getId(), SpaceRole.MANAGER);
+        spaces.putMember(auth(manager), sales, outsider.getId(), SpaceRole.MEMBER);
+        spaces.putMember(auth(manager), sales, outsider.getId(), SpaceRole.MEMBER);
+
+        assertThat(activityLogs.find(login, 1, 100, sales).items())
+                .filteredOn(item -> item.action().equals("space_member_role_changed"))
+                .extracting("target", "detail")
+                .containsExactly(tuple("이구성 (member@ajt.com)", "공간 관리자"));
+    }
+
+    @Test
+    @DisplayName("사람을 넣을 수 없는 사람에게는 넣으려던 사람이 있는지·활성인지 같은 오류로 가린다")
+    void putMemberDoesNotRevealPeopleToThoseWhoCannotAdd() {
+        Member pending = memberRepository.save(Member.signup(company, "pending@ajt.com", "신청자", "h"));
+        Member inactive = person("inactive", "최퇴사");
+        inactive.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(inactive);
+        List<Long> targets = List.of(outsider.getId(), pending.getId(), inactive.getId(), 999_999L);
+
+        for (Member caller : List.of(member, manager)) {
+            for (SpaceRole role : SpaceRole.values()) {
+                if (caller == manager && role == SpaceRole.MEMBER) {
+                    continue;  // 관리자는 구성원을 넣을 수 있다. 누구를 넣을 수 있는지는 사용자 목록에서도 보인다.
+                }
+                List<String> answers = targets.stream()
+                        .map(userId -> answerOf(() -> spaces.putMember(auth(caller), sales, userId, role)))
+                        .distinct()
+                        .toList();
+                assertThat(answers).as("%s 이(가) %s 로 넣을 때", caller.getName(), role)
+                        .singleElement().asString().startsWith("FORBIDDEN");
+            }
+        }
+    }
+
+    private static String answerOf(ThrowingCallable call) {
+        try {
+            call.call();
+            return "성공";
+        } catch (BusinessException exception) {
+            return exception.errorCode() + ": " + exception.getMessage();
+        } catch (Throwable other) {
+            return other.toString();
+        }
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 마지막 관리자는 나가지 못한다. 들어가지 않은 최고관리자는 관리자로 세지 않는다")
+    void lastManagerCannotLeaveWhileApprovalsWait() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(manager), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 최고관리자도 마지막 관리자를 빼지 못한다")
+    void superAdminCannotRemoveLastManager() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(superAdmin), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있으면 최고관리자도 마지막 관리자를 구성원으로 내리지 못한다")
+    void superAdminCannotDemoteLastManager() {
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.putMember(auth(superAdmin), sales, manager.getId(), SpaceRole.MEMBER));
+    }
+
+    @Test
+    @DisplayName("막힌 관리자는 승인할 사람으로 세지 않는다")
+    void inactiveManagerDoesNotKeepSpaceManaged() {
+        spaces.putMember(auth(superAdmin), sales, outsider.getId(), SpaceRole.MANAGER);
+        outsider.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(outsider);
+        pendingDocument(sales);
+
+        assertNeedsManager(() -> spaces.removeMember(auth(manager), sales, manager.getId()));
+    }
+
+    @Test
+    @DisplayName("다른 활성 관리자가 있거나 승인을 기다리는 자료가 없으면 관리자도 나가고, 이미 막힌 관리자는 언제든 뺄 수 있다")
+    void managerLeavesWhenNothingIsStranded() {
+        spaces.putMember(auth(superAdmin), sales, outsider.getId(), SpaceRole.MANAGER);
+        pendingDocument(sales);
+        assertThatCode(() -> spaces.removeMember(auth(manager), sales, manager.getId())).doesNotThrowAnyException();
+
+        outsider.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.saveAndFlush(outsider);
+        assertThatCode(() -> spaces.removeMember(auth(superAdmin), sales, outsider.getId()))
+                .as("막힌 관리자를 빼도 승인할 사람이 줄지 않는다").doesNotThrowAnyException();
+
+        String hr = spaces.create(auth(superAdmin), "인사").scopeKey();
+        spaces.putMember(auth(superAdmin), hr, manager.getId(), SpaceRole.MANAGER);
+        spaces.removeMember(auth(superAdmin), hr, superAdmin.getId());
+        assertThatCode(() -> spaces.removeMember(auth(manager), hr, manager.getId()))
+                .as("승인을 기다리는 자료가 없는 공간").doesNotThrowAnyException();
+    }
+
     private Member person(String id, String name) {
         return memberRepository.save(Member.approvedMember(company, id + "@ajt.com", name, "h", id));
+    }
+
+    private void pendingDocument(String scopeKey) {
+        DocumentCategory category = categoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).getFirst();
+        Document document = Document.uploaded(member.getId(), category.id(), scopeKey,
+                "출장 규정.md", "wiki/" + scopeKey + "/sources/출장 규정.md", "text/markdown", 1L);
+        document.requestApproval();
+        documentRepository.saveAndFlush(document);
+    }
+
+    private static void assertNeedsManager(ThrowingCallable lastManagerGoes) {
+        assertThatThrownBy(lastManagerGoes).isInstanceOfSatisfying(BusinessException.class, exception -> {
+            assertThat(exception.errorCode().name()).isEqualTo("SPACE_MANAGER_REQUIRED");
+            assertThat(exception.getMessage()).contains("영업", "1건");
+        });
     }
 
     private SpaceRole roleOf(Member target) {
@@ -274,7 +393,7 @@ class SpaceServiceTest {
     private long document(String scopeKey) {
         DocumentCategory category = categoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).getFirst();
         return documentRepository.saveAndFlush(Document.uploaded(manager.getId(), category.id(), scopeKey,
-                "규정.md", "wiki/" + scopeKey + "/sources/규정.md", "text/markdown", 1L)).id();
+                "규정.md", "wiki/" + scopeKey + "/sources/규정.md", "text/markdown", 1L).approveOnUpload()).id();
     }
 
     private long schedule(String... scopeKeys) {
