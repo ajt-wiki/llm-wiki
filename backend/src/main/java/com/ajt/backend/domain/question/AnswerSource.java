@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.question;
 
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -20,6 +21,8 @@ import lombok.Getter;
 @Table(name = "answer_source")
 public class AnswerSource {
 
+    private static final int SOURCE_TITLE_MAX_LENGTH = 255;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "answer_source_id")
@@ -35,7 +38,7 @@ public class AnswerSource {
     @Column(name = "schedule_id")
     private Long scheduleId;
 
-    @Column(name = "source_title", nullable = false, length = 255)
+    @Column(name = "source_title", nullable = false, length = SOURCE_TITLE_MAX_LENGTH)
     private String sourceTitle;
 
     protected AnswerSource() {
@@ -45,7 +48,8 @@ public class AnswerSource {
         this.answer = answer;
         this.wikiId = wikiId;
         this.scheduleId = scheduleId;
-        this.sourceTitle = sourceTitle;
+        // 제목은 AI 응답의 값이라 길이를 믿을 수 없다. 넘치면 답변까지 저장되지 않으므로 칸에 맞춘다.
+        this.sourceTitle = TextLimit.cut(sourceTitle, SOURCE_TITLE_MAX_LENGTH);
     }
 
     public static AnswerSource wiki(AiAnswer answer, Long wikiId, String sourceTitle) {
