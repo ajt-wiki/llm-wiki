@@ -16,6 +16,7 @@ import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.text.TextLimit;
 import com.ajt.backend.global.file.UploadFileType;
 import java.io.IOException;
 import java.security.SecureRandom;
@@ -170,12 +171,14 @@ public class ScheduleSourceService {
         for (ScheduleExtractionResponse.ExtractedSchedule item : extracted) {
             Schedule draft;
             try {
+                // 제목·대상·장소는 AI 가 뽑은 글이라 칸보다 길 수 있다. 넘치면 파일 하나가 통째로 실패하므로 칸에 맞추고,
+                // 사람은 확인할 일정에서 고친다.
                 draft = Schedule.draft(
                         loginMember.memberId(),
-                        item.title(),
+                        TextLimit.cut(item.title(), 200),
                         item.content(),
-                        item.targetText(),
-                        item.location(),
+                        TextLimit.cut(item.targetText(), 500),
+                        TextLimit.cut(item.location(), 200),
                         visibility,
                         item.startAtInstant(),
                         item.endAtInstant()

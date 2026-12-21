@@ -1,6 +1,7 @@
 package com.ajt.backend.domain.question;
 
 import com.ajt.backend.domain.member.Member;
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -26,6 +27,9 @@ import lombok.Getter;
 @Table(name = "ai_question")
 public class AiQuestion {
 
+    /** AI 오류 본문이 길어도 실패 이력이 남도록 이 길이에 맞춘다. */
+    private static final int FAILURE_REASON_MAX_LENGTH = 1000;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "ai_question_id")
@@ -48,7 +52,7 @@ public class AiQuestion {
     @Column(nullable = false)
     private boolean success;
 
-    @Column(name = "failure_reason", length = 1000)
+    @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
     @Column(name = "created_at", nullable = false)
@@ -70,7 +74,7 @@ public class AiQuestion {
         this.content = content;
         this.questionType = questionType;
         this.success = success;
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
     }
 
     /**
@@ -97,7 +101,7 @@ public class AiQuestion {
     /** 답변 생성이 실패했을 때 사유를 남깁니다. 실패 이력도 조회에 노출됩니다(FR-QNA-008). */
     public void recordFailure(String failureReason) {
         this.success = false;
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
     }
 
     @PrePersist
