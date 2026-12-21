@@ -9,6 +9,8 @@ import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { askQuestion, fetchQuestionHistory } from '../api'
 import { questionBehindLastAnswer } from '../askPerson'
+import { failedAnswerMessage } from '../failedAnswer'
+import ChatWikiFallback from './ChatWikiFallback'
 
 // 대화창 폭(px). 최소 390, 최대 화면 절반(50vw). 조정값은 localStorage로 유지한다.
 // 패널이 우측에 고정돼 있어 왼쪽 가장자리 손잡이를 왼쪽으로 끌면 넓어진다(ColumnResizer invert).
@@ -62,6 +64,7 @@ export function MessageBubble({ message, askedQuestion, onNavigate }) {
       <div className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-6 ${mine ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-slate-200 bg-white text-slate-900'}`}>
         <ChatMarkdown markdown={message.content} tone={mine ? 'admin' : 'agent'} />
         {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
+        {message.wikiFallbackKeyword && <ChatWikiFallback keyword={message.wikiFallbackKeyword} onNavigate={onNavigate} />}
       </div>
       {/* 마지막 답에만 단다. 물은 말을 채워 넘겨 다시 적지 않게 한다. */}
       {askedQuestion && (
@@ -112,13 +115,8 @@ export default function ChatAssistant() {
         sources: data.sources ?? [],
       }])
     },
-    onError: (error) => {
-      setMessages((current) => [...current, {
-        id: `error-${Date.now()}`,
-        role: 'assistant',
-        content: error.message ?? '답을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.',
-        sources: [],
-      }])
+    onError: (error, text) => {
+      setMessages((current) => [...current, failedAnswerMessage(error, text)])
     },
   })
 
