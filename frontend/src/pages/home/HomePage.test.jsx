@@ -94,6 +94,12 @@ describe('HomePage', () => {
     expect(html.indexOf('처리할 일')).toBeLessThan(html.indexOf('최근에 바뀐 위키'))
   })
 
+  it('한 번에 다 세지 못한 일은 정확한 수인 것처럼 적지 않고 「이상」을 붙인다', () => {
+    work.items = [item('reviews', '승인을 기다리는 자료', 100, '/admin/reviews', { more: true })]
+    const text = render().replace(/<[^>]+>/g, '')
+    expect(text).toContain('승인을 기다리는 자료 100건 이상')
+  })
+
   it('처리할 일이 없으면(직원, 모두 0건) 홈은 그대로다', () => {
     expect(render()).not.toContain('처리할 일')
     work.items = [item('reviews', '승인을 기다리는 자료', 0, '/admin/reviews')]

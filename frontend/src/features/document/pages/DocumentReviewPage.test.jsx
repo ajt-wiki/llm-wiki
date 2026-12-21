@@ -7,7 +7,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ canManageSpace: () => true
 vi.mock('../components/DocumentReviewPanel', () => ({
   default: ({ documentId }) => <div data-panel={documentId} />,
 }))
-const review = vi.hoisted(() => ({ failed: false }))
+const review = vi.hoisted(() => ({ failed: false, totalCount: 3 }))
 vi.mock('../queries', () => ({
   useDocuments: () => review.failed ? { isLoading: false, isError: true, error: { status: 500 }, refetch: async () => {} } : ({
     isLoading: false,
@@ -17,6 +17,7 @@ vi.mock('../queries', () => ({
         { documentId: '2', originalFileName: '배포절차.md', scopeKey: 'S_dev', spaceName: '개발팀', uploadedBy: { userId: 'u1', name: '김민수' }, uploadedAt: '2026-12-12T01:00:00Z' },
         { documentId: '3', originalFileName: '연차.docx', scopeKey: 'S_hr', spaceName: '인사 규정', uploadedBy: { userId: 'u1', name: '김민수' }, uploadedAt: '2026-12-14T01:00:00Z' },
       ],
+      totalCount: review.totalCount,
     },
   }),
 }))
@@ -39,6 +40,14 @@ describe('자료 승인 목록 정렬', () => {
     expect(headings(html)).toEqual([])
     expect(titles(html)).toEqual(['취업규칙.pdf', '배포절차.md', '연차.docx'])
     expect(html).toContain('data-panel="1"')
+  })
+
+  it('한 번에 받은 것보다 더 기다리면 개수에 「이상」을 붙인다', () => {
+    expect(render()).toContain('>3개</span>')
+    review.totalCount = 150
+    const html = render()
+    review.totalCount = 3
+    expect(html).toContain('>3개 이상</span>')
   })
 
   it('공간별이면 공간마다 묶고, 줄에는 공간 이름을 다시 적지 않는다', () => {

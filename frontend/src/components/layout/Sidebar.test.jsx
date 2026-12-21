@@ -71,6 +71,14 @@ describe('Sidebar', () => {
     expect(render()).toContain('aria-label="자료 승인, 기다리는 일 3"')
   })
 
+  it('다 세지 못한 숫자는 「+」를 붙여 적는다', () => {
+    saved({})
+    waiting.counts = { '/admin/reviews': '100+' }
+    expect(render()).toMatch(/>100\+<\/span>/)
+    saved({ 'sidebar-collapsed': 'true' })
+    expect(render()).toContain('aria-label="자료 승인, 기다리는 일 100+"')
+  })
+
   it('기다리는 일이 없으면 숫자를 적지 않는다', () => {
     saved({})
     expect(render()).not.toContain('기다리는 일')
