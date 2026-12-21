@@ -16,7 +16,8 @@ export default function SpaceTable({ spaces, loading, error, onRetry }) {
       loading={loading}
       error={error}
       onRetry={onRetry}
-      tableClassName="min-w-[640px]"
+      tableClassName="sm:min-w-[640px]"
+      stackOnNarrow
     />
   )
 }
