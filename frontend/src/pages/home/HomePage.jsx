@@ -1,6 +1,9 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
+import { useWaitingWork } from '@/components/layout/useWaitingCounts'
 import LoadError from '@/components/ui/LoadError'
+import { cn } from '@/shared/lib/cn'
 import BigSearch from '@/features/search/components/BigSearch'
 import { useSchedules } from '@/features/schedule/useSchedules'
 import { useWikiSpaces, useWikis } from '@/features/wiki/queries'
@@ -13,6 +16,7 @@ const ROW = 'focus-ring flex items-baseline gap-3 border-b border-slate-200 py-2
 // 홈. 이 제품에 들어오는 이유는 대부분 찾기라서 찾기 칸을 화면 가운데 조금 위에 둔다(위 여백이
 // 화면 높이를 따라간다). 제목·찾기 칸·목록은 왼쪽 끝을 맞춘다.
 // 달력은 따로 화면이 있고(/calendar) 여기에는 이번 주에 남은 일정만 보여 준다.
+// 관리자에게 처리할 일이 있으면 찾기 칸 바로 아래에 종류마다 한 줄로 알린다.
 export default function HomePage() {
   return (
     <div className="mx-auto w-full max-w-[720px] pt-[6vh] lg:pt-[15vh]">
@@ -20,6 +24,7 @@ export default function HomePage() {
         무엇이 궁금하세요?
       </h1>
       <BigSearch />
+      <WaitingWork />
       <div className="mt-14 grid gap-x-11 gap-y-10 md:grid-cols-[1.25fr_1fr]">
         <RecentWikis />
         <ThisWeek />
@@ -38,6 +43,38 @@ function Section({ title, to, linkLabel, children }) {
         </Link>
       </div>
       {children}
+    </section>
+  )
+}
+
+// 메뉴 숫자와 같은 조회다. 0건은 적지 않고, 개수를 받지 못한 일은 0건 대신 받지 못했다고 알린다.
+function WaitingWork() {
+  const work = useWaitingWork()
+  const waiting = work.filter((item) => !item.error && item.count > 0)
+  const failed = work.filter((item) => item.error)
+  if (waiting.length === 0 && failed.length === 0) return null
+
+  return (
+    <section className="mt-10">
+      <h2 className="mb-1.5 text-[0.9375rem] font-bold text-slate-900">처리할 일</h2>
+      {waiting.map((item) => (
+        <Link key={item.key} to={item.to} className={cn(ROW, 'group items-center')}>
+          <span className="min-w-0 truncate font-semibold text-slate-900 group-hover:text-primary-700 group-hover:underline">
+            {item.label} <span className="tabular-nums">{item.count}건</span>
+          </span>
+          <ChevronRight className="ml-auto size-4 shrink-0 text-slate-400 group-hover:text-primary-700" />
+        </Link>
+      ))}
+      {failed.map((item) => (
+        <LoadError
+          key={item.key}
+          compact
+          error={item.error}
+          onRetry={item.refetch}
+          title={`${item.label} 개수를 불러오지 못했습니다.`}
+          className="border-b border-slate-200 py-2.5"
+        />
+      ))}
     </section>
   )
 }
