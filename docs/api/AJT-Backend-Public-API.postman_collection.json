@@ -2242,7 +2242,7 @@
                 }
               ]
             },
-            "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
+            "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
           },
           "response": [
             {
@@ -2276,7 +2276,7 @@
                     }
                   ]
                 },
-                "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
+                "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
               },
               "status": "OK",
               "code": 200,
@@ -2325,7 +2325,7 @@
                     }
                   ]
                 },
-                "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
+                "description": "들어가기 요청을 승인해 요청한 사람을 구성원으로 넣습니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 승인합니다. 구성원 추가(`PUT /api/v1/spaces/{scopeKey}/members/{userId}`)와 같이 넣고 활동 기록에 남깁니다.\n- 이미 승인한 요청을 다시 승인해도 결과가 같습니다. 그사이 들어간 사람의 역할은 바꾸지 않습니다.\n- 요청한 사람의 메뉴 숫자(`joinRequestResultCount`)에 셉니다.\n\n### Response\n- 승인된 요청(`status`: `approved`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 요청한 사람이 취소했거나 계정이 막혔거나 공간이 지워짐. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)\n- `409 Conflict`: 이미 거절한 요청(`SPACE_JOIN_REQUEST_DECIDED`), 요청한 사람이 활성 사용자가 아님(`SPACE_MEMBER_NOT_ELIGIBLE`)"
               },
               "status": "Not Found",
               "code": 404,
@@ -2376,7 +2376,7 @@
                 }
               ]
             },
-            "description": "들어가기 요청을 거절합니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 거절합니다. 이미 거절한 요청을 다시 거절해도 결과가 같습니다.\n- 요청한 사람은 「공간 찾기」에서 거절된 것과 거절한 사람을 보고, 다시 요청할 수 있습니다.\n\n### Response\n- 거절된 요청(`status`: `rejected`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음(`SPACE_JOIN_REQUEST_NOT_FOUND`), 또는 들어가 있지 않은 공간(`SPACE_NOT_FOUND`)\n- `409 Conflict`: 이미 승인한 요청(`SPACE_JOIN_REQUEST_DECIDED`)"
+            "description": "들어가기 요청을 거절합니다.\n공간 구성원 관리 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `requestId`: 요청 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 그 공간의 관리자와 최고관리자가 거절합니다. 이미 거절한 요청을 다시 거절해도 결과가 같습니다.\n- 요청한 사람은 「공간 찾기」에서 거절된 것과 거절한 사람을 보고, 다시 요청할 수 있습니다.\n\n### Response\n- 거절된 요청(`status`: `rejected`)\n\n### Error\n- `403 Forbidden`: 공간 관리자가 아닌 구성원\n- `404 Not Found`: 요청이 없음. 들어가 있지 않은 공간의 요청도 같게 답함(`SPACE_JOIN_REQUEST_NOT_FOUND`)\n- `409 Conflict`: 이미 승인한 요청(`SPACE_JOIN_REQUEST_DECIDED`)"
           },
           "response": []
         },
