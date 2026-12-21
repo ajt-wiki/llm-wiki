@@ -99,6 +99,12 @@ function deciderError(scopeKey) {
   return canReadSpace(scopeKey) ? forbidden('공간 관리자만 들어가기 요청을 처리할 수 있습니다.') : notFound()
 }
 
+// 승인·거절에서는 들어가 있지 않은 사람에게 공간 대신 요청이 없다고 답한다. 번호로 요청이 있는지 알아내지 못하게 한다.
+function decisionError(request) {
+  if (!isSuperAdmin(currentUser()) && !canReadSpace(request.scopeKey)) return requestNotFound()
+  return deciderError(request.scopeKey)
+}
+
 function decide(request, status) {
   request.status = status
   request.decidedBy = session.userId
@@ -339,7 +345,7 @@ export const spaceHandlers = [
   http.post('/api/v1/space-join-requests/:requestId/approve', ({ params }) => {
     const request = joinRequests.find((item) => item.requestId === params.requestId)
     if (!request) return requestNotFound()
-    const denied = deciderError(request.scopeKey)
+    const denied = decisionError(request)
     if (denied) return denied
     if (request.status === 'rejected') return alreadyDecided(request)
     const requester = findUserById(request.userId)
@@ -364,7 +370,7 @@ export const spaceHandlers = [
   http.post('/api/v1/space-join-requests/:requestId/reject', ({ params }) => {
     const request = joinRequests.find((item) => item.requestId === params.requestId)
     if (!request) return requestNotFound()
-    const denied = deciderError(request.scopeKey)
+    const denied = decisionError(request)
     if (denied) return denied
     if (request.status === 'approved') return alreadyDecided(request)
     if (request.status === 'pending') decide(request, 'rejected')
