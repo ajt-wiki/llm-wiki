@@ -13,6 +13,8 @@ vi.mock('@/features/wiki/queries', () => ({
   useWikis: () => result(data.wikis, data.failed.wikis),
   useWikiSpaces: () => ({ data: data.spaces }),
 }))
+const work = vi.hoisted(() => ({ items: [] }))
+vi.mock('@/components/layout/useWaitingCounts', () => ({ useWaitingWork: () => work.items }))
 vi.mock('@/features/schedule/useSchedules', () => ({
   useSchedules: () => result(data.schedules, data.failed.schedules),
 }))
@@ -29,7 +31,10 @@ beforeEach(() => {
   data.schedules = []
   data.spaces = [{ scopeKey: 'S-hr', name: '인사 규정' }]
   data.failed = {}
+  work.items = []
 })
+
+const item = (key, label, count, to, more) => ({ key, label, count, to, error: null, refetch: async () => {}, ...more })
 
 describe('HomePage', () => {
   it('찾기 칸이 먼저 나오고 최근에 바뀐 위키로 바로 갈 수 있다', () => {
@@ -69,5 +74,41 @@ describe('HomePage', () => {
     const html = render()
     expect(html).toContain('일정을 불러오지 못했습니다.')
     expect(html).not.toContain('이번 주에 남은 일정이 없습니다')
+  })
+  it('관리자에게 기다리는 일이 있으면 찾기 칸 아래에 종류마다 개수를 적고 누르면 처리하는 곳으로 간다', () => {
+    work.items = [
+      item('reviews', '승인을 기다리는 자료', 7, '/admin/reviews'),
+      item('joinRequests', '들어가기 요청', 2, '/spaces'),
+      item('inquiries', '답을 기다리는 문의', 0, '/admin/inquiries'),
+    ]
+    const html = render()
+    const text = html.replace(/<[^>]+>/g, '')
+    expect(text).toContain('처리할 일')
+    expect(text).toContain('승인을 기다리는 자료 7건')
+    expect(html).toContain('href="/admin/reviews"')
+    expect(text).toContain('들어가기 요청 2건')
+    expect(html).toContain('href="/spaces"')
+    // 0건인 일은 적지 않는다.
+    expect(text).not.toContain('답을 기다리는 문의')
+    expect(html.indexOf('무엇이 궁금하세요?')).toBeLessThan(html.indexOf('처리할 일'))
+    expect(html.indexOf('처리할 일')).toBeLessThan(html.indexOf('최근에 바뀐 위키'))
+  })
+
+  it('처리할 일이 없으면(직원, 모두 0건) 홈은 그대로다', () => {
+    expect(render()).not.toContain('처리할 일')
+    work.items = [item('reviews', '승인을 기다리는 자료', 0, '/admin/reviews')]
+    expect(render()).not.toContain('처리할 일')
+  })
+
+  it('개수를 불러오지 못한 일은 0건이라 하지 않고 불러오지 못했다고 알려 다시 시도하게 한다', () => {
+    work.items = [
+      item('reviews', '승인을 기다리는 자료', undefined, '/admin/reviews', { error: FAILURE }),
+      item('inquiries', '답을 기다리는 문의', 0, '/admin/inquiries'),
+    ]
+    const text = render().replace(/<[^>]+>/g, '')
+    expect(text).toContain('처리할 일')
+    expect(text).toContain('승인을 기다리는 자료 개수를 불러오지 못했습니다.')
+    expect(text).toContain('다시 시도')
+    expect(text).not.toContain('0건')
   })
 })
