@@ -677,6 +677,17 @@ describe('목 서버의 공간 찾기와 들어가기 요청', () => {
     }
   })
 
+  it('이미 승인한 요청을 다시 승인해도 그사이 나간 사람을 다시 넣지 않는다', async () => {
+    const request = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).body
+    await call(SALES_MANAGER, 'POST', `/space-join-requests/${request.requestId}/approve`)
+    expect((await call(MEMBER, 'DELETE', `/spaces/S-sales/members/${MEMBER}`)).status).toBe(204)
+
+    const again = await call(SALES_MANAGER, 'POST', `/space-join-requests/${request.requestId}/approve`)
+    expect(again.body).toMatchObject({ status: 'approved' })
+    const { body: members } = await call(SALES_MANAGER, 'GET', '/spaces/S-sales/members')
+    expect(members.items.map((member) => member.userId)).not.toContain(MEMBER)
+  })
+
   it('거절되면 다시 요청할 수 있고, 기다리는 요청은 요청한 사람만 거둔다', async () => {
     const first = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', {})).body
     expect((await call(SALES_MANAGER, 'POST', `/space-join-requests/${first.requestId}/reject`)).body).toMatchObject({
