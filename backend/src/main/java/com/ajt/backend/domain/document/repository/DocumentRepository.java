@@ -68,10 +68,10 @@ public interface DocumentRepository extends JpaRepository<Document, Long>, JpaSp
     @Query("select d.id from Document d where d.deletedAt < :deletedBefore order by d.id")
     List<Long> findIdsDeletedBefore(@Param("deletedBefore") Instant deletedBefore);
 
-    /** 이때보다 먼저 올리고 아직 공간을 정하지 않은 자료입니다. */
+    /** 이때보다 먼저 올리고 그 뒤 파일도 바꾸지 않았으며 아직 공간을 정하지 않은 자료입니다. */
     @Query("select d.id from Document d where d.documentCategoryId is null and d.deletedAt is null"
-            + " and d.createdAt < :uploadedBefore order by d.id")
-    List<Long> findIdsUnclassifiedBefore(@Param("uploadedBefore") Instant uploadedBefore);
+            + " and d.createdAt < :touchedBefore and d.updatedAt < :touchedBefore order by d.id")
+    List<Long> findIdsUnclassifiedBefore(@Param("touchedBefore") Instant touchedBefore);
 
     boolean existsByOriginalPathOrParsedPath(String originalPath, String parsedPath);
 
