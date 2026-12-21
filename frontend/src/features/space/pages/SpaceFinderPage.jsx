@@ -17,7 +17,8 @@ const NO_ITEMS = []
 export default function SpaceFinderPage() {
   const toast = useToast()
   const { user, isSuperAdmin } = useAuth()
-  const { data: spaces = NO_ITEMS, isLoading } = useCompanySpaces()
+  const spacesQuery = useCompanySpaces()
+  const { data: spaces = NO_ITEMS, isLoading } = spacesQuery
   const [asking, setAsking] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const requestMutation = useRequestJoin()
@@ -127,6 +128,8 @@ export default function SpaceFinderPage() {
         rows={spaces}
         rowKey="scopeKey"
         loading={isLoading}
+        error={spacesQuery.error}
+        onRetry={spacesQuery.refetch}
         tableClassName="min-w-[700px]"
         emptyState={<EmptyState title="아직 찾을 수 있는 공간이 없습니다" />}
       />
