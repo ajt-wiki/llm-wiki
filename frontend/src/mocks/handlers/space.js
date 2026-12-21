@@ -346,7 +346,9 @@ export const spaceHandlers = [
     if (request.status === 'pending' && !isActive(requester)) {
       return mockError(409, 'SPACE_MEMBER_NOT_ELIGIBLE', '가입이 승인된 활성 사용자만 공간에 넣을 수 있습니다.')
     }
-    if (request.status === 'pending') decide(request, 'approved')
+    // 서버처럼 기다리던 요청을 승인할 때만 넣는다. 다시 승인해도 그사이 나간 사람을 다시 넣지 않는다.
+    if (request.status !== 'pending') return HttpResponse.json(toJoinRequest(request))
+    decide(request, 'approved')
     if (!membershipOf(request.scopeKey, request.userId)) {
       spaceMembers.push({
         scopeKey: request.scopeKey,
