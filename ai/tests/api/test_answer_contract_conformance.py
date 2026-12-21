@@ -90,10 +90,12 @@ def chat_client(monkeypatch):
 def _example_runtime():
     """계약 200 예시와 같은 답을 내는 런타임. 예시의 출처를 실제로 읽는다."""
     example = _example("답변 생성", 200)
+    # 공간 키는 요청 예시에서 읽는다 — 계약의 예시 키가 바뀌어도 같은 공간을 읽게.
+    scope_key = _request_body("답변 생성")["wikiIndexes"][0]["scopeKey"]
     calls = []
     for source in example["sources"]:
         if source["type"] == "wiki":
-            calls.append(("read_wiki", {"scopeKey": "D1-D2",
+            calls.append(("read_wiki", {"scopeKey": scope_key,
                                         "wikiId": source["wikiId"]}))
         else:
             calls.append(("read_schedule", {"scheduleId": source["scheduleId"]}))
@@ -284,3 +286,46 @@ def test_계약에_정의된_엔드포인트가_앱에_등록됐다():
     for path in ("/internal/v1/source-parses",
                  "/internal/v1/wiki-transformations", "/internal/v1/wiki-edits"):
         assert path in paths, path
+
+
+def test_계약의_FastAPI_요청과_앱의_경로가_정확히_같다():
+    """계약에 `aiBaseUrl` 로 적힌 요청(Spring → FastAPI)과 앱이 여는 `/internal/v1` 경로가
+    한쪽에만 있으면 실패한다 — 새 엔드포인트를 계약 없이 열거나 계약만 남기는 것을 막는다."""
+    def walk(items):
+        for item in items:
+            yield from walk(item["item"]) if "item" in item else (item,)
+
+    contract = set()
+    for item in walk(_collection()["item"]):
+        request = item["request"]
+        if not request["url"]["raw"].startswith("{{aiBaseUrl}}"):
+            continue
+        path = "/" + "/".join(request["url"]["path"])
+        contract.add((request["method"].lower(), path))
+
+    paths = create_app(api_key=API_KEY).openapi()["paths"]
+    app = {(method, path) for path, ops in paths.items()
+           if path.startswith("/internal/v1/") for method in ops}
+    assert contract == app
+
+
+def test_계약의_FastAPI_JSON_요청_예시가_앱의_요청_필드_안에_있다():
+    """요청 예시의 필드가 앱의 요청 모델에 없으면 실패한다 — 앱이 모르는 필드를 계약이 보내라고
+    하거나 이름이 갈라진 경우다."""
+    schema = create_app(api_key=API_KEY).openapi()
+    components = schema["components"]["schemas"]
+    checked = 0
+    for group in _collection()["item"]:
+        for item in group.get("item", []):
+            request = item["request"]
+            body = request.get("body") or {}
+            if not request["url"]["raw"].startswith("{{aiBaseUrl}}") or body.get("mode") != "raw":
+                continue
+            path = "/" + "/".join(request["url"]["path"])
+            ref = (schema["paths"][path][request["method"].lower()]["requestBody"]
+                   ["content"]["application/json"]["schema"]["$ref"])
+            fields = set(components[ref.rsplit("/", 1)[-1]]["properties"])
+            unknown = set(json.loads(body["raw"])) - fields
+            assert not unknown, f"{item['name']}: 앱에 없는 요청 필드 {sorted(unknown)}"
+            checked += 1
+    assert checked == 4, "JSON 요청 4개(변환·관리자 수정·일정 추출·답변)를 모두 봐야 한다"
