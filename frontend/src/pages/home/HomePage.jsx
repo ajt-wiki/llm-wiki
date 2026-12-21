@@ -60,7 +60,7 @@ function WaitingWork() {
       {waiting.map((item) => (
         <Link key={item.key} to={item.to} className={cn(ROW, 'group items-center')}>
           <span className="min-w-0 truncate font-semibold text-slate-900 group-hover:text-primary-700 group-hover:underline">
-            {item.label} <span className="tabular-nums">{item.count}건</span>
+            {item.label} <span className="tabular-nums">{item.count}건{item.more && ' 이상'}</span>
           </span>
           <ChevronRight className="ml-auto size-4 shrink-0 text-slate-400 group-hover:text-primary-700" />
         </Link>

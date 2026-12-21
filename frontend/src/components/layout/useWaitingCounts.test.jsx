@@ -107,6 +107,30 @@ describe('useWaitingCounts', () => {
     expect(byKey.signups).toMatchObject({ count: counts['/admin/users'], to: '/admin/signup-requests' })
   })
 
+  it('승인을 기다리는 자료가 한 번에 받는 100건을 넘으면 받은 수에 「+」를 붙이고 홈에도 더 있다고 알린다', () => {
+    const saved = listAnswers.documents
+    listAnswers.documents = { items: Array.from({ length: 100 }, () => ({ scopeKey: 'S-hr' })), totalCount: 150 }
+    let counts
+    let work
+    renderToStaticMarkup(
+      <Probe
+        onCounts={(value) => {
+          counts = value
+          work = useWaitingWork()
+        }}
+      />,
+    )
+    listAnswers.documents = saved
+    expect(counts['/admin/reviews']).toBe('100+')
+    expect(work.find((item) => item.key === 'reviews')).toMatchObject({ count: 100, more: true })
+  })
+
+  it('다 받았으면 정확한 수를 적는다', () => {
+    let counts
+    renderToStaticMarkup(<Probe onCounts={(value) => (counts = value)} />)
+    expect(counts['/admin/reviews']).toBe(2)
+  })
+
   it('불러오지 못한 일은 0건 대신 오류와 다시 묻는 함수를 돌려준다', () => {
     failing.add('me/notices')
     let work
