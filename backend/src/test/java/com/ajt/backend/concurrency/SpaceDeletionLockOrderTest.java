@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.api.DocumentCategoryCreateRequest;
+import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.repository.AiJobRepository;
@@ -15,6 +16,7 @@ import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
 import com.ajt.backend.domain.document.service.DocumentCategoryService;
+import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
 import com.ajt.backend.domain.document.service.DocumentUploadService;
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
@@ -83,6 +85,7 @@ class SpaceDeletionLockOrderTest {
     @Autowired private MemberService members;
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentCategoryService categories;
+    @Autowired private DocumentManagementService documents;
     @Autowired private AiJobQueue queue;
     @Autowired private DocumentParseWorker worker;
     @Autowired private AiJobRepository jobs;
@@ -283,6 +286,86 @@ class SpaceDeletionLockOrderTest {
         assertThat(resultOf(deletion)).as("카테고리 삭제").isInstanceOfSatisfying(BusinessException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_CATEGORY_IN_USE));
         assertThat(count("document where document_category_id = " + categoryId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("카테고리를 지우는 사이 자료를 그 카테고리로 옮기면, 삭제가 끝나길 기다렸다가 카테고리가 없다고 알린다")
+    void moveArrivingWhileCategoryDeletionWaits() throws Exception {
+        String scopeKey = spaces.create(admin(KIM), "영업").scopeKey();
+        long categoryId = category(scopeKey, "규정");
+        long documentId = unclassifiedUpload("규정.md");
+        CountDownLatch release = new CountDownLatch(1);
+        // 카테고리 행을 약하게 붙잡는다. 삭제는 카테고리를 잠그고 자료가 없는 것까지 본 뒤 지우는 데서 선다.
+        Future<Object> holder = hold("select document_category_id from document_category where document_category_id = ? "
+                + "for key share", categoryId, release);
+        Future<Object> deletion = threads.submit(() -> deleteCategory(categoryId));
+        awaitWaiting(1);
+
+        Future<Object> move = threads.submit(() ->
+                documents.update(documentId, new DocumentMetadataUpdateRequest(categoryId, scopeKey)));
+        awaitWaitingOrDone(2, move);
+        release.countDown();
+
+        assertThat(resultOf(holder)).isEqualTo("놓음");
+        assertThat(resultOf(deletion)).as("카테고리 삭제").isEqualTo("카테고리 지움");
+        assertThat(resultOf(move)).as("옮기기").isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND));
+        assertThat(count("document_category where document_category_id = " + categoryId)).isZero();
+        assertThat(count("document where document_id = " + documentId + " and document_category_id is null"))
+                .as("자료는 옮기기 전 자리에 남는다").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("자료를 카테고리로 옮기는 사이 그 카테고리를 지우면, 옮기기가 끝나길 기다렸다가 자료가 있어 못 지운다고 알린다")
+    void categoryDeletionArrivingWhileMoveCopiesFile() throws Exception {
+        String scopeKey = spaces.create(admin(KIM), "영업").scopeKey();
+        long categoryId = category(scopeKey, "규정");
+        long documentId = unclassifiedUpload("규정.md");
+        CountDownLatch copying = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        // 옮기기는 카테고리를 확인한 뒤 파일을 새 공간으로 복사한다. 거기서 세워 둔다.
+        doAnswer(invocation -> {
+            copying.countDown();
+            await(release);
+            return invocation.callRealMethod();
+        }).when(fileStorage).copyAsReplacement(anyString(), anyLong(), anyString());
+
+        Future<Object> move = threads.submit(() ->
+                documents.update(documentId, new DocumentMetadataUpdateRequest(categoryId, scopeKey)));
+        await(copying);
+        Future<Object> deletion = threads.submit(() -> deleteCategory(categoryId));
+        awaitWaitingOrDone(1, deletion);
+        release.countDown();
+
+        assertThat(resultOf(move)).as("옮기기").isNotInstanceOf(Throwable.class);
+        assertThat(resultOf(deletion)).as("카테고리 삭제").isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_CATEGORY_IN_USE));
+        assertThat(count("document where document_category_id = " + categoryId)).isEqualTo(1);
+    }
+
+    /** 김최고가 공간을 정하지 않고 올린 자료입니다. 옮기면 카테고리와 공간을 처음 정한다. */
+    private long unclassifiedUpload(String name) {
+        uploads.upload(DocumentUploadRequest.of(List.of(file(name)), null, null));
+        return jdbc.queryForObject("select max(document_id) from document", Long.class);
+    }
+
+    private Object deleteCategory(long categoryId) {
+        categories.deleteCategory(admin(KIM), categoryId);
+        return "카테고리 지움";
+    }
+
+    /**
+     * 요청이 잠금을 기다리기 시작하거나 끝날 때까지 기다립니다. 고치기 전 코드는 기다리지 않고 지나가므로, 그때도 시험이
+     * 멈추지 않고 잘못된 결과를 보여 주게 한다.
+     */
+    private void awaitWaitingOrDone(int waiting, Future<?> request) {
+        for (int attempt = 0; attempt < 400; attempt++) {
+            if (request.isDone() || count("pg_locks where not granted") >= waiting) {
+                return;
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
+        }
+        throw new AssertionError("요청이 잠금을 기다리지도 끝나지도 않았습니다.");
     }
 
     /** 공간 관리자(김최고)가 파일 두 개를 함께 올린 공간입니다. 두 파일은 작업 하나로 AI 가 읽는다. */
