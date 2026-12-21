@@ -1305,7 +1305,7 @@ const publicFolders = [
           "`scopeKey`: Wiki 공간 필터",
           "`categoryId`: 문서 카테고리 필터",
           "`status`: 문서 처리 상태 필터",
-          "`classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다. 확정 전 업로드는 올린 지 30일이 지나면 하루 한 번 도는 정리가 알리지 않고 지웁니다.",
+          "`classified`: 분류 완료 여부 필터. `true`면 카테고리가 지정된 문서만, `false`면 확정 전 업로드만. 관리자 「AI 작업 대기」 목록이 `false`로 조회해 새로고침 후에도 목록을 되살립니다. 확정 전 업로드는 올리거나 파일을 바꾼 지 30일이 지나면 하루 한 번 도는 정리가 알리지 않고 지웁니다.",
           "`keyword`: 파일명 또는 문서 검색어",
           "`fileType`: txt, md, pdf 또는 docx",
           "`approvalStatus`: `pending`, `approved` 또는 `rejected`. 공간 관리자의 승인 대기 목록이 `pending`으로 조회합니다",

@@ -339,9 +339,10 @@ class DocumentLifecycleTest {
         long recent = unclassified("휴가규정.md", "휴가는 팀장 승인");
         long classified = waitingForAi("출장규정.md", "출장은 하루 전에 신청");
         String forgottenPath = documents.findById(forgotten).orElseThrow().originalPath();
-        jdbc.update("update document set created_at = created_at - interval '31 days' where document_id in (?, ?)",
-                forgotten, classified);
-        jdbc.update("update document set created_at = created_at - interval '29 days' where document_id = ?", recent);
+        jdbc.update("update document set created_at = created_at - interval '31 days',"
+                + " updated_at = updated_at - interval '31 days' where document_id in (?, ?)", forgotten, classified);
+        jdbc.update("update document set created_at = created_at - interval '29 days',"
+                + " updated_at = updated_at - interval '29 days' where document_id = ?", recent);
 
         assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
 
@@ -350,6 +351,21 @@ class DocumentLifecycleTest {
         assertThat(documents.findById(classified)).isPresent();
         assertThat(storedFiles()).noneMatch(path -> path.contains("/" + forgotten + "/"));
         assertThat(retiredPaths()).as("다른 자료처럼 정리 목록에 적는다").contains(forgottenPath);
+    }
+
+    @Test
+    @DisplayName("공간을 정하지 않은 자료라도 최근에 파일을 바꿨으면 올린 지 30일이 지나도 지우지 않는다")
+    void unclassifiedUploadWithRecentlyReplacedFileIsKept() throws Exception {
+        long replaced = unclassified("연차규정.md", "연차는 3일 전에 신청");
+        long forgotten = unclassified("휴가규정.md", "휴가는 팀장 승인");
+        jdbc.update("update document set created_at = created_at - interval '31 days',"
+                + " updated_at = updated_at - interval '31 days' where document_id in (?, ?)", replaced, forgotten);
+        management.replaceFile(replaced, file("연차규정_v2.md", "연차는 5일 전에 신청"));
+
+        assertThat(deletedDocuments.purgeExpired()).isEqualTo(1);
+
+        assertThat(documents.findById(replaced)).as("방금 파일을 바꾼 자료").isPresent();
+        assertThat(documents.findById(forgotten)).isEmpty();
     }
 
     @Test

@@ -192,12 +192,13 @@ public class DeletedDocumentService {
 
     /**
      * 공간을 정하지 않은 자료는 올린 사람만 보고, AI 도 읽지 않는다. 30일 동안 공간을 정하지 않았으면 잊은 것으로 보고
-     * 알리지 않고 지운다. 파일은 다른 자료처럼 정리 목록에 적고 지운다. 잠근 뒤 다시 본다 — 그사이 공간을 정했으면 둔다.
+     * 알리지 않고 지운다. 30일은 마지막으로 고친 때(파일을 바꾸면 그때)부터 센다 — 어제 파일을 바꾼 자료는 쓰는 중이다.
+     * 파일은 다른 자료처럼 정리 목록에 적고 지운다. 잠근 뒤 다시 본다 — 그사이 공간을 정했으면 둔다.
      */
-    private boolean purgeUnclassified(long documentId, Instant uploadedBefore) {
+    private boolean purgeUnclassified(long documentId, Instant touchedBefore) {
         Document document = documentRepository.findByIdForUpdate(documentId).orElse(null);
         if (document == null || document.isClassified() || document.isDeleted()
-                || !document.createdAt().isBefore(uploadedBefore)) {
+                || !document.createdAt().isBefore(touchedBefore) || !document.updatedAt().isBefore(touchedBefore)) {
             return false;
         }
         eraser.erase(document);
