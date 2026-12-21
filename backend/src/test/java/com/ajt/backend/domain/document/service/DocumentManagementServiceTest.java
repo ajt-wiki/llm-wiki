@@ -673,7 +673,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
+        given(documentCategoryRepository.findByIdForShare(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
         given(aiJobRepository.save(any(AiJob.class))).willAnswer(invocation -> {
             AiJob job = invocation.getArgument(0);
             assignId(job, 42L);
@@ -700,7 +700,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
+        given(documentCategoryRepository.findByIdForShare(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentFileStorage.readText("wiki/ALL/sources/15/parsed.md")).willReturn("# 옛 취업규칙\n본문");
         given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
                 .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
@@ -748,7 +748,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
+        given(documentCategoryRepository.findByIdForShare(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
                 .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
@@ -780,7 +780,7 @@ class DocumentManagementServiceTest {
         processing.startParsing();
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
+        given(documentCategoryRepository.findByIdForShare(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document));
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of(processing));
 
@@ -800,7 +800,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
+        given(documentCategoryRepository.findByIdForShare(4L)).willReturn(Optional.of(category(4L, "D1-D3", "사규")));
         given(documentRepository.findByScopeKey("ALL")).willReturn(List.of(document), List.of());
         given(documentRepository.findByScopeKey("D1-D3")).willReturn(List.of(), List.of(document));
         given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
@@ -1073,7 +1073,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
+        given(documentCategoryRepository.findByIdForShare(7L)).willReturn(Optional.of(category(7L, "취업규칙")));
 
         DocumentUpdateResponse response = service.update(
                 15L, new DocumentMetadataUpdateRequest(7L, "ALL"));
@@ -1093,7 +1093,7 @@ class DocumentManagementServiceTest {
         assignId(document, 15L);
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(documentRepository.findById(15L)).willReturn(Optional.of(document));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(category(7L, "D1-D3", "부서규정")));
         given(documentFileStorage.copyAsReplacement(eq("D1-D3"), eq(15L), anyString()))
                 .willReturn("wiki/D1-D3/sources/15/versions/v1/original.md");

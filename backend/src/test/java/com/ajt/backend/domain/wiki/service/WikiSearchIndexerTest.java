@@ -50,6 +50,20 @@ class WikiSearchIndexerTest {
     }
 
     @Test
+    @DisplayName("AI 가 쓴 제목줄이 길어 헤더 경로가 500자를 넘으면 앞부분만 남겨 색인한다")
+    void cutsLongBreadcrumb() throws Exception {
+        Wiki wiki = Wiki.create("ALL", 10L, "휴가 규정");
+        assignId(wiki, 101L);
+        String markdown = "# " + "가".repeat(300) + "\n\n본문\n\n## " + "나".repeat(300) + "\n\n본문";
+
+        indexer.replace(wiki, markdown);
+
+        ArgumentCaptor<List<WikiSearchChunk>> chunks = ArgumentCaptor.forClass(List.class);
+        then(chunkRepository).should().saveAll(chunks.capture());
+        assertThat(chunks.getValue().get(1).breadcrumb()).hasSize(500).startsWith("가가").endsWith("나…");
+    }
+
+    @Test
     @DisplayName("Wiki 삭제 전에 해당 Wiki의 검색 청크를 제거한다")
     void removesChunksForDeletedWiki() {
         indexer.deleteByWikiId(101L);

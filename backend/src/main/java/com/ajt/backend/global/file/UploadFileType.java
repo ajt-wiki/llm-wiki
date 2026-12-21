@@ -25,6 +25,10 @@ import org.springframework.web.multipart.MultipartFile;
  */
 public final class UploadFileType {
 
+    /** 파일 이름을 담는 칸의 길이({@code document.original_file_name} 등)입니다. */
+    public static final int MAX_NAME_LENGTH = 255;
+    public static final String NAME_TOO_LONG_MESSAGE = "파일 이름이 너무 깁니다. 255자 이하로 줄여서 올려 주세요.";
+
     private static final String UNKNOWN = "application/octet-stream";
     private static final int SAMPLE_SIZE = 64 * 1024;
     private static final byte[] PDF_HEADER = "%PDF-".getBytes(StandardCharsets.US_ASCII);
@@ -53,6 +57,12 @@ public final class UploadFileType {
             return Optional.of(new CheckedFile(file, name, types.getFirst()));
         }
         return Optional.empty();
+    }
+
+    /** 이름이 저장할 칸보다 긴지 봅니다. 붙인 꼴(NFC)로 맞춘 뒤의 이름으로 잰다. */
+    public static boolean isNameTooLong(MultipartFile file) {
+        String name = composed(file.getOriginalFilename());
+        return name != null && name.length() > MAX_NAME_LENGTH;
     }
 
     /** 한글 자모를 붙인 꼴(NFC)의 이름. 없으면 그대로 null. */
