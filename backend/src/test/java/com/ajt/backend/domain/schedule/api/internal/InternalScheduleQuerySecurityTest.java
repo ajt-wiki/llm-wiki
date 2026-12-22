@@ -15,6 +15,7 @@ import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
 import com.ajt.backend.domain.schedule.repository.ScheduleRepository;
 import java.time.Instant;
 import java.util.List;
+import java.net.URI;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,14 @@ class InternalScheduleQuerySecurityTest {
                         .param("questionId", "500")
                         .param("from", "2026-08-01")
                         .param("to", "2026-08-31"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    @DisplayName("주소를 퍼센트 부호로 바꿔 적어도 내부 API 키를 확인한다")
+    void encodedPathStillRequiresInternalApiKey() throws Exception {
+        mockMvc.perform(get(URI.create("/%69nternal/v1/schedules/31?questionId=500")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }

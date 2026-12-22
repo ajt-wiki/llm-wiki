@@ -20,6 +20,8 @@ public class PasswordResetRateLimiter {
 
     private static final int MAX_REQUESTS = 5;
     private static final Duration WINDOW = Duration.ofMinutes(10);
+    /** 없는 이메일을 마구 넣어도 메모리가 끝없이 늘지 않게, 이만큼 쌓이면 끝난 기록을 치운다. */
+    private static final int SWEEP_THRESHOLD = 10_000;
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
     private final Clock clock;
@@ -42,9 +44,16 @@ public class PasswordResetRateLimiter {
             }
             return window;
         });
+        if (windows.size() > SWEEP_THRESHOLD) {
+            windows.values().removeIf(window -> now.isAfter(window.resetAt));
+        }
         if (over[0]) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS);
         }
+    }
+
+    int trackedKeys() {
+        return windows.size();
     }
 
     private static final class Window {

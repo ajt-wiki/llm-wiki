@@ -14,6 +14,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.ObjectMapper;
 
 public class RestClientAiClient implements AiClient {
@@ -26,15 +27,18 @@ public class RestClientAiClient implements AiClient {
 
     private final RestClient restClient;
     private final RestClient scheduleExtractionRestClient;
+    private final RestClient wikiRestClient;
     private final AiClientErrorMapper errorMapper;
 
     public RestClientAiClient(
             RestClient restClient,
             RestClient scheduleExtractionRestClient,
+            RestClient wikiRestClient,
             ObjectMapper objectMapper
     ) {
         this.restClient = restClient;
         this.scheduleExtractionRestClient = scheduleExtractionRestClient;
+        this.wikiRestClient = wikiRestClient;
         this.errorMapper = new AiClientErrorMapper(objectMapper);
     }
 
@@ -42,7 +46,7 @@ public class RestClientAiClient implements AiClient {
      * 모든 호출에 같은 클라이언트를 쓰는 생성자입니다. (타임아웃 분리가 필요 없는 테스트용)
      */
     public RestClientAiClient(RestClient restClient, ObjectMapper objectMapper) {
-        this(restClient, restClient, objectMapper);
+        this(restClient, restClient, restClient, objectMapper);
     }
 
     @Override
@@ -65,8 +69,8 @@ public class RestClientAiClient implements AiClient {
                     .body(SourceParseResponse.class);
 
             return validateResponse(response);
-        } catch (ResourceAccessException exception) {
-            throw transportFailure(exception);
+        } catch (RestClientException exception) {
+            throw callFailure(exception);
         }
     }
 
@@ -82,15 +86,15 @@ public class RestClientAiClient implements AiClient {
                     .body(ScheduleExtractionResponse.class);
 
             return validateResponse(response);
-        } catch (ResourceAccessException exception) {
-            throw transportFailure(exception);
+        } catch (RestClientException exception) {
+            throw callFailure(exception);
         }
     }
 
     @Override
     public WikiTransformationResponse transformWiki(WikiTransformationRequest request) {
         try {
-            WikiTransformationResponse response = restClient.post()
+            WikiTransformationResponse response = wikiRestClient.post()
                     .uri(WIKI_TRANSFORMATION_PATH)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(request)
@@ -99,15 +103,15 @@ public class RestClientAiClient implements AiClient {
                     .body(WikiTransformationResponse.class);
 
             return validateResponse(response);
-        } catch (ResourceAccessException exception) {
-            throw transportFailure(exception);
+        } catch (RestClientException exception) {
+            throw callFailure(exception);
         }
     }
 
     @Override
     public WikiEditResponse editWiki(WikiEditRequest request) {
         try {
-            WikiEditResponse response = restClient.post()
+            WikiEditResponse response = wikiRestClient.post()
                     .uri(WIKI_EDIT_PATH)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(request)
@@ -116,8 +120,8 @@ public class RestClientAiClient implements AiClient {
                     .body(WikiEditResponse.class);
 
             return validateResponse(response);
-        } catch (ResourceAccessException exception) {
-            throw transportFailure(exception);
+        } catch (RestClientException exception) {
+            throw callFailure(exception);
         }
     }
 
@@ -133,8 +137,8 @@ public class RestClientAiClient implements AiClient {
                     .body(AnswerGenerationResponse.class);
 
             return validateResponse(response);
-        } catch (ResourceAccessException exception) {
-            throw transportFailure(exception);
+        } catch (RestClientException exception) {
+            throw callFailure(exception);
         }
     }
 
@@ -312,10 +316,13 @@ public class RestClientAiClient implements AiClient {
                         || isBlank(entry.summary()));
     }
 
-    private AiClientException transportFailure(ResourceAccessException exception) {
-        AiClientFailureType failureType = hasCause(exception, SocketTimeoutException.class)
-                ? AiClientFailureType.TIMEOUT
-                : AiClientFailureType.CONNECTION_FAILED;
+    private AiClientException transportFailure(RestClientException exception) {
+        // 연결하다 늦은 것("Connect timed out")은 요청이 닿지 않은 것이라 연결 실패다. 답을 기다리다 늦은 것과 달리
+        // AI 서버에 남은 일이 없어 다시 보내도 된다.
+        AiClientFailureType failureType =
+                hasCause(exception, SocketTimeoutException.class) && !failedToConnect(exception)
+                        ? AiClientFailureType.TIMEOUT
+                        : AiClientFailureType.CONNECTION_FAILED;
 
         return new AiClientException(
                 failureType,
@@ -325,6 +332,27 @@ public class RestClientAiClient implements AiClient {
                 List.<FieldErrorResponse>of(),
                 exception
         );
+    }
+
+    /**
+     * 닿지 못했거나 응답을 읽지 못한 것을 가립니다. 성공 응답이라도 JSON 이 아니거나 잘렸으면 읽을 수 없고, 그대로 새어
+     * 나가면 화면에는 우리 서버의 오류(500)로 보인다. 본문을 받다 끊기거나 늦은 것은 닿지 못한 것이다.
+     */
+    private AiClientException callFailure(RestClientException exception) {
+        if (exception instanceof ResourceAccessException || hasCause(exception, IOException.class)) {
+            return transportFailure(exception);
+        }
+        return new AiClientException(
+                AiClientFailureType.INVALID_RESPONSE, 200, null, null, List.<FieldErrorResponse>of(), exception);
+    }
+
+    private static boolean failedToConnect(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            if (current instanceof SocketTimeoutException timeout) {
+                return timeout.getMessage() != null && timeout.getMessage().startsWith("Connect");
+            }
+        }
+        return false;
     }
 
     private boolean hasCause(Throwable throwable, Class<? extends Throwable> causeType) {

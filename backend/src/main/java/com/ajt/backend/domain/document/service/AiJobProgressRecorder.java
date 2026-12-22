@@ -88,6 +88,10 @@ public class AiJobProgressRecorder {
         if (current.status() == AiJobStatus.PROCESSING) {
             current.finish(current.documentResults());
         } else {
+            // 시작하지 못하고 멈춘 삭제다. 끝까지 뺀 것은 이미 「지운 자료」로 갔거나 실패로 남았다.
+            documentRepository.findAllById(current.documentIds()).stream()
+                    .filter(document -> current.scopeKey().equals(document.scopeKey()))
+                    .forEach(Document::stopDeleting);
             current.release();
         }
     }

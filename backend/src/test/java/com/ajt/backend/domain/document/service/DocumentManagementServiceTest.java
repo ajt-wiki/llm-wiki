@@ -608,6 +608,7 @@ class DocumentManagementServiceTest {
                 mock(com.ajt.backend.domain.wiki.model.Wiki.class);
         given(wiki.id()).willReturn(id);
         given(wiki.title()).willReturn(title);
+        given(wiki.scopeKey()).willReturn("ALL");
         return wiki;
     }
 
@@ -627,6 +628,8 @@ class DocumentManagementServiceTest {
         given(documentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of(document), PageRequest.of(0, 20), 1));
         given(documentCategoryRepository.findAllById(any())).willReturn(List.of(category(7L, "취업규칙")));
+        var citingWiki = wiki(101L, "휴가 규정");
+        given(wikiRepository.findAllById(Set.of(101L))).willReturn(List.of(citingWiki));
 
         DocumentListResponse response =
                 service.findDocuments(1, 20, "ALL", null, "failed", null, null, null, null, null, null, null, null);

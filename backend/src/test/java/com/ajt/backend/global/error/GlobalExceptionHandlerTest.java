@@ -20,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
@@ -140,6 +141,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void rowRemovedByAnotherRequestReturns409() throws Exception {
+        // 두 사람이 같은 것을 동시에 지우면 늦은 쪽은 지울 행이 없다. 서버 오류(500)가 아니라 409여야 한다.
+        mockMvc.perform(get("/test/errors/already-removed"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESOURCE_CONFLICT"));
+    }
+
+    @Test
     void unhandledExceptionReturns500() throws Exception {
         // 매핑되지 않은 예외는 공통 500 응답으로 변환된다(핸들러 내부에서 ERROR 로깅 수행).
         mockMvc.perform(get("/test/errors/boom"))
@@ -154,6 +163,11 @@ class GlobalExceptionHandlerTest {
     @RestController
     @RequestMapping("/test/errors")
     static class TestController {
+
+        @GetMapping("/already-removed")
+        void alreadyRemoved() {
+            throw new ObjectOptimisticLockingFailureException(Object.class, 1L);
+        }
 
         @PostMapping("/validation")
         void validation(@Valid @RequestBody TestRequest request) {

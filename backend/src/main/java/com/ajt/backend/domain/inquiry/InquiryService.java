@@ -26,6 +26,7 @@ import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Fetch;
 import jakarta.persistence.criteria.Join;
@@ -50,10 +51,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -70,9 +71,6 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class InquiryService {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     private final InquiryRepository inquiryRepository;
     private final InquiryReplyRepository inquiryReplyRepository;
@@ -114,8 +112,6 @@ public class InquiryService {
     @Transactional(readOnly = true)
     public InquiryAssigneeListResponse findAssignees(AuthenticatedMember loginMember, String keyword) {
         requireLogin(loginMember);
-        // TODO(개선): 계약은 keyword 형식 오류 시 400을 명시하지만 현재는 모든 keyword를 통과시킨다.
-        //  길이·문자 제한 등 검증 규칙이 확정되면 INVALID_INQUIRY_FILTER로 검증을 추가한다.
         List<Member> candidates = memberRepository.findAll(assigneeSpecification(keyword),
                 Sort.by(Sort.Direction.ASC, "name"));
         Set<String> visible = spaceAccessPolicy.resolve(loginMember.memberId()).readableScopeKeys();
@@ -169,19 +165,15 @@ public class InquiryService {
         }
         inquiryRepository.save(inquiry);
 
-        // TODO(팀 협업): 최대 100MB 첨부 저장을 트랜잭션 내부에서 수행해 DB 커넥션을 오래 점유한다.
-        //  문서 업로드 도메인과 동일한 패턴이라, 파일 I/O를 트랜잭션 밖으로 분리할지 팀과 함께 결정한다.
-        //  아울러 커밋이 최종 실패하면 이미 기록된 첨부 파일이 고아로 남을 수 있어 정리 전략도 함께 논의한다.
+        // 문의 번호로 저장 경로를 만들므로 트랜잭션 안에서 저장한다. 올린 파일은 이미 서버에 받아 둔 것이라 디스크 복사만 남았다.
         List<String> storedPaths = new ArrayList<>();
-        try {
-            List<InquiryAttachment> attachments = storeAttachments(inquiry.getId(), request.attachments(), storedPaths);
-            if (!attachments.isEmpty()) {
-                inquiry.attach(attachments);
-            }
-        } catch (RuntimeException exception) {
-            deleteStoredFiles(storedPaths);
-            throw exception;
+        deleteStoredFilesOnRollback(storedPaths);
+        List<InquiryAttachment> attachments = storeAttachments(inquiry.getId(), request.attachments(), storedPaths);
+        if (!attachments.isEmpty()) {
+            inquiry.attach(attachments);
         }
+        // 제약에 걸릴 저장이면 여기서 드러나 롤백되게 한다. 커밋하다 드러나면 결과를 알 수 없는 것으로 보고 파일을 두고 간다.
+        inquiryRepository.flush();
 
         return InquiryResponse.from(inquiry, null);
     }
@@ -331,7 +323,7 @@ public class InquiryService {
         try {
             reply = inquiryReplyRepository.findByInquiryId(inquiryId)
                     .map(existing -> {
-                        existing.updateReply(content);
+                        existing.updateReply(responder, content);
                         return existing;
                     })
                     .orElseGet(() -> inquiryReplyRepository.save(
@@ -340,9 +332,9 @@ public class InquiryService {
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.INVALID_INQUIRY, exception.getMessage());
         } catch (DataIntegrityViolationException exception) {
-            // 동시 등록으로 다른 담당자가 먼저 답변을 저장해 inquiry_id UNIQUE 제약에 걸린 경우로 한정한다.
-            // (이 흐름에서 발생하는 무결성 위반은 중복 답변뿐이다.)
-            throw new BusinessException(ErrorCode.INQUIRY_ANSWER_ALREADY_EXISTS);
+            // 답을 쓰는 사이 문의가 지워졌으면 외래 키에, 다른 담당자가 먼저 답했으면 inquiry_id UNIQUE 에 걸린다.
+            throw new BusinessException(isForeignKeyViolation(exception)
+                    ? ErrorCode.INQUIRY_NOT_FOUND : ErrorCode.INQUIRY_ANSWER_ALREADY_EXISTS);
         }
         inquiry.answeredBy(responder);
         return InquiryAnswerResponse.from(reply);
@@ -350,7 +342,10 @@ public class InquiryService {
 
     /**
      * INQ-06 문의 답변 삭제입니다.
-     * 지정 담당자만 삭제할 수 있으며 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.
+     * 지정 담당자와 최고관리자만 삭제할 수 있으며 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.
+     *
+     * <p>담당자가 이제 문의를 맡을 수 없으면(비활성화, 관리자에서 빠짐) 지우지 않는다. 답한 문의만 남은 담당자는 자격을
+     * 뺄 수 있어, 여기서 대기로 되돌리면 답할 사람이 없는 문의가 된다(DR-027).
      */
     @Transactional
     public void deleteAnswer(AuthenticatedMember loginMember, long inquiryId) {
@@ -359,8 +354,24 @@ public class InquiryService {
         requireAnswerPermission(loginMember, inquiry);
         InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_ANSWER_NOT_FOUND));
+        requireAssigneeCanAnswer(inquiry.getAssignee());
         inquiryReplyRepository.delete(reply);
         inquiry.markPending();
+    }
+
+    private void requireAssigneeCanAnswer(Member assignee) {
+        try {
+            assigneePolicy.requireEligible(assignee.getId());
+        } catch (BusinessException exception) {
+            throw new BusinessException(exception.errorCode(),
+                    "담당자 %s님은 이제 문의를 맡을 수 없습니다. 다른 담당자에게 넘긴 뒤 답변을 지워 주세요."
+                            .formatted(assignee.getName()));
+        }
+    }
+
+    private static boolean isForeignKeyViolation(DataIntegrityViolationException exception) {
+        return exception.getCause() instanceof ConstraintViolationException violation
+                && violation.getKind() == ConstraintViolationException.ConstraintKind.FOREIGN_KEY;
     }
 
     private List<InquiryAttachment> storeAttachments(
@@ -390,6 +401,18 @@ public class InquiryService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** 등록이 취소되면 그때까지 저장한 첨부를 지웁니다. 커밋됐는지 알 수 없으면 쓰이는 파일일 수 있어 두고 간다. */
+    private void deleteStoredFilesOnRollback(List<String> storedPaths) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    deleteStoredFiles(storedPaths);
+                }
+            }
+        });
     }
 
     /**
@@ -565,15 +588,7 @@ public class InquiryService {
     }
 
     private Pageable createPageable(Integer page, Integer size, String sortValue) {
-        int safePage = page == null ? DEFAULT_PAGE : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sortValue));
+        return PageRequests.of(page, size, parseSort(sortValue), ErrorCode.INVALID_INQUIRY_FILTER);
     }
 
     private Sort parseSort(String sortValue) {

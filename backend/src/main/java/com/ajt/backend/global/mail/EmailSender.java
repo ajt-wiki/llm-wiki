@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,8 +20,12 @@ import org.springframework.stereotype.Service;
  * 계정 존재 여부를 숨기기 위해 등록 여부와 무관하게 같은 200 응답을 돌려주는 계약이다. 메일 발송이
  * 예외를 던지면 그 500이 "존재하는 이메일에서만" 발생해 계정 존재가 노출되고 계약도 깨진다. 따라서
  * SMTP 미설정(로컬)에서는 발송을 건너뛰고, 설정돼 있어도 발송 실패는 로깅만 하고 삼킨다.
+ *
+ * <p><b>요청 스레드가 아닌 곳에서 보낸다.</b> 메일 서버를 기다리면 등록된 이메일에서만 응답이 늦어져, 문구를 같게 해도
+ * 걸린 시간으로 계정 존재가 드러난다. 보내는 중에 서버가 꺼지면 그 메일은 사라지며, 사용자가 다시 요청하면 된다.
  */
 @Service
+@EnableAsync
 public class EmailSender {
 
     private static final Logger log = LoggerFactory.getLogger(EmailSender.class);
@@ -38,6 +44,7 @@ public class EmailSender {
         this.smtpUsername = smtpUsername;
     }
 
+    @Async("applicationTaskExecutor")
     public void sendPasswordResetCode(String to, String code) {
         // SMTP 미설정(로컬 개발/테스트): 실제 발송을 건너뛴다. 인증번호는 개발 편의를 위해 로그로만 남긴다.
         if (smtpUsername == null || smtpUsername.isBlank()) {

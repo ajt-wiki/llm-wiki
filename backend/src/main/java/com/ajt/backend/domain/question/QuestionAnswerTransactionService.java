@@ -9,6 +9,7 @@ import com.ajt.backend.global.ai.client.AnswerGenerationResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -110,13 +111,10 @@ public class QuestionAnswerTransactionService {
                 .ifPresent(question -> question.recordFailure(failureReason));
     }
 
-    /** 멀티턴 문맥에 쓸 이전 답변 본문입니다. 답변이 없으면 {@code null}입니다. */
+    /** 멀티턴 문맥에 쓸 최근 질문과 답변입니다. 물은 순서대로 돌려준다. */
     @Transactional(readOnly = true)
-    public String answerContentOf(long questionId) {
-        return answerRepository.findByQuestion_IdIn(List.of(questionId)).stream()
-                .findFirst()
-                .map(AiAnswer::getContent)
-                .orElse(null);
+    public List<AiAnswer> recentAnswers(long memberId, String conversationKey, int limit) {
+        return answerRepository.findRecentInConversation(memberId, conversationKey, Limit.of(limit)).reversed();
     }
 
     private Long parseId(String value) {

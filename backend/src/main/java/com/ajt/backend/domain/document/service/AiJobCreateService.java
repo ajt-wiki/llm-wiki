@@ -25,8 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 확정된 문서들로 AI 작업을 만들어 대기열에 넣는 서비스입니다(S15P11B106-276).
  *
- * <p>업로드는 더 이상 작업을 만들지 않는다({@link DocumentUploadService}). 관리자가 파일을 올린 뒤
- * 카테고리·공개 부서를 지정하고 「AI 작업 시작」을 누르면 이 서비스가 작업을 만든다.
+ * <p>공간을 정해 올린 관리자의 자료는 올릴 때 바로 작업이 생긴다({@link DocumentUploadService}). 여기서는 공간을 정하지
+ * 않고 올린 자료를 다룬다. 관리자가 카테고리와 공간을 정하고 「AI 작업 시작」을 누르면 작업을 만든다.
  *
  * <p>작업은 scope_key 하나에 묶이므로(AiJob.scopeKey), 공개 범위가 다른 문서가 섞여 오면
  * <b>범위별로 작업을 나눠</b> 만든다. 프론트가 미리 묶어 보내지 않아도 되게 하려는 것이다.

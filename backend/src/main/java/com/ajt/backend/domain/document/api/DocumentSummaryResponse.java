@@ -81,7 +81,7 @@ public record DocumentSummaryResponse(
                 document.failureReason(),
                 document.approval().name().toLowerCase(),
                 document.rejectionReason(),
-                document.documentWikiRefs().size(),
+                relatedWikis.size(),
                 relatedWikis,
                 document.versionNo(),
                 uploadedBy,

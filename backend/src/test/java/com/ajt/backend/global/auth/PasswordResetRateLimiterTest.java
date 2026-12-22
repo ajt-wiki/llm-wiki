@@ -1,5 +1,6 @@
 package com.ajt.backend.global.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -57,6 +58,19 @@ class PasswordResetRateLimiterTest {
             rateLimiter.check("ip:1.1.1.1");
         }
         assertThatCode(() -> rateLimiter.check("ip:2.2.2.2")).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("이메일을 바꿔 가며 끝없이 요청해도 끝난 기록은 치워 메모리가 계속 늘지 않는다")
+    void expiredWindowsAreSwept() {
+        for (int i = 0; i < 10_000; i++) {
+            rateLimiter.check("email:nobody" + i + "@ajt.com");
+        }
+        clock.advance(Duration.ofMinutes(11));
+
+        rateLimiter.check("email:employee@ajt.com");
+
+        assertThat(rateLimiter.trackedKeys()).isEqualTo(1);
     }
 
     private static final class MutableClock extends Clock {

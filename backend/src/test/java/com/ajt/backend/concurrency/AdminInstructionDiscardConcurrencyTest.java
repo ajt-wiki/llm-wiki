@@ -112,7 +112,7 @@ class AdminInstructionDiscardConcurrencyTest {
     void discardAndSpaceDeletionDoNotDeadlock() throws Exception {
         String scopeKey = spaces.create(admin(), "영업").scopeKey();
         long wikiId = wiki(scopeKey);
-        long documentId = instructions.create(wikiId, KIM, "연차 일수를 15일로 고쳐 주세요.");
+        long documentId = instructions.create(wikiId, scopeKey, KIM, "연차 일수를 15일로 고쳐 주세요.");
 
         CountDownLatch wikiHeld = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

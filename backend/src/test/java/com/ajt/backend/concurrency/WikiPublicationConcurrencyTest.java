@@ -26,6 +26,8 @@ import com.ajt.backend.domain.document.service.DocumentWikiTransformationTransac
 import com.ajt.backend.domain.document.storage.DocumentFileStorage;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.TestSpaces;
+import com.ajt.backend.domain.wiki.api.WikiChatMessageResponse;
+import com.ajt.backend.domain.wiki.api.WikiChatReplyResponse;
 import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
@@ -53,12 +55,14 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,7 +106,7 @@ class WikiPublicationConcurrencyTest {
     @Autowired private AiJobCancelService cancelService;
     @Autowired private AiJobRepository jobs;
     @Autowired private DocumentRepository documents;
-    @Autowired private DocumentCategoryRepository documentCategories;
+    @MockitoSpyBean private DocumentCategoryRepository documentCategories;
     @Autowired private WikiScopeRepository scopes;
     @Autowired private WikiRepository wikis;
     @Autowired private WikiCategoryRepository wikiCategories;
@@ -353,6 +357,99 @@ class WikiPublicationConcurrencyTest {
         // 커밋 직전에 옛 경로를 읽은 요청이 아직 읽고 있을 수 있다. 지우는 것은 대기열이 DB 를 다시 본 뒤다.
         assertThat(wikiFiles.readWikiMarkdown(WIKI_PATH)).isEqualTo(ORIGINAL);
         assertThat(queuedForCleanup()).contains(WIKI_PATH, currentWikiPath());
+    }
+
+    @Test
+    @DisplayName("보던 위키를 다른 위키에 합쳐 달라고 하면 합쳐지고, 대화는 합쳐진 위키에서 이어진다")
+    void mergesViewedWikiByChat() throws Exception {
+        Wiki target = saveWiki("휴가 규정", "wiki/ALL/pages/vacation.md");
+        when(aiClient.editWiki(any())).thenAnswer(invocation -> {
+            WikiEditRequest request = invocation.getArgument(0);
+            // AI 서버는 만들거나 고친 위키에만 근거를 붙이고, 지우는 위키에는 붙이지 않는다(local.py pending_changes).
+            return new WikiEditResponse("하나로 합쳤습니다", List.of(), List.of(
+                    new WikiChange("update", target.id().toString(), null, null, null, "# 휴가 규정\n합친 내용",
+                            List.of(new Evidence(request.adminInstructionDocumentId(), "1", "지시", "내용"))),
+                    new WikiChange("delete", wiki.id().toString(), null, null, null, null, List.of())
+            ), List.of(), List.of());
+        });
+
+        WikiChatReplyResponse reply = chat.sendChatMessage(wiki.id(), "중복된 규정을 하나로 합쳐 주세요");
+
+        assertThat(wikis.findById(wiki.id())).isEmpty();
+        assertThat(wikiQueries.getWiki(target.id()).contentMarkdown()).isEqualTo("# 휴가 규정\n합친 내용");
+        assertThat(reply.updatedWiki()).as("지워진 위키의 상세는 없다").isNull();
+        assertThat(chat.getChatMessages(target.id(), 1, 20).items())
+                .extracting(WikiChatMessageResponse::content)
+                .containsExactly("중복된 규정을 하나로 합쳐 주세요", "하나로 합쳤습니다");
+    }
+
+    @Test
+    @DisplayName("보던 위키를 지워 달라고 하면 지우고, 대화는 어느 위키에도 붙지 않은 채 남는다")
+    void deletesViewedWikiByChat() {
+        when(aiClient.editWiki(any())).thenReturn(new WikiEditResponse("지웠습니다", List.of(), List.of(
+                new WikiChange("delete", wiki.id().toString(), null, null, null, null, List.of())
+        ), List.of(), List.of()));
+
+        WikiChatReplyResponse reply = chat.sendChatMessage(wiki.id(), "이 위키를 지워 주세요");
+
+        assertThat(wikis.findById(wiki.id())).isEmpty();
+        assertThat(reply.updatedWiki()).isNull();
+        assertThat(reply.agentMessage().wikiId()).isNull();
+        assertThat(jdbc.queryForList("select content from wiki_chat_message where wiki_id is null", String.class))
+                .containsExactlyInAnyOrder("이 위키를 지워 주세요", "지웠습니다");
+    }
+
+    @Test
+    @DisplayName("다음 지시를 받아 적는 사이 앞선 채팅이 고친 위키가 옛 상태로 되돌아가지 않는다")
+    void writingInstructionDoesNotRevertConcurrentEdit() throws Exception {
+        CountDownLatch firstWaitingForAi = new CountDownLatch(1);
+        CountDownLatch secondReadWiki = new CountDownLatch(1);
+        CountDownLatch resumeSecond = new CountDownLatch(1);
+        when(aiClient.editWiki(any())).thenAnswer(invocation -> {
+            WikiEditRequest request = invocation.getArgument(0);
+            if (!request.instruction().equals("첫째 지시")) {
+                return new WikiEditResponse("바꿀 것이 없습니다", List.of(), List.of(), List.of(), List.of());
+            }
+            firstWaitingForAi.countDown();
+            await(secondReadWiki);
+            return new WikiEditResponse("고쳤습니다", List.of(), List.of(update(
+                    "# 연차 규정\n첫째 지시로 고친 내용", request.adminInstructionDocumentId())), List.of(), List.of());
+        });
+        Future<?> first = threads.submit(() -> chat.sendChatMessage(wiki.id(), "첫째 지시"));
+        await(firstWaitingForAi);
+        // 자료를 넣으면 외래 키가 공간 행을 붙잡아 첫째가 기다린다. 넣기 전, 카테고리를 찾는 때에 멈춰 세운다.
+        Optional<DocumentCategory> instructions =
+                documentCategories.findByScopeKeyAndName(SCOPE, DocumentCategory.ADMIN_INSTRUCTION);
+        doAnswer(invocation -> {
+            secondReadWiki.countDown();
+            await(resumeSecond);
+            return instructions;
+        }).when(documentCategories).findByScopeKeyAndName(SCOPE, DocumentCategory.ADMIN_INSTRUCTION);
+        Future<?> second = threads.submit(() -> chat.sendChatMessage(wiki.id(), "둘째 지시"));
+        await(secondReadWiki);
+        try {
+            // 둘째가 아무것도 잠그지 않은 때라 첫째의 반영이 여기서 끝난다.
+            first.get(1, TimeUnit.SECONDS);
+        } catch (TimeoutException waitingForLock) {
+            // 둘째가 받아 적기를 끝내길 기다리는 중이다.
+        }
+        resumeSecond.countDown();
+        first.get(20, TimeUnit.SECONDS);
+        try {
+            second.get(20, TimeUnit.SECONDS);
+        } catch (ExecutionException wikiChanged) {
+            assertThat(wikiChanged).hasCauseInstanceOf(BusinessException.class);
+        }
+
+        assertThat(wikiQueries.getWiki(wiki.id()).contentMarkdown()).isEqualTo("# 연차 규정\n첫째 지시로 고친 내용");
+    }
+
+    private Wiki saveWiki(String title, String path) throws IOException {
+        Wiki saved = wikis.save(Wiki.create(SCOPE, wiki.wikiCategoryId(), title));
+        saved.assignStoragePath(path);
+        saved.changeContentHash("0".repeat(64));
+        wikiFiles.storeWikiMarkdown(path, "# " + title);
+        return wikis.save(saved);
     }
 
     private List<String> queuedForCleanup() throws IOException {

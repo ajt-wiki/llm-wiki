@@ -38,10 +38,6 @@ abstract class SignedTokenSupport {
         return new String(DECODER.decode(parts[0]), StandardCharsets.UTF_8);
     }
 
-    String fingerprint(String value) {
-        return hmac(value, "ajt-password-fingerprint");
-    }
-
     abstract RuntimeException invalidTokenException();
 
     private String hmac(String value, String secret) {

@@ -427,6 +427,46 @@ class InquiryServiceTest {
     }
 
     @Test
+    @DisplayName("더는 문의를 맡을 수 없는 담당자의 답변은 지우기 전에 다른 담당자에게 넘겨야 한다")
+    void deleteAnswerKeepsSomeoneWhoCanAnswer() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member next = spaceManager(department, "admin2@ajt.com", "이관리");
+        Member superAdmin = memberRepository.save(superAdmin(department));
+        long inquiryId = Long.parseLong(
+                inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+        inquiryService.upsertAnswer(login(assignee), inquiryId, "답변입니다");
+        assignee.updateByAdmin(null, null, null, AccountStatus.INACTIVE);
+        memberRepository.flush();
+
+        assertThatThrownBy(() -> inquiryService.deleteAnswer(login(superAdmin), inquiryId))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("김관리")
+                .extracting("errorCode").isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_NOT_ELIGIBLE);
+
+        inquiryService.changeAssignee(login(superAdmin), inquiryId, next.getId());
+        inquiryService.deleteAnswer(login(superAdmin), inquiryId);
+        assertThat(inquiryRepository.findById(inquiryId).orElseThrow().getStatus()).isEqualTo(InquiryStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("다른 사람이 답변을 고치면 고친 사람이 답한 사람으로 남는다")
+    void editedAnswerNamesWhoEdited() {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member author = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member assignee = spaceManager(department, "admin@ajt.com", "김관리");
+        Member superAdmin = memberRepository.save(superAdmin(department));
+        long inquiryId = Long.parseLong(
+                inquiryService.create(login(author), request(assignee.getId(), List.of())).inquiryId());
+        inquiryService.upsertAnswer(login(assignee), inquiryId, "담당자의 답변");
+
+        InquiryAnswerResponse edited = inquiryService.upsertAnswer(login(superAdmin), inquiryId, "최고관리자가 고친 답변");
+
+        assertThat(edited.adminId()).isEqualTo(String.valueOf(superAdmin.getId()));
+    }
+
+    @Test
     @DisplayName("첨부 이미지 다운로드는 권한 있는 사용자에게 저장된 파일 리소스를 반환한다")
     void downloadAttachmentReturnsResourceForAuthorizedUser() {
         // 작성자가 자신이 올린 첨부 이미지를 내려받을 수 있어야 한다.

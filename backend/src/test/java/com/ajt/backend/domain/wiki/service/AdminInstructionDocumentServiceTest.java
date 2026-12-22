@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -76,7 +77,8 @@ class AdminInstructionDocumentServiceTest {
         );
         wiki = Wiki.create("ALL", 3L, "휴가 정책");
         assignId(wiki, WIKI_ID);
-        given(wikiRepository.findById(WIKI_ID)).willReturn(Optional.of(wiki));
+        // 카테고리가 없는 시험은 위키를 읽기 전에 끝난다.
+        lenient().when(wikiRepository.findById(WIKI_ID)).thenReturn(Optional.of(wiki));
     }
 
     @Test
@@ -86,6 +88,7 @@ class AdminInstructionDocumentServiceTest {
         assignId(category, CATEGORY_ID);
         given(documentCategoryRepository.findByScopeKeyAndName("ALL", "관리자 지시"))
                 .willReturn(Optional.of(category));
+        given(documentCategoryRepository.findByIdForShare(CATEGORY_ID)).willReturn(Optional.of(category));
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
             assignId(document, DOCUMENT_ID);
@@ -97,7 +100,7 @@ class AdminInstructionDocumentServiceTest {
                 .willReturn("wiki/ALL/sources/817/parsed.md");
         String instruction = "휴가 일수를 4일로 변경\n둘째 줄은 그대로";
 
-        long createdId = service.create(WIKI_ID, ADMIN_MEMBER_ID, instruction);
+        long createdId = service.create(WIKI_ID, "ALL", ADMIN_MEMBER_ID, instruction);
 
         assertThat(createdId).isEqualTo(DOCUMENT_ID);
         ArgumentCaptor<Document> documentCaptor = ArgumentCaptor.forClass(Document.class);
@@ -161,7 +164,7 @@ class AdminInstructionDocumentServiceTest {
         given(documentCategoryRepository.findByScopeKeyAndName("ALL", "관리자 지시"))
                 .willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(WIKI_ID, ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경"))
+        assertThatThrownBy(() -> service.create(WIKI_ID, "ALL", ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.NOT_FOUND);
@@ -180,7 +183,7 @@ class AdminInstructionDocumentServiceTest {
         given(fileStorage.storeParsedMarkdown(eq("ALL"), eq(DOCUMENT_ID), anyString()))
                 .willThrow(new IOException("parsed write failed"));
 
-        assertThatThrownBy(() -> service.create(WIKI_ID, ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경"))
+        assertThatThrownBy(() -> service.create(WIKI_ID, "ALL", ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경"))
                 .isInstanceOf(UncheckedIOException.class);
 
         verify(fileStorage).delete("wiki/ALL/sources/817/original.md");
@@ -198,7 +201,7 @@ class AdminInstructionDocumentServiceTest {
 
         TransactionSynchronizationManager.initSynchronization();
         try {
-            service.create(WIKI_ID, ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경");
+            service.create(WIKI_ID, "ALL", ADMIN_MEMBER_ID, "휴가 일수를 4일로 변경");
             TransactionSynchronizationManager.getSynchronizations().forEach(synchronization ->
                     synchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
         } finally {
@@ -214,6 +217,7 @@ class AdminInstructionDocumentServiceTest {
         assignId(category, CATEGORY_ID);
         given(documentCategoryRepository.findByScopeKeyAndName("ALL", "관리자 지시"))
                 .willReturn(Optional.of(category));
+        given(documentCategoryRepository.findByIdForShare(CATEGORY_ID)).willReturn(Optional.of(category));
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
             assignId(document, DOCUMENT_ID);

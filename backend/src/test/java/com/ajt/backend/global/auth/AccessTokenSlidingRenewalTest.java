@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -37,9 +38,15 @@ class AccessTokenSlidingRenewalTest {
     private static final Instant LOGIN_AT = Instant.parse("2026-08-03T00:00:00Z");
 
     private final AuthTokenProperties properties = new AuthTokenProperties(
-            "test-access-secret", TTL, "test-reset-secret", Duration.ofMinutes(30), false);
+            "test-access-secret", TTL, false);
     private final MemberRepository memberRepository = mock(MemberRepository.class);
     private final SecurityErrorResponseWriter responseWriter = mock(SecurityErrorResponseWriter.class);
+
+    /** 필터를 직접 부르므로 로그인 상태가 이 스레드에 남는다. 지우지 않으면 뒤에 도는 시험이 로그인한 것으로 보인다. */
+    @AfterEach
+    void clearLogin() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     @DisplayName("남은 수명이 절반 아래면 갱신 대상이다")

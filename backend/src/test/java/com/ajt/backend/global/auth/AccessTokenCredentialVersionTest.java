@@ -23,7 +23,7 @@ class AccessTokenCredentialVersionTest {
     private static final Instant NOW = Instant.parse("2026-12-20T00:00:00Z");
 
     private final AuthTokenProperties properties = new AuthTokenProperties(
-            "test-access-secret", Duration.ofHours(1), "test-reset-secret", Duration.ofMinutes(30), false);
+            "test-access-secret", Duration.ofHours(1), false);
     private final AccessTokenService service = new AccessTokenService(properties, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test

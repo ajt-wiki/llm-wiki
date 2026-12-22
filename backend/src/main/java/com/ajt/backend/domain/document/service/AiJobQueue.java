@@ -20,8 +20,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * {@code ai_job} 테이블을 대기열로 씁니다. 별도 큐 서버 없이 서버를 여러 대 띄우거나 껐다 켜도 작업이
- * 이어진다.
+ * {@code ai_job} 테이블을 대기열로 씁니다. 별도 큐 서버 없이 서버를 껐다 켜도 작업이 이어지고, 작업자가 여럿이어도
+ * 한 작업을 둘이 집지 않는다.
+ *
+ * <p>대기열은 서버가 여러 대여도 맞게 동작하지만, 지금은 서버 한 대로만 운영한다. 파일은 서버의 디스크에, Wiki 조회
+ * 허가값과 로그인 시도 횟수는 서버의 메모리에 있어 늘리려면 이것부터 함께 쓰는 곳으로 옮겨야 한다.
  *
  * <ul>
  *   <li>집기: 잠긴 행을 건너뛰며 가장 오래된 작업을 집는다. 같은 공간의 작업은 하나씩만 처리한다.</li>
@@ -103,11 +106,6 @@ public class AiJobQueue {
     }
 
     /**
-     * 임대가 끝난 작업을 정리합니다.
-     *
-     * @return 다시 대기로 돌리거나 실패로 마감한 작업 수
-     */
-    /**
      * 서버가 꺼지기 전에 처리하던 작업을 대기로 돌려놓습니다. 다시 켠 서버나 다른 서버가 임대를 기다리지 않고 바로
      * 이어받고, 시도 횟수에도 세지 않는다. 그 사이 손을 뗀 작업이면 아무것도 하지 않는다.
      *
@@ -131,6 +129,11 @@ public class AiJobQueue {
                 .orElse(false)));
     }
 
+    /**
+     * 임대가 끝난 작업을 정리합니다.
+     *
+     * @return 다시 대기로 돌리거나 실패로 마감한 작업 수
+     */
     public int recoverAbandoned() {
         return transaction.execute(status -> {
             List<AiJob> abandoned =
@@ -159,6 +162,7 @@ public class AiJobQueue {
                 document.resetInterrupted();
                 document.cancel();
             });
+            documents.forEach(Document::stopDeleting);
             job.release();
         } else if (job.abandonedAttempts() >= MAX_ATTEMPTS) {
             documents.forEach(document -> failAbandoned(job, document));

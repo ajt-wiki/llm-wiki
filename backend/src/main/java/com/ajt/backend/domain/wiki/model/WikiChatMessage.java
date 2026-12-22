@@ -17,9 +17,6 @@ import java.time.Instant;
  * <p>FR-AI-004에 따라 작업(ai_job)이 아니라 Wiki에 연결됩니다.
  * Wiki가 삭제되면 {@code wiki_id}는 NULL이 되지만 대화는 남으므로 삭제 당시 제목을 함께 보관합니다.
  */
-// TODO(DB): 계약의 GET /api/v1/wikis/{wikiId}/chat-messages 응답은 "작업 상태"를 포함하지만
-//           wiki_chat_message에 저장할 컬럼이 없다. 프론트도 필드명 미확정으로 우선 생략한 상태다.
-//           상태를 노출해야 하면 컬럼 추가가 필요하다. erd.sql 변경 필요 — 팀원 합의 후 진행. (임의 변경 금지)
 @Entity
 @Table(name = "wiki_chat_message")
 public class WikiChatMessage {
@@ -79,6 +76,14 @@ public class WikiChatMessage {
      */
     public static WikiChatMessage fromAgent(Wiki wiki, String content) {
         return new WikiChatMessage(wiki.id(), wiki.title(), null, WikiChatSenderType.AGENT, content);
+    }
+
+    /**
+     * 이 말을 나누던 위키가 지워졌습니다. 다른 위키에 합쳐졌으면 그 위키의 대화로 잇고, 없으면 비운다.
+     * 제목은 말을 나눌 때의 것을 남긴다.
+     */
+    public void continueIn(Long remainingWikiId) {
+        this.wikiId = remainingWikiId;
     }
 
     @PrePersist

@@ -50,7 +50,8 @@ class WikiTransformationServiceTest {
         WikiTransformationResponse response = emptyResponse();
         given(aiClient.transformWiki(any(WikiTransformationRequest.class))).willReturn(response);
 
-        assertThat(service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙").response())
+        assertThat(service.requestForDocumentChange(
+                42L, 15L, SCOPE_KEY, WikiDocumentChangeType.DOCUMENT_ADDED, "# 취업 규칙", null).response())
                 .isSameAs(response);
 
         Mockito.verifyNoInteractions(applier);
@@ -61,7 +62,8 @@ class WikiTransformationServiceTest {
     void sendsOnlyIdentifiersAndQueryPermission() {
         given(aiClient.transformWiki(any(WikiTransformationRequest.class))).willReturn(emptyResponse());
 
-        service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙");
+        service.requestForDocumentChange(
+                42L, 15L, SCOPE_KEY, WikiDocumentChangeType.DOCUMENT_ADDED, "# 취업 규칙", null);
 
         WikiTransformationRequest request = capturedRequest();
         assertThat(request.jobId()).isEqualTo("42");
@@ -79,7 +81,8 @@ class WikiTransformationServiceTest {
     void readsNothingToBuildTheRequest() {
         given(aiClient.transformWiki(any(WikiTransformationRequest.class))).willReturn(emptyResponse());
 
-        service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙");
+        service.requestForDocumentChange(
+                42L, 15L, SCOPE_KEY, WikiDocumentChangeType.DOCUMENT_ADDED, "# 취업 규칙", null);
 
         // 조회에 쓰던 협력자가 생성자에서 아예 빠졌으므로, 남은 것은 범위 버전 조회뿐이다.
         Mockito.verify(wikiScopeRepository).findById(SCOPE_KEY);
@@ -91,7 +94,8 @@ class WikiTransformationServiceTest {
     void issuesAndRevokesTheCapability() {
         given(aiClient.transformWiki(any(WikiTransformationRequest.class))).willReturn(emptyResponse());
 
-        service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙");
+        service.requestForDocumentChange(
+                42L, 15L, SCOPE_KEY, WikiDocumentChangeType.DOCUMENT_ADDED, "# 취업 규칙", null);
 
         InOrder inOrder = Mockito.inOrder(wikiCapabilityService, aiClient);
         inOrder.verify(wikiCapabilityService).issue(eq(SCOPE_KEY), eq(0L), any(Duration.class));
@@ -106,7 +110,8 @@ class WikiTransformationServiceTest {
                 .willThrow(new IllegalStateException("boom"));
 
         try {
-            service.requestForAddedDocument(42L, 15L, SCOPE_KEY, "# 취업 규칙");
+            service.requestForDocumentChange(
+                42L, 15L, SCOPE_KEY, WikiDocumentChangeType.DOCUMENT_ADDED, "# 취업 규칙", null);
         } catch (IllegalStateException ignored) {
             // 이 테스트가 보는 것은 회수 여부다.
         }
