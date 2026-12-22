@@ -1,0 +1,11 @@
+{
+  "agreement": 0.87,
+  "wrong_recall": 0.8723404255319149,
+  "correct_as_wrong": 0.05,
+  "n": 100,
+  "n_wrong": 47,
+  "model": "claude-sonnet-5-5",
+  "majority": 1,
+  "passes": false,
+  "judge_failed": 0
+}

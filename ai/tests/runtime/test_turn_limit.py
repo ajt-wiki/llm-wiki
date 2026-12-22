@@ -97,41 +97,51 @@ class NeverStopsModel(BaseChatModel):
                   run_manager: CallbackManagerForLLMRun | None = None,
                   **kwargs) -> ChatResult:
         self.calls += 1
-        # guide 와 list_scopes 를 교대로 — 연속 동일 호출이 아니어서 반복 가드의
-        # 스트릭이 매번 리셋되고, 오직 턴 상한만이 이 폭주를 멈출 수 있다.
-        name = "guide" if self.calls % 2 else "list_scopes"
+        # 검색어를 매번 바꾼다 — 연속 동일 호출이 아니어서 반복 가드의 스트릭이 매번
+        # 리셋되고, 오직 턴 상한만이 이 폭주를 멈출 수 있다. (예전에는 `guide` 와
+        # `list_scopes` 를 교대로 불렀는데, 편집기에는 이제 `guide` 도구가 없다 — 지침은
+        # 시스템 프롬프트로 들어간다.)
         message = AIMessage(
             content="",
-            tool_calls=[{"name": name, "args": {}, "id": f"call_{self.calls}"}],
+            tool_calls=[{"name": "search", "args": {"query": f"연차 {self.calls}"},
+                         "id": f"call_{self.calls}"}],
         )
         return ChatResult(generations=[ChatGeneration(message=message)])
 
 
 class ScopelessFS:
-    """`guide` 가 부르는 표면만 흉내 낸다."""
+    """공간이 하나도 없는 파일 표면. 다른 런타임 테스트가 가져다 쓴다."""
 
     async def list_scopes(self):
         return []
 
 
-async def test_상한에_닿으면_고장이_아니라_턴_상한으로_보고한다():
-    """`GraphRecursionError (마지막 도달 단계: search)` 로 나오던 자리다."""
+async def _run_never_stopping(root: Path):
+    from wiki_mcp.vaultfs import LocalVaultFS
+
     runtime = DeepAgentsRuntime(
         model="anthropic:claude-sonnet-4-6",
         credentials={"anthropic": ("test-key", "http://gms.example/anthropic")},
         chat_model=NeverStopsModel(),
     )
-    root = Path(tempfile.mkdtemp())
+    scope_id = await LocalVaultFS.open(root, "ALL", "job-1")
+    try:
+        return await runtime.arun(
+            "위키를 고쳐라", fs=LocalVaultFS("ALL", "job-1"), scope_id=scope_id, root=root,
+            scope_key="ALL", job_id="job-1", timeout=120,
+        )
+    finally:
+        await LocalVaultFS.close()
 
-    result = await runtime.arun(
-        "위키를 고쳐라", fs=ScopelessFS(), scope_id="scope-1", root=root,
-        scope_key="ALL", job_id="job-1", timeout=120,
-    )
+
+async def test_상한에_닿으면_고장이_아니라_턴_상한으로_보고한다():
+    """`GraphRecursionError (마지막 도달 단계: search)` 로 나오던 자리다."""
+    result = await _run_never_stopping(Path(tempfile.mkdtemp()))
 
     assert "작업 한도" in result.error
     assert "GraphRecursionError" not in result.error
     # 상한까지 부른 도구 수가 남는다 — 0 이면 상한이 아니라 모델 호출 실패다.
-    assert result.tool_calls.get("guide", 0) > 0
+    assert result.tool_calls.get("search", 0) > 0
 
 
 async def test_상한_도달_메시지가_관리자에게_다음_행동을_알려준다():
@@ -143,17 +153,7 @@ async def test_상한_도달_메시지가_관리자에게_다음_행동을_알�
     반복 시 문의를 담는다. 진단용 표식(「작업 한도」)은 남긴다 — 로그 grep 과
     `failure_stage_for_error` 이후의 원인 구분이 이 문구에 기대므로 완전히 빼지 않는다.
     """
-    runtime = DeepAgentsRuntime(
-        model="anthropic:claude-sonnet-4-6",
-        credentials={"anthropic": ("test-key", "http://gms.example/anthropic")},
-        chat_model=NeverStopsModel(),
-    )
-    root = Path(tempfile.mkdtemp())
-
-    result = await runtime.arun(
-        "위키를 고쳐라", fs=ScopelessFS(), scope_id="scope-1", root=root,
-        scope_key="ALL", job_id="job-1", timeout=120,
-    )
+    result = await _run_never_stopping(Path(tempfile.mkdtemp()))
 
     assert "작업 한도" in result.error, "진단용 표식"
     assert "나눠" in result.error or "분리" in result.error, "실행 가능한 안내"

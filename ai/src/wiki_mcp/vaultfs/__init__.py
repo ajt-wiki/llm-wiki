@@ -1,5 +1,6 @@
 from .base import (
     INDEX_ADDRESS,
+    INDEX_IS_SERVER_OWNED,
     PAGES_PREFIX,
     SOURCES_PREFIX,
     ReadOnlyLayerError,
@@ -20,6 +21,7 @@ __all__ = [
     "LocalVaultFS",
     "kind_for",
     "INDEX_ADDRESS",
+    "INDEX_IS_SERVER_OWNED",
     "PAGES_PREFIX",
     "SOURCES_PREFIX",
     "SpringVaultFS",

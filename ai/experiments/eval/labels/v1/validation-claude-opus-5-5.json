@@ -1,0 +1,11 @@
+{
+  "agreement": 0.95,
+  "wrong_recall": 0.9574468085106383,
+  "correct_as_wrong": 0.025,
+  "n": 100,
+  "n_wrong": 47,
+  "model": "claude-opus-5-5",
+  "majority": 1,
+  "passes": true,
+  "judge_failed": 0
+}

@@ -52,6 +52,25 @@ class ServerSettings(BaseSettings):
     model_fast: str | None = Field(None, validation_alias="AI_MODEL_FAST")
     model_quality: str | None = Field(None, validation_alias="AI_MODEL_QUALITY")
 
+    # 모델 호출 시간 제한 (`agent_runtime/call_deadline.py` 헤더에 근거). 스트리밍이면
+    # idle 은 청크 사이 무응답 한도, call 은 호출 하나의 절대 상한이다. idle 120초는
+    # 추정치라 실측으로 조정한다.
+    model_streaming: bool = Field(True, validation_alias="AI_MODEL_STREAMING")
+    model_idle_timeout_seconds: float = Field(
+        120, validation_alias="AI_MODEL_IDLE_TIMEOUT_SECONDS")
+    model_call_timeout_seconds: float = Field(
+        600, validation_alias="AI_MODEL_CALL_TIMEOUT_SECONDS")
+    # 챗봇 응답 상한. 계약은 25초다 — 로컬 모델처럼 느린 모델의 품질만 따로 잴 때 늘린다.
+    answer_timeout_seconds: float = Field(25, validation_alias="AI_ANSWER_TIMEOUT_SECONDS")
+    # 챗봇 모델의 `reasoning_effort`(OpenAI 호환). Qwen3.5 를 Ollama 로 띄우면 기본이 생각 모드라
+    # 짧은 답에도 생각 토큰을 수천 개 낸다 — `none` 으로 끈다. 비우면 넘기지 않는다.
+    chat_reasoning_effort: str = Field("", validation_alias="AI_CHAT_REASONING_EFFORT")
+    # 챗봇 답 단계에 넣을 위키 자료 글자 상한. 0 이면 페이지를 통째로 넣는다(기본). 작은 로컬 모델은 긴 입력 속
+    # 문장을 놓치므로 질문과 겹치는 절만 넣는다(`answer_tools.focus_materials`).
+    chat_material_budget_chars: int = Field(0, validation_alias="AI_CHAT_MATERIAL_BUDGET_CHARS")
+    # 켜면 챗봇 요청마다 단계 기록을 JSON 로그 한 줄로 남긴다(`chat_trace`). 위키 본문이 로그에 남으므로 기본은 끔.
+    chat_trace: bool = Field(False, validation_alias="AI_CHAT_TRACE")
+
     anthropic_api_key: str = Field("", validation_alias="ANTHROPIC_API_KEY")
     anthropic_base_url: str = Field("", validation_alias="ANTHROPIC_BASE_URL")
     openai_api_key: str = Field("", validation_alias="OPENAI_API_KEY")

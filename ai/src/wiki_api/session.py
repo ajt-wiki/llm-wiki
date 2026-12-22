@@ -15,18 +15,26 @@ S15P11B106-175 에서 push 경로가 사라졌다. v1.1.0~1.8.0 사이에는 요
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import logging
+import re
 import shutil
 import tempfile
 from pathlib import Path
 
-from agent_runtime.base import runs_tools_in_process
+from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
+from wiki_mcp.tools.footnotes import FOOTNOTE_DEF_RE
+from wiki_mcp.tools.references import (UNVERIFIED_MARK, rewrite_wiki_links,
+                                       sync_references)
 from wiki_mcp.vaultfs import FederatedVaultFS, LocalVaultFS, SpringVaultFS
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
                                            WikiQueryClient)
 
 from .errors import FailureStage, InternalError
+
+logger = logging.getLogger("llmwiki.api")
 
 # `LintHandler.collect()` 가 `LintIssue` 목록을 준다. 앞 판본은 `run()` 의 마크다운
 # 보고서를 정규식 3개로 되파싱했는데 두 가지가 깨졌다:
@@ -39,31 +47,42 @@ from .errors import FailureStage, InternalError
 #
 # 이제 코드·주소·각주 라벨·링크 대상을 구조화된 필드로 받는다.
 
-# 라이브 전용(= 이번 요청이 건드리지 않은) 페이지에서 **막는** 코드. 하나뿐이다.
-#
-# 하이드레이션은 이 범위의 위키 페이지 전부를 올리지만 원본문서는 **이번 요청의 것만**
-# 올린다 (`load_source`/`stage_source`). 그래서 다른 문서를 인용하는 기존 페이지의 각주는
-# 구조적으로 풀리지 않고, frontmatter 도 Spring 이 준 그대로다. 각주 정의 누락·중복도
-# 마찬가지로 이번 요청이 만든 것이 아니다 — 어느 쪽도 이 요청으로 고칠 수 없으므로 막으면
-# 그 범위가 영구히 반영 불능이 된다.
-#
-# `dangling-link` 만 예외이고, 그것도 **이번 요청이 원인일 때만** 막는다: 링크 대상이
-# 작업 층 주소면(= 이번 요청이 그 페이지를 지웠거나 병합했다) 우리가 깬 것이다. 그 밖의
-# 깨진 링크는 하이드레이션이 부분적이라는 사실의 부산물일 수 있으므로 막지 않는다.
-_LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
+# 무엇이 막고 무엇을 서버가 고치거나 표시하는지는 검사 보고서와 같은 함수가 정한다
+# (`wiki_mcp/tools/lint.classify` — 판정 기준과 그 이유가 거기 있다). 여기는 그 판정대로
+# 링크를 고치고, 각주에 표시를 붙이고, 막는다.
 
-# 요청 1건씩만 세션을 연다. `vaultfs/local.py` 의 연결이 모듈 전역(`LocalVaultFS.open`/
-# `close` 가 프로세스 하나의 연결을 잡는다)이라, 두 요청이 겹치면 뒤에 들어온 요청의
-# `open` 이 앞 요청의 연결을 덮고 `close` 가 남의 연결을 닫는다 — 임시 색인이 서로 섞인다.
-#
-# FR-AI-003 의 「순차 처리」와 같은 방향이지만 같은 것은 아니다: 그쪽은 업로드 묶음 안
-# 문서를 1건씩 처리하라는 도메인 규칙이고 순서를 정하는 것은 Spring 이다. 이 잠금은 그와
-# 무관하게 프로세스 안 자원이 하나뿐이라서 필요한 것이며, 결과적으로 AI 서버는 요청을
-# 전역 직렬 큐로 처리한다. 병렬이 필요해지면 잠금을 없애는 것이 아니라 `local.py` 의
-# 연결을 세션 단위로 바꾼 뒤에 없애야 한다.
-_SESSION_LOCK = asyncio.Lock()
 
-# 앞 작업을 기다리는 최대 초. 이것과 에이전트 천장(`limits.DEFAULT_CEILING_SECONDS`, 30분)을
+def _fold_title(text: str) -> str:
+    """깨진 링크의 글자와 페이지 제목을 맞대는 꼴 — 앞뒤 공백·연속 공백·대소문자를 무시한다."""
+    return " ".join(text.split()).casefold()
+
+# 세션의 순서 규칙 (설계 W3·§8.1).
+#
+#   * **임시 색인 연결은 요청마다 따로다.** `vaultfs/local.py` 가 연결을 컨텍스트 변수에
+#     두므로 겹친 요청이 서로의 색인을 덮지 않는다. 그래서 전역 잠금이 필요 없어졌다
+#   * **같은 범위(`scopeKey`)는 차례로 처리한다.** 업로드 변환이 도는 중에 같은 범위의
+#     수정이 먼저 끝나면 Spring 이 그 범위의 `scopeVersion` 을 올리고, 돌던 업로드는
+#     `scope_changed` 로 실패한다 — Spring 에는 그 단계의 재시도가 없다. 그래서 같은
+#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. Spring 은 끝나지 않은 문서 작업이 있는 범위의 수정을 409
+#     `WIKI_EDIT_IN_PROGRESS` 로 거절하므로(`WikiChatMessageService.requireNoUnfinishedJob`)
+#     업로드 뒤에 수정이 줄 서지는 않는다. 그러나 수정→수정, 수정→업로드는 여전히 범위
+#     잠금에서 줄 설 수 있다
+#   * **다른 범위는 동시에 돈다, 전체 4건까지.** 4는 근거 없는 시작값이다 — 측정으로
+#     맞춘다
+#
+# 범위 잠금을 칸(`_SLOTS`)보다 **먼저** 잡는다. 바쁜 범위를 기다리는 요청이 칸을 쥐고
+# 있으면 다른 범위가 그만큼 굶는다.
+#
+# FR-AI-003 의 「순차 처리」와는 다른 것이다: 그쪽은 업로드 묶음 안 문서를 1건씩 처리하라는
+# 도메인 규칙이고 순서를 정하는 것은 Spring 이다.
+#
+# `_SCOPE_LOCKS` 는 지우지 않는다. 범위키는 부서 조합이라 수가 한정되고, 기다리는 요청이
+# 있는 잠금을 지우면 새로 온 요청이 다른 잠금을 만들어 같은 범위가 동시에 돈다.
+MAX_CONCURRENT_WIKI_SESSIONS = 4
+_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_WIKI_SESSIONS)
+_SCOPE_LOCKS: dict[str, asyncio.Lock] = {}
+
+# 앞 작업을 기다리는 최대 초. 범위 잠금과 칸을 기다린 시간을 합쳐 센다. 이것과 에이전트 천장(`limits.DEFAULT_CEILING_SECONDS`, 30분)을
 # 더해도 Spring 이 끊는 시간(`AiClient.WIKI_TIME_LIMIT`, 45분)보다 짧아야 한다. 길면 Spring 이
 # 이미 버린 작업을 계속 돌리며 뒤 작업을 막는다. 못 기다리고 실패하면 Spring 이 다시 부른다.
 SESSION_WAIT_SECONDS = 600
@@ -100,13 +119,41 @@ def _promote_gateway_call(exc: Exception, error_code: str, message: str) -> Inte
     return InternalError(error_code, f"{message} — {exc}", FailureStage.CONTEXT_LOAD)
 
 
+_CHANGE_LABELS = (("create", "새로 만든 페이지"), ("update", "고친 페이지"),
+                  ("merge", "합친 페이지"), ("remove", "삭제한 페이지"))
+
+
+def summarize_changes_for_admin(changes: list[dict]) -> str:
+    """에이전트가 보고하지 못했을 때 서버가 `pending_changes` 의 제목으로 만드는 보고 문장.
+
+    에이전트가 마지막 보고 전에 모델 호출 상한에 걸린 경우에만 쓴다. 시스템 용어와 내부
+    경로는 쓰지 않는다 — 제목이 없으면 주소 파일명 대신 「제목 없는 페이지」로 적는다.
+    """
+    parts = []
+    for kind, label in _CHANGE_LABELS:
+        titles = [str(c.get("title") or "").strip() or "제목 없는 페이지"
+                  for c in changes if c.get("type") == kind]
+        if titles:
+            parts.append(f"{label}: {', '.join(titles)}")
+    # 「작업은 끝났다」고 말하지 않는다 — 상한 도달은 끝냈다는 증거가 아니다. 게이트가 통과시킨
+    # 것은 지금까지 반영한 내용이다.
+    return "처리 한도에 도달해 지금까지 반영한 내용을 서버가 정리했습니다. "\
+           f"{' / '.join(parts)}"
+
+
+def _cites_document(changes: list[dict], document_id: str) -> bool:
+    """작업 층에 쓴 페이지 중 하나라도 이 원본문서를 각주로 인용하나 (`evidence`)."""
+    return any(str(e.get("documentId")) == str(document_id)
+               for c in changes for e in c.get("evidence") or [])
+
+
 def assert_within_ceiling(text: str, error_code: str) -> None:
     """이 문서가 시간 천장(30분) 안에 끝날 수 있는 크기인가 (설계 §1).
 
     36k자쯤에서 갈린다 — `runtime/limits.py` 의 회귀식이 예측하는 시간에 안전계수 1.5 를
     곱한 값이 천장을 넘는 지점이다. 넘으면 **접수 시점에 실패**한다. 30분을 기다린 뒤
     `agent_timeout` 으로 알리는 것은 같은 결과를 30분 늦게 주는 것이고, 그 30분 동안
-    전역 직렬 큐(`_SESSION_LOCK`)가 막힌다.
+    같은 범위의 요청과 동시 처리 칸 하나(`_SLOTS`)가 막힌다.
 
     그래서 세션 **밖**에서 부른다 — 실패가 확정된 요청이 잠금과 임시 루트를 먼저 잡을
     이유가 없다. 단계는 `context_load` 다: 에이전트는 시작도 하지 않았다.
@@ -158,25 +205,31 @@ class WikiSession:
         self.query_transport = query_transport
         self._query_client: WikiQueryClient | None = None
         self._root: Path | None = None
-        self._locked = False
+        self._scope_lock: asyncio.Lock | None = None
+        self._holds_slot = False
         self.scope_id: str = ""
         self.fs: SpringVaultFS | None = None
 
     async def __aenter__(self) -> "WikiSession":
-        # 모듈 주석 참고: 임시 색인 연결이 프로세스 전역이라 세션이 겹치면 서로 덮는다.
+        # 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면 `async with` 본문이 시작되지 않아
+        # `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면 잠금과 칸이 남고 그 범위의 뒤
+        # 요청이 시작하지 못한다(칸이 4번 새면 서버 전체가 조용히 멈춘다). `BaseException` 까지
+        # 잡는 이유는 `CancelledError` 다: 클라이언트가 칸을 기다리거나 하이드레이션 중에 끊으면
+        # uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
         try:
-            await asyncio.wait_for(_SESSION_LOCK.acquire(), SESSION_WAIT_SECONDS)
-        except TimeoutError as exc:
-            raise InternalError(
-                self.error_code,
-                "다른 문서의 위키 작업이 끝나지 않아 시작하지 못했습니다. 잠시 뒤 다시 "
-                "시도해 주세요.", FailureStage.CONTEXT_LOAD) from exc
-        self._locked = True
-        # `acquire()` 뒤부터는 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면 `async with`
-        # 본문이 시작되지 않아 `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면 잠금이 남고
-        # 그 뒤 모든 요청이 시작하지 못한다(서버가 죽지 않고 조용히 멈춘다). `BaseException` 까지 잡는 이유는 `CancelledError` 다: 클라이언트
-        # 가 하이드레이션 중 끊으면 uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
-        try:
+            try:
+                async with asyncio.timeout(SESSION_WAIT_SECONDS):
+                    # 모듈 주석 참고: 범위 잠금 → 칸 순서로 잡는다.
+                    scope_lock = _SCOPE_LOCKS.setdefault(self.scope_key, asyncio.Lock())
+                    await scope_lock.acquire()
+                    self._scope_lock = scope_lock
+                    await _SLOTS.acquire()
+                    self._holds_slot = True
+            except TimeoutError as exc:
+                raise InternalError(
+                    self.error_code,
+                    "다른 문서의 위키 작업이 끝나지 않아 시작하지 못했습니다. 잠시 뒤 다시 "
+                    "시도해 주세요.", FailureStage.CONTEXT_LOAD) from exc
             self._assert_runtime_can_use_the_gateway()
             self._root = Path(tempfile.mkdtemp(prefix="ajt-ai-"))
             try:
@@ -297,17 +350,22 @@ class WikiSession:
                 # 소켓은 놓는다.
                 await self._query_client.aclose()
                 self._query_client = None
-                # 카탈로그 레지스트리(`federated._CATALOGS`)까지 비운다. 남기면 다음
-                # 요청이 앞 스코프의 wikiId 표를 들고 돌 수 있다.
-                await FederatedVaultFS.close()
+                # 카탈로그 레지스트리(`federated._CATALOGS`)에서 이 스코프 항목을 뺀다.
+                # 남기면 다음 요청이 앞 요청의 wikiId 표를 들고 돌 수 있다. 다른 스코프의
+                # 항목은 그쪽 요청이 아직 쓰고 있을 수 있으므로 건드리지 않는다.
+                await FederatedVaultFS.close(self.scope_key)
             else:
                 await LocalVaultFS.close()
             if self._root and self._root.exists():
                 shutil.rmtree(self._root, ignore_errors=True)
         finally:
-            if self._locked:
-                self._locked = False
-                _SESSION_LOCK.release()
+            # 잡은 역순으로, 한 번씩만 놓는다. 표시를 먼저 지워 두 번 불려도 두 번 놓지 않는다.
+            if self._holds_slot:
+                self._holds_slot = False
+                _SLOTS.release()
+            if self._scope_lock is not None:
+                scope_lock, self._scope_lock = self._scope_lock, None
+                scope_lock.release()
 
     async def original_file_name_for(self, document_id: str) -> str | None:
         """각주에 쓸 사람이 읽는 파일명. 못 얻으면 `None` — 호출부가 폴백을 쓴다.
@@ -352,8 +410,27 @@ class WikiSession:
         return await self.fs.stage_source(self.scope_id, document_id, text,
                                           original_file_name)
 
-    async def run_agent(self, instruction: str, limit_seconds: int):
+    async def instruction_context(self) -> dict:
+        """지시문에 실을 페이지 목록과 각주용 원본문서명 (점검 2026-12-07 항목 4·12).
+
+        **원본문서를 올린 뒤에 부른다.** 원본문서명은 스테이징된 행의 이름이라 파일명을
+        못 얻었을 때의 폴백(`document-{id}`)까지 `read` 가 보여주는 값과 같다. 변환에서는
+        이번 문서 하나이고, 수정에서는 대상 페이지의 근거 문서들이다.
+
+        목록은 하이드레이션이 이미 메모리에 둔 것이다 — 조회 API 를 더 부르지 않는다.
+        """
+        sources = [doc for doc in await self.fs.list_documents(self.scope_id)
+                   if doc["kind"] == "source" and doc.get("original_file_name")]
+        return {"catalog": self.fs.page_catalog(),
+                "source_names": [doc["original_file_name"] for doc in sources]}
+
+    async def run_agent(self, instruction: str, limit_seconds: int, *,
+                        cited_document_id: str | None = None):
         """에이전트를 돌리고 결과를 검사한다.
+
+        `cited_document_id` 는 쓰기 뒤 턴 상한에서만 본다: 그 원본문서를 인용한 작업 층
+        페이지가 없으면 문서가 위키에 들어가기 전에 멈춘 실행이므로 상한 실패로 둔다. 변환
+        (추가·교체)만 넘긴다 — 수정은 원본문서가 없고, 삭제는 그 문서의 인용을 걷어내는 일이다.
 
         시간 상한이 두 곳에 있으면 안 된다. `asyncio.to_thread` 로 띄운 sync 런타임은
         **취소할 수 없다** — `wait_for` 가 풀려도 스레드는 계속 돌고 하위 프로세스도 살아
@@ -402,8 +479,26 @@ class WikiSession:
         self._raise_if_scope_changed()
         error = getattr(result, "error", None)
         if error:
-            raise InternalError(self.error_code, f"에이전트 실행에 실패했습니다 — {error}",
-                                failure_stage_for_error(str(error)))
+            changes = (await self.fs.pending_changes(self.scope_id)
+                       if TURN_CAP_MARKER in str(error) else [])
+            if not changes:
+                raise InternalError(self.error_code,
+                                    f"에이전트 실행에 실패했습니다 — {error}",
+                                    failure_stage_for_error(str(error)))
+            if cited_document_id is not None and \
+                    not _cites_document(changes, cited_document_id):
+                # 쓰기는 했지만 이번 원본문서가 어느 페이지에도 들어가지 않았다. 반영하면 그
+                # 문서는 위키에 없는데 Spring 은 성공으로 기록한다 (`uncited-source` 는 정당한
+                # 무변경 재투입 때문에 게이트가 막지 않는다 — FR-DOC-012).
+                raise InternalError(self.error_code,
+                                    f"에이전트 실행에 실패했습니다 — {error} "
+                                    "(이번 원본문서를 인용한 페이지가 없습니다)",
+                                    failure_stage_for_error(str(error)))
+            # 쓰기를 마친 뒤 마지막 보고 호출이 상한에 걸렸다. 실패시키지 않고 게이트(lint)를
+            # 그대로 돌린다. 보고 문장만 서버가 만든다 — `error` 는 그대로 남겨 상한 도달을
+            # 기록에서 알 수 있게 한다.
+            return dataclasses.replace(
+                result, text=summarize_changes_for_admin(changes))
         return result
 
     def _raise_if_scope_changed(self) -> None:
@@ -511,34 +606,75 @@ class WikiSession:
     async def assert_lint_clean(self) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
-        한 번만 돌린다. 앞 판본이 주소별로 나눠 돌린 것은 보고서 절단(`_MAX_PER_GROUP`)을
-        피하려는 우회였고, `collect()` 는 절단하지 않으므로 필요 없다.
+        한 번 돌리고, 깨진 링크를 고쳤을 때만 한 번 더 돌린다. 앞 판본이 주소별로 나눠 돌린
+        것은 보고서 절단(`_MAX_PER_GROUP`)을 피하려는 우회였고, `collect()` 는 절단하지
+        않으므로 필요 없다.
 
-        막는 기준:
+        먼저 작업 층의 `dangling-link` 를 고친다(`_repair_dangling_links` — 제목이 하나로
+        맞으면 그 주소로, 아니면 링크를 푼다). 2026-12-07 실제 구성에서 지어낸 키 하나
+        (`index.md` → `pages/d8f7b92e3c01.md`)가 22턴짜리 업로드 전체를 실패시켰다 — 같은 날
+        사용자 결정이다. 고친 것이 있으면 `collect()` 를 다시 돌리고 아래 기준으로 판정한다.
+        고친 뒤에도 남은 `dangling-link` 는 그대로 막는다.
 
-          * 작업 층 주소 — 모든 error 가 막는다
-          * 라이브 전용 주소 — `_LIVE_ONLY_BLOCKING_CODES` 만, 그것도 링크 대상이 이번
-            작업이 건드린 주소일 때만 막는다
-          * `uncited-source` 는 버린다 (FR-DOC-012) — 정당한 무변경 재투입이 있다.
-            에이전트에게는 보이고 게이트는 통과시킨다
+        막는 기준은 검사 보고서와 같은 `classify` 다 (`wiki_mcp/tools/lint.py`). 그것이
+        `block` 이라 한 것이 하나라도 있으면 실패하고 아무것도 표시하지 않는다. 없으면
+        `server` 인 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙이고
+        (`_mark_unverified`) 통과시킨다. `info` 는 버린다 — `uncited-source`(FR-DOC-012),
+        실행 전부터 있던 각주, 라이브 전용 페이지의 이번 작업과 무관한 오류가 여기 든다.
 
-        **「이 요청으로 고칠 수 없는 오류」의 면제는 여기 없다.** `lint` 가 그것들을 애초에
-        `warn` 으로 낸다 — 실행 전부터 있던 미해결 인용(`unresolved-citation-legacy`)과 목차의
-        frontmatter 계열이다. 판정을 `lint` 로 내린 이유는 **에이전트도 같은 판정을 봐야**
-        하기 때문이다. 게이트만 알고 있던 동안 에이전트는 게이트가 용서할 오류를 고치려고 턴을
-        다 썼다 (`wiki_mcp/services/footnotes.py` docstring 의 실측). 거꾸로 **교체된 원본의 옛
-        각주를 더 엄하게 보는 것도** `lint` 가 한다 (`LintHandler._judge_replaced`).
+        근거 오류를 표시로 바꾼 이유: 에이전트가 각주를 하나씩 고치다(16→8→2→1) 턴 상한에
+        걸려 업로드 전체가 실패했다 (설계 §4 C5·§8.1). 고치기를 거듭할수록 고쳐지는 비율이
+        떨어지고(Debugging Decay Index, arXiv 2506.18403; Self-Refine 의 반복별 이득 감소),
+        실패한 편집 뒤에는 성공률이 크게 떨어진다(SWE-agent). 그래서 에이전트 쪽 고치기를
+        2회로 끊고(`agent_runtime/wiki_tools.py.limit_lint_rounds`) 남은 것은 사람이 원문을
+        확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
+        `wiki_mcp/tools/lint.MARKABLE_CODES` 를 비운다.
+
+        **문서 교체는 예외다.** 교체 전 원본을 인용하던 각주(`fs.replaced_citations`)에 남은 근거
+        오류는 표시로 통과시키지 않고 막는다. 이 판정도 `lint` 가 한다(`REPLACED_BLOCKING_CODES`,
+        `LintHandler._judge_replaced`) — 에이전트도 같은 판정을 봐야 고칠 수 있다.
         """
-        from wiki_mcp.tools.lint import LintHandler, LintIssue
+        from wiki_mcp.tools.lint import LintIssue, classify
 
-        scope_row = {"id": self.scope_id, "scope_key": self.scope_key}
         work_addresses = {change["address"]
                           for change in await self.fs.pending_changes(self.scope_id)}
 
+        async def verdict(issue: LintIssue, *, links_repaired: bool) -> str:
+            return await classify(issue, work_addresses=work_addresses, fs=self.fs,
+                                  scope_id=self.scope_id, links_repaired=links_repaired)
+
+        issues = await self._collect_lint_issues()
+        to_repair = [issue for issue in issues if issue.code == "dangling-link"
+                     and await verdict(issue, links_repaired=False) == "server"]
+        if to_repair and await self._repair_dangling_links(to_repair):
+            issues = await self._collect_lint_issues()
+
+        blocking: list[LintIssue] = []
+        to_mark: dict[str, set[str]] = {}
+        for issue in issues:
+            # 링크 수정은 이미 한 번 했다 — 그 뒤에도 남은 작업 층의 깨진 링크는 막는다.
+            judged = await verdict(issue, links_repaired=True)
+            if judged == "block":
+                blocking.append(issue)
+            elif judged == "server":
+                to_mark.setdefault(issue.address, set()).add(issue.footnote)
+
+        if blocking:
+            first = blocking[0]
+            raise InternalError(
+                self.error_code,
+                f"검증에 실패했습니다 — [{first.code}] `{first.address}` — {first.message}",
+                FailureStage.LINT_FAILED)
+        await self._mark_unverified(to_mark)
+
+    async def _collect_lint_issues(self) -> list:
+        from wiki_mcp.tools.lint import LintHandler
+
+        scope_row = {"id": self.scope_id, "scope_key": self.scope_key}
         # 조회 API 경로에서는 `collect()` 가 본문을 당기므로(지연 적재) 여기서도 범위 변경을
         # 만날 수 있다. 그것은 검증 실패(`lint_failed`)가 아니다 — 단계를 갈라 준다.
         try:
-            issues = await LintHandler(self.fs, scope_row).collect(
+            return await LintHandler(self.fs, scope_row).collect(
                 pattern="*", include_graph=True)
         except ScopeChangedError as exc:
             raise InternalError(self.error_code, str(exc),
@@ -547,25 +683,93 @@ class WikiSession:
             raise InternalError(self.error_code, str(exc),
                                 FailureStage.AGENT_ERROR) from exc
 
-        blocking: list[LintIssue] = []
-        for issue in issues:
-            if issue.severity != "error" or issue.code == "uncited-source":
-                continue
-            if issue.address in work_addresses:
-                blocking.append(issue)
-                continue
-            # 라이브 전용 페이지.
-            if issue.code not in _LIVE_ONLY_BLOCKING_CODES:
-                continue
-            if issue.link_target in work_addresses:
-                blocking.append(issue)
+    async def _repair_dangling_links(self, issues: list) -> bool:
+        """작업 층 페이지·목차의 깨진 내부 링크를 고쳐 작업 층에 다시 쓴다. 고쳤으면 True.
 
-        if blocking:
-            first = blocking[0]
-            raise InternalError(
-                self.error_code,
-                f"검증에 실패했습니다 — [{first.code}] `{first.address}` — {first.message}",
-                FailureStage.LINT_FAILED)
+        `issues` 는 `classify` 가 서버가 고칠 것(`server`)이라 한 `dangling-link` 다 — 작업
+        층 주소이고 링크 대상이 있다.
+
+        링크 글자(앞뒤 공백을 떼고, 연속 공백을 하나로, 대소문자 무시)가 이 범위의 페이지
+        **하나**의 제목과 같으면 대상을 그 주소로 바꾼다. 맞는 제목이 없거나 둘 이상이면
+        추측하지 않고 링크를 풀어 글자만 남긴다. 제목은 작업 층과 라이브 카탈로그를 합친
+        `list_documents` 에서 읽는다 — 이번 요청이 만든 페이지도 그 안에 있다.
+
+        라이브 전용 페이지는 건드리지 않는다(`lint.LIVE_ONLY_BLOCKING_CODES` 주석). 외부 링크는
+        lint 가 애초에 `dangling-link` 로 내지 않고, `rewrite_wiki_links` 도 같은 규칙으로
+        건너뛴다.
+
+        `_mark_unverified` 와 달리 참조 그래프를 다시 만든다(`sync_references`). Spring 에
+        가는 위키↔위키 관계(`relationChanges`)가 그 그래프의 `links_to` 에서 나오므로, 바꾼
+        링크가 관계에 들어가려면 그래프에 있어야 한다. 이 시점에는 아직 표시 문구가 없고,
+        있어도 `parse_citation` 이 떼고 읽는다.
+        """
+        targets: dict[str, set[str]] = {}
+        for issue in issues:
+            targets.setdefault(issue.address, set()).add(issue.link_target)
+        if not targets:
+            return False
+
+        by_title: dict[str, list[str]] = {}
+        for doc in await self.fs.list_documents(self.scope_id):
+            if doc.get("kind") == "page" and doc.get("title"):
+                by_title.setdefault(_fold_title(doc["title"]), []).append(doc["address"])
+
+        def resolve(text: str) -> str | None:
+            matches = by_title.get(_fold_title(text), [])
+            return matches[0] if len(matches) == 1 else None
+
+        repaired = False
+        for address, dangling in targets.items():
+            row = await self.fs.get(self.scope_id, address)
+            if not row:
+                continue
+            content = row.get("content") or ""
+            fixed, repairs = rewrite_wiki_links(content, dangling, resolve)
+            if fixed == content:
+                continue
+            for old, new in repairs:
+                logger.info("깨진 링크를 고쳤다: %s %s → %s", address, old, new or "unlinked")
+            await self._rewrite_keeping_metadata(address, row, fixed)
+            await sync_references(self.fs, self.scope_id, address, fixed)
+            repaired = True
+        return repaired
+
+    async def _rewrite_keeping_metadata(self, address: str, row: dict, content: str) -> None:
+        # 쓰기는 `fs.write` 하나다 — 작업 층으로만 간다. 제목·카테고리·태그·날짜·메타데이터는
+        # 지금 행의 값을 그대로 넘긴다.
+        await self.fs.write(
+            self.scope_id, address, content,
+            title=row.get("title"), category=row.get("category"),
+            tags=row.get("tags"), date=row.get("date"),
+            metadata=row.get("metadata") or None)
+
+    async def _mark_unverified(self, to_mark: dict[str, set[str]]) -> None:
+        """남은 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙여 작업 층에 다시 쓴다.
+
+        이미 그 문구로 끝나는 줄에는 다시 붙이지 않는다 — 표시된 각주는 여전히 근거 오류라
+        같은 세션에서 게이트를 다시 돌리거나, 표시된 채 반영된 페이지를 다음 작업이 고쳐도
+        다시 여기로 온다. 바뀐 것이 없으면 쓰지 않는다.
+
+        쓰기는 `fs.write` 하나다 — 작업 층으로만 간다. 제목·카테고리·태그·날짜·메타데이터는
+        지금 행의 값을 그대로 넘긴다. 참조 그래프(`sync_references`)는 다시 만들지 않는다:
+        인용 대상은 그대로이고, 다시 만들면 표시 문구가 `evidence` 의 위치 문자열에 섞인다.
+        """
+        for address, labels in to_mark.items():
+            row = await self.fs.get(self.scope_id, address)
+            if not row:
+                continue
+            content = row.get("content") or ""
+
+            def mark(match: re.Match) -> str:
+                line = match.group(0).rstrip()
+                if match.group(1) not in labels or line.endswith(UNVERIFIED_MARK):
+                    return match.group(0)
+                return f"{line} {UNVERIFIED_MARK}"
+
+            marked = FOOTNOTE_DEF_RE.sub(mark, content)
+            if marked == content:
+                continue
+            await self._rewrite_keeping_metadata(address, row, marked)
 
     async def address_for_wiki_id(self, wiki_id: str) -> str:
         """`wikiId` → 주소. 하이드레이션이 받은 카탈로그에 없으면 400.

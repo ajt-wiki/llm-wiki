@@ -15,6 +15,7 @@ the table of contents (WIKI-03) are built on.
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from typing import Literal
 
 from mcp.server.fastmcp import Context, FastMCP
@@ -27,6 +28,16 @@ from .helpers import MATCH_ALL, MAX_LIST, MAX_SEARCH, deep_link, glob_match, lab
 logger = logging.getLogger(__name__)
 
 _CONTEXT_CHARS = 120
+
+# 검색이 0건일 때 다음 행동. 막다른 문구(「범위에 없다」)만 주면 에이전트가 낱말을 바꿔
+# 검색을 되풀이하다 턴을 다 쓴다 — 실제 구성에서 개정 문서 한 건이 검색 40번으로 끝났다
+# (점검 2026-12-07 §0 실패 2, 항목 3).
+#
+# 0건을 결론으로 읽게 하는 것은 develop 쪽 수정과 같다 (2026-08-06 트레이스: 조직개편 계열 7개
+# 질의가 전부 0건이었고 색인은 옳았는데 에이전트가 `create` 로 가지 않았다) — 그래서 끝에
+# 도구 이름을 밝힌다. 한 낱말로 한 번 더 찾게 하는 것은 검색이 낱말 단위로 바뀐 뒤의 규칙이다.
+EMPTY_SEARCH_HINT = ("검색은 낱말 단위다. 한 낱말로 다시 찾는다. 두 번 찾아도 없으면 "
+                     "그 내용은 위키에 없다 — `create` 로 새로 만든다.")
 
 
 _SUMMARY_CHARS = 90
@@ -65,11 +76,24 @@ def _one_liner(doc: dict) -> str:
 # 걸리는 것이 거의 같기 때문으로, **재질의는 구조적으로 새 정보를 주지 못한다.** 그런데
 # 응답에는 그 사실이 드러나지 않아 에이전트가 계속 다시 물었다.
 #
-# 프로세스 전역인 이유는 `SearchHandler` 가 툴 호출마다 새로 만들어져서다(이 파일의
-# `register`). 요청은 전역 잠금으로 직렬화되므로(`wiki_api/session.py`) 세션이 겹치지
-# 않지만, 다음 요청에 남으면 남의 이력으로 경고하게 되어 `reset_search_memory` 로 비운다 —
-# 호출부는 `vaultfs/local.py::LocalVaultFS.close`(모든 세션이 지나는 자리)다.
-_seen_result_sets: dict[str, list[frozenset[str]]] = {}
+# 핸들러가 아니라 **세션(태스크 컨텍스트)** 이 이력을 가진다. `SearchHandler` 는 툴 호출마다
+# 새로 만들어지므로(이 파일의 `register`) 핸들러에 두면 매번 초기화된다. 그렇다고 프로세스
+# 전역에 두면 서로 다른 범위의 요청이 동시에 돌 때(`wiki_api/session.py` 의 범위별 잠금) 한
+# 세션의 `close` 가 다른 세션의 이력을 비우고, 같은 범위 키의 이력이 섞인다. 그래서 색인 연결
+# (`vaultfs/local.py` 의 `_DB`)과 같은 규칙을 쓴다 — `LocalVaultFS.open` 이 이 세션의 빈 표를
+# 넣고(`reset_search_memory`), 그 뒤 만든 툴 호출 태스크는 컨텍스트를 복사하므로 같은 dict 를
+# 본다. `close` 도 비운다 (모든 세션이 지나는 자리다).
+_SEEN_RESULT_SETS: ContextVar[dict[str, list[frozenset[str]]] | None] = ContextVar(
+    "search_seen_result_sets", default=None)
+
+
+def _seen_result_sets() -> dict[str, list[frozenset[str]]]:
+    """이 세션의 결과집합 이력. `open` 없이 핸들러를 바로 부르는 경로(테스트)는 여기서 만든다."""
+    seen = _SEEN_RESULT_SETS.get()
+    if seen is None:
+        seen = {}
+        _SEEN_RESULT_SETS.set(seen)
+    return seen
 
 # 같은 집합이 몇 번째로 다시 나왔을 때부터 말해 주나. 2회째부터다 — 한 번 더 확인해 보는
 # 것은 정상이고, 세 번째부터는 늦다(트레이스에서 13회까지 갔다).
@@ -81,8 +105,12 @@ _REPEAT_NOTE = (
 
 
 def reset_search_memory() -> None:
-    """작업 사이에 결과집합 이력을 비운다. 세션 경계에서 부른다."""
-    _seen_result_sets.clear()
+    """이 세션의 결과집합 이력을 새로 시작한다. 세션 경계(`LocalVaultFS.open`·`close`)에서 부른다.
+
+    `clear()` 가 아니라 새 dict 를 넣는다 — 앞 세션에서 복사된 컨텍스트가 같은 dict 를 들고
+    있을 수 있고, 그쪽을 비우면 안 된다.
+    """
+    _SEEN_RESULT_SETS.set({})
 
 
 def _note_result_set(scope_key: str, matches: list[dict]) -> str:
@@ -94,7 +122,7 @@ def _note_result_set(scope_key: str, matches: list[dict]) -> str:
     addresses = frozenset(m["address"] for m in matches if m.get("address"))
     if not addresses:
         return ""
-    seen = _seen_result_sets.setdefault(scope_key, [])
+    seen = _seen_result_sets().setdefault(scope_key, [])
     repeated = addresses in seen
     seen.append(addresses)
     return _REPEAT_NOTE if repeated else ""
@@ -170,13 +198,7 @@ class SearchHandler:
         record_search(query, len(matches), scope_key=self.scope_key)
 
         if not matches:
-            # **0건은 실패가 아니라 결론이다.** 예전에는 사실만 말하고 끝냈는데, 그러면
-            # 에이전트가 "질의가 나빴나" 로 읽고 표현을 바꿔 다시 묻는다 — 2026-08-06
-            # 트레이스에서 조직개편 계열 7개 질의가 전부 0건이었고 색인은 매번 옳았는데
-            # (그 주제는 실제로 위키에 없었다) 에이전트는 `create` 로 가지 않았다.
-            return (f"`{query}`에 해당하는 것이 {self.scope_key} 범위에 없다.\n\n"
-                    f"**이것이 답이다.** 표현을 바꿔 다시 찾지 말고, 반영할 내용이면 "
-                    f"`create` 로 새 페이지를 만든다.")
+            return f"`{query}`에 해당하는 것이 {self.scope_key} 범위에 없다. {EMPTY_SEARCH_HINT}"
 
         repeat = _note_result_set(self.scope_key, matches)
         lines = [f"**{len(matches)}건** — `{query}`:\n"]
@@ -303,16 +325,17 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
     @mcp.tool(
         name="search",
         description=(
-            "범위 안의 원본문서와 위키를 훑거나 검색한다.\n\n"
+            "범위 안의 위키를 훑거나 검색한다. **위키 페이지 본문만 검색한다** — 원본문서는 "
+            "이번 작업의 문서 하나뿐이고 `read`로 읽는다.\n\n"
             "모드:\n"
-            "- list: 원본문서·위키 목록 (위키는 카테고리별로 묶어 보여준다)\n"
-            "- search: 본문 전문 검색 (청크 단위라 어느 절에서 나왔는지까지 나온다)\n"
+            "- list: 위키 목록 (카테고리별로 묶어 보여준다)\n"
+            "- search: 위키 본문 전문 검색 (낱말 단위, 청크 단위라 어느 절에서 나왔는지까지 나온다)\n"
             "- references: 인용·연결 그래프 조회\n\n"
             "references 예:\n"
             '- `search(mode="references", path="pages/a3f2c1d4.md")` — 각주별 인용과 역참조\n'
             '- `search(mode="references", query="uncited")` — 어느 위키에도 반영 안 된 원본문서\n'
             '- `search(mode="references", query="stale")` — 오래됐을 수 있는 페이지\n\n'
-            "`path`로 좁힌다: `pages/*`, `sources/*`, `index.md`.\n\n"
+            "`path`로 좁힌다: `pages/*`.\n\n"
             "**새 원본문서를 반영하기 전에 이 도구로 겹치는 페이지를 먼저 찾는다.** "
             "목록만 보고 판단하지 말고 후보는 `read`로 본문을 읽는다."
         ),

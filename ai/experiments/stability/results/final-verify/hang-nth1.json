@@ -1,0 +1,28 @@
+{
+  "case": "hang-nth1",
+  "group": "hang",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 195.0,
+  "turns": 5,
+  "inputTokens": 78034,
+  "outputTokens": 5635,
+  "cacheReadTokens": 0,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 193.9,
+      "scopeKey": "D3",
+      "jobId": "15",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

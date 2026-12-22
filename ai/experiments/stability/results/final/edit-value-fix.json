@@ -1,0 +1,25 @@
+{
+  "case": "edit-value-fix",
+  "group": "edit",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 15.5,
+  "turns": 8,
+  "inputTokens": 160821,
+  "outputTokens": 624,
+  "cacheReadTokens": 110307,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 14.8,
+      "scopeKey": "ALL",
+      "wikiId": "8",
+      "wikiTitle": "출장 및 경비 정산"
+    }
+  ]
+}

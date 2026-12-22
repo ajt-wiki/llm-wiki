@@ -222,8 +222,13 @@ class FollowsLint:
 
 
 def must_fix(report: str) -> str:
-    """검사 보고서에서 「반드시 고칠 것」 아래만."""
-    return report.partition("**반드시 고칠 것**")[2].partition("**참고용")[0]
+    """검사 보고서에서 「막는 것」 아래만."""
+    from wiki_mcp.tools.lint import CITATION_HEADING, ERRORS_HEADING, NOTES_HEADING, SERVER_HEADING
+
+    section = report.partition(ERRORS_HEADING)[2]
+    for heading in (CITATION_HEADING, SERVER_HEADING, NOTES_HEADING):
+        section = section.partition(heading)[0]
+    return section
 
 
 def test_lint_tells_the_agent_to_rename_citations_of_a_replaced_document():
@@ -235,7 +240,7 @@ def test_lint_tells_the_agent_to_rename_citations_of_a_replaced_document():
     response = _post(runtime, dict(REQUEST, changeType="document_replaced",
                                    parsedMarkdown=SOURCE_MD, replacementFileName=new_name))
 
-    assert "그대로 둔다" not in runtime.reports[0], runtime.reports[0]
+    assert "기존 각주" not in runtime.reports[0], runtime.reports[0]
     assert "[replaced-citation]" in must_fix(runtime.reports[0]), runtime.reports[0]
     assert response.status_code == 200, response.json()
     assert new_name in response.json()["wikiChanges"][0]["contentMarkdown"]
@@ -250,6 +255,25 @@ def test_lint_shows_a_stale_quote_of_a_replaced_document_as_must_fix():
 
     assert response.json()["failureStage"] == "lint_failed"
     assert "[citation-quote-not-found]" in must_fix(runtime.reports[0]), runtime.reports[0]
+
+
+def test_lint_names_an_untouched_page_that_still_cites_the_replaced_document():
+    """두 페이지가 교체된 자료를 인용하는데 하나만 고치면 반영하지 않는다. 검사 보고서에도 남은
+    페이지가 「막는 것」으로 나와야 에이전트가 마저 고칠 수 있다."""
+    new_name = "회의 운영 개정본.pdf"
+    untouched = "pages/onboarding.md"
+    other = dict(CITED_PAGE, wikiId="102", title="온보딩", wikiPath=f"wiki/{SCOPE}/{untouched}")
+    runtime = FollowsLint(new_name)
+
+    response = _post(runtime, dict(REQUEST, changeType="document_replaced",
+                                   parsedMarkdown=SOURCE_MD, replacementFileName=new_name),
+                     gateway=make_gateway([CITED_PAGE, other], relations=[
+                         {"wikiId": wiki_id, "wikiRefs": [], "documentRefs": ["15"]}
+                         for wiki_id in ("101", "102")]))
+
+    assert untouched in must_fix(runtime.reports[-1]), runtime.reports[-1]
+    assert response.json()["failureStage"] == "lint_failed", response.json()
+    assert untouched in response.json()["message"]
 
 
 def test_replaced_does_not_emit_a_removal_unlink():
@@ -374,6 +398,14 @@ def test_an_oversized_removed_document_fails_at_context_load():
                      dict(REQUEST, removedParsedMarkdown="가" * 40_000))
     assert response.status_code == 500
     assert response.json()["failureStage"] == "context_load"
+
+
+def test_reconcile_instruction_carries_the_hydrated_catalog_and_footnote_name():
+    runtime = RemovingRuntime()
+    _post(runtime)
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert f"각주에 쓸 원본문서명: `{SOURCE_NAME}`" in text
 
 
 def test_instruction_text_for_removal_names_the_change_type():

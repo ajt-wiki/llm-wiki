@@ -383,7 +383,8 @@ async def test_the_query_client_is_released_even_when_hydration_fails():
 
     `_teardown` 이 `LocalVaultFS.close()` 가지를 남겨 둔 이유이기도 하다 — 클라이언트가
     만들어지기 **전에** 실패하는 경우가 따로 있다."""
-    from wiki_api.session import _SESSION_LOCK, WikiSession
+    from wiki_api import session as session_module
+    from wiki_api.session import WikiSession
 
     session = WikiSession(
         scope_key=SCOPE, job_id="job-1", runtime=InProcessRuntime(),
@@ -395,7 +396,8 @@ async def test_the_query_client_is_released_even_when_hydration_fails():
         await session.__aenter__()
 
     assert session._query_client is None
-    assert not _SESSION_LOCK.locked()
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked()
+    assert session_module._SLOTS._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS
 
 
 async def test_waiting_for_the_previous_job_has_a_limit(monkeypatch):
@@ -407,8 +409,11 @@ async def test_waiting_for_the_previous_job_has_a_limit(monkeypatch):
 
     monkeypatch.setattr(session_module, "SESSION_WAIT_SECONDS", 0.05)
     # 잠금은 처음 기다린 이벤트 루프에 묶인다. 시험마다 루프가 달라 새것을 쓴다.
-    monkeypatch.setattr(session_module, "_SESSION_LOCK", asyncio.Lock())
-    await session_module._SESSION_LOCK.acquire()
+    lock = asyncio.Lock()
+    slots = asyncio.Semaphore(session_module.MAX_CONCURRENT_WIKI_SESSIONS)
+    monkeypatch.setattr(session_module, "_SCOPE_LOCKS", {SCOPE: lock})
+    monkeypatch.setattr(session_module, "_SLOTS", slots)
+    await lock.acquire()
     try:
         with pytest.raises(InternalError) as raised:
             await asyncio.wait_for(session_module.WikiSession(
@@ -417,11 +422,31 @@ async def test_waiting_for_the_previous_job_has_a_limit(monkeypatch):
                 backend_base_url="http://backend.test").__aenter__(), timeout=2)
     finally:
         # 남의 잠금을 풀지 않았어야 한다.
-        assert session_module._SESSION_LOCK.locked()
-        session_module._SESSION_LOCK.release()
+        assert lock.locked()
+        lock.release()
+        assert slots._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS
 
     assert raised.value.failure_stage is FailureStage.CONTEXT_LOAD
     assert "다른 문서" in raised.value.message
+
+
+async def test_waiting_for_a_free_slot_has_the_same_limit(monkeypatch):
+    """다른 공간의 작업이 칸을 다 써도 같은 상한에서 끝나고, 잡아 둔 범위 잠금을 놓는다."""
+    from wiki_api import session as session_module
+
+    monkeypatch.setattr(session_module, "SESSION_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(session_module, "_SCOPE_LOCKS", {})
+    monkeypatch.setattr(session_module, "_SLOTS", asyncio.Semaphore(0))
+
+    with pytest.raises(InternalError) as raised:
+        await asyncio.wait_for(session_module.WikiSession(
+            scope_key=SCOPE, job_id="job-3", runtime=InProcessRuntime(),
+            wiki_capability="cap-1", scope_version=47,
+            backend_base_url="http://backend.test").__aenter__(), timeout=2)
+
+    assert raised.value.failure_stage is FailureStage.CONTEXT_LOAD
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked()
+    assert session_module._SLOTS._value == 0
 
 
 def test_the_longest_job_ends_before_spring_stops_waiting():

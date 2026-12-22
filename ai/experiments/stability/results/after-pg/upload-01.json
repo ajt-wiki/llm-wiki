@@ -1,0 +1,28 @@
+{
+  "case": "upload-01",
+  "group": "upload",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 164.4,
+  "turns": 13,
+  "inputTokens": 254228,
+  "outputTokens": 10388,
+  "cacheReadTokens": 65278,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 163.7,
+      "scopeKey": "ALL",
+      "jobId": "1",
+      "documents": [
+        "01-service-rules-v1.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

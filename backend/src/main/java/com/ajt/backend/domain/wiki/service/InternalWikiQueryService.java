@@ -177,7 +177,8 @@ public class InternalWikiQueryService {
     @Transactional(readOnly = true)
     public WikiSearch search(String scopeKey, String query, int limit) {
         WikiScope scope = requireScope(scopeKey);
-        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(scopeKey, wordLikePatterns(query), query, limit).stream()
+        List<WikiSearchItem> items = wikiSearchChunkRepository.searchByScopeKey(
+                        scopeKey, WikiSearchChunkRepository.likePatterns(query), query, limit).stream()
                 .map(chunk -> new WikiSearchItem(
                         String.valueOf(chunk.wikiId()), titleOf(chunk.wikiId()), chunk.breadcrumb(), chunk.content(),
                         chunk.chunkIndex(), chunk.contentHash()))
@@ -187,29 +188,6 @@ public class InternalWikiQueryService {
 
     private String titleOf(long wikiId) {
         return wikiRepository.findById(wikiId).map(Wiki::title).orElse("");
-    }
-
-    /** 어절 = 글자·숫자 덩어리. 그 밖의 문자는 전부 경계로 본다. */
-    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
-
-    /**
-     * 어절마다 pg_bigm 의 {@code LIKE '%어절%'} 패턴을 만들어 공백으로 잇습니다. 쿼리가
-     * {@code string_to_array(:patterns, ' ')} 로 되갈라 하나라도 맞는 청크를 냅니다.
-     *
-     * <p>질의 전체를 한 패턴으로 묶으면 안 됩니다. 어절이 둘 이상이면 그 연속 문자열이 본문에
-     * 그대로 있어야만 맞아서, 「출장비(여비) 정산 안내」 페이지가 있는데도 {@code 출장비 정산}
-     * 이 0건이 됩니다 — MySQL 시절 S15P11B106-261(2026-08-05)에서 고친 결함이고, 수정 전
-     * 판본에서 출발한 PostgreSQL 이관이 {@code LIKE '%질의 전체%'} 로 되살렸던 것입니다.
-     * {@code ai/experiments/corpus-ko/evaluate_postgres.py} 실측(질의 40건)에서 이 방식이
-     * R@5 0.62 · 0건 4건, 질의 전체 한 패턴이 0.47 · 20건입니다.
-     *
-     * <p>글자·숫자만 어절로 쓰므로 LIKE 메타문자({@code %}·{@code _}·{@code \})와 구분자인
-     * 공백이 패턴에 들어갈 수 없습니다. 따로 이스케이프할 것이 없습니다.
-     */
-    private String wordLikePatterns(String query) {
-        return WORD.matcher(query).results()
-                .map(word -> "%" + word.group() + "%")
-                .collect(Collectors.joining(" "));
     }
 
     private long parseCursor(String cursor) {

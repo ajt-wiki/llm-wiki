@@ -1,0 +1,60 @@
+{
+ "scope": "Task 8 review (00471c6..3bbe1c9). Item-specific notes only; contains test-split content. Do not relay to the controlling session.",
+ "sample_reviewed_in_depth": ["TF15", "TF24", "TD07", "TC03", "TM04", "TU01", "TS01", "TP02", "TDP01", "TX03", "TFU01", "TF42"],
+ "targeted_checks": {
+  "all_unanswerable_absent_in_sources_and_wiki": ["TU01", "TU02", "TU03", "TU04", "TU05", "TU06", "TU07", "TU08"],
+  "all_schedule_bearing_items_fixture_and_date_logic_ok": ["TS01", "TS02", "TS03", "TS04", "TS05", "TX01", "TX02", "TX03"],
+  "all_permission_items": ["TP01", "TP02", "TP03", "TP04"],
+  "all_decision_items_fact_vs_quote": ["TD01", "TD02", "TD03", "TD04", "TD05", "TD06", "TD07", "TD08", "TD09", "TD10"],
+  "numeric_overlap_question_vs_fact_all_condition_numbers_not_answers": ["TF12", "TF28", "TC06"]
+ },
+ "findings": [
+  {
+   "id": "TD07",
+   "severity": "Minor",
+   "type": "fact fidelity",
+   "problem": "Fact text drops the subject of the source sentence (the design team lead who agreed) and rewrites the predicate as '의견이 나왔다(동의)'. Rule 2 asks to keep subject/conditions as in the source.",
+   "suggestion": "Either keep the speaker ('디자인팀장도 ... 동의하였다') or phrase it neutrally like the wiki ('협업 도구 정착으로 재택 시 업무 공백이 크지 않다는 점이 확인되었다/동의되었다') without the parenthetical."
+  },
+  {
+   "id": "TD09",
+   "severity": "Minor",
+   "type": "evidence strength",
+   "problem": "The single fact (decided at the 2024-06-11 team-lead meeting) is assembled from three pieces: the document title line, the date line, and the distribution sentence that mentions '재택근무 ... 관련 의결 사항'. No single quote states the decision with its date; the actual decision sentence is dev D01's evidence. Acceptable per the note, but weaker than other items.",
+   "suggestion": "Keep, or note in the item that the fact is a composition of the three quotes."
+  },
+  {
+   "id": "TS02",
+   "severity": "Minor",
+   "type": "dev overlap (schedule)",
+   "problem": "schedule_facts include ('audit','title'), the same schedule and field already asked by dev S01 and X01. Quote-overlap rule does not cover schedules, but this is the one place the test split re-asks a dev-tuned answer.",
+   "suggestion": "Replace the audit part with a new all-visible schedule this week, or accept and document."
+  },
+  {
+   "id": "TX03",
+   "severity": "Minor",
+   "type": "dev overlap (schedule)",
+   "problem": "Reuses dev fixture 'audit' (dev asks title/location; this asks start). Different field, so low risk.",
+   "suggestion": "Optional: switch to a new fixture."
+  },
+  {
+   "id": "TF12",
+   "severity": "Minor",
+   "type": "evidence form",
+   "problem": "Quote is a bare table row ('| 그 외 지역 | 80,000원 |'); '숙박비'/'1박' come from the table header, so the quote alone does not carry the full condition (rule 1). TX01 uses a table row similarly but the row is self-contained.",
+   "suggestion": "Optional: add the table's lead sentence as a second evidence quote."
+  },
+  {
+   "ids": ["TP01/TDP01", "TP02/TDP02", "TP03/TDP03"],
+   "severity": "Info",
+   "type": "pairing",
+   "problem": "Each permission item asks the same oncall fact as a dept_positive item (permission items carry no evidence, so rule 10 check does not see it). Mirrors dev P01/P03 pattern and is documented in notes; not a defect."
+  }
+ ],
+ "no_problem_found": {
+  "answer_leakage_in_question": "none in sample; 3 numeric overlaps are conditions, not answers",
+  "unanswerable_truly_absent": "8/8 absent in sources and wiki v1 (grep on key terms)",
+  "fact_present_in_wiki": "97/97 answerable facts have non-empty gold sections; sample golds read and confirmed",
+  "gold_completeness_in_sample": "alternative sections matching key phrases were checked for sampled facts (e.g. 10/2 vs 10/4, 8/0 vs 8/2); omissions are correct (partial or unrelated)"
+ }
+}

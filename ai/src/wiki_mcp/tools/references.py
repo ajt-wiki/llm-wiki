@@ -20,15 +20,18 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 
-from wiki_mcp.vaultfs import VaultFS
+from wiki_mcp.vaultfs import PAGES_PREFIX, VaultFS
 
 from .helpers import normalize_address
 
 logger = logging.getLogger(__name__)
 
 _CITATION_RE = re.compile(r"^\[\^([^\]]+)\]:\s*(.+)$", re.MULTILINE)
-_WIKI_LINK_RE = re.compile(r"(?<!!)\[(?:[^\]]*)\]\(([^)]+)\)")
+# group 1 = 링크 글자, group 2 = 대상. `parse_wiki_links`(lint·참조 그래프)와
+# `rewrite_wiki_links`(반영 게이트의 링크 고치기)가 같은 식으로 링크를 찾는다.
+_WIKI_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)]+)\)")
 _PAGE_RE = re.compile(r"^(?:p\.?\s*(\d+)|(\d+)\s*(?:쪽|페이지|p))$", re.IGNORECASE)
 # Double quotes only. An apostrophe must not close a quotation: with `'` in the
 # character class, `"We don't think..."` parsed as `We don` and
@@ -46,6 +49,12 @@ _PAGE_RE = re.compile(r"^(?:p\.?\s*(\d+)|(\d+)\s*(?:쪽|페이지|p))$", re.IGNO
 # the match then spans all of them and `lint._quote_missing` splits them again.
 _QUOTE_RE = re.compile(r"[\"“”](.{4,})[\"“”]")
 
+# 반영 게이트가 남은 근거 오류의 각주 정의 줄 끝에 붙이는 표시 (`wiki_api/session.py._mark_unverified`).
+# 문구는 2026-12-07 사용자 결정이다. 근거의 일부가 아니므로 `parse_citation` 이 떼고 읽는다 —
+# 안 떼면 위치·문서명에 섞여 `evidence` 의 위치 문자열을 오염시키고, 다음 lint 가 그 위치를
+# 또 못 찾는다. 의존 방향(`wiki_api → wiki_mcp`) 때문에 정의를 여기 둔다.
+UNVERIFIED_MARK = "(원문 확인 필요)"
+
 
 def parse_citation(raw: str) -> dict:
     """Split a footnote definition into its parts.
@@ -55,8 +64,9 @@ def parse_citation(raw: str) -> dict:
             quote: '입사일을 기준으로 산정한다'}
 
     A page marker (`p.3`, `12쪽`) becomes `page`; anything else stays `location`.
+    A trailing `UNVERIFIED_MARK` is dropped first — it is a review flag, not evidence.
     """
-    text = raw.strip().strip("*")
+    text = raw.strip().removesuffix(UNVERIFIED_MARK).rstrip().strip("*")
     link_match = re.match(r"\[([^\]]+)\]\([^)]*\)(.*)$", text)
     if link_match:
         text = f"{link_match.group(1)}{link_match.group(2)}"
@@ -90,15 +100,58 @@ def parse_wiki_links(content: str) -> list[str]:
     `pages/`, so a link is `](a3f2c1d4.md)` or `](pages/a3f2c1d4.md)`.
     """
     addresses = []
-    for href in _WIKI_LINK_RE.findall(content):
-        if href.startswith(("http", "#", "mailto:", "data:")):
-            continue
-        if re.search(r"\.(png|jpg|jpeg|gif|webp|svg)$", href, re.IGNORECASE):
-            continue
-        address = normalize_address(href.split("#", 1)[0])
+    for match in _WIKI_LINK_RE.finditer(content):
+        address = _internal_address(match.group(2))
         if address:
             addresses.append(address)
     return addresses
+
+
+def _internal_address(href: str) -> str | None:
+    """내부 위키 링크면 그 주소, 외부 링크·앵커·이미지면 None."""
+    if href.startswith(("http", "#", "mailto:", "data:")):
+        return None
+    if re.search(r"\.(png|jpg|jpeg|gif|webp|svg)$", href, re.IGNORECASE):
+        return None
+    return normalize_address(href.split("#", 1)[0]) or None
+
+
+def rewrite_wiki_links(content: str, targets: set[str],
+                       resolve: Callable[[str], str | None],
+                       ) -> tuple[str, list[tuple[str, str | None]]]:
+    """주소가 `targets` 에 드는 내부 링크를 고친다. 반영 게이트가 깨진 링크에 쓴다.
+
+    `resolve(링크 글자)` 가 주소를 주면 대상을 그 주소로 바꾸고, None 이면 링크를 풀어 글자만
+    남긴다. 바꾼 대상은 원래 쓴 꼴을 따른다 — `](pages/x.md)` 는 `pages/` 를 붙인 채,
+    `](x.md)` 는 키만 (`normalize_address` 가 둘을 같은 페이지로 읽는다). 외부 링크·이미지는
+    `parse_wiki_links` 와 같은 규칙으로 건너뛴다.
+
+    돌려주는 것: (새 본문, [(옛 대상, 새 대상 또는 풀었으면 None)]).
+    """
+    repairs: list[tuple[str, str | None]] = []
+
+    def fix(match: re.Match) -> str:
+        text, href = match.group(1), match.group(2)
+        if _internal_address(href) not in targets:
+            return match.group(0)
+        address = resolve(text)
+        if address is None:
+            repairs.append((href, None))
+            return text
+        new_href = _in_the_same_form(href, address)
+        repairs.append((href, new_href))
+        return f"[{text}]({new_href})"
+
+    return _WIKI_LINK_RE.sub(fix, content), repairs
+
+
+def _in_the_same_form(href: str, address: str) -> str:
+    path, hash_mark, fragment = href.partition("#")
+    stripped = path.strip()
+    lead = stripped[: len(stripped) - len(stripped.lstrip("/"))]
+    if not stripped.lstrip("/").startswith(PAGES_PREFIX):
+        address = address.removeprefix(PAGES_PREFIX)
+    return f"{lead}{address}{hash_mark}{fragment}"
 
 
 async def build_edges(fs: VaultFS, scope_id: str, source_address: str,

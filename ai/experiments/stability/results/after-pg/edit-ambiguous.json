@@ -1,0 +1,26 @@
+{
+  "case": "edit-ambiguous",
+  "group": "edit",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 79.8,
+  "turns": 7,
+  "inputTokens": 133674,
+  "outputTokens": 6569,
+  "cacheReadTokens": 73909,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 79.2,
+      "scopeKey": "ALL",
+      "wikiId": "11",
+      "wikiTitle": "신입사원 온보딩 안내"
+    }
+  ],
+  "usageCorrection": "2026-12-07: run.py 가 앞 수정 사례의 req- 줄을 함께 더했다. AI 로그의 이 사례 줄 값으로 고쳤다. 고치기 전: {\"turns\": 15, \"inputTokens\": 286161, \"outputTokens\": 7272, \"cacheReadTokens\": 171827}"
+}

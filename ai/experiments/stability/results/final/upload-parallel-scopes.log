@@ -1,0 +1,1 @@
+{"case": "upload-parallel-scopes", "group": "upload", "label": "final", "ok": true, "failureStage": null, "httpStatus": 202, "elapsedSeconds": 167.3, "turns": 19, "inputTokens": 353765, "outputTokens": 11677, "cacheReadTokens": 215341, "firstCallArrivals": {"D4": "2026-12-07T13:43:55.375+00:00", "D5": "2026-12-07T13:44:59.109+00:00"}, "firstCallSpreadSeconds": 63.7}

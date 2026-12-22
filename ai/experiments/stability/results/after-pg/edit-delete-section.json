@@ -1,0 +1,26 @@
+{
+  "case": "edit-delete-section",
+  "group": "edit",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 18.0,
+  "turns": 7,
+  "inputTokens": 98882,
+  "outputTokens": 926,
+  "cacheReadTokens": 74312,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 17.3,
+      "scopeKey": "ALL",
+      "wikiId": "10",
+      "wikiTitle": "재택근무 시범 운영"
+    }
+  ],
+  "usageCorrection": "2026-12-07: run.py 가 앞 수정 사례의 req- 줄을 함께 더했다. AI 로그의 이 사례 줄 값으로 고쳤다. 고치기 전: {\"turns\": 13, \"inputTokens\": 212398, \"outputTokens\": 1390, \"cacheReadTokens\": 132172}"
+}

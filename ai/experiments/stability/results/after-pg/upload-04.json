@@ -1,0 +1,28 @@
+{
+  "case": "upload-04",
+  "group": "upload",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 76.4,
+  "turns": 4,
+  "inputTokens": 76157,
+  "outputTokens": 5825,
+  "cacheReadTokens": 37008,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 75.7,
+      "scopeKey": "ALL",
+      "jobId": "4",
+      "documents": [
+        "04-business-trip-guide.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

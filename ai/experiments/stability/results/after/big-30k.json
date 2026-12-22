@@ -1,0 +1,28 @@
+{
+  "case": "big-30k",
+  "group": "big",
+  "label": "after",
+  "ok": false,
+  "failureStage": "job_failed",
+  "httpStatus": 202,
+  "elapsedSeconds": 254.7,
+  "turns": 22,
+  "inputTokens": 1258381,
+  "outputTokens": 15098,
+  "cacheReadTokens": 584832,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "job_failed",
+      "httpStatus": 202,
+      "elapsedSeconds": 254.1,
+      "scopeKey": "D4",
+      "jobId": "11",
+      "documents": [
+        "big-30k.md"
+      ],
+      "status": "failed"
+    }
+  ]
+}

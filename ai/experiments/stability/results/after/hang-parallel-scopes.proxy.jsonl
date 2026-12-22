@@ -1,0 +1,2 @@
+{"index": 1, "arrived_at": "2026-12-06T20:30:12.704+00:00", "finished_at": "2026-12-06T20:32:12.716+00:00", "hung": true, "status": null, "scope": "D4"}
+{"index": 2, "arrived_at": "2026-12-06T20:32:12.984+00:00", "finished_at": "2026-12-06T20:34:13.000+00:00", "hung": true, "status": null, "scope": "D5"}

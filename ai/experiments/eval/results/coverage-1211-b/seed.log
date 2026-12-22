@@ -1,0 +1,4 @@
+upload ALL ['01-service-rules-v1.md', '02-hr-committee-minutes-2024-03.md', '03-service-rules-amendment.md', '04-business-trip-guide.md'] → ok=True stage=None 397.0s
+upload ALL ['05-expense-faq.md', '06-teamlead-minutes-2024-06.md', '07-onboarding-guide.md', '08-infosec-policy.md'] → ok=True stage=None 348.0s
+upload DEPT:평가개발팀 ['eval:dev-oncall.md'] → ok=True stage=None 27.2s
+위키 14개 → /Users/wolyong/workspace/worktrees/ajt-llm-wiki/agent-reliability/ai/experiments/eval/results/coverage-1211-b

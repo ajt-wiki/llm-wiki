@@ -65,8 +65,8 @@ cd ai && uv run python experiments/corpus-ko/evaluate_postgres.py --split all
 
 `../INDEX.md` 가 수치의 정본이다. 요약하면 SQLite FTS5 에서 2글자 분해 + OR 이
 최선이고(R@5 0.60 · 정확어 0.95 · 0건 7), 현행 공백 분리 AND 가 0.33 · 0.65 · 26 이다.
-Spring 쪽 PostgreSQL `pg_bigm` 실측(현행 `LIKE` 어절 OR)은 R@5 0.62 · 정확어 0.95 ·
-자연어 0.30 · 0건 4 다 (이관 직후의 `LIKE` phrase 는 0.47 · 0.95 · 0.00 · 20). **두 수치를 나란히 두지 않는다** — 색인 대상도 질의 경로도
+Spring 쪽 PostgreSQL `pg_bigm` 실측은 이전 구현(`LIKE` phrase)이 R@5 0.47 · 정확어 0.95 ·
+자연어 0.00 · 0건 20 이고, 2026-12-07 부터의 현행 구현(낱말 OR)이 0.62 · 0.95 · 0.30 · 4 다. **두 수치를 나란히 두지 않는다** — 색인 대상도 질의 경로도
 다르다.
 
 **수치를 적을 때 세 가지를 함께 적는다 — 색인 방식 · 질의 방식 · 어느 분할.** 하나라도

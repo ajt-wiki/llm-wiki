@@ -1,0 +1,28 @@
+{
+  "case": "upload-06",
+  "group": "upload",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 55.2,
+  "turns": 7,
+  "inputTokens": 127537,
+  "outputTokens": 3074,
+  "cacheReadTokens": 77615,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 54.5,
+      "scopeKey": "ALL",
+      "jobId": "8",
+      "documents": [
+        "06-teamlead-minutes-2024-06.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

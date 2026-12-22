@@ -1,0 +1,25 @@
+{
+  "case": "edit-delete-section",
+  "group": "edit",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 17.6,
+  "turns": 5,
+  "inputTokens": 72960,
+  "outputTokens": 933,
+  "cacheReadTokens": 47300,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 16.9,
+      "scopeKey": "ALL",
+      "wikiId": "9",
+      "wikiTitle": "재택근무 운영 안내"
+    }
+  ]
+}

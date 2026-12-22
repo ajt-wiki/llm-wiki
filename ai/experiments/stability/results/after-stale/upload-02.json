@@ -1,0 +1,28 @@
+{
+  "case": "upload-02",
+  "group": "upload",
+  "label": "after-stale",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 52.3,
+  "turns": 7,
+  "inputTokens": 128443,
+  "outputTokens": 3037,
+  "cacheReadTokens": 65821,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 51.6,
+      "scopeKey": "ALL",
+      "jobId": "2",
+      "documents": [
+        "02-hr-committee-minutes-2024-03.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "case": "hang-parallel-scopes",
+  "group": "hang-parallel",
+  "label": "before",
+  "ok": false,
+  "failureStage": "upload:agent_timeout",
+  "httpStatus": 202,
+  "elapsedSeconds": 1200.8,
+  "turns": null,
+  "inputTokens": null,
+  "outputTokens": null,
+  "cacheReadTokens": null,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "agent_timeout",
+      "httpStatus": 202,
+      "elapsedSeconds": 601.8,
+      "scopeKey": "D4",
+      "jobId": "3",
+      "documents": [
+        "05-expense-faq.md"
+      ],
+      "status": "failed"
+    },
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "job_failed",
+      "httpStatus": 202,
+      "elapsedSeconds": 1200.7,
+      "scopeKey": "D5",
+      "jobId": "4",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "failed"
+    }
+  ],
+  "firstCallArrivals": {
+    "D4": "2026-12-06T20:46:16.225+00:00",
+    "D5": "2026-12-06T20:56:16.374+00:00"
+  },
+  "firstCallSpreadSeconds": 600.1
+}

@@ -6,11 +6,20 @@
 `pageKey` ↔ `tempWikiId`: 둘 다 "DB 행이 생기기 전에 이름을 발급한다"는 같은 발상이고,
 계약은 그것을 파일명이 아니라 응답 안 참조로 표현한다. 그래서 매핑이 1:1 이고 커밋 시
 파일명을 바꿀 일이 없다.
+
+`indexEntries` 는 서버가 만든다. 예전에는 에이전트가 쓴 자유 형식 `index.md` 를 정규식으로
+읽었고, 형식이 실행마다 갈려 목차가 통째로 사라지거나(S15P11B106-165) 요약 없는 줄 하나가 빈
+`summary` 가 돼 Spring 이 응답 전체를 `INVALID_RESPONSE` 로 버렸다(점검 2026-12-07 항목 2, 실제
+구성 11건 중 2건). 지금 목차 파일은 Spring 이 DB 로 그리고(S15P11B106-280), 이 배열은 이번 작업이
+손댄 페이지의 **요약 제안**만 나른다 (`index_entries_from_pages`).
 """
 
 from __future__ import annotations
 
 from agent_runtime.reply_sanitizer import scrub_internal_tokens
+
+from wiki_mcp.tools.write import (SUMMARY_MAX_CHARS, TITLE_MAX_CHARS, extract_frontmatter_field,
+                                  one_line, parse_frontmatter)
 
 from .schemas import (CategoryChange, Evidence, IndexEntry, RelationChange,
                       TransformResponse, WikiChange)
@@ -53,25 +62,36 @@ class TempRefs:
         return self._existing.get(page_key) or self._new.get(page_key)
 
 
+def _first_present(*values: str | None, limit: int) -> str | None:
+    """앞에서부터 한 줄로 접어(`one_line`) 비지 않는 첫 값. 모두 비면 `None`.
+
+    Spring 은 공백뿐인 값도 비었다고 보고(`isBlank`), 요약이 500자를 넘거나 제목이 200자를
+    넘으면 예외로 반영 전체를 되돌린다(`Wiki.changeSummary`·`requireTitle`). YAML `|` 블록
+    description 이 실제로 줄바꿈을 싣는다.
+    """
+    for value in values:
+        normalized = one_line(value or "", limit)
+        if normalized:
+            return normalized
+    return None
+
+
 async def index_entries_from_pages(fs, scope_id: str, changes: list[dict],
                                    refs: TempRefs) -> list[IndexEntry]:
     """이번 작업이 손댄 페이지의 요약을 나른다.
 
     **목차 파일의 모양은 Spring 이 DB 로 그린다** (S15P11B106-280). 그래서 이 배열은
-    「목차 제안」이 아니라 **요약 제안 채널**이다. 앞 판본은 에이전트가 쓴 목차 마크다운을
-    파싱했는데, 형식이 실행마다 갈려 목차가 통째로 사라진 적이 있다(S15P11B106-165).
-    요약은 원래 페이지 자신이 frontmatter `description` 으로 갖고 있다.
+    「목차 제안」이 아니라 **요약 제안 채널**이다. 요약은 페이지 자신이 frontmatter
+    `description` 으로 갖고 있다.
 
     **손대지 않은 페이지는 보내지 않는다.** Spring 은 받은 항목만 갱신하므로 기존 요약이
-    그대로 남는다. `description` 이 없는 페이지도 건너뛴다 — 빈 값을 보내면 Spring 이
-    `changeSummary(None)` 으로 기존 요약을 지운다.
+    그대로 남는다. 페이지 변경이 없으면 빈 목록이다. `description` 이 없는 페이지도 건너뛴다 —
+    빈 값을 보내면 Spring 이 응답 전체를 버리거나(`validateResponse`) 기존 요약을 지운다.
 
     요약은 위키 상세 화면의 **제목 바로 아래**에 그대로 뜬다(프론트 `WikiDetail.jsx`).
     `document-32` 같은 내부 토큰이 화면까지 간 사고가 있어 `scrub_internal_tokens` 를
-    반드시 통과시킨다.
+    반드시 통과시킨다. 그 뒤 `_first_present` 로 한 줄로 접고 Spring 길이 상한 안으로 자른다.
     """
-    from wiki_mcp.tools.write import extract_frontmatter_field, parse_frontmatter
-
     entries: list[IndexEntry] = []
     for change in changes:
         if change["type"] not in ("create", "update"):
@@ -82,25 +102,21 @@ async def index_entries_from_pages(fs, scope_id: str, changes: list[dict],
             continue
         content = (await fs.get(scope_id, change["address"]) or {}).get("content") or ""
         meta = parse_frontmatter(content)
-        description = (extract_frontmatter_field(meta, "description") or "").strip()
-        if not description:
-            continue
-        title = (change.get("title")
-                 or extract_frontmatter_field(meta, "title") or "").strip()
-        if not title:
-            continue
         # 스크럽이 description 을 통째로 지울 수 있다 — `(document-32 반영)` 처럼 내부
-        # 토큰만 있는 문단은 `scrub_internal_tokens` 가 빈 문자열을 돌려준다. 빈 요약을
-        # 보내면 Spring `Wiki.changeSummary("")` 가 `null` 과 같이 취급돼 기존 요약을
-        # 지운다 — 원문(스크럽 전 텍스트)으로 되돌리면 지우려던 내부 토큰이 그대로 새어
-        # 나가므로 이 항목은 아예 건너뛴다.
-        summary = scrub_internal_tokens(description)
+        # 토큰만 있는 문단은 빈 문자열이 된다. 원문(스크럽 전 텍스트)으로 되돌리면 지우려던
+        # 내부 토큰이 그대로 새어 나가므로 이 항목은 아예 건너뛴다.
+        summary = _first_present(
+            scrub_internal_tokens(extract_frontmatter_field(meta, "description") or ""),
+            limit=SUMMARY_MAX_CHARS)
         if not summary:
+            continue
+        title = _first_present(change.get("title"), extract_frontmatter_field(meta, "title"),
+                               limit=TITLE_MAX_CHARS)
+        if not title:
             continue
         entries.append(IndexEntry(wikiRef=ref, order=len(entries) + 1, title=title,
                                   summary=summary))
     return entries
-
 
 class CategoryRefs:
     """카테고리 이름 → 계약 참조.
@@ -156,7 +172,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
             refs.bind_existing(key, str(change["wikiId"]))
         else:
             refs.for_new_page(key)
-    # 라이브에만 있는 페이지도 목차가 가리킬 수 있다.
+    # 라이브에만 있는 페이지도 관계(링크)의 대상이 될 수 있다.
     for row in await fs.list_documents(scope_id):
         key = _page_key(row["address"])
         if key and row.get("wiki_id") and not refs.ref_for(key):
@@ -164,6 +180,9 @@ async def build_response(fs, scope_id: str, *, summary: str,
 
     wiki_changes: list[WikiChange] = []
     relations: list[RelationChange] = []
+    # 이번 응답에서 지워지는 Wiki 의 참조값 — 관계의 대상으로도 보내지 않는다(아래 루프 주석).
+    gone = {refs.ref_for(_page_key(change["address"]) or "") for change in changes
+            if change["type"] in ("remove", "merge") and _page_key(change["address"])}
     categories = CategoryRefs(current_categories)
 
     for change in changes:
@@ -193,7 +212,14 @@ async def build_response(fs, scope_id: str, *, summary: str,
             evidence=evidence,
         ))
 
-        action = "remove" if change["type"] in ("remove", "merge") else "add"
+        # 지워지는(삭제·병합) 페이지가 낀 관계는 보내지 않는다. Spring 은 wikiChanges(삭제 포함)를
+        # 먼저 반영한 뒤 relationChanges 를 반영하고, 관계의 Wiki 를 못 찾으면 요청 전체를 거절한다
+        # (`WikiTransformationApplier.applyRelationChanges`). 지운 Wiki 를 가리키던 참조는 Spring 이
+        # 스스로 지운다(`removeDanglingWikiRefs`). 2026-12-07 실측: 병합 수정이 흡수된 페이지의
+        # `remove` 관계 때문에 「같은 Wiki 공간에서 찾을 수 없는 Wiki입니다」 500 으로 실패했다.
+        if change["type"] in ("remove", "merge"):
+            continue
+        action = "add"
         # Wiki-원본문서 관계(`wiki_document`)는 더 이상 여기서 내지 않는다
         # (S15P11B106-157) — `wikiChanges[].evidence` 가 같은 정보를 나르고
         # `originDocumentId` 를 항상 포함해 evidence 가 비어도 이번 문서와의 연결이
@@ -208,7 +234,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
             # 만들었다(`failureStage: assemble`). `get_backlinks`·`search.py`·
             # `references.py` 도 전부 `address` 를 읽는다.
             target = refs.ref_for(_page_key(edge["address"]) or "")
-            if target:
+            if target and target not in gone:
                 relations.append(RelationChange(action=action, type="wiki_wiki",
                                                 sourceWikiRef=ref, targetWikiRef=target))
 

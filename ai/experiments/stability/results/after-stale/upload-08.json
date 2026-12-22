@@ -1,0 +1,28 @@
+{
+  "case": "upload-08",
+  "group": "upload",
+  "label": "after-stale",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 103.4,
+  "turns": 8,
+  "inputTokens": 164776,
+  "outputTokens": 6986,
+  "cacheReadTokens": 99349,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 102.8,
+      "scopeKey": "ALL",
+      "jobId": "14",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

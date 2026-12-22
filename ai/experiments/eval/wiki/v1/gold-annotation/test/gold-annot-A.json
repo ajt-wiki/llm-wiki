@@ -1,0 +1,1054 @@
+{
+ "TF01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "6",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "2",
+     "section_index": 1
+    }
+   ],
+   "note": "2번 페이지 징계 종류 절(2)도 징계위원회가 결정한다고 하나 징계 종류·경중 결정에 한정돼 제외"
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "2",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF08": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "7",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF09": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "7",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF10": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "3",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF11": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF12": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF13": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF14": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF15": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF16": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF17": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF18": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF19": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF20": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 9
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF21": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 11
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF22": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": "4번 정산 반려 및 재신청 절(5)의 기한 초과 예외는 재신청 기한에 대한 것이라 제외"
+  }
+ },
+ "TF23": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF24": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF25": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF26": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF27": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF28": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF29": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 3
+    },
+    {
+     "wikiId": "12",
+     "section_index": 9
+    }
+   ],
+   "note": "문의처 표(12:9)는 좌석 문의를 총무팀으로 안내해 좌석 변경을 포괄한다고 보아 포함(애매)"
+  }
+ },
+ "TF30": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF31": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF32": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF33": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 14
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF34": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF35": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF36": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF37": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF38": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF39": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF40": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF41": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF42": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 9
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF43": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF44": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 14
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF45": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 14
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF46": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 13
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TF47": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 11
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD08": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD09": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 0
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TD10": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    },
+    {
+     "wikiId": "9",
+     "section_index": 5
+    }
+   ],
+   "note": "위키는 15일에서 20일 상향만 적고 인사위원회 의결이라는 주체는 없음. 핵심 수치(15일)가 일치해 포함"
+  }
+ },
+ "TC01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": "9:6 FAQ의 승인 연차 그대로 유지 문답은 재승인 불필요에 관한 것이고 종전 기준 처리라고 하지 않아 제외"
+  }
+ },
+ "TC02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC08": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 13
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TC09": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 5
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "8",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "8",
+     "section_index": 2
+    }
+   ],
+   "note": "8:2는 퇴사 시 즉시 반납만 적고 대상(대여 자산)은 같은 절의 자산 언급과 페이지 맥락으로 성립한다고 보아 포함(애매)"
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "2",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 9
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM08": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 5
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TM09": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 8
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TS01": {},
+ "TS02": {},
+ "TS03": {},
+ "TS04": {},
+ "TS05": {},
+ "TDP01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TDP02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TDP03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TX01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TX02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TX03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TFU01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 9
+    }
+   ],
+   "note": ""
+  }
+ },
+ "TFU02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ }
+}

@@ -13,6 +13,7 @@ S15P11B106-175: 이 엔드포인트도 위키를 실어 받지 않는다. 요청
 from fastapi.testclient import TestClient
 
 from wiki_api.app import create_app
+from agent_runtime.deep_agents import turn_cap_message
 from agent_runtime.base import RunResult, edit_instruction
 from .test_api_wiki import (API_KEY, BACKEND_URL, CAPABILITY, LIVE_PAGE, PAGE_MD,
                             SCOPE, SCOPE_VERSION, SOURCE_MD, make_gateway)
@@ -174,7 +175,11 @@ class BadQuoteEditingRuntime(EditingRuntime):
 
 
 class BadLocationEditingRuntime(EditingRuntime):
-    """같은 편집을 하지만 각주 위치가 원본문서에 없는 절이다 — 위치는 여전히 `error`다."""
+    """같은 편집을 하지만 각주 위치가 원본문서에 없는 절이다 — 위치는 여전히 `error`다.
+
+    2026-12-07: 반영 게이트가 남은 근거 오류를 막지 않고 각주에 `(원문 확인 필요)` 를 붙여
+    통과시킨다 (`api/session.py.assert_lint_clean`). 그래서 이 클래스는 이제 500 이 아니라
+    200 + 표시를 낸다."""
 
     async def arun(self, instruction, *, fs, scope_id, **_):
         self.instructions.append(instruction)
@@ -198,8 +203,12 @@ def test_evidence_documents_are_staged_from_the_gateway():
     스테이징이 안 되면 대조할 원문이 없어 정상 각주가 `unresolved-citation` 이 된다."""
     response = _post(EditingRuntime())
     assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
     # 원문에 실제로 있는 인용문이라 통과했다.
-    assert "회의는 최후의 수단이다" in response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert "회의는 최후의 수단이다" in content
+    # 스테이징이 빠지면 이 각주가 `unresolved-citation` 이 되고, 게이트가 막는 대신 표시를
+    # 붙여 통과시킨다 — 200 만으로는 그것을 못 가린다. 표시가 없어야 대조가 통과한 것이다.
+    assert "(원문 확인 필요)" not in content
 
 
 def test_a_quote_absent_from_the_evidence_document_only_warns():
@@ -208,14 +217,14 @@ def test_a_quote_absent_from_the_evidence_document_only_warns():
     assert response.status_code == 200, response.json()
 
 
-def test_a_location_absent_from_the_evidence_document_fails_lint():
+def test_a_location_absent_from_the_evidence_document_is_marked():
     """대조가 실제로 일어난다는 증거. 통과만 확인하면 스테이징이 빠져도 테스트가 녹색이다.
-    위치 불일치는 여전히 `error`라 요청이 실패한다."""
+    위치 불일치는 여전히 `error`다 — 게이트가 그 각주에 `(원문 확인 필요)` 를 붙여 반영한다."""
     response = _post(BadLocationEditingRuntime())
-    assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == "WIKI_EDIT_FAILED"
-    assert body["failureStage"] == "lint_failed"
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert ('[^1]: 회의운영.pdf, 9장 없는 장 — "주간 회의는 30분을 넘기지 않는다" (원문 확인 필요)'
+            in content.splitlines()), content
 
 
 def test_a_wiki_with_no_evidence_relation_stages_nothing():
@@ -340,6 +349,15 @@ def test_instruction_includes_the_admin_words_and_history():
     assert PAGE_ADDRESS in text
 
 
+def test_edit_instruction_carries_the_hydrated_catalog_and_evidence_names():
+    """수정에서 각주용 원본문서명은 대상 페이지의 근거 문서들이다."""
+    runtime = EditingRuntime()
+    _post(runtime)
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert "각주에 쓸 원본문서명: `회의운영.pdf`" in text
+
+
 def test_admin_instruction_document_id_is_included_in_prompt():
     """이번 요청에서 신뢰할 관리자 지시 원본문서 ID가 프롬프트까지 전달된다."""
     runtime = EditingRuntime()
@@ -380,3 +398,50 @@ def test_whitespace_admin_instruction_document_id_is_rejected():
 def test_instruction_text_limits_scope_to_the_named_page():
     text = edit_instruction(PAGE_ADDRESS, SCOPE, "줄여줘", [], "817")
     assert "요청과 무관한" in text        # FR-AI-006 부분 재작성
+
+
+# ---- 턴 상한 직전·보고 공백 (점검 항목 8) ------------------------------------
+
+
+class _CappedRuntime(EditingRuntime):
+    """쓰기를 마친 뒤 턴 상한에 걸린 실행 — 마지막 보고 호출이 상한을 넘었다."""
+
+    def __init__(self, *, writes=True):
+        super().__init__()
+        self.writes = writes
+
+    async def arun(self, instruction, *, fs, scope_id, **kwargs):
+        if self.writes:
+            await super().arun(instruction, fs=fs, scope_id=scope_id, **kwargs)
+        else:
+            await fs.get(scope_id, PAGE_ADDRESS)
+        return RunResult(text="", tool_calls={"read": 1, "edit": 1 if self.writes else 0},
+                         error=turn_cap_message())
+
+
+def test_a_turn_cap_after_writes_still_succeeds_with_a_server_summary():
+    response = _post(_CappedRuntime())
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert "커뮤니케이션 가이드" in body["agentMessage"]
+    assert body["summary"] == body["agentMessage"]
+    assert [c["title"] for c in body["wikiChanges"]] == ["커뮤니케이션 가이드"]
+
+
+def test_a_turn_cap_without_writes_still_fails_as_agent_error():
+    response = _post(_CappedRuntime(writes=False))
+    assert response.status_code == 500
+    assert response.json()["failureStage"] == "agent_error"
+
+
+def test_a_blank_agent_text_falls_back_to_the_server_summary():
+    class BlankRuntime(EditingRuntime):
+        async def arun(self, instruction, **kwargs):
+            run = await super().arun(instruction, **kwargs)
+            return RunResult(text="  ", tool_calls=run.tool_calls)
+
+    response = _post(BlankRuntime())
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["agentMessage"].strip()
+    assert body["agentMessage"] == body["summary"]

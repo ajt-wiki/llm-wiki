@@ -1,0 +1,9 @@
+deepagents usage job=1 turns=13 input=268097 output=10909 cache_read=36316 cache_creation=231570 tool_calls=12 elapsed=164.2s
+deepagents usage job=1 turns=15 input=353265 output=6165 cache_read=175603 cache_creation=177419 tool_calls=15 elapsed=107.9s
+deepagents usage job=1 turns=6 input=116941 output=2325 cache_read=59772 cache_creation=57070 tool_calls=6 elapsed=43.3s
+deepagents usage job=1 turns=5 input=102391 output=5594 cache_read=49810 cache_creation=52498 tool_calls=5 elapsed=77.4s
+deepagents usage job=2 turns=6 input=114926 output=3212 cache_read=59772 cache_creation=55055 tool_calls=5 elapsed=52.6s
+deepagents usage job=2 turns=12 input=311002 output=6645 cache_read=135196 cache_creation=175611 tool_calls=13 elapsed=109.6s
+deepagents usage job=2 turns=8 input=178354 output=4289 cache_read=79696 cache_creation=98527 tool_calls=8 elapsed=70.2s
+deepagents usage job=2 turns=12 input=325752 output=7023 cache_read=134450 cache_creation=191107 tool_calls=13 elapsed=114.3s
+deepagents usage job=3 turns=7 input=94001 output=1896 cache_read=69734 cache_creation=24152 tool_calls=6 elapsed=26.3s
