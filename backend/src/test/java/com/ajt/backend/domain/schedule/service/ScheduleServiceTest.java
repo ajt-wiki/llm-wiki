@@ -600,7 +600,7 @@ class ScheduleServiceTest {
         Schedule draft = scheduleRepository.save(Schedule.draft(
                 admin.getId(), "초안", null, null, null, ScheduleVisibility.ALL, START, END));
 
-        ScheduleDetailResponse response = scheduleService.approve(authOf(admin), draft.id());
+        ScheduleDetailResponse response = scheduleService.approve(authOf(admin), draft.id(), null);
 
         assertThat(response.status()).isEqualTo("approved");
     }
@@ -612,7 +612,7 @@ class ScheduleServiceTest {
         Schedule approved = scheduleRepository.save(Schedule.create(
                 admin.getId(), "승인됨", null, null, null, ScheduleVisibility.ALL, START, END));
 
-        assertThatThrownBy(() -> scheduleService.approve(authOf(admin), approved.id()))
+        assertThatThrownBy(() -> scheduleService.approve(authOf(admin), approved.id(), null))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_SCHEDULE_STATUS);
@@ -627,8 +627,8 @@ class ScheduleServiceTest {
         join(dev, reader, SpaceRole.MEMBER);
         Schedule draft = scheduleRepository.save(draftIn(manager.getId(), "초안", dev));
 
-        assertError(ErrorCode.SCHEDULE_NOT_FOUND, () -> scheduleService.approve(authOf(reader), draft.id()));
-        assertThat(scheduleService.approve(authOf(manager), draft.id()).status()).isEqualTo("approved");
+        assertError(ErrorCode.SCHEDULE_NOT_FOUND, () -> scheduleService.approve(authOf(reader), draft.id(), null));
+        assertThat(scheduleService.approve(authOf(manager), draft.id(), null).status()).isEqualTo("approved");
         assertThat(scheduleService.getDetail(authOf(reader), draft.id()).title()).isEqualTo("초안");
     }
 

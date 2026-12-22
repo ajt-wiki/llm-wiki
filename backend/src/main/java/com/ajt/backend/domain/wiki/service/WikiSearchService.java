@@ -12,6 +12,7 @@ import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository;
 import com.ajt.backend.domain.wiki.repository.WikiSearchChunkRepository.BodyHit;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -21,8 +22,8 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,8 +39,6 @@ public class WikiSearchService {
     /** 어절 = 글자·숫자 덩어리. 그 밖의 문자는 모두 경계다. LIKE 메타문자가 패턴에 들어갈 수 없다. */
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final int MAX_WORDS = 8;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     private final CurrentMemberProvider currentMemberProvider;
     private final SpaceAccessPolicy spaceAccessPolicy;
@@ -138,14 +137,6 @@ public class WikiSearchService {
     }
 
     private static Pageable pageable(Integer page, Integer size) {
-        int safePage = page == null ? 1 : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_WIKI_FILTER, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_WIKI_FILTER, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize);
+        return PageRequests.of(page, size, Sort.unsorted(), ErrorCode.INVALID_WIKI_FILTER);
     }
 }

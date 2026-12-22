@@ -183,13 +183,13 @@ const publicFolders = [
         policy: [
           "가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.",
           "초기 범위에서는 refreshToken을 발급하지 않습니다.",
-          "JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.",
+          "액세스 토큰(HMAC-SHA256 서명)은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.",
           "`role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.",
           "`spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.",
           "15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.",
         ],
         response: [
-          "`Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)",
+          "`Set-Cookie`: `AJT_ACCESS_TOKEN` HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)",
           "`expiresIn`: 토큰 만료까지 남은 초",
           "`user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태",
           "`user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)",
@@ -211,7 +211,7 @@ const publicFolders = [
         usage: "프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.",
         auth: "불필요",
         policy: [
-          "`XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 인증 JWT가 아닙니다.",
+          "`XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 로그인 토큰이 아닙니다.",
           "POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.",
         ],
         response: ["`Set-Cookie`: `XSRF-TOKEN` 쿠키", "`message`: 발급 결과"],
@@ -243,7 +243,7 @@ const publicFolders = [
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({
         email: "employee@ajt.com",
-        password: "password123!",
+        password: "Password123!",
         name: "홍길동",
         departmentId: "1",
       }),
@@ -253,7 +253,7 @@ const publicFolders = [
         auth: "불필요",
         requestBody: [
           "`email`: 로그인에 사용할 이메일",
-          "`password`: 비밀번호 정책을 만족하는 비밀번호",
+          "`password`: 8자 이상 64자 이하, 대문자·소문자·숫자·특수문자를 하나 이상 포함. 한글은 한 글자가 3바이트라 UTF-8로 72바이트를 넘으면 받지 않습니다",
           "`name`: 사용자 이름",
           "`departmentId`: 소속 부서 ID",
         ],
@@ -362,7 +362,7 @@ const publicFolders = [
         requestBody: [
           "`email`: 재설정할 계정 이메일",
           "`code`: 이메일로 받은 6자리 인증번호",
-          "`newPassword`: 새 비밀번호",
+          "`newPassword`: 새 비밀번호. 회원가입과 같은 규칙을 적용합니다",
         ],
         policy: [
           "인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.",
@@ -464,12 +464,12 @@ const publicFolders = [
         usage: "마이페이지 비밀번호 변경 화면에서 사용합니다.",
         requestBody: [
           "`currentPassword`: 현재 비밀번호",
-          "`newPassword`: 새 비밀번호(8자 이상 64자 이하)",
+          "`newPassword`: 새 비밀번호. 회원가입과 같은 규칙을 적용합니다",
         ],
         policy: [
           "인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.",
           "현재 비밀번호가 일치해야 변경합니다.",
-          "새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.",
+          "새 비밀번호가 현재 비밀번호와 같으면 거부합니다.",
           "관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.",
           "변경에 성공하면 이 요청에 `AJT_ACCESS_TOKEN` 쿠키를 새로 내려 이 브라우저는 로그인 상태를 유지하고, 그 전에 발급한 다른 인증 쿠키는 모두 `401`이 됩니다.",
         ],
@@ -2035,6 +2035,7 @@ const publicFolders = [
         response: [
           "`200 OK`",
           "`adminMessage`, `agentMessage`(각각 wikiId·wikiTitle 포함), `updatedWiki`",
+          "지시에 따라 이 Wiki가 지워지면 `updatedWiki`는 `null`입니다. 다른 Wiki에 합쳐졌으면 두 메시지의 `wikiId`가 합쳐진 Wiki를, 아니면 `null`을 가리킵니다.",
         ],
         errors: [
           "`400 Bad Request`: 내용이 비어 있음",
@@ -2065,8 +2066,8 @@ const publicFolders = [
           "새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.",
           "다른 사용자의 conversationId는 사용할 수 없습니다.",
           "AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.",
-          "AI는 index.md와 일정 요약에서 종류별 최대 5개 자료를 먼저 선택합니다.",
-          "백엔드는 선택 ID의 권한을 다시 검사한 뒤 선택 본문만 AI에 전달합니다.",
+          "AI가 권한 내 Wiki 목차를 받아 필요한 Wiki 본문과 일정을 조회 API로 직접 읽습니다.",
+          "백엔드는 AI가 돌려준 출처의 열람 권한을 다시 검사해 권한 밖 자료를 뺍니다.",
           "Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.",
           "mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.",
           "답변 출처는 두 개 이상일 수 있습니다.",
@@ -2105,6 +2106,7 @@ const publicFolders = [
         ],
         response: [
           "`items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각",
+          "`items[].sources`: `type`(`wiki` 또는 `schedule`), `title`, `wikiId` 또는 `scheduleId`. 근거였던 Wiki나 일정이 지워졌으면 ID 없이 `type`과 `title`만 옵니다",
           "페이지 정보",
         ],
         errors: [
@@ -2347,19 +2349,25 @@ const publicFolders = [
       name: "일정 draft 승인",
       method: "POST",
       path: "/api/v1/schedules/:scheduleId/approve",
+      headers: [{ key: "Content-Type", value: "application/json" }],
+      body: rawJson({ expectedUpdatedAt: "2026-07-27T09:00:00Z" }),
       description: docs({
         summary: "AI가 추출한 일정 draft 한 건을 승인합니다.",
         usage: "관리자 일정 검수 화면에서 사용합니다.",
         pathParams: ["`scheduleId`: 승인할 draft 일정 ID"],
+        requestBody: [
+          "`expectedUpdatedAt`(선택): 마지막으로 조회한 일정의 `updatedAt`을 그대로 보냅니다. 본문 없이 보내도 되며, 보내면 그 뒤에 바뀐 일정을 승인하지 않고 409로 거절합니다.",
+        ],
         policy: [
           "한 문서에서 추출한 일정도 일정별로 따로 승인합니다.",
           "승인된 일정만 사용자에게 공개합니다.",
+          "확인하는 사이 다른 관리자가 내용을 고쳤으면 승인하지 않습니다. 고친 내용을 다시 확인해야 합니다.",
         ],
         response: ["승인되어 `approved` 상태가 된 일정 정보"],
         errors: [
           "`403 Forbidden`: 관리자 권한 없음",
           "`404 Not Found`: 존재하지 않는 일정",
-          "`409 Conflict`: draft 상태가 아니거나 이미 승인됨",
+          "`409 Conflict`: draft 상태가 아니거나 이미 승인됨(`INVALID_SCHEDULE_STATUS`), 또는 마지막으로 조회한 뒤에 바뀐 일정(`SCHEDULE_VERSION_CONFLICT`)",
         ],
       }),
     }),
@@ -2386,7 +2394,6 @@ const publicFolders = [
           "`items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)",
         ],
         errors: [
-          "`400 Bad Request`: 검색어 형식 오류",
           "`401 Unauthorized`: accessToken이 유효하지 않음",
         ],
       }),
@@ -2597,11 +2604,15 @@ const publicFolders = [
         summary: "문의 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.",
         usage: "관리자 문의 상세 화면에서 사용합니다.",
         pathParams: ["`inquiryId`: 답변을 삭제할 문의 ID"],
-        policy: ["지정된 담당자만 삭제할 수 있습니다."],
+        policy: [
+          "지정된 담당자와 최고관리자만 삭제할 수 있습니다.",
+          "담당자가 이제 문의를 맡을 수 없으면(비활성화, 관리자에서 빠짐) 지울 수 없습니다. 다른 담당자에게 먼저 넘깁니다.",
+        ],
         response: ["`204 No Content`: 답변 삭제 완료"],
         errors: [
           "`403 Forbidden`: 답변 삭제 권한 없음",
           "`404 Not Found`: 문의 또는 답변이 존재하지 않음",
+          "`409 Conflict`: 담당자가 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`)",
         ],
       }),
     }),
@@ -2757,7 +2768,7 @@ const internalFolders = [
           "`chatHistory`: 같은 공간의 최근 관리자 대화(최대 10개, 시간순). 다른 Wiki에서 나눈 말은 `content` 앞에 `(「제목」 위키에서)`가 붙습니다",
           "`wikiCapability`: Wiki 조회 API 호출에 실을 요청 단위 열람 허가. **필수입니다.** 빠지면 에이전트가 수정 대상 본문을 전혀 읽지 못한 채 수정하게 됩니다",
           "`scopeVersion`: 요청 시작 시점의 `wiki_scope.scope_version`. **필수입니다.** 조회 응답의 값과 다르면 FastAPI가 중단합니다",
-          "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다. **필수 문자열입니다.**",
+          "`adminInstructionDocumentId`: 이번 관리자 지시를 저장한 원본문서 ID. 만들거나 고치는 `wikiChanges[].evidence[].documentId`가 이 값을 인용해야 합니다(`delete`는 근거가 없습니다). **필수 문자열입니다.**",
         ],
         policy: [
           "관련 없는 로그와 다른 scopeKey 자료는 전달하지 않습니다.",
@@ -3290,7 +3301,7 @@ let publicCollectionEvent = [];
   // 회원가입: 매 실행 새 이메일 → 항상 202 성공(“이미 있어도 성공”이 아니라 실제 성공 확인)
   setJsonField(findReq(authFolder, "회원가입"), {
     email: "qa_{{$timestamp}}@ajt.com",
-    password: PW,
+    password: "Password123!", // 로컬 계정의 PW 는 규칙이 생기기 전 것이라 가입에는 못 쓴다(대문자 필요)
     name: "QA가입테스트",
     departmentId: "1",
   });
@@ -3400,6 +3411,7 @@ let publicCollectionEvent = [];
     "const j = pm.response.json();",
     "const d = (j.items || []).find(s => s.status === 'draft');",
     "if (d) pm.environment.set('draftScheduleId', String(d.scheduleId || d.id));",
+    "if (d) pm.environment.set('draftScheduleUpdatedAt', String(d.updatedAt));",
   ]);
   // 생성 응답엔 updatedAt이 없으므로 상세 조회에서 캡처 → 일정 수정의 낙관적 락(expectedUpdatedAt)에 사용
   cap(findReq(schFolder, "일정 상세 조회"), [
@@ -3407,6 +3419,7 @@ let publicCollectionEvent = [];
     "if (j && j.updatedAt) pm.environment.set('scheduleUpdatedAt', String(j.updatedAt));",
   ]);
   setPath(findReq(schFolder, "일정 draft 승인"), "/api/v1/schedules/:draftScheduleId/approve");
+  setJsonField(findReq(schFolder, "일정 draft 승인"), { expectedUpdatedAt: "{{draftScheduleUpdatedAt}}" });
   // 원본문서 조회는 관리자 API + AI 추출 일정(draft) 대상 → 최고관리자 세션·draft ID로 조회
   setPath(findReq(schFolder, "일정 원본문서 조회"), "/api/v1/schedules/:draftScheduleId/source-file");
 

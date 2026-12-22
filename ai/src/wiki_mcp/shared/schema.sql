@@ -2,7 +2,7 @@
 -- Originally from lucas-llmwiki `shared/sqlite_schema.sql`; the layout now
 -- follows `docs/AJT 파일 디렉터리 구조 설계.md` and the store is two-tier.
 --
--- The production store is MySQL per `docs/erdTable.sql`. This exists so the MCP
+-- The production store is PostgreSQL per `docs/db/erd.sql`. This exists so the MCP
 -- tools can run before Spring does, and `vaultfs/base.py` is the seam that
 -- absorbs schema churn.
 --

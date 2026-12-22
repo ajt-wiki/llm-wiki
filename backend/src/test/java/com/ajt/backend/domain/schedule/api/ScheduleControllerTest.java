@@ -257,6 +257,24 @@ class ScheduleControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/v1/schedules/{id}/approve는 마지막으로 본 뒤에 바뀐 일정이면 409다")
+    void approveChangedScheduleConflicts() throws Exception {
+        Member admin = memberRepository.save(admin(departmentRepository.save(new Department("개발부"))));
+        Schedule draft = scheduleRepository.save(Schedule.draft(
+                admin.getId(), "초안", null, null, null, ScheduleVisibility.ALL,
+                Instant.parse("2026-08-03T01:00:00Z"), Instant.parse("2026-08-03T03:00:00Z")));
+
+        mockMvc.perform(post("/api/v1/schedules/{scheduleId}/approve", draft.id())
+                        .cookie(accessTokenCookie(admin))
+                        .cookie(csrfCookie())
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedUpdatedAt\":\"%s\"}".formatted(draft.updatedAt().minusSeconds(1))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SCHEDULE_VERSION_CONFLICT"));
+    }
+
+    @Test
     @DisplayName("DELETE /api/v1/schedules/{id}는 본인 personal 일정을 삭제한다")
     void deleteOwnPersonalSchedule() throws Exception {
         Member employee = memberRepository.save(employee(departmentRepository.save(new Department("개발부"))));

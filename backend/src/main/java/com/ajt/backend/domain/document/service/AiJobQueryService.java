@@ -10,21 +10,19 @@ import com.ajt.backend.domain.document.repository.AiJobRepository;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AiJobQueryService {
-
-    private static final int DEFAULT_PAGE_SIZE = 20;
-    private static final int MAX_PAGE_SIZE = 100;
 
     private final AiJobAccessPolicy accessPolicy;
     private final AiJobRepository aiJobRepository;
@@ -68,16 +66,8 @@ public class AiJobQueryService {
     }
 
     private Pageable pageable(Integer page, Integer size) {
-        int safePage = page == null ? 1 : page;
-        int safeSize = size == null ? DEFAULT_PAGE_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_PAGE_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "size는 1 이상 100 이하여야 합니다.");
-        }
         // 정렬은 리포지토리 메서드 이름이 정한다. 여기서 Sort 를 주면 둘이 겹쳐 어긋난다.
-        return PageRequest.of(safePage - 1, safeSize);
+        return PageRequests.of(page, size, Sort.unsorted(), ErrorCode.INVALID_REQUEST);
     }
 
     private AiJobResponse toResponse(AiJob job, Map<Long, Document> documentsById) {
@@ -134,7 +124,9 @@ public class AiJobQueryService {
             List<Long> orderedDocumentIds
     ) {
         AiJobStatus jobStatus = job.status();
-        DocumentStatus status = statusOf(jobStatus, document, recordedResult);
+        boolean stoppedBeforeStart = stoppedBeforeStart(job, recordedResult);
+        DocumentStatus status = stoppedBeforeStart
+                ? DocumentStatus.CANCELLED : statusOf(jobStatus, document, recordedResult);
         return new AiJobResponse.DocumentResultResponse(
                 String.valueOf(documentId),
                 fileNameOf(document, recordedResult),
@@ -143,7 +135,7 @@ public class AiJobQueryService {
                 responseStatus(status),
                 currentStage(status),
                 recordedResult == null ? null : recordedResult.summary(),
-                failureReasonOf(jobStatus, document, recordedResult),
+                stoppedBeforeStart ? null : failureReasonOf(jobStatus, document, recordedResult),
                 recordedResult == null ? null : recordedResult.failureStage(),
                 recordedResult == null
                         ? List.of()
@@ -184,6 +176,14 @@ public class AiJobQueryService {
             return DocumentStatus.COMPLETED;
         }
         return jobStatus == AiJobStatus.CANCELLED ? DocumentStatus.CANCELLED : DocumentStatus.FAILED;
+    }
+
+    /**
+     * 읽기 전에 멈춘 자료입니다. 문서의 현재 상태를 쓰면 나중에 다시 읽은 자료가 멈춘 작업에서도 완료로 보인다.
+     * 작업자가 아직 쥐고 있으면(임대가 남아 있으면) 마저 읽는 중이라 문서의 현재 상태로 보여준다.
+     */
+    private static boolean stoppedBeforeStart(AiJob job, AiJob.DocumentParseResult recordedResult) {
+        return recordedResult == null && job.status() == AiJobStatus.CANCELLED && job.leaseExpiresAt() == null;
     }
 
     private boolean isSettled(AiJobStatus jobStatus) {

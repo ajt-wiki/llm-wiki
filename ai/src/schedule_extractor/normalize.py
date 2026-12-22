@@ -175,13 +175,11 @@ def _parse_naive(text: str) -> datetime | None:
 
 def _parse_without_year(text: str, *, reference: datetime) -> datetime | None:
     """`MM-DDTHH:MM` 에 기준 연도를 넣는다. 너무 과거면 다음 해로 본다."""
-    for pattern in ("%m-%dT%H:%M", "%m-%d"):
-        try:
-            partial = datetime.strptime(text, pattern)
-        except ValueError:
-            continue
-        candidate = partial.replace(year=reference.year, tzinfo=KST)
-        if reference - candidate > ROLL_FORWARD_MARGIN:
-            candidate = candidate.replace(year=reference.year + 1)
-        return candidate
-    return None
+    this_year = _parse_naive(f"{reference.year}-{text}")
+    next_year = _parse_naive(f"{reference.year + 1}-{text}")
+    if this_year is not None:
+        this_year = this_year.replace(tzinfo=KST)
+        if reference - this_year <= ROLL_FORWARD_MARGIN or next_year is None:
+            return this_year
+    # 2월 29일은 한쪽 해에만 있을 수 있다.
+    return None if next_year is None else next_year.replace(tzinfo=KST)

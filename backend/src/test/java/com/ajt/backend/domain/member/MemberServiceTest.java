@@ -27,7 +27,9 @@ import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -262,6 +264,24 @@ class MemberServiceTest {
         assertThat(response.accountStatus()).isEqualTo("active");
         assertThat(pending.getSignupStatus()).isEqualTo(SignupStatus.APPROVED);
         assertThat(pending.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("사번은 그해 가장 큰 번호의 다음이다 — 9999번을 넘어도 이어진다")
+    void employeeNoFollowsTheLargestOfTheYear() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member admin = memberRepository.save(superAdmin(department));
+        String year = "AJT-%d-".formatted(LocalDate.now(CompanyTime.zone()).getYear());
+        memberRepository.save(approvedMember(department, "a@ajt.com", "가", year + "0001"));
+        memberRepository.save(approvedMember(department, "b@ajt.com", "나", year + "9999"));
+        memberRepository.save(approvedMember(department, "c@ajt.com", "다", year + "10000"));
+        memberRepository.save(approvedMember(department, "d@ajt.com", "라", "AJT-2020-20000"));
+        Member pending = memberRepository.save(Member.signup(department, "pending@ajt.com", "신청자", "hash"));
+
+        SignupApprovalResponse response = memberService.approveSignupRequest(
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN), pending.getId(), List.of());
+
+        assertThat(response.employeeNo()).isEqualTo(year + "10001");
     }
 
     @Test

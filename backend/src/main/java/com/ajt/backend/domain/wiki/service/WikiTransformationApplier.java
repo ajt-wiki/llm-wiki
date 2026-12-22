@@ -208,6 +208,11 @@ public class WikiTransformationApplier {
         long referencingWikiCount = wikiRepository.findAllByScopeKey(scopeKey).stream()
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
                 .count();
+        if (referencingWikiCount > 0 && response.wikiChanges().isEmpty()) {
+            // 본문에서 뺀 것이 없으니 근거 기록도 남긴다. 기록만 지우면 다시 시도할 때 「뺄 위키가 없다」가 되어,
+            // 위키에 내용이 남은 채로 자료만 지워진다.
+            return new RemovedDocumentResult(List.of(), (int) referencingWikiCount);
+        }
         List<Long> affectedWikiIds = applyResponse(scopeKey, null, expectedScopeVersion, response);
         for (Wiki wiki : wikiRepository.findAllByScopeKey(scopeKey)) {
             if (wiki.documentRefs().contains(documentId)) {
@@ -458,6 +463,10 @@ public class WikiTransformationApplier {
             files.abort(exception);
             throw exception;
         }
+    }
+
+    static boolean isDelete(WikiChange change) {
+        return ACTION_DELETE.equals(action(change.action()));
     }
 
     private Map<String, Long> applyCategoryChanges(String scopeKey, List<CategoryChange> changes) {

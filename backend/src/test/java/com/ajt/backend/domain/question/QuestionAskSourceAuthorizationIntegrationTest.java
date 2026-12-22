@@ -44,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(properties = {
         // 이 클래스만 쓰는 DB다. @Transactional 이 없어 저장이 실제로 커밋되는데, 공유 H2(ajt_test)는
         //   DB_CLOSE_DELAY=-1 로 컨텍스트 밖까지 남아 다른 테스트 픽스처의 UNIQUE 제약과 충돌한다.
-        "spring.datasource.url=jdbc:h2:mem:ajt_test_171;MODE=MySQL;DATABASE_TO_LOWER=TRUE"
+        "spring.datasource.url=jdbc:h2:mem:ajt_test_171;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
                 + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.open-in-view=false",

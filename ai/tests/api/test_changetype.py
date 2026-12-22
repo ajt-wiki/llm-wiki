@@ -191,6 +191,67 @@ def test_replacement_requires_fixing_old_citations_even_if_the_page_was_edited()
     assert response.json()["failureStage"] == "lint_failed"
 
 
+class FollowsLint:
+    """내용이 그대로인 문단은 두고, 검사 도구가 고치라고 한 것만 고치는 에이전트 자리."""
+
+    name = "fake-follows-lint"
+
+    def __init__(self, new_name: str, page: str = CITED_PAGE_MD):
+        self.new_name = new_name
+        self.page = page
+        self.reports: list[str] = []
+
+    async def arun(self, instruction, *, fs, scope_id, scope_key, **_):
+        from wiki_mcp.tools.lint import LintHandler
+        from wiki_mcp.tools.references import sync_references
+
+        async def save(content: str) -> str:
+            await fs.write(scope_id, PAGE_ADDRESS, content, title="커뮤니케이션 가이드",
+                           category="근무 정책", tags=["커뮤니케이션", "회의"])
+            await sync_references(fs, scope_id, PAGE_ADDRESS, content)
+            report = await LintHandler(fs, {"id": scope_id, "scope_key": scope_key}).run()
+            self.reports.append(report)
+            return report
+
+        await fs.get(scope_id, PAGE_ADDRESS)
+        content = self.page.replace("않는다[^1].", "않는다(검토함)[^1].")
+        report = await save(content)
+        if f"문서명을 `{self.new_name}`" in report:
+            await save(content.replace(f"[^1]: {SOURCE_NAME}", f"[^1]: {self.new_name}"))
+        return RunResult(text="검토했다", tool_calls={"guide": 1, "read": 1, "edit": 1, "lint": 1})
+
+
+def must_fix(report: str) -> str:
+    """검사 보고서에서 「반드시 고칠 것」 아래만."""
+    return report.partition("**반드시 고칠 것**")[2].partition("**참고용")[0]
+
+
+def test_lint_tells_the_agent_to_rename_citations_of_a_replaced_document():
+    """새 파일의 이름이 다르면 옛 각주는 모두 고쳐야 반영된다. 검사 도구가 「고칠 수 없으니 그대로
+    두라」고 하면 에이전트가 그 말을 따른 만큼 작업이 실패한다 (2026-12-22 네 서버를 함께 띄워 확인)."""
+    new_name = "회의 운영 개정본.pdf"
+    runtime = FollowsLint(new_name)
+
+    response = _post(runtime, dict(REQUEST, changeType="document_replaced",
+                                   parsedMarkdown=SOURCE_MD, replacementFileName=new_name))
+
+    assert "그대로 둔다" not in runtime.reports[0], runtime.reports[0]
+    assert "[replaced-citation]" in must_fix(runtime.reports[0]), runtime.reports[0]
+    assert response.status_code == 200, response.json()
+    assert new_name in response.json()["wikiChanges"][0]["contentMarkdown"]
+
+
+def test_lint_shows_a_stale_quote_of_a_replaced_document_as_must_fix():
+    """교체된 자료의 옛 인용문도 최종 검사가 막는다. 에이전트에게 「고치지 않아도 됨」으로 보이면 안 된다."""
+    new_name = "회의 운영 개정본.pdf"
+    runtime = FollowsLint(new_name, CITED_PAGE_MD.replace(f"[^1]: {SOURCE_NAME}", f"[^1]: {new_name}"))
+
+    response = _post(runtime, dict(REPLACED, replacementFileName=new_name))
+
+    assert response.json()["failureStage"] == "lint_failed"
+    assert "[citation-quote-not-found]" in must_fix(runtime.reports[0]), runtime.reports[0]
+
+
 def test_replaced_does_not_emit_a_removal_unlink():
     """교체는 문서가 사라진 것이 아니다 — 관계를 끊으면 새 내용의 근거까지 잃는다.
 

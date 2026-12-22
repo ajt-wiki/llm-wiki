@@ -23,7 +23,7 @@
 - `docs/conventions/rest-api-convention.md` — REST API 설계 규칙. API 추가·수정 전 읽는다.
 - `docs/requirements/요구사항정의서.md` — 기능·데이터 요구사항 확정본. 기능 구현 전 해당 FR/DR 항목을 확인한다.
 - `docs/db/erd.sql` — DB 스키마 SSOT (현재 PostgreSQL 17 + `pg_bigm` 기준).
-- `docs/ai-handoff.md` — 현재 작업 인수인계. 다음 AI 작업자는 위 정본 문서를 읽기 전에 작업 맥락을 빠르게 확인할 수 있다.
+- `docs/ai-handoff.md` — 2026-07-31 챗봇 합치기 때의 인수인계 기록. 지금 상태는 `README.md`의 「프로젝트가 끝난 뒤 고친 것」을 본다.
 
 > ⚠️ **DB 스키마 변경 원칙** (2026-12-15 변경 — 예전에는 팀원 합의 없이 바꿀 수 없었다)
 > 합의 없이 바꿀 수 있다. 대신 아래를 **한 PR에서 모두** 지킨다.

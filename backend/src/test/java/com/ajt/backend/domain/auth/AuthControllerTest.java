@@ -543,4 +543,68 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_RESET_CODE"))
                 .andExpect(jsonPath("$.message").value("인증번호가 올바르지 않거나 만료되었습니다."));
     }
+
+    @Test
+    @DisplayName("BCrypt 가 받지 못하는 72바이트 넘는 비밀번호는 500 이 아니라 400 으로 알린다")
+    void rejectsPasswordLongerThanBcryptAccepts() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        // 27자지만 한글이 세 바이트씩이라 73바이트다.
+        String password = "Aa1!" + "가".repeat(23);
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "long@ajt.com", "password": "%s", "name": "홍길동", "departmentId": "%s"}
+                                """.formatted(password, department.getId())))
+                .andExpect(status().isBadRequest());
+
+        Member member = memberRepository.save(Member.approvedMember(
+                department, "member@ajt.com", "사원", passwordEncoder.encode("Password123!"), "AJT-1"));
+        mockMvc.perform(patch("/api/v1/me/password")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME,
+                                accessTokenService.createAccessToken(member)))
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, "csrf"))
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, "csrf")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword": "Password123!", "newPassword": "%s"}
+                                """.formatted(password)))
+                .andExpect(status().isBadRequest());
+
+        passwordResetCodeStore.save("member@ajt.com", "123456");
+        mockMvc.perform(post("/api/v1/auth/password-resets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "member@ajt.com", "code": "123456", "newPassword": "%s"}
+                                """.formatted(password)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("비밀번호를 바꾸거나 재설정할 때도 가입할 때와 같은 규칙을 지켜야 한다")
+    void appliesSignupPasswordPolicyWhenChanging() throws Exception {
+        passwordResetCodeStore.save("member@ajt.com", "123456");
+
+        mockMvc.perform(post("/api/v1/auth/password-resets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "member@ajt.com", "code": "123456", "newPassword": "aaaaaaaa"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("newPassword"));
+    }
+
+    @Test
+    @DisplayName("칸보다 긴 이메일은 「이미 신청했다」가 아니라 입력 오류로 알린다")
+    void rejectsEmailLongerThanColumn() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        String email = "a".repeat(60) + "@" + ("b".repeat(60) + ".").repeat(4) + "com";
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "%s", "password": "Password123!", "name": "홍길동", "departmentId": "%s"}
+                                """.formatted(email, department.getId())))
+                .andExpect(status().isBadRequest());
+    }
 }

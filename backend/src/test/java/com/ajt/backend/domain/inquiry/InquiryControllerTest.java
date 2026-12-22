@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.inquiry;
 
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -325,6 +328,24 @@ class InquiryControllerTest {
                             .content(body))
                     .andExpect(status().isBadRequest());
         }
+    }
+
+    @Test
+    @DisplayName("한글 이름의 첨부는 이름이 깨지지 않게 UTF-8 로 적어 내려준다")
+    void attachmentKeepsKoreanFileName() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        InquiryResponse created = inquiryService.create(login(employee), InquiryCreateRequest.of(
+                admin.getId(), "연차 문의", "화면을 봐 주세요.", "normal",
+                List.of(new MockMultipartFile("attachments", "화면.png", "image/png", new byte[] {1, 2, 3}))));
+
+        mockMvc.perform(get("/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}",
+                        created.inquiryId(), created.attachments().getFirst().attachmentId())
+                        .cookie(accessTokenCookie(employee)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
+                        containsString("filename*=UTF-8''%ED%99%94%EB%A9%B4.png")));
     }
 
     private AuthenticatedMember login(Member member) {

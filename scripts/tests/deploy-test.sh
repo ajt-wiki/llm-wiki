@@ -40,7 +40,7 @@ if [[ "${1:-}" == "compose" && "$*" == *" up "* ]]; then
   if [[ "${IMAGE_TAG:-}" == "$block_tag" ]]; then
     : > "$FAKE_BLOCK_ENTERED_FILE"
     while [[ ! -e "$FAKE_BLOCK_RELEASE_FILE" ]]; do
-      /usr/bin/sleep 0.05
+      command -p sleep 0.05
     done
   fi
   printf '%s\n' "${IMAGE_TAG:?}" > "$FAKE_ACTIVE_TAG_FILE"
@@ -69,7 +69,7 @@ lock_dir="${2:?}.test-lock"
 shift 2
 
 while ! mkdir "$lock_dir" 2>/dev/null; do
-  /usr/bin/sleep 0.05
+  command -p sleep 0.05
 done
 trap 'rmdir "$lock_dir"' EXIT
 "$@"
@@ -229,7 +229,7 @@ test_serializes_compose_changes_with_a_shared_lock() {
 
   for ((attempt = 1; attempt <= 100; attempt++)); do
     [[ -e "$FAKE_BLOCK_ENTERED_FILE" ]] && break
-    /usr/bin/sleep 0.05
+    command -p sleep 0.05
   done
   [[ -e "$FAKE_BLOCK_ENTERED_FILE" ]] || fail "first deployment did not enter compose"
 
@@ -239,7 +239,7 @@ test_serializes_compose_changes_with_a_shared_lock() {
 
   for ((attempt = 1; attempt <= 100; attempt++)); do
     [[ -e "${FAKE_COMPOSE_ENTERED_DIR}/${waiting_tag}" ]] && break
-    /usr/bin/sleep 0.05
+    command -p sleep 0.05
   done
   if [[ -e "${FAKE_COMPOSE_ENTERED_DIR}/${waiting_tag}" ]]; then
     overlap=1

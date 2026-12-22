@@ -74,14 +74,23 @@ function ignoreFailure(promise) {
   return promise.catch(() => undefined)
 }
 
+/**
+ * 그 사람이 담은 항목만 고른다. IndexedDB는 로그인한 사람이 아니라 브라우저에 딸려 있어서, 세션이 끊긴 뒤
+ * 같은 컴퓨터로 다른 사람이 들어오면 앞사람이 고른 파일이 그대로 보인다.
+ */
+export function ownedBy(ownerId, records) {
+  return ownerId ? records.filter((record) => record.ownerId === ownerId) : []
+}
+
 /** 대기 항목을 저장한다. `File`을 그대로 담으므로 새로고침 후 다시 꺼내 쓸 수 있다. */
-export function persistScheduleQueueDocuments(documents) {
+export function persistScheduleQueueDocuments(ownerId, documents) {
   const storable = documents.filter((document) => document.sourceFile instanceof File)
   if (storable.length === 0) return Promise.resolve()
   return ignoreFailure(
     runTransaction(FILE_STORE, 'readwrite', (store) => {
       storable.forEach((document) => {
         store.put({
+          ownerId,
           documentId: document.documentId,
           file: document.sourceFile,
           originalFileName: document.originalFileName,
@@ -96,10 +105,10 @@ export function persistScheduleQueueDocuments(documents) {
   )
 }
 
-export function persistScheduleQueueMetadata(documentId, changes) {
+export function persistScheduleQueueMetadata(ownerId, documentId, changes) {
   return ignoreFailure(
     runTransaction(META_STORE, 'readwrite', (store) => {
-      store.put({ documentId, changes })
+      store.put({ ownerId, documentId, changes })
     }),
   )
 }
@@ -120,17 +129,26 @@ export function removeScheduleQueueDocuments(documentIds) {
   )
 }
 
+/** 담아 둔 것을 모두 지운다. 로그아웃하면 고른 파일이 이 컴퓨터에 남지 않게 한다. */
+export function clearScheduleQueue() {
+  return ignoreFailure(
+    Promise.all([FILE_STORE, META_STORE].map((name) => runTransaction(name, 'readwrite', (store) => {
+      store.clear()
+    }))).then(() => undefined),
+  )
+}
+
 /**
- * 담아둔 대기 항목을 복원한다. blob URL은 새로고침하면 무효가 되므로 여기서 다시 만든다.
+ * 그 사람이 담아둔 대기 항목을 복원한다. blob URL은 새로고침하면 무효가 되므로 여기서 다시 만든다.
  * 읽기에 실패하면 빈 목록으로 시작한다 — 예전처럼 세션 안에서만 유지된다.
  */
-export async function readScheduleQueue() {
+export async function readScheduleQueue(ownerId) {
   try {
     const [records, metadataRecords] = await Promise.all([
       runTransaction(FILE_STORE, 'readonly', (store) => store.getAll()),
       runTransaction(META_STORE, 'readonly', (store) => store.getAll()),
     ])
-    const documents = await Promise.all((records ?? []).map(async (record) => ({
+    const documents = await Promise.all(ownedBy(ownerId, records ?? []).map(async (record) => ({
       documentId: record.documentId,
       originalFileName: record.originalFileName,
       fileSize: record.fileSize,
@@ -152,7 +170,7 @@ export async function readScheduleQueue() {
       previewOnly: true,
     })))
     const metadata = Object.fromEntries(
-      (metadataRecords ?? []).map((record) => [record.documentId, record.changes]),
+      ownedBy(ownerId, metadataRecords ?? []).map((record) => [record.documentId, record.changes]),
     )
     return { documents, metadata }
   } catch {

@@ -29,6 +29,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -40,6 +42,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class ScheduleSourceService {
 
+    private static final Logger log = LoggerFactory.getLogger(ScheduleSourceService.class);
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
     /** 확장자별로 받는 형식. 첫 값이 대표 형식이다(브라우저가 형식을 비워 보내면 이것으로 알린다). */
     private static final Map<String, List<String>> ALLOWED_MIME_TYPES = Map.of(
@@ -147,6 +150,9 @@ public class ScheduleSourceService {
      * 수렴시킨다 — "연결 불가"와 "AI 처리 실패"를 구분한다.
      */
     private RuntimeException mapAiFailure(AiClientException exception) {
+        // 화면에는 이유가 나가지 않으므로 여기서 남긴다.
+        log.warn("AI 로 일정을 읽지 못했습니다: failureType={}, code={}, reason={}",
+                exception.failureType(), exception.upstreamCode(), exception.upstreamMessage());
         if (exception.failureType().isServerUnavailable()) {
             return new BusinessException(ErrorCode.AI_SERVER_UNAVAILABLE);
         }

@@ -865,9 +865,16 @@ export const handlers = [
     )
   }),
 
-  http.post('/api/v1/schedules/:id/approve', ({ params }) => {
+  http.post('/api/v1/schedules/:id/approve', async ({ params, request }) => {
+    const { expectedUpdatedAt } = await request.json()
     const target = schedules.find((s) => s.scheduleId === params.id)
     if (!target) return new HttpResponse(null, { status: 404 })
+    if (expectedUpdatedAt && expectedUpdatedAt !== target.updatedAt) {
+      return HttpResponse.json(
+        { code: 'SCHEDULE_VERSION_CONFLICT', message: '다른 사용자가 먼저 수정한 일정입니다.' },
+        { status: 409 },
+      )
+    }
     target.status = 'approved'
     return HttpResponse.json(toScheduleResponse(target))
   }),

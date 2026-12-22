@@ -9,6 +9,7 @@ import SourceDocuments from '@/features/wiki/components/SourceDocuments'
 import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { askQuestion, fetchQuestionHistory } from '../api'
 import { questionBehindLastAnswer } from '../askPerson'
+import { isConversationGone } from '../conversation'
 import { failedAnswerMessage } from '../failedAnswer'
 import ChatWikiFallback from './ChatWikiFallback'
 
@@ -63,7 +64,8 @@ export function MessageBubble({ message, askedQuestion, onNavigate }) {
     <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
       <div className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-6 ${mine ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-slate-200 bg-white text-slate-900'}`}>
         <ChatMarkdown markdown={message.content} tone={mine ? 'admin' : 'agent'} />
-        {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
+        {/* 지워진 자료는 번호 없이 오므로 번호를 key로 쓰면 겹친다. 순서는 바뀌지 않는다. */}
+        {message.sources?.map((source, index) => <SourceCard key={index} source={source} onNavigate={onNavigate} />)}
         {message.wikiFallbackKeyword && <ChatWikiFallback keyword={message.wikiFallbackKeyword} onNavigate={onNavigate} />}
       </div>
       {/* 마지막 답에만 단다. 물은 말을 채워 넘겨 다시 적지 않게 한다. */}
@@ -101,9 +103,13 @@ export default function ChatAssistant() {
   widthRef.current = width
   const persistWidth = (value) => globalThis.localStorage?.setItem(WIDTH_STORAGE_KEY, String(value))
 
+  // 지난 대화를 더 불러올 필요가 없는지. 이미 불러왔거나, 여기서 새 답을 받아 화면이 서버 이력보다 자세할 때 참이다
+  // (원본 문서 단추는 방금 받은 답에만 온다).
+  const restoredRef = useRef(false)
   const mutation = useMutation({
     mutationFn: (text) => askQuestion(text, conversationId),
     onSuccess: (data) => {
+      restoredRef.current = true
       setConversationId(data.conversationId)
       if (data.conversationId) {
         globalThis.localStorage?.setItem(CONVERSATION_STORAGE_KEY, data.conversationId)
@@ -125,17 +131,16 @@ export default function ChatAssistant() {
   }, [messages, mutation.isPending])
 
   // 새로고침하면 컴포넌트 상태가 초기화돼 대화가 사라져 보였다. 저장해 둔 대화 id 로
-  // 서버에서 이력을 받아 복원한다. 실패하면 조용히 새 대화로 시작한다 — 이력을 못
+  // 서버에서 이력을 받아 복원한다. 실패해도 조용히 넘어간다 — 이력을 못
   // 불러온 것 때문에 질문 자체를 막을 이유는 없다.
-  const restoredRef = useRef(false)
   useEffect(() => {
     if (!open || restoredRef.current || !conversationId) return
-    restoredRef.current = true
     let cancelled = false
     fetchQuestionHistory({ conversationId, size: 50 })
       .then((data) => {
         const items = data?.items ?? []
-        if (cancelled) return
+        if (cancelled || restoredRef.current) return
+        restoredRef.current = true
         // 0건이면 남의 대화이거나 사라진 대화다. 그대로 두면 다음 질문이 이 id 를 실어
         // 보내고 서버가 404 를 낸다(다른 사용자의 대화는 존재를 숨기려 404). 지우고
         // 새 대화로 시작한다.
@@ -159,9 +164,12 @@ export default function ChatAssistant() {
             }
             return turn
           })
-        setMessages([WELCOME_MESSAGE, ...restored])
+        // 불러오는 사이 보낸 질문은 지난 대화 뒤에 그대로 둔다.
+        setMessages(([welcome, ...asked]) => [welcome, ...restored, ...asked])
       })
-      .catch(() => {
+      .catch((error) => {
+        // 잠깐 못 불러온 것이면 대화는 그대로 두고, 창을 다시 열 때 또 불러 본다.
+        if (cancelled || !isConversationGone(error)) return
         globalThis.localStorage?.removeItem(CONVERSATION_STORAGE_KEY)
         setConversationId(null)
       })

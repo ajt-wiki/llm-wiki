@@ -69,7 +69,7 @@ public class Department {
         this.name = requireName(name);
     }
 
-    /** 시스템 기본 부서('전체') 여부입니다. 기본 부서는 이름 변경·삭제가 금지됩니다(S15P11B106-146). */
+    /** 시스템 기본 부서('미지정') 여부입니다. 기본 부서는 이름 변경·삭제가 금지됩니다(S15P11B106-146). */
     public boolean isDefault() {
         return DEFAULT_NAME.equals(name);
     }

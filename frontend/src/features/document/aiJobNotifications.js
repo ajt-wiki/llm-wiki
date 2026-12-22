@@ -88,10 +88,11 @@ function aiJobOutcome(job) {
   }
 }
 
-export function clearTrackedAiJobsForTest() {
+/** 로그아웃할 때 부른다. 남겨 두면 다음 사람이 볼 수 없는 작업의 상태를 계속 물어본다. */
+export function clearTrackedAiJobs() {
   try {
     globalThis.sessionStorage?.removeItem(STORAGE_KEY)
   } catch {
-    // 테스트·브라우저 저장소가 막힌 경우에도 호출자는 계속 진행한다.
+    // 브라우저 저장소가 막혀 있어도 로그아웃은 계속한다.
   }
 }

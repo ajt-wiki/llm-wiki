@@ -551,7 +551,7 @@ class DeepAgentsRuntime:
                 counts = read_counts(tool_log)
                 # NFR-AI-003 wants a step, not just a message. The last tool the
                 # agent reached is the closest thing to one.
-                last = max(counts, key=counts.get) if counts else "시작 전"
+                last = last_stage(counts)
                 return RunResult(
                     text="", tool_calls=counts,
                     elapsed_seconds=round(time.monotonic() - started, 1),
@@ -585,6 +585,31 @@ class DeepAgentsRuntime:
             init_chat_model(self.model, timeout=timeout, max_retries=0,
                             **self._credential_kwargs(self.model)),
             self.model)
+
+    def _exclude_builtins(self) -> None:
+        """라이브러리가 끼워 넣는 도구와 하위 에이전트를 뺀다. **에이전트를 만들기 전에 부른다.**
+
+        제외 목록은 모델 이름에 붙는 전역 등록이다. 위키 편집 경로에서만 등록하던 때에는
+        편집이 한 번 돈 뒤에야 챗봇에서도 빠졌다. 그 전의 챗봇에는 `write_file` 과 `task` 가
+        보였고, `task` 로 띄운 하위 에이전트는 턴 상한을 따로 셌다. 여러 번 불러도 결과는 같다.
+        """
+        from deepagents import (
+            GeneralPurposeSubagentProfile,
+            HarnessProfile,
+            register_harness_profile,
+        )
+        from deepagents.middleware.summarization import SummarizationMiddleware
+
+        register_harness_profile(
+            self.model,
+            HarnessProfile(
+                excluded_tools=EXCLUDED_BUILTIN_TOOLS,
+                general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
+                # 기본 요약(트리거 170K/근사)을 정확-타입으로 뺀다 — 우리 서브클래스만 남긴다.
+                # frozenset 이다 — 프로필 병합이 `|` 로 합집합하므로 list 면 TypeError.
+                excluded_middleware=frozenset({SummarizationMiddleware}),
+            ),
+        )
 
     def _summarization_middleware(self, backend):
         """문맥 압축 미들웨어. 트리거는 프로바이더 무관 `COMPACTION_TRIGGER` 하나다 — 근거는
@@ -664,6 +689,7 @@ class DeepAgentsRuntime:
         # 읽었나」가 사라지고, 호출자는 상한 도달과 「모델 호출이 매번 실패했다」를 구분할 수
         # 없게 된다 (그 둘은 이름이 달라야 한다).
         counted: dict[str, int] = {}
+        self._exclude_builtins()
         agent = create_deep_agent(
             model=self._chat_model(timeout),
             tools=langchain_tools(tools, counted),
@@ -717,14 +743,7 @@ class DeepAgentsRuntime:
         `scope_id` 는 받아 두고 쓰지 않는다 — 도구가 `scope` 인자로 자기 것을 해석한다.
         세션이 넘기는 인자 모양(`session.py::run_agent`)을 그대로 받는다.
         """
-        from deepagents import (
-            GeneralPurposeSubagentProfile,
-            HarnessProfile,
-            create_deep_agent,
-            register_harness_profile,
-        )
-
-        from deepagents.middleware.summarization import SummarizationMiddleware
+        from deepagents import create_deep_agent
         from langchain.agents.middleware.model_call_limit import (
             ModelCallLimitExceededError,
         )
@@ -740,16 +759,7 @@ class DeepAgentsRuntime:
         specs = wiki_agent_tools(fs, scope_key)
         verify_mcp_tools({spec.name for spec in specs})
 
-        register_harness_profile(
-            self.model,
-            HarnessProfile(
-                excluded_tools=EXCLUDED_BUILTIN_TOOLS,
-                general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-                # 기본 요약(트리거 170K/근사)을 정확-타입으로 뺀다 — 우리 서브클래스만 남긴다.
-                # frozenset 이다 — 프로필 병합이 `|` 로 합집합하므로 list 면 TypeError.
-                excluded_middleware=frozenset({SummarizationMiddleware}),
-            ),
-        )
+        self._exclude_builtins()
         # GMS 요청 크기벽(~42K) 아래로 문맥을 유지한다. 위 프로필이 기본 요약(170K)을 빼고,
         # 여기서 낮은 트리거 요약 서브클래스를 넣는다. 요약 오프로드용 backend 는 이
         # 작업의 임시 루트에 둔다 — 텍스트 요약이라 거의 안 쓰인다.
@@ -813,7 +823,7 @@ class DeepAgentsRuntime:
             # 않는다 (`session.py::run_agent` 의 분기).
             raise
         except Exception as exc:
-            last = max(counts, key=counts.get) if counts else "시작 전"
+            last = last_stage(counts)
             # 원문은 로그에 남긴다 — 관리자에게는 번역문이 나가므로 여기가 유일한 원본이다.
             logger.warning("agent 실패 원문 — job=%s stage=%s: %r", job_id, last, exc)
             return RunResult(
@@ -895,6 +905,15 @@ class DeepAgentsRuntime:
         return text, _usage(messages), _turns(messages)
 
 
+def last_stage(counts: dict) -> str:
+    """마지막에 부른 도구 이름. 세는 쪽이 방금 부른 도구를 늘 맨 뒤로 옮겨 둔다."""
+    return next(reversed(counts), "시작 전")
+
+
+def _count(counts: dict, name: str) -> None:
+    counts[name] = counts.pop(name, 0) + 1
+
+
 def langchain_tools(tools: list, counter: dict | None = None,
                     repeat_guard=None) -> list:
     """`AgentTool` 목록을 LangChain 도구로 감싼다.
@@ -902,7 +921,8 @@ def langchain_tools(tools: list, counter: dict | None = None,
     LangChain 임포트를 이 파일 안에 둔다 — 배포 의존성을 깔지 않은 설치에서도
     `agent_runtime.tools` 는 임포트돼야 한다.
 
-    `counter` 를 주면 **호출될 때마다 이름별로 센다.** 그래프 상태에서 세지 않는 이유는
+    `counter` 를 주면 **호출될 때마다 이름별로 세고, 방금 부른 이름을 맨 뒤로 옮긴다**
+    (`last_stage`). 그래프 상태에서 세지 않는 이유는
     상한 예외로 끝난 실행에서는 그 상태를 받지 못하기 때문이다.
 
     `call` 이 코루틴 함수면 `coroutine=` 으로 넘긴다. sync 자리에 넣으면 LangChain 이
@@ -925,7 +945,7 @@ def langchain_tools(tools: list, counter: dict | None = None,
 
             async def acalled(**kwargs):
                 if counter is not None:
-                    counter[tool.name] = counter.get(tool.name, 0) + 1
+                    _count(counter, tool.name)
                 result = await tool.call(**kwargs)
                 if repeat_guard is not None:
                     warning = repeat_guard.note(tool.name, kwargs, result)
@@ -940,7 +960,7 @@ def langchain_tools(tools: list, counter: dict | None = None,
 
         def called(**kwargs):
             if counter is not None:
-                counter[tool.name] = counter.get(tool.name, 0) + 1
+                _count(counter, tool.name)
             result = tool.call(**kwargs)
             if repeat_guard is not None:
                 warning = repeat_guard.note(tool.name, kwargs, result)

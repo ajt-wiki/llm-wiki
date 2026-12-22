@@ -53,6 +53,9 @@ import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
 
 @DisplayName("Wiki 관리자 대화 서비스")
@@ -79,9 +82,7 @@ class WikiChatMessageServiceTest {
             currentMemberProvider,
             adminInstructionDocumentService,
             wikiRepository,
-            wikiCategoryRepository,
             wikiChatMessageRepository,
-            wikiFileStorage,
             documentRepository,
             aiJobRepository,
             aiClient,
@@ -89,6 +90,7 @@ class WikiChatMessageServiceTest {
             wikiScopeRepository,
             wikiCapabilityService,
             spaceAccessPolicy,
+            new WikiDetailAssembler(wikiRepository, wikiCategoryRepository, wikiFileStorage, documentRepository),
             mock(org.springframework.transaction.PlatformTransactionManager.class)
     );
 
@@ -103,7 +105,7 @@ class WikiChatMessageServiceTest {
 
     @BeforeEach
     void setUp() {
-        given(adminInstructionDocumentService.create(anyLong(), anyLong(), anyString())).willReturn(817L);
+        given(adminInstructionDocumentService.create(anyLong(), anyString(), anyLong(), anyString())).willReturn(817L);
         given(wikiScopeRepository.findById(SCOPE_KEY)).willReturn(Optional.of(WikiScope.all()));
         given(wikiScopeRepository.findCurrentVersionForUpdate(SCOPE_KEY)).willReturn(Optional.of(0L));
         given(wikiCapabilityService.issue(eq(SCOPE_KEY), eq(0L), any(Duration.class))).willReturn("capability");
@@ -221,7 +223,7 @@ class WikiChatMessageServiceTest {
 
         service.sendChatMessage(101L, "중복 규정을 정리해줘.");
 
-        verify(adminInstructionDocumentService).create(101L, ADMIN_ID, "중복 규정을 정리해줘.");
+        verify(adminInstructionDocumentService).create(101L, "ALL", ADMIN_ID, "중복 규정을 정리해줘.");
         ArgumentCaptor<WikiEditRequest> captor = ArgumentCaptor.forClass(WikiEditRequest.class);
         verify(aiClient).editWiki(captor.capture());
         WikiEditRequest request = captor.getValue();
@@ -333,8 +335,9 @@ class WikiChatMessageServiceTest {
     }
 
     @Test
-    @DisplayName("FastAPI 수정 호출이 실패하면 대화를 저장하지 않는다")
-    void doesNotSaveMessagesWhenEditFails() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("FastAPI 수정 호출이 실패하면 대화를 저장하지 않고, 이유를 로그에 남긴다")
+    void doesNotSaveMessagesWhenEditFails(CapturedOutput output) throws Exception {
         Wiki wiki = wiki(101L, 9L, "휴가 규정", List.of(), List.of());
         adminLoggedIn();
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
@@ -345,19 +348,22 @@ class WikiChatMessageServiceTest {
                 AiClientFailureType.SERVER_ERROR,
                 500,
                 "WIKI_EDIT_FAILED",
-                "Wiki 수정에 실패했습니다.",
+                "검증에 실패했습니다 — 각주가 가리키는 원본문서가 없다",
                 List.<FieldErrorResponse>of(),
-                null
+                null,
+                "lint_failed"
         ));
 
         assertThatThrownBy(() -> service.sendChatMessage(101L, "정리해줘."))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.WIKI_EDIT_FAILED);
-        verify(adminInstructionDocumentService).create(101L, ADMIN_ID, "정리해줘.");
+        verify(adminInstructionDocumentService).create(101L, "ALL", ADMIN_ID, "정리해줘.");
         verify(adminInstructionDocumentService).discard(817L);
         verify(wikiChatMessageRepository, never()).save(any(WikiChatMessage.class));
         verify(applier, never()).apply(anyString(), any(WikiEditResponse.class));
+        // 화면에는 「수정에 실패했습니다」만 나가므로 이유는 로그에서 찾는다.
+        assertThat(output).contains("lint_failed", "각주가 가리키는 원본문서가 없다");
     }
 
     @Test

@@ -9,8 +9,9 @@ export async function fetchSchedules(params = {}, config = {}) {
 }
 
 // POST /api/v1/schedules/:id/approve — 초안 1건 승인(APPROVED로 전환)
-export async function approveSchedule(scheduleId) {
-  const { data } = await apiClient.post(`/schedules/${scheduleId}/approve`)
+// expectedUpdatedAt: 화면에서 본 일정의 updatedAt. 그 뒤에 바뀐 일정이면 409로 거절된다.
+export async function approveSchedule(scheduleId, { expectedUpdatedAt } = {}) {
+  const { data } = await apiClient.post(`/schedules/${scheduleId}/approve`, { expectedUpdatedAt })
   return data
 }
 

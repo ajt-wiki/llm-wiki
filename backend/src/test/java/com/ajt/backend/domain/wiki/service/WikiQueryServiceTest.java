@@ -50,10 +50,9 @@ class WikiQueryServiceTest {
             currentMemberProvider,
             wikiRepository,
             wikiCategoryRepository,
-            wikiFileStorage,
             wikiScopeRepository,
-            documentRepository,
-            spaceAccessPolicy
+            spaceAccessPolicy,
+            new WikiDetailAssembler(wikiRepository, wikiCategoryRepository, wikiFileStorage, documentRepository)
     );
 
     private static SpaceAccessPolicy superAdminScopePolicy() {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { aiJobNotificationFor, clearTrackedAiJobsForTest, getTrackedAiJobIds, trackAiJobsFromResponse, takeTerminalAiJobNotifications, trackAiJob } from './aiJobNotifications'
+import { aiJobNotificationFor, clearTrackedAiJobs, getTrackedAiJobIds, trackAiJobsFromResponse, takeTerminalAiJobNotifications, trackAiJob } from './aiJobNotifications'
 
 function stubSessionStorage() {
   const values = new Map()
@@ -7,7 +7,7 @@ function stubSessionStorage() {
 }
 
 describe('AI 작업 종료 알림 레지스트리', () => {
-  beforeEach(() => { stubSessionStorage(); clearTrackedAiJobsForTest() })
+  beforeEach(() => { stubSessionStorage(); clearTrackedAiJobs() })
   it('현재 세션에 등록한 완료 작업을 한 번만 반환한다', () => {
     trackAiJob('17'); const jobs = [{ jobId: '17', status: 'completed' }]
     expect(takeTerminalAiJobNotifications(jobs)).toEqual(jobs); expect(takeTerminalAiJobNotifications(jobs)).toEqual([])

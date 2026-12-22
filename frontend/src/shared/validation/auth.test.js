@@ -21,4 +21,11 @@ describe('signupSchema', () => {
     expect(accepts({ password, passwordConfirm: password })).toBe(true)
     expect(accepts({ password: `${password}a`, passwordConfirm: `${password}a` })).toBe(false)
   })
+
+  it('한글이 많아 서버가 암호화하지 못할 만큼 길면 받지 않는다', () => {
+    const accepted = `Aa1!${'가'.repeat(22)}`
+    const tooLong = `Aa1!${'가'.repeat(23)}`
+    expect(accepts({ password: accepted, passwordConfirm: accepted })).toBe(true)
+    expect(accepts({ password: tooLong, passwordConfirm: tooLong })).toBe(false)
+  })
 })

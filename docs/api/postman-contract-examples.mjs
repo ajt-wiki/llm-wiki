@@ -1,4 +1,4 @@
-export const publicContractVersion = "2.2.0";
+export const publicContractVersion = "2.2.1";
 export const internalContractVersion = "1.15.3";
 
 const timestamp = "2026-07-27T09:00:00Z";

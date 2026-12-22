@@ -39,8 +39,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -212,8 +215,9 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
-    @DisplayName("AI 처리 실패(응답 5xx)는 503이 아니라 기존 서버 오류로 전파한다")
-    void keepsAiProcessingFailureAsServerError() {
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("AI 처리 실패(응답 5xx)는 503이 아니라 기존 서버 오류로 전파하고, AI 가 알려 준 이유를 로그에 남긴다")
+    void keepsAiProcessingFailureAsServerError(CapturedOutput output) {
         given(aiClient.extractSchedules(any(ScheduleExtractionRequest.class)))
                 .willThrow(new AiClientException(
                         AiClientFailureType.SERVER_ERROR, 500, "EXTRACTION_FAILED",
@@ -224,6 +228,7 @@ class ScheduleSourceServiceTest {
                 .isInstanceOf(AiClientException.class);
 
         assertThat(storageRoot.resolve("schedule-sources").toFile().list()).isEmpty();
+        assertThat(output).contains("EXTRACTION_FAILED", "추출에 실패했습니다.");
     }
 
     @Test
