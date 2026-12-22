@@ -63,6 +63,15 @@ describe('목 서버의 공간 권한', () => {
     expect((await approve(DEV_MANAGER, seen.contentHash)).body).toMatchObject({ approvalStatus: 'approved' })
   })
 
+  it('승인 대기 목록의 자료마다 파일 내용 값이 있어 목록에서 고른 채로 승인한다', async () => {
+    const id = await upload(MEMBER, '회의록 양식.md')
+    const listed = (await call(DEV_MANAGER, 'GET', '/documents?approvalStatus=pending&size=100')).body.items
+      .find((item) => item.documentId === id)
+    expect(listed.contentHash).toBe((await call(DEV_MANAGER, 'GET', `/documents/${id}`)).body.contentHash)
+    const approved = await call(DEV_MANAGER, 'POST', `/documents/${id}/approve`, { contentHash: listed.contentHash })
+    expect(approved.body).toMatchObject({ approvalStatus: 'approved' })
+  })
+
   it('합친 자료는 올린 사람의 내 자료에 남고 활동 기록에 적힌다', async () => {
     const target = await upload(DEV_MANAGER, '장애 대응.md')
     const uploaded = await upload(MEMBER, '장애 대응_최종.md')
