@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import SpaceDetailPage from './SpaceDetailPage'
 
 const auth = vi.hoisted(() => ({ isSuperAdmin: false, manages: false }))
@@ -114,5 +115,17 @@ describe('SpaceDetailPage', () => {
     const html = render()
     expect(html.match(/비활성/g)).toHaveLength(1)
     expect(html.indexOf('비활성')).toBeGreaterThan(html.indexOf('박퇴사'))
+  })
+})
+
+describe('휴대폰 폭의 공간 구성원', () => {
+  it('옆으로 밀지 않아도 구성원의 역할과 요청의 남긴 말·승인 단추가 보인다', () => {
+    auth.manages = true
+    const html = render()
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['최서연', '공간 역할', '구성원', '박준호', '견적서를 같이 봐야 합니다.', '>승인<', '>거절<']) {
+      expect(phone).toContain(text)
+    }
   })
 })

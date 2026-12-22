@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import DocumentCategoryPage from './DocumentCategoryPage'
 
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
@@ -57,5 +58,14 @@ describe('문서 카테고리 관리', () => {
     const row = rowOf(render(), '양식')
     expect(row).toContain('>고치기<')
     expect(row).not.toContain('disabled=""')
+  })
+})
+
+describe('휴대폰 폭의 카테고리 관리', () => {
+  it('옆으로 밀지 않아도 공간·문서 수와 고치기·지우기 단추가 보인다', () => {
+    const html = render()
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(rowOf(html, '규정'))
+    for (const text of ['120개', '인사 규정', '>고치기<', '>지우기<']) expect(phone).toContain(text)
   })
 })

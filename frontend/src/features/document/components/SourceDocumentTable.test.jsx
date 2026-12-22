@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import SourceDocumentTable from './SourceDocumentTable'
 
 const base = {
@@ -51,5 +52,13 @@ describe('SourceDocumentTable', () => {
 
   it('삭제하는 중인 자료는 다시 열어 또 지우지 못하게 링크를 걸지 않는다', () => {
     expect(render({ status: 'deleting' })).not.toContain('href="/admin/documents/source/15"')
+  })
+
+  it('휴대폰에서는 옆으로 밀지 않아도 상태와 관련 위키가 파일 이름 아래에 보인다', () => {
+    const html = render({ status: 'failed', relatedWikis: [] })
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['취업규칙_2026개정', '상태', '공간', '인사 규정']) expect(phone).toContain(text)
+    expect(visibleOnPhone(render())).toContain('href="/wiki/101"')
   })
 })

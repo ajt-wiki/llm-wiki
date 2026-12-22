@@ -374,7 +374,7 @@ export default function SpaceDetailPage() {
           ) : (
             <>
               <p className="mt-0.5 mb-3 text-sm text-slate-600">승인하면 구성원으로 들어옵니다.</p>
-              <DataTable columns={requestColumns} rows={requests} rowKey="requestId" tableClassName="min-w-[700px]" />
+              <DataTable columns={requestColumns} rows={requests} rowKey="requestId" tableClassName="sm:min-w-[700px]" stackOnNarrow />
             </>
           )}
         </div>
@@ -388,7 +388,8 @@ export default function SpaceDetailPage() {
         loading={membersLoading}
         error={membersQuery.error}
         onRetry={membersQuery.refetch}
-        tableClassName="min-w-[700px]"
+        tableClassName="sm:min-w-[700px]"
+        stackOnNarrow
         emptyState={<EmptyState title="아직 들어온 사람이 없습니다" />}
       />
 

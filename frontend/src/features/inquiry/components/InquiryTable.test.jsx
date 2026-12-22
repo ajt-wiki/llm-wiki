@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import InquiryTable from './InquiryTable'
 
 const render = (inquiry, props) =>
@@ -45,5 +46,14 @@ describe('InquiryTable', () => {
     expect(html).toContain('이지은')
     expect(html).not.toContain('undefined')
     expect(html).not.toContain('(')
+  })
+
+  it('휴대폰에서는 옆으로 밀지 않아도 상태와 담당자가 문의 제목 아래에 보인다', () => {
+    const html = render({}, { showStatus: true })
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['메일이 열리지 않습니다', '답변 대기', '담당자', '김관리']) expect(phone).toContain(text)
+    // 긴 제목이 한 줄로 늘어나 표를 화면 밖으로 밀지 않게 좁은 화면에서는 줄을 바꾼다.
+    expect(html).toMatch(/<td class="[^"]*max-sm:whitespace-normal/)
   })
 })

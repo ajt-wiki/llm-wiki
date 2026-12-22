@@ -76,6 +76,8 @@ export default function MyDocumentTable({
       key: 'originalFileName',
       header: '파일',
       className: 'cell-file',
+      // 휴대폰에서는 파일 이름을 줄 제목으로 두고 올린 날·공간·상태를 그 아래에 쌓는다.
+      narrowTitle: true,
       render: (document) => (
         <FileCell
           inline
@@ -121,7 +123,8 @@ export default function MyDocumentTable({
       emptyState={emptyState}
       error={error}
       onRetry={onRetry}
-      tableClassName="min-w-[600px]"
+      tableClassName="sm:min-w-[600px]"
+      stackOnNarrow
     />
   )
 }

@@ -44,7 +44,8 @@ export default function InquiryTable({ inquiries, showStatus = false, loading, e
       emptyState={emptyState}
       error={error}
       onRetry={onRetry}
-      tableClassName="min-w-[640px]"
+      tableClassName="sm:min-w-[640px]"
+      stackOnNarrow
     />
   )
 }

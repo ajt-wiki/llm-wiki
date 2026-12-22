@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import DeletedDocumentsPage from './DeletedDocumentsPage'
 
 vi.mock('@/components/ui', async (importOriginal) => ({
@@ -49,5 +50,16 @@ describe('지운 자료', () => {
     expect(html).toContain('12일 남음')
     expect(html).toContain('되살리기')
     expect(html).toContain('완전히 지우기')
+  })
+})
+
+describe('휴대폰 폭의 지운 자료', () => {
+  it('옆으로 밀지 않아도 남은 날과 되살리기·완전히 지우기가 파일 이름 아래에 보인다', () => {
+    const html = render()
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['출장 규정.pdf', '12일 남음', '김관리', '>되살리기<', '>완전히 지우기<']) expect(phone).toContain(text)
+    // 단추를 이름 아래에 쌓아 좁은 화면에서 이름을 누르지 않게 한다.
+    expect(html).toMatch(/<td[^>]*max-sm:hidden[^>]*>.*?되살리기/)
   })
 })

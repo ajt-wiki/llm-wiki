@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import { scrollsOnPhone, visibleOnDesktop, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import MyDocumentTable from './MyDocumentTable'
 
 const base = {
@@ -42,7 +43,11 @@ describe('MyDocumentTable', () => {
     const html = render({}, {
       documents: [base, { ...base, documentId: '16', originalFileName: '식비_기준.pdf' }],
     })
-    for (const text of ['2025년 12월 14일', '인사 규정</span>', '>회계<']) expect(html.split(text)).toHaveLength(2)
+    for (const text of ['2025년 12월 14일', '인사 규정</span>', '>회계<']) {
+      expect(visibleOnDesktop(html).split(text)).toHaveLength(2)
+    }
+    // 휴대폰에서도 묶음의 첫 파일 아래에만 한 번 적는다.
+    for (const text of ['2025년 12월 14일', '인사 규정</span>']) expect(visibleOnPhone(html).split(text)).toHaveLength(2)
     expect(html).toContain('2개')
     expect(html).toContain('식비_기준')
   })
@@ -85,5 +90,16 @@ describe('MyDocumentTable', () => {
 
   it('이름이 사라지지 않게 파일 열의 최소 폭을 지킨다', () => {
     expect(render()).toMatch(/<td class="[^"]*cell-file/)
+  })
+
+  it('휴대폰에서는 옆으로 밀지 않아도 승인 상태와 손볼 단추가 파일 이름 아래에 보인다', () => {
+    const rejected = render({ approvalStatus: 'rejected', rejectionReason: '지난해 기준입니다.', relatedWikis: [] })
+    expect(scrollsOnPhone(rejected)).toBe(false)
+    const phone = visibleOnPhone(rejected)
+    for (const text of ['출장비_정산_기준', '반려됨', '지난해 기준입니다.', '고쳐서 다시 올리기', '거두기', '인사 규정', '2025년 12월 14일']) {
+      expect(phone).toContain(text)
+    }
+    expect(visibleOnPhone(render({ approvalStatus: 'pending', status: 'uploaded', relatedWikis: [] }))).toContain('파일 바꾸기')
+    expect(visibleOnPhone(render({ status: 'failed', approvalStatus: 'pending', relatedWikis: [] }))).toContain('파일 바꾸기')
   })
 })

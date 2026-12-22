@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AiJobProgressPage from './AiJobProgressPage'
 import AiJobQueuePage from './AiJobQueuePage'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 
 const state = vi.hoisted(() => ({ toast: null, confirm: null, jobStatus: 'processing', cancel: null, cancelMutate: null }))
 const results = vi.hoisted(() => [{ documentId: '1', order: 1, status: 'processing', currentStage: 'agent' }])
@@ -89,5 +90,16 @@ describe('대기 화면의 「멈추기」', () => {
     expect(jobId).toBe('9')
     options.onError({ message: '이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.' })
     expect(state.toast.error).toHaveBeenCalledWith('이미 끝났거나 멈춘 작업이라 멈출 수 없습니다.')
+  })
+})
+
+describe('휴대폰 폭의 AI 작업 화면', () => {
+  it('읽을 자료와 읽는 중인 자료의 공간·상태를 옆으로 밀지 않아도 본다', () => {
+    const queue = render(<AiJobQueuePage />)
+    expect(scrollsOnPhone(queue)).toBe(false)
+    expect(visibleOnPhone(queue)).toContain('인사 규정')
+    const progress = render(<AiJobProgressPage />)
+    expect(scrollsOnPhone(progress)).toBe(false)
+    expect(visibleOnPhone(progress)).toMatch(/상태.*처리 중/)
   })
 })
