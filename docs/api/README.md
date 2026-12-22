@@ -12,7 +12,7 @@
 > 세 방향 모두 `AJT-FastAPI-Internal-API` 컬렉션에 있다. 조회 API는 FastAPI가 호출자이고
 > Spring Boot가 응답한다 — `baseVariable`이 `backendBaseUrl`인 요청이 그것이다.
 
-URL, HTTP 메서드, 필드명, 필드 타입, 상태 코드와 P0 Saved Example은 프론트엔드·Spring Boot·FastAPI가 함께 사용하는 개발 계약이다. 변경이 필요하면 소비 담당자와 먼저 합의하고 `contractVersion`을 올린 뒤 컬렉션을 다시 배포한다.
+URL, HTTP 메서드, 필드명, 필드 타입, 상태 코드와 P0 Saved Example은 프론트엔드·Spring Boot·FastAPI가 함께 사용하는 개발 계약이다. 바꿀 때는 아래 「계약 변경 절차」를 따른다.
 
 ## Import 순서
 
@@ -42,7 +42,7 @@ P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장�
 - 프론트엔드는 성공 Example을 화면 Mock 데이터와 응답 타입 작성 기준으로 사용한다.
 - 백엔드는 요청 Docs와 성공·오류 Example을 Controller 응답 기준으로 사용한다.
 - AI 서버는 내부 API 5개의 요청 본문과 Example을 Pydantic 모델 기준으로 사용한다.
-- 실제 구현 응답이 Example과 다르면 구현자가 임의로 맞추지 않고 계약 변경 절차를 따른다.
+- 실제 구현 응답이 Example과 다르면 틀린 쪽을 고친다. 계약을 고칠 때는 계약 변경 절차를 따른다.
 
 ## 공통 데이터 규칙
 
@@ -114,26 +114,13 @@ Wiki 변환·문맥 선택 오류 응답은 공통 오류 구조에 선택 필�
 
 FastAPI 내부 API 5개는 모두 P0다.
 
-## 6명 역할
-
-| 담당 | 소유 범위 |
-|---|---|
-| AI 서버 1명 | FastAPI 내부 API 5개, 파싱·Wiki 변환·Wiki 관리자 수정·일정 추출·답변 생성 |
-| AI 연동 백엔드 1명 | 문서·Wiki·일정 파일 처리, 작업 직렬화, 질문 오케스트레이션과 내부 API 호출 |
-| 공개 백엔드 1명 | 인증·사용자·부서·문의, 공개 CRUD API와 공통 오류 응답 |
-| 프론트엔드 1명 | 로그인·회원가입·내 정보·사원 Wiki·챗봇 |
-| 프론트엔드 1명 | 사원 일정·문의 |
-| 프론트엔드 1명 | 관리자 사용자·부서·문서·Wiki·일정·문의 |
-
-두 백엔드 담당자는 도메인 소유권과 무관하게 공통 인증·예외 형식·파일 저장 규칙을 함께 고정한다.
-
 ## 계약 변경 절차
 
-1. 변경 제안자가 영향받는 Request와 소비 담당자를 적는다.
-2. 요청·응답 Example을 먼저 수정한다.
-3. 프론트엔드·공개 백엔드·AI 서버 중 영향받는 담당자가 변경을 확인한다.
-4. 하위 호환 변경은 patch, 호환되지 않는 변경은 minor 이상으로 `contractVersion`을 올린다.
-5. `node docs/api/generate-postman-collections.mjs`를 실행하고 `node docs/api/validate-postman-collections.mjs`로 확인한다.
-6. `node scripts/validate-artifact-consistency.mjs`가 통과한 컬렉션만 팀에 공유한다.
+계약과 그것을 쓰는 코드를 한 PR에서 함께 고친다. 영향받는 요청과 상대가 할 일은 PR 본문에 적는다.
 
-생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. CI는 `node docs/api/generate-postman-collections.mjs --check`로 저장된 JSON이 생성기 결과와 같은지 확인한다. 계약 변경은 `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 수행한다.
+1. `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 요청·응답과 Example을 고친다.
+2. 하위 호환 변경은 patch, 호환되지 않는 변경은 minor 이상으로 `contractVersion`을 올린다. 이 문서의 「계약 버전」 절도 맞춘다.
+3. `node docs/api/generate-postman-collections.mjs`로 컬렉션을 다시 만든다.
+4. `node docs/api/validate-postman-collections.mjs`와 `node scripts/validate-artifact-consistency.mjs`로 확인한다.
+
+생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. CI는 `node docs/api/generate-postman-collections.mjs --check`로 저장된 JSON이 생성기 결과와 같은지 확인한다.
