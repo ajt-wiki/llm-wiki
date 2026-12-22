@@ -7,6 +7,7 @@ import { cn } from '@/shared/lib/cn'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
 import { composerReducer, emptyComposer } from '../chatComposer'
 import { chatTimeline } from '../chatPages'
+import { pathAfterDeletion } from '../chatReply'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
 import ChatMarkdown from './ChatMarkdown'
 
@@ -55,7 +56,12 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
   const chat = useWikiChatMessages(wikiId)
   const { isLoading, hasNextPage, isFetchingNextPage } = chat
   const messages = chatTimeline(chat.data)
-  const sendMutation = useSendWikiChatMessage(wikiId)
+  const sendMutation = useSendWikiChatMessage()
+  const navigate = useNavigate()
+  const viewedWikiId = useRef(wikiId)
+  useEffect(() => {
+    viewedWikiId.current = wikiId
+  }, [wikiId])
   const sending = sendMutation.isPending
   const scopeLabel = useScopeLabel(wikiId)
   const lastMessageId = messages.at(-1)?.messageId
@@ -83,7 +89,12 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
     const trimmed = content.trim()
     if (!trimmed || sending) return
     dispatch({ type: 'sent' })
-    sendMutation.mutate(trimmed, {
+    sendMutation.mutate({ wikiId, content: trimmed }, {
+      onSuccess: (reply) => {
+        const path = pathAfterDeletion(reply)
+        // 답을 기다리는 사이 이미 다른 위키로 옮겨 갔으면 그대로 둔다.
+        if (path && viewedWikiId.current === wikiId) navigate(path, { replace: true })
+      },
       onError: (failure) => dispatch({ type: 'failed', content, error: failure }),
     })
   }

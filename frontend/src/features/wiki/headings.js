@@ -9,10 +9,26 @@ export function headingId(text) {
   return `wiki-h-${slug}`
 }
 
+/**
+ * 한 문서의 제목 id를 차례대로 만든다. 같은 제목이 되풀이되면(공간마다 있는 「예외」처럼) 뒤엣것에 번호를 붙인다.
+ * 번호가 없으면 목차에서 무엇을 눌러도 맨 앞의 것으로만 뛴다.
+ */
+export function headingIds() {
+  const used = new Set()
+  return (text) => {
+    const base = headingId(text)
+    let id = base
+    for (let count = 2; used.has(id); count += 1) id = `${base}-${count}`
+    used.add(id)
+    return id
+  }
+}
+
 // 마크다운에서 #~### 헤딩을 문서 순서대로 뽑는다.
 // 코드블록(``` 펜스) 안의 # 는 헤딩이 아니므로 건너뛴다 — react-markdown 렌더 결과와 맞춘다.
 export function extractHeadings(markdown = '') {
   const headings = []
+  const idOf = headingIds()
   let inFence = false
   for (const line of String(markdown).split('\n')) {
     if (/^\s*```/.test(line)) {
@@ -23,7 +39,7 @@ export function extractHeadings(markdown = '') {
     const match = /^(#{1,3})\s+(.+)$/.exec(line)
     if (!match) continue
     const label = match[2].replace(/[*_`]/g, '').trim()
-    headings.push({ level: match[1].length, label, id: headingId(label) })
+    headings.push({ level: match[1].length, label, id: idOf(label) })
   }
   return headings
 }

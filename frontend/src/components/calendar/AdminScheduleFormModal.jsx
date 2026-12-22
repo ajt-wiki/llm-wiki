@@ -9,6 +9,7 @@ import { applyFieldErrors } from '@/shared/lib/fieldErrors'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 import { useAuth } from '@/hooks/useAuth'
 import { useManagedSpaces } from '@/features/space/queries'
+import { adminSchedulePayload } from './adminSchedulePayload'
 import ScheduleScopeField from './ScheduleScopeField'
 import {
   useCreateSchedule,
@@ -82,16 +83,7 @@ export default function AdminScheduleFormModal({ open, onClose, initial, default
   }
 
   const onSubmit = async (values) => {
-    const payload = {
-      title: values.title,
-      content: values.content || null,
-      targetText: null,
-      location: values.location || null,
-      visibilityType: values.visibilityType,
-      scopeKeys: values.visibilityType === SCHEDULE_VISIBILITY.ALL ? [] : values.scopeKeys,
-      startAt: new Date(values.startAt).toISOString(),
-      endAt: new Date(values.endAt).toISOString(),
-    }
+    const payload = adminSchedulePayload(values, initial)
     try {
       if (isEdit) {
         // S15P11B106-87: 마지막으로 본 일정의 updatedAt을 expectedUpdatedAt으로 보내 동시 수정 충돌을 막는다.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { qk } from '@/shared/api/queryKeys'
-import { hasUnsettledWork, invalidateAfterAiJob, pollWhileReading } from './queries'
+import { hasUnsettledWork, invalidateAfterAiJob, invalidateAfterCategoryChange, pollWhileReading } from './queries'
 
 // 요약 목록의 폴링 중단 판정 (S15P11B106-244).
 // 화면 배지는 작업 상태가 아니라 문서 결과 상태를 그리므로, 둘 다 종료돼야 멈춘다.
@@ -51,6 +51,15 @@ describe('invalidateAfterAiJob', () => {
     // spaces·categories 는 `wikis` 접두 밖이라 따로 지우지 않으면 트리가 옛 구조로 남는다.
     expect(keys).toContainEqual(qk.wikis.spaces)
     expect(keys).toContainEqual(qk.wikis.categoriesAll)
+  })
+})
+
+describe('invalidateAfterCategoryChange', () => {
+  it('카테고리 이름을 함께 보여 주는 자료·위키 목록도 다시 읽는다', () => {
+    const invalidateQueries = vi.fn()
+    invalidateAfterCategoryChange({ invalidateQueries })
+    const keys = invalidateQueries.mock.calls.map(([arg]) => arg.queryKey)
+    expect(keys).toEqual(expect.arrayContaining([qk.documentCategories.all, qk.documents.all, qk.wikis.categoriesAll]))
   })
 })
 

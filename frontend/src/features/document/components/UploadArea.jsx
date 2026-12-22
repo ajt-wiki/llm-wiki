@@ -4,6 +4,7 @@ import DropArea from '@/components/ui/DropArea'
 import StateText from '@/components/ui/StateText'
 import { fileSizeLabel } from '@/shared/lib/fileLabel'
 import { checkUploadFiles } from '../uploadFileChecks'
+import { uploadFileStateOf } from '../uploadFileState'
 
 const NO_FILES = []
 
@@ -85,6 +86,7 @@ export default function UploadArea({
       }
       if (cancelled) return
       setProgress(null)
+      setCurrentIndex(selectedFiles.length)
       if (uploaded.length) handlersRef.current.onUploaded?.(uploaded)
       // 실패한 파일이 있으면 목록을 남겨 무엇이 안 올라갔는지 보이게 한다.
       if (failed.length === 0) onFilesSelected([])
@@ -121,12 +123,8 @@ export default function UploadArea({
     )
   }
 
-  function stateOf(file, index) {
-    if (failedNames.includes(file.name)) return { tone: 'danger', label: '올리지 못함' }
-    if (index < currentIndex) return { tone: 'success', label: uploadsToServer ? '올림' : '담음' }
-    if (index > currentIndex) return { tone: 'neutral', label: '기다림' }
-    return { tone: 'info', label: uploadsToServer ? `올리는 중 ${progress ?? 0}%` : '담는 중' }
-  }
+  // 실패한 파일이 있을 때만 다 끝난 뒤에도 목록이 남는다.
+  const finished = currentIndex >= selectedFiles.length
 
   return (
     <section className="rounded-lg border border-slate-300 bg-white px-4 py-3">
@@ -134,7 +132,9 @@ export default function UploadArea({
         <h2 className="text-sm font-bold text-slate-900">
           {title}{' '}
           <span className="font-normal text-slate-600 tabular-nums">
-            {selectedFiles.length}개 중 {currentIndex + 1}번째
+            {finished
+              ? `${selectedFiles.length}개 중 ${failedNames.length}개를 올리지 못했습니다`
+              : `${selectedFiles.length}개 중 ${currentIndex + 1}번째`}
           </span>
         </h2>
         <button
@@ -142,12 +142,18 @@ export default function UploadArea({
           onClick={cancelSelection}
           className="focus-ring rounded-sm px-1 text-sm text-slate-600 hover:text-slate-900 hover:underline"
         >
-          그만두기
+          {finished ? '닫기' : '그만두기'}
         </button>
       </div>
       <ul className="mt-2 max-h-56 divide-y divide-slate-200 overflow-y-auto" aria-live="polite">
         {selectedFiles.map((file, index) => {
-          const { tone, label } = stateOf(file, index)
+          const { tone, label } = uploadFileStateOf({
+            index,
+            currentIndex,
+            failed: failedNames.includes(file.name),
+            progress,
+            uploadsToServer,
+          })
           return (
             <li key={`${file.name}-${file.lastModified}-${index}`} className="flex items-center gap-3 py-1.5 text-sm">
               <span className="min-w-0 flex-1 truncate" title={file.name}>

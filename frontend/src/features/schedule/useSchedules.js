@@ -80,7 +80,13 @@ export function useDeleteSchedule() {
 export function useApproveSchedule() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: approveSchedule,
+    mutationFn: ({ scheduleId, ...payload }) => approveSchedule(scheduleId, payload),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.schedules.all }),
+    // 내가 본 뒤에 바뀐 초안이면(409) 바뀐 내용을 다시 받아 온다.
+    onError: (error) => {
+      if (error?.status === 409) {
+        queryClient.invalidateQueries({ queryKey: qk.schedules.all })
+      }
+    },
   })
 }

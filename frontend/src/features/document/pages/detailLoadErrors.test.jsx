@@ -14,7 +14,6 @@ const { state, failed, mutation } = vi.hoisted(() => {
 })
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { userId: '1' }, canManageSpace: () => true }) }))
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
-vi.mock('../previewStorage', () => ({ readPreviewSourceDocuments: () => [], removePreviewDocument: () => {} }))
 vi.mock('../hooks/useDocumentDetails', () => ({ useDocumentDetails: () => ({}) }))
 vi.mock('../hooks/useAiJobPolling', () => ({
   useAiJobPolling: () => ({
