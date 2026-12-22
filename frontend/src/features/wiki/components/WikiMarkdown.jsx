@@ -1,13 +1,13 @@
-import { Children, useContext, useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkFrontmatter from 'remark-frontmatter'
 import { cn } from '@/shared/lib/cn'
 import rehypeKeepUnits from '@/shared/lib/rehypeKeepUnits'
-import { headingId } from '../headings'
-import { collectFootnotes, footnoteLabelFromHref } from '../footnotes'
+import { collectFootnotes, displayQuote, footnoteLabelFromHref } from '../footnotes'
 import rehypeEvidence from '../rehypeEvidence'
+import rehypeHeadingIds from '../rehypeHeadingIds'
 import { tooltipPlacement } from '../tooltipPlacement'
 import { EvidenceContext } from './EvidenceContext'
 import MermaidBlock from './MermaidBlock'
@@ -21,20 +21,6 @@ const INTERNAL_LINK = /(?:^|\/)pages\/([^/]+)\.md$/
 // 바가 실제 높이를 `--wiki-anchor-offset` 으로 알려준다. 바가 없는 화면(문서 미리보기 등)에서는
 // 기본값 1rem 이라 예전 동작 그대로다.
 const ANCHOR_OFFSET = 'scroll-mt-[var(--wiki-anchor-offset,1rem)]'
-
-// 커스텀 헤딩 컴포넌트가 받는 children(React 노드)에서 순수 텍스트만 뽑는다.
-// 목차와 같은 규칙(headingId)으로 id 를 만들기 위한 것이다.
-function headingText(children) {
-  return Children.toArray(children)
-    .map((child) =>
-      typeof child === 'string'
-        ? child
-        : child?.props?.children
-          ? headingText(child.props.children)
-          : '',
-    )
-    .join('')
-}
 
 // 각주 번호. 올리거나 초점을 주면 원문 인용문이 뜬다 — **이 제품의 핵심 가치가 근거 확인**이라
 // 읽던 자리를 떠나지 않고 볼 수 있어야 한다. 인용문은 본문 각주 정의에만 있다(`../footnotes`).
@@ -74,7 +60,7 @@ function FootnoteRef({ label, note: plainNote, children, ...rest }) {
         style={placement ?? undefined}
         className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-max max-w-[22rem] rounded-lg bg-slate-900/95 px-3 py-2 text-left text-xs leading-relaxed font-normal text-white shadow-lg group-focus-within:block group-hover:block"
       >
-        {note.quote && <span className="block">“{note.quote}”</span>}
+        {note.quote && <span className="block">{displayQuote(note.quote)}</span>}
         <span className={cn('block text-slate-300', note.quote && 'mt-1')}>
           {[note.source, note.location].filter(Boolean).join(', ')}
         </span>
@@ -184,15 +170,15 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
     // 필요한 값(children, GFM 표 정렬용 style)만 받는다.
     return {
       a: Anchor,
-      h1: ({ children }) => (
+      h1: ({ id, children }) => (
         <h1
-          id={headingId(headingText(children))}
+          id={id}
           className={`mt-7 mb-2 text-[1.375rem] leading-snug font-bold tracking-tight text-slate-900 ${ANCHOR_OFFSET}`}
         >
           {children}
         </h1>
       ),
-      h2: ({ children, className }) => {
+      h2: ({ id, children, className }) => {
         // 각주 묶음 제목은 본문 절 제목이 아니다 — 작고 옅은 라벨로 낸다.
         if (String(className ?? '').includes('wiki-footnote-label')) {
           return (
@@ -201,15 +187,13 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
             </h2>
           )
         }
-        const id = headingId(headingText(children))
         return (
           <h2 id={id} className={`mt-7 mb-2 text-lg leading-snug font-bold tracking-tight text-slate-900 ${ANCHOR_OFFSET}`}>
             {children}
           </h2>
         )
       },
-      h3: ({ children }) => {
-        const id = headingId(headingText(children))
+      h3: ({ id, children }) => {
         return (
           <h3 id={id} className={`mt-5 mb-1.5 text-base font-bold text-slate-900 ${ANCHOR_OFFSET}`}>
             {children}
@@ -285,7 +269,7 @@ export default function WikiMarkdown({ markdown, wikiIdByPageKey }) {
         footnoteLabelProperties: { className: ['wiki-footnote-label'] },
         footnoteBackLabel: '본문으로 돌아가기',
       }}
-      rehypePlugins={[rehypeEvidence, rehypeKeepUnits]}
+      rehypePlugins={[rehypeHeadingIds, rehypeEvidence, rehypeKeepUnits]}
       components={components}
     >
       {markdown ?? ''}

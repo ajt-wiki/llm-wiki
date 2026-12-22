@@ -1,26 +1,27 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Search } from 'lucide-react'
 import { Select } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { SpaceTab } from '@/components/ui/SpaceName'
 import { cn } from '@/shared/lib/cn'
+import { loadErrorOf } from '@/shared/lib/loadError'
 import { groupByCategory } from '../wikiGroups'
-import { useWiki, useWikiCategories, useWikis, useWikiSpaces } from '../queries'
+import { useWikiCategories, useWikis, useWikiSpaces } from '../queries'
 
 // 위키 화면 왼쪽의 목록. 공간을 고르면 그 공간의 위키가 카테고리별로 펼쳐져 있다.
-export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
-  // 사이드바는 항상 공간 하나를 보여준다.
-  const [scopeKey, setScopeKey] = useState('')
+// 어느 공간을 보여 줄지는 화면(WikiPage)이 정한다 — 넓은 화면의 열과 좁은 화면의 서랍이 같은 공간을 보고,
+// 빈 공간 안내도 같은 공간을 말해야 한다.
+export default function WikiNavSidebar({ scopeKey, onScopeChange, selectedWikiId, onSelectWiki }) {
   const [keyword, setKeyword] = useState('')
-  const syncedWikiId = useRef(null)
 
   const { data: spaces = [] } = useWikiSpaces()
-  const { data: selectedWiki, isPending: wikiPending } = useWiki(selectedWikiId)
   const { data: categories = [] } = useWikiCategories(scopeKey)
   const filters = useMemo(() => ({ scopeKey, size: 100 }), [scopeKey])
   // 공간이 정해지기 전에 조회하면 전 범위 목록을 한 번 받아 트리가 깜빡인다.
-  const { data: wikiPage, isLoading } = useWikis(filters, { enabled: Boolean(scopeKey) })
-  const firstWikiId = wikiPage?.items?.[0]?.wikiId
+  const listQuery = useWikis(filters, { enabled: Boolean(scopeKey) })
+  const { data: wikiPage, isLoading } = listQuery
+  const listError = loadErrorOf(listQuery)
   // 공간에 위키가 100개를 넘으면 받아 온 목록에 없는 위키가 있으므로 서버에서 찾는다.
   const overflow = (wikiPage?.totalCount ?? 0) > (wikiPage?.items?.length ?? 0)
   const term = useDeferredValue(keyword.trim())
@@ -31,29 +32,6 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
     return groupByCategory(named, categories)
   }, [overflow, term, foundPage, wikiPage, categories])
 
-  // 보고 있는 위키의 공간을 따라간다. 다른 화면에서 /wiki/:id 로 바로 들어오면(예: 문서 상세의
-  // 「갱신된 위키 보기」) 그 위키가 속한 공간을 열어야 목록에서 찾을 수 있다.
-  // 위키가 바뀔 때만 맞춘다 — 매번 맞추면 사용자가 고른 공간을 곧바로 되돌린다.
-  useEffect(() => {
-    if (!selectedWiki?.scopeKey) return
-    if (syncedWikiId.current === String(selectedWikiId)) return
-    syncedWikiId.current = String(selectedWikiId)
-    setScopeKey(selectedWiki.scopeKey)
-  }, [selectedWiki, selectedWikiId])
-
-  // 따라갈 위키가 없으면 첫 공간부터 보여준다. 위키를 읽는 중일 때만 기다린다 —
-  // 지워진 위키로 들어온 경우까지 기다리면 사이드바가 빈 채로 남는다.
-  useEffect(() => {
-    if (scopeKey || !spaces.length) return
-    // 위키가 이미 있으면 위 효과가 공간을 정한다. 여기서도 정하면 첫 공간으로 덮어쓴다.
-    if (selectedWiki || (selectedWikiId && wikiPending)) return
-    setScopeKey(spaces[0].scopeKey)
-  }, [scopeKey, selectedWiki, selectedWikiId, spaces, wikiPending])
-
-  useEffect(() => {
-    if (!selectedWikiId && firstWikiId) onSelectWiki(firstWikiId)
-  }, [firstWikiId, onSelectWiki, selectedWikiId])
-
   return (
     <nav aria-label="위키 목록" className="flex h-full min-h-0 w-full flex-col pt-[18px]">
       <div className="space-y-2.5 px-4">
@@ -62,7 +40,7 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
             aria-label="공간 고르기"
             value={scopeKey}
             onChange={(event) => {
-              setScopeKey(event.target.value)
+              onScopeChange(event.target.value)
               setKeyword('')
             }}
             className="h-9 pl-8 font-semibold"
@@ -95,6 +73,14 @@ export default function WikiNavSidebar({ selectedWikiId, onSelectWiki }) {
               <div key={width} className="h-4 rounded bg-slate-100" style={{ width: `${width}%` }} />
             ))}
           </div>
+        ) : listError ? (
+          <LoadError
+            compact
+            error={listError}
+            onRetry={listQuery.refetch}
+            title="위키 목록을 불러오지 못했습니다."
+            className="px-2 pt-4"
+          />
         ) : groups.length === 0 ? (
           <div className="px-2 pt-4 text-sm leading-6 text-slate-600">
             <p>{term ? '이 공간에는 이런 이름의 위키가 없습니다.' : '이 공간에는 아직 위키가 없습니다.'}</p>

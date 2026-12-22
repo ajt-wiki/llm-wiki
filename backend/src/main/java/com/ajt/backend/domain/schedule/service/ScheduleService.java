@@ -15,10 +15,9 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
-import java.io.IOException;
+import com.ajt.backend.global.time.CompanyTime;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +38,7 @@ public class ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
     private final ScheduleSourceFileStorage scheduleSourceFileStorage;
+    private final ScheduleSourceCleanup sourceCleanup;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final ScheduleAccessPolicy accessPolicy;
 
@@ -129,8 +129,9 @@ public class ScheduleService {
             if (to.isAfter(from.plusYears(1))) {
                 throw new BusinessException(ErrorCode.INVALID_SCHEDULE_RANGE, "일정 조회 기간은 최대 1년입니다.");
             }
-            Instant windowStart = from.atStartOfDay(ZoneOffset.UTC).toInstant();
-            Instant windowEndExclusive = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+            // 날짜는 회사 시간의 하루로 읽는다. UTC 로 자르면 한국 시간 아침 9시 전 일정이 첫날에서 빠진다.
+            Instant windowStart = CompanyTime.startOfDay(from);
+            Instant windowEndExclusive = CompanyTime.endOfDayExclusive(to);
             specification = withinRange(windowStart, windowEndExclusive)
                     .and(hasStatus(statusFilter, access.managesAnySpace()))
                     .and(hasVisibility(visibilityFilter));
@@ -144,7 +145,8 @@ public class ScheduleService {
                 .filter(schedule -> isBlank(scopeKey) || schedule.scopeKeys().contains(scopeKey.trim()))
                 .toList();
 
-        return ScheduleListResponse.from(visible);
+        return ScheduleListResponse.from(
+                visible, schedule -> accessPolicy.canManage(schedule, loginMember.memberId(), access));
     }
 
     /**
@@ -163,10 +165,7 @@ public class ScheduleService {
         // 수정(S15P11B106-87): 클라이언트가 마지막으로 조회한 updatedAt(expectedUpdatedAt)을 보냈으면, 락으로 읽은
         //   현재 값과 비교해 다르면 409로 거절한다(먼저 저장한 요청이 이기고 오래된 화면의 덮어쓰기를 막음).
         //   토큰을 보내지 않은 요청은 기존과 동일하게 처리한다(프론트 배포 지연 대비 하위 호환).
-        if (request.expectedUpdatedAt() != null
-                && !request.expectedUpdatedAt().equals(schedule.updatedAt())) {
-            throw new BusinessException(ErrorCode.SCHEDULE_VERSION_CONFLICT);
-        }
+        requireUnchanged(schedule, request.expectedUpdatedAt());
 
         ScheduleVisibility newVisibility = request.visibilityTypePresent()
                 ? parseVisibility(request.visibilityType())
@@ -194,19 +193,27 @@ public class ScheduleService {
     /**
      * SCH-APPROVE 일정 draft 승인입니다. (공개할 공간의 관리자)
      * draft가 아니면 409로 거절합니다.
+     *
+     * <p>잠그지 않고 읽으면 그 사이 저장된 수정을 옛 값으로 덮어쓴다. Hibernate 는 상태 하나만 바꿔도 모든 칸을 다시 쓰기 때문이다.
+     * 잠금만으로는 승인하는 사람이 보지 못한 내용이 공개될 수 있어, 화면이 마지막으로 본 시각도 함께 확인한다.
+     *
+     * @param expectedUpdatedAt 승인하는 사람이 마지막으로 본 {@code updatedAt}. 없으면 확인하지 않는다
      */
     @Transactional
-    public ScheduleDetailResponse approve(AuthenticatedMember loginMember, long scheduleId) {
+    public ScheduleDetailResponse approve(AuthenticatedMember loginMember, long scheduleId, Instant expectedUpdatedAt) {
         requireAuthenticated(loginMember);
-        Schedule schedule = scheduleRepository.findById(scheduleId)
+        Schedule schedule = scheduleRepository.findByIdForUpdate(scheduleId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
         SpaceAccess access = access(loginMember);
         requireManageable(loginMember, schedule, access);
+        requireUnchanged(schedule, expectedUpdatedAt);
         try {
             schedule.approve();
         } catch (IllegalStateException exception) {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE_STATUS, exception.getMessage());
         }
+        // 갱신 시각은 저장할 때 바뀐다. 응답에 담긴 값으로 이어서 고칠 수 있게 먼저 저장한다.
+        scheduleRepository.flush();
         return toDetail(loginMember, schedule, access);
     }
 
@@ -217,7 +224,7 @@ public class ScheduleService {
     @Transactional
     public void delete(AuthenticatedMember loginMember, long scheduleId) {
         requireAuthenticated(loginMember);
-        Schedule schedule = scheduleRepository.findById(scheduleId)
+        Schedule schedule = scheduleRepository.findByIdForUpdate(scheduleId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
         requireManageable(loginMember, schedule, access(loginMember));
 
@@ -239,15 +246,9 @@ public class ScheduleService {
     }
 
     private void erase(Schedule schedule) {
-        String sourceGroupKey = schedule.sourceGroupKey();
-
         scheduleRepository.delete(schedule);
-
-        if (sourceGroupKey != null) {
-            scheduleRepository.flush();
-            if (scheduleRepository.countBySourceGroupKey(sourceGroupKey) == 0) {
-                deleteSourceFiles(sourceGroupKey);
-            }
+        if (schedule.sourceGroupKey() != null) {
+            sourceCleanup.deleteAfterCommit(schedule.sourceGroupKey());
         }
     }
 
@@ -269,17 +270,10 @@ public class ScheduleService {
         return new ScheduleSourceFile(resource, schedule.sourceOriginalFileName());
     }
 
-    /**
-     * 같은 원본문서에서 나온 마지막 일정이 사라질 때 원본·파싱 파일을 정리합니다.
-     */
-    private void deleteSourceFiles(String sourceGroupKey) {
-        if (sourceGroupKey == null) {
-            return;
-        }
-        try {
-            scheduleSourceFileStorage.deleteSourceGroup(sourceGroupKey);
-        } catch (IOException ignored) {
-            // 파일 정리 실패는 삭제 트랜잭션을 되돌리지 않는다.
+    /** 화면이 마지막으로 본 뒤에 바뀐 일정이면 409 로 거절합니다. 잠근 뒤에 불러야 한다. */
+    private void requireUnchanged(Schedule schedule, Instant expectedUpdatedAt) {
+        if (expectedUpdatedAt != null && !expectedUpdatedAt.equals(schedule.updatedAt())) {
+            throw new BusinessException(ErrorCode.SCHEDULE_VERSION_CONFLICT);
         }
     }
 
@@ -323,11 +317,6 @@ public class ScheduleService {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE, label + "은(는) 비울 수 없습니다.");
         }
         return value;
-    }
-
-    private String fileNameOf(String path) {
-        int separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-        return path.substring(separator + 1);
     }
 
     private Specification<Schedule> withinRange(Instant windowStart, Instant windowEndExclusive) {

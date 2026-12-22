@@ -28,6 +28,7 @@ import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.AiJobQueue;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
+import com.ajt.backend.domain.document.service.DeletedDocumentService;
 import com.ajt.backend.domain.document.service.DocumentContentHashBackfill;
 import com.ajt.backend.domain.document.service.DocumentManagementService;
 import com.ajt.backend.domain.document.service.DocumentParseWorker;
@@ -89,6 +90,7 @@ class DocumentVersionConcurrencyTest {
 
     @Autowired private DocumentUploadService uploads;
     @Autowired private DocumentManagementService management;
+    @Autowired private DeletedDocumentService deletedDocuments;
     @Autowired private DocumentVersionService versions;
     @Autowired private DocumentContentHashBackfill backfill;
     @Autowired private AiJobQueue queue;
@@ -160,7 +162,8 @@ class DocumentVersionConcurrencyTest {
         for (int round = 0; round < 10; round++) {
             String text = "본문 " + round;
             List<Object> results = together(IntStream.range(0, 8)
-                    .<Callable<Object>>mapToObj(i -> () -> upload("취업규칙_" + i + ".md", text)).toList());
+                    .<Callable<Object>>mapToObj(i -> () -> uploadedId(DocumentUploadRequest.of(
+                            List.of(file("취업규칙_" + i + ".md", text)), categoryOfAll, "ALL"))).toList());
 
             assertThat(results).filteredOn(Long.class::isInstance).as("%d번째", round).hasSize(1);
             assertThat(results).filteredOn(BusinessException.class::isInstance).hasSize(7)
@@ -187,8 +190,7 @@ class DocumentVersionConcurrencyTest {
     @DisplayName("공간이 다르면 같은 파일을 둘 수 있지만 그 공간으로 옮길 수는 없다")
     void sameFileMayLiveInAnotherScope() {
         upload("취업규칙.md", "본문");
-        long inDepartment = uploadedId(DocumentUploadRequest.of(
-                List.of(file("취업규칙.md", "본문")), categoryOfD1, "D1"));
+        long inDepartment = upload(categoryOfD1, "D1", "취업규칙.md", "본문");
 
         assertThatThrownBy(() -> classify(inDepartment))
                 .isInstanceOfSatisfying(BusinessException.class, DocumentVersionConcurrencyTest::assertDuplicate);
@@ -253,6 +255,27 @@ class DocumentVersionConcurrencyTest {
         assertThat(job.failureReason()).contains("같은 파일");
         assertThat(currentText(id)).isEqualTo("연차 3일 전 신청");
         assertThat(versionRows.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("같은 파일이 따로 등록돼 실패한 교체는 다시 시도해도 AI 작업 없이 같은 파일이 있다고 알린다")
+    void retryOfReplacementLostToUploadIsRejectedFirst() throws Exception {
+        long id = processed("취업규칙.md", "연차 3일 전 신청");
+        management.replaceFile(id, file("취업규칙_v2.md", "연차 5일 전 신청"));
+        long other = upload("새 취업규칙.md", "연차 5일 전 신청");
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        long jobsBefore = jobs.count();
+
+        assertThatThrownBy(() -> management.retry(id)).isInstanceOfSatisfying(BusinessException.class, error -> {
+            assertDuplicate(error);
+            assertThat(error.getMessage()).contains("취업규칙_v2.md", "새 취업규칙.md");
+        });
+        assertThat(jobs.count()).as("AI 작업을 만들지 않는다").isEqualTo(jobsBefore);
+
+        management.delete(other);
+        management.retry(id);
+        assertThat(runNext().status()).as("겹치던 자료를 지우면 다시 시도할 수 있다").isEqualTo(AiJobStatus.COMPLETED);
+        assertThat(currentText(id)).isEqualTo("연차 5일 전 신청");
     }
 
     @Test
@@ -348,7 +371,7 @@ class DocumentVersionConcurrencyTest {
     }
 
     @Test
-    @DisplayName("자료를 지우면 옛 버전의 기록과 파일도 함께 지운다")
+    @DisplayName("지운 자료는 옛 버전과 함께 「지운 자료」에 남고, 완전히 지울 때 옛 버전의 기록과 파일도 함께 지운다")
     void deletingRemovesOldVersions() throws Exception {
         long id = processed("취업규칙.md", "본문 가");
         management.replaceFile(id, file("취업규칙_v2.md", "본문 나"));
@@ -356,6 +379,8 @@ class DocumentVersionConcurrencyTest {
 
         management.delete(id);
         runNext();
+        assertThat(versionRows.count()).as("되살리면 옛 버전도 그대로 있다").isNotZero();
+        deletedDocuments.erase(id);
 
         assertThat(documents.findById(id)).isEmpty();
         assertThat(versionRows.count()).isZero();
@@ -369,8 +394,7 @@ class DocumentVersionConcurrencyTest {
         long kept = processed("취업규칙.md", "본문 가");
         management.replaceFile(kept, file("취업규칙_v2.md", "본문 나"));
         runNext();
-        long inDepartment = uploadedId(DocumentUploadRequest.of(
-                List.of(file("인사 안내.md", "본문 다")), categoryOfD1, "D1"));
+        long inDepartment = upload(categoryOfD1, "D1", "인사 안내.md", "본문 다");
         management.replaceFile(inDepartment, file("인사 안내_v2.md", "본문 라"));
         runNext();
         assertThat(versionRows.count()).isEqualTo(2);
@@ -379,6 +403,22 @@ class DocumentVersionConcurrencyTest {
 
         assertThat(documents.findAll()).extracting(Document::id).containsExactly(kept);
         assertThat(versionRows.findAll()).extracting(DocumentVersion::documentId).containsExactly(kept);
+    }
+
+    @Test
+    @DisplayName("공간을 지우면 실패해 다시 시도를 기다리던 교체 파일도 지운다")
+    void deletingSpaceRemovesFailedReplacement() throws Exception {
+        long inDepartment = upload(categoryOfD1, "D1", "인사 안내.md", "본문 다");
+        jobs.save(AiJob.waiting(1L, "D1", "D1/jobs/test", List.of(inDepartment)));
+        runNext();
+        when(aiClient.transformWiki(any())).thenThrow(new IllegalStateException("AI 서버 오류"));
+        management.replaceFile(inDepartment, file("인사 안내_v2.md", "본문 라"));
+        assertThat(runNext().status()).isEqualTo(AiJobStatus.FAILED);
+        assertThat(storedFiles()).as("다시 시도를 기다리는 교체 파일").anyMatch(path -> path.contains("/versions/"));
+
+        spaces.delete(new AuthenticatedMember(1L, "kim@example.test", Role.SUPER_ADMIN), "D1");
+
+        assertThat(storedFiles()).noneMatch(path -> path.contains("/wiki/D1/"));
     }
 
     @Test
@@ -403,7 +443,17 @@ class DocumentVersionConcurrencyTest {
     }
 
     private long upload(String name, String text) {
-        return uploadedId(DocumentUploadRequest.of(List.of(file(name, text)), categoryOfAll, "ALL"));
+        return upload(categoryOfAll, "ALL", name, text);
+    }
+
+    /**
+     * 문서 관리에서 하듯 공간을 정하지 않고 올린 뒤 공간을 정합니다. AI 작업은 아직 시작하지 않았다.
+     * 공간을 정해 바로 올리면 AI 가 바로 읽기 시작해, 올린 채로 기다리는 자료를 만들 수 없다.
+     */
+    private long upload(long categoryId, String scopeKey, String name, String text) {
+        long id = uploadUnclassified(name, text);
+        management.update(id, new DocumentMetadataUpdateRequest(categoryId, scopeKey));
+        return id;
     }
 
     private long uploadUnclassified(String name, String text) {

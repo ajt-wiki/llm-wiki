@@ -9,6 +9,7 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.data.domain.PageRequest;
@@ -21,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ActivityLogService {
 
-    private static final int MAX_SIZE = 100;
     private static final List<ActivityAction> DOCUMENT_ACTIONS =
             Arrays.stream(ActivityAction.values()).filter(ActivityAction::revealsDocument).toList();
 
@@ -61,6 +61,12 @@ public class ActivityLogService {
         return "%s (%s)".formatted(member.getName(), member.getEmail());
     }
 
+    /** {@link #nameOf(Member)} 와 같되 번호로 찾습니다. 없는 사람이면 「알 수 없음」. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String nameOf(long memberId) {
+        return memberRepository.findById(memberId).map(ActivityLogService::nameOf).orElse("알 수 없음");
+    }
+
     /** 관리하는 공간의 기록을 최신순으로 보여 줍니다. 최고관리자에게는 모든 공간의 권한 변경도 보여 준다. */
     @Transactional(readOnly = true)
     public ActivityLogListResponse find(AuthenticatedMember loginMember, int page, int size, String scopeKey) {
@@ -71,9 +77,8 @@ public class ActivityLogService {
         if (!access.managesAnySpace()) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-        if (page < 1 || size < 1 || size > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 1 이상, size는 1~100이어야 합니다.");
-        }
+        PageRequest newestFirst = PageRequests.of(
+                page, size, Sort.by(Sort.Direction.DESC, "id"), ErrorCode.INVALID_REQUEST);
         Specification<ActivityLog> visible = (root, query, builder) -> {
             var managed = root.get("scopeKey").in(access.managedScopeKeys());
             return access.isSuperAdmin()
@@ -83,7 +88,6 @@ public class ActivityLogService {
         if (scopeKey != null && !scopeKey.isBlank()) {
             visible = visible.and((root, query, builder) -> builder.equal(root.get("scopeKey"), scopeKey));
         }
-        return ActivityLogListResponse.from(logRepository.findAll(
-                visible, PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "id"))));
+        return ActivityLogListResponse.from(logRepository.findAll(visible, newestFirst));
     }
 }

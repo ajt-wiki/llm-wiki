@@ -17,6 +17,7 @@ Spring Boot 의 Wiki 비동기 작업과 일정 동기 처리가 공용으로 �
 
 from __future__ import annotations
 
+import asyncio
 import tempfile
 from pathlib import Path
 
@@ -34,7 +35,7 @@ _ALLOWED_SUFFIXES = {
 
 # 파서가 형식·입력을 문제 삼은 경우. 나머지 오류 코드는 추출 실패로 본다.
 _REQUEST_ERROR_CODES = {"unsupported_file_type", "file_not_found", "decode_failed",
-                        "encoding_undetected", "not_tabular"}
+                        "encoding_undetected", "not_tabular", "too_many_merged_cells"}
 
 _BAD_REQUEST = "INVALID_SOURCE_PARSE_REQUEST"
 _PARSE_FAILED = "DOCUMENT_PARSE_FAILED"
@@ -79,7 +80,10 @@ def build_router(app: FastAPI) -> APIRouter:
 
         # 스캔 PDF OCR 엔진(GMS 비전). serve 가 설정에서 만들어 올린다. 없으면(테스트에서
         # create_app 만 쓰거나 설정이 없을 때) None → parse_pdf 가 로컬 Tesseract 로 폴백.
-        result = _parse_bytes(content, suffix, getattr(app.state, "vision_ocr", None))
+        # 스레드에서 돌린다. 스캔 PDF 는 쪽마다 비전 OCR 을 불러 몇 분이 걸리는데, 여기서 바로
+        # 부르면 그동안 상태 확인과 챗봇 답변까지 서버 전체가 멈춘다.
+        result = await asyncio.to_thread(
+            _parse_bytes, content, suffix, getattr(app.state, "vision_ocr", None))
 
         if result.error is not None:
             if result.error.code in _REQUEST_ERROR_CODES:

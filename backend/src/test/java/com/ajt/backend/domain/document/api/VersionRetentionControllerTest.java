@@ -107,7 +107,7 @@ class VersionRetentionControllerTest {
         scopes.save(WikiScope.all());
         long category = categories.save(DocumentCategory.create("ALL", "규정", null)).id();
         long id = documents.save(Document.uploaded(
-                superAdmin.getId(), category, "ALL", "계약서.md", "wiki/ALL/sources/1/original.md", "text/markdown", 10))
+                superAdmin.getId(), category, "ALL", "계약서.md", "wiki/ALL/sources/1/original.md", "text/markdown", 10).approveOnUpload())
                 .id();
 
         mockMvc.perform(withBody(put("/api/v1/documents/{id}/version-retention", id), superAdmin,

@@ -2,6 +2,7 @@ import { cn } from '@/shared/lib/cn'
 import { pressRow } from './pressRow'
 import Spinner from './Spinner'
 import EmptyState from './EmptyState'
+import LoadError from './LoadError'
 
 // 설정형 테이블.
 // columns: [{ key, header, render?(row), className?, headerClassName?, width? }]
@@ -12,8 +13,15 @@ import EmptyState from './EmptyState'
 // 대신 좁은 화면에서는 열이 함께 눌려 이름이 한 글자만 남으므로, 최소 너비를 두고 옆으로 밀게 한다.
 // rows: 데이터 배열, rowKey: 행 고유키(문자열 키 또는 (row)=>key)
 // toolbar: 상단 도구영역(검색/필터/버튼)
+// error, onRetry: 목록을 불러오지 못했을 때의 오류와 다시 불러오는 함수(query.refetch). 비었다는 안내 대신
+// 불러오지 못했다고 알리고 다시 시도하게 한다. 이미 받은 줄이 있으면 다시 받다 실패해도 그 줄을 계속 보인다.
 // groupBy: (row)=>묶음 키. 같은 키가 이어지는 줄을 한 묶음으로 보고, group: true 인 열을 묶음마다
 // 한 번만 그린다. 그 열의 render 는 (묶음의 첫 줄, 묶음의 줄 수)를 받는다.
+// stackOnNarrow: 좁은 화면(sm 미만)에서 머리글이 있는 둘째 열부터는 숨기고 첫 칸 아래에 「머리글 값」으로 쌓는다.
+// 옆으로 밀어야 보이던 상태가 한눈에 보인다. 머리글이 없는 열(단추)은 그대로 오른쪽에 남겨 늘 보이게 한다.
+// 이때 표의 최소 너비는 sm 이상에서만 주어야 한다(tableClassName="sm:min-w-[…]").
+// 첫 열이 날짜처럼 줄을 알아보기 어려운 값이면 줄 제목으로 남길 열에 narrowTitle: true 를 준다.
+// 묶음 칸(group)은 좁은 화면에서 묶음의 첫 줄 아래에만 한 번 쌓는다.
 // 줄 전체를 눌러 열게 하려면 render 안의 링크나 단추에 data-row-link 를 단다(FileCell 은 이미 달려 있다).
 export default function DataTable({
   columns,
@@ -21,6 +29,8 @@ export default function DataTable({
   rowKey = 'id',
   loading = false,
   emptyState,
+  error,
+  onRetry,
   toolbar,
   className,
   tableClassName,
@@ -31,11 +41,16 @@ export default function DataTable({
   // 헤더를 스크롤 위에 고정한다. 높이를 제한할 때 함께 쓴다.
   stickyHeader = false,
   groupBy,
+  stackOnNarrow = false,
 }) {
   const keyOf = (row, i) => (typeof rowKey === 'function' ? rowKey(row) : (row[rowKey] ?? i))
   // 빈 표에는 최소 너비를 주지 않는다. 좁은 화면에서 안내 글이 화면 밖으로 밀린다.
   const fixedLayout = columns.some((col) => col.width)
   const groupSizes = groupBy ? groupSizesOf(rows, groupBy) : null
+  // 좁은 화면에서 남기는 줄 제목 열. 나머지 머리글 있는 열은 그 아래에 쌓는다.
+  const titleIndex = Math.max(0, columns.findIndex((col) => col.narrowTitle))
+  const stacks = (col, columnIndex) => columnIndex !== titleIndex && Boolean(col.header)
+  const stacked = columns.filter(stacks)
 
   return (
     <div className={cn('overflow-hidden rounded-xl border border-slate-200 bg-white', className)}>
@@ -55,7 +70,7 @@ export default function DataTable({
           )}
           <thead>
             <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-              {columns.map((col) => (
+              {columns.map((col, columnIndex) => (
                 <th
                   key={col.key}
                   className={cn(
@@ -65,6 +80,7 @@ export default function DataTable({
                     // 자료가 오기 전에도 같은 열이 남는 폭을 가져가야 머리글이 튀지 않는다.
                     col.className?.includes('cell-fill') && 'w-full',
                     col.className?.includes('cell-name') && 'w-72',
+                    stackOnNarrow && stacks(col, columnIndex) && 'max-sm:hidden',
                     col.headerClassName,
                   )}
                 >
@@ -85,7 +101,7 @@ export default function DataTable({
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="p-4">
-                  {emptyState ?? <EmptyState />}
+                  {error ? <LoadError error={error} onRetry={onRetry} /> : (emptyState ?? <EmptyState />)}
                 </td>
               </tr>
             ) : (
@@ -111,7 +127,12 @@ export default function DataTable({
                           key={col.key}
                           rowSpan={groupSizes[i]}
                           onClick={shared ? (event) => event.stopPropagation() : undefined}
-                          className={cn('px-4 py-3', shared && 'cursor-default bg-white', col.className)}
+                          className={cn(
+                            'px-4 py-3',
+                            shared && 'cursor-default bg-white',
+                            col.className,
+                            stackOnNarrow && stacks(col, columnIndex) && 'max-sm:hidden',
+                          )}
                         >
                           {col.render(row, groupSizes[i])}
                         </td>
@@ -137,9 +158,18 @@ export default function DataTable({
                         fixedLayout && 'overflow-hidden',
                         clamp && 'truncate',
                         col.className,
+                        stackOnNarrow && stacks(col, columnIndex) && 'max-sm:hidden',
+                        stackOnNarrow && columnIndex === titleIndex && 'max-sm:max-w-none max-sm:min-w-0',
+                        stackOnNarrow && columnIndex === titleIndex && 'max-sm:whitespace-normal',
                       )}
                     >
-                      {columnIndex === 0 || clamp ? (
+                      {columnIndex === titleIndex && stackOnNarrow ? (
+                        <>
+                          {/* 넓은 화면에서는 다른 열과 똑같이 그린다. */}
+                          {columnIndex === 0 || clamp ? content : <div className="flex w-full items-center">{content}</div>}
+                          <NarrowDetails columns={stacked} row={row} groupSize={groupSizes?.[i]} />
+                        </>
+                      ) : columnIndex === 0 || clamp ? (
                         content
                       ) : (
                         <div className="flex w-full items-center">
@@ -155,6 +185,29 @@ export default function DataTable({
           </tbody>
         </table>
       </div>
+    </div>
+  )
+}
+
+// 좁은 화면에서 줄 제목 칸 아래에 쌓는 열. 빈 값은 건너뛴다.
+// 묶음 칸은 묶음의 첫 줄(groupSize > 0)에만 쌓는다.
+function NarrowDetails({ columns, row, groupSize }) {
+  const items = columns
+    .filter((col) => !col.group || groupSize == null || groupSize > 0)
+    .map((col) => ({
+      col,
+      content: col.render ? (col.group && groupSize ? col.render(row, groupSize) : col.render(row)) : row[col.key],
+    }))
+    .filter(({ content }) => content != null && content !== false && content !== '')
+  if (items.length === 0) return null
+  return (
+    <div className="mt-1.5 space-y-1 text-[0.8125rem] sm:hidden">
+      {items.map(({ col, content }) => (
+        <div key={col.key} className="flex flex-wrap items-baseline gap-x-2">
+          <span className="shrink-0 text-slate-500">{col.header}</span>
+          <div className="min-w-0">{content}</div>
+        </div>
+      ))}
     </div>
   )
 }

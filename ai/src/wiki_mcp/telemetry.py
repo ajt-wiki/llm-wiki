@@ -84,7 +84,10 @@ def read_counts(log_path: str | Path) -> dict[str, int]:
     path = Path(log_path)
     if not path.exists():
         return {}
-    return dict(Counter(path.read_text(encoding="utf-8").split()))
+    names = path.read_text(encoding="utf-8").split()
+    counts = Counter(names)
+    # 마지막에 부른 도구가 맨 뒤에 오게 한다 (`deep_agents.last_stage`).
+    return {name: counts[name] for name in reversed(dict.fromkeys(reversed(names)))}
 
 
 # ----- 검색어 수집 -----------------------------------------------------------

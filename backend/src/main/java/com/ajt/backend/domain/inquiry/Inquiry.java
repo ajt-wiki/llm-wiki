@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import lombok.Getter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -25,9 +26,13 @@ import org.hibernate.type.SqlTypes;
  * 문의 엔티티입니다.
  * 등록자(author)와 등록자가 직접 선택한 담당자(assignee)를 함께 보관하며,
  * 첨부 이미지 메타데이터는 별도 테이블 없이 JSON 컬럼에 저장합니다.
+ *
+ * <p>바뀐 컬럼만 고쳐 쓴다. 담당자를 넘기는 사이 답이 달려도, 답을 저장하는 쪽이 읽어 둔 옛 담당자로
+ * 넘긴 담당자를 덮어쓰지 않는다.
  */
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "inquiry")
 public class Inquiry {
 
@@ -68,6 +73,13 @@ public class Inquiry {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * 쓴 사람이 지금 답을 열어 본 때. 답이 달리거나 고쳐지면 비워 「새 답변」으로 알린다.
+     * 열어 볼 때는 InquiryRepository.markReadByAuthor 로 이 컬럼만 고친다(수정 시각을 건드리지 않는다).
+     */
+    @Column(name = "author_read_at")
+    private Instant authorReadAt;
+
     protected Inquiry() {
     }
 
@@ -92,12 +104,29 @@ public class Inquiry {
         touch();
     }
 
+    /** 다른 담당자에게 넘깁니다. 넘겨받을 사람이 맡을 수 있는지는 부르는 쪽이 잠가서 확인한다. */
+    public void changeAssignee(Member next) {
+        this.assignee = Objects.requireNonNull(next, "담당자는 필수입니다.");
+        touch();
+    }
+
     /**
      * 답변이 등록되면 처리 완료 상태로 전환합니다.
      */
     public void markAnswered() {
         this.status = InquiryStatus.DONE;
         touch();
+    }
+
+    /** 답이 달리거나 고쳐졌습니다. 답한 사람이 쓴 사람 본인이 아니면 쓴 사람에게 새로 알린다. */
+    public void answeredBy(Member responder) {
+        markAnswered();
+        this.authorReadAt = author.getId().equals(responder.getId()) ? Instant.now() : null;
+    }
+
+    /** 답을 받은 뒤 쓴 사람이 아직 열어 보지 않았는지. */
+    public boolean hasUnreadAnswer() {
+        return status == InquiryStatus.DONE && authorReadAt == null;
     }
 
     /**

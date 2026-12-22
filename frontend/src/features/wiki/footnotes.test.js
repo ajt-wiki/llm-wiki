@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectFootnotes, parseFootnoteDefinition, footnoteLabelFromHref } from './footnotes'
+import { collectFootnotes, parseFootnoteDefinition, footnoteLabelFromHref, displayQuote } from './footnotes'
 
 // 아래 형태는 실제 생성된 위키에서 관측된 것들이다.
 
@@ -91,5 +91,26 @@ describe('footnoteLabelFromHref', () => {
     expect(footnoteLabelFromHref('/wiki/10')).toBeNull()
     expect(footnoteLabelFromHref('https://example.com')).toBeNull()
     expect(footnoteLabelFromHref(undefined)).toBeNull()
+  })
+})
+
+// 표를 소개하는 문장의 각주는 원문 여러 문장을 `"…" "…"` 로 함께 인용한다(AI 서버 lint 와 같은 경계).
+describe('displayQuote', () => {
+  it('여러 문장을 함께 인용한 각주는 문장마다 따옴표를 따로 단다', () => {
+    const { quote } = parseFootnoteDefinition('규정.md, 3조 — "주 2일까지 신청한다." "전날까지 승인받는다."')
+    expect(displayQuote(quote)).toBe('“주 2일까지 신청한다.” “전날까지 승인받는다.”')
+  })
+
+  it('굽은 따옴표로 함께 인용해도 문장마다 나눈다', () => {
+    const { quote } = parseFootnoteDefinition('규정.md — “첫 문장.” “둘째 문장.”')
+    expect(displayQuote(quote)).toBe('“첫 문장.” “둘째 문장.”')
+  })
+
+  it('인용문 안에 겹친 따옴표는 나누지 않는다', () => {
+    expect(displayQuote('not after a "probation period" or so')).toBe('“not after a "probation period" or so”')
+  })
+
+  it('인용문이 하나면 그대로 감싼다', () => {
+    expect(displayQuote('인용문')).toBe('“인용문”')
   })
 })

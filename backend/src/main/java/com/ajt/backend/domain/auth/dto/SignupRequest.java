@@ -12,14 +12,12 @@ import jakarta.validation.constraints.Size;
 public record SignupRequest(
         @NotBlank(message = "이메일은 필수입니다.")
         @Email(message = "이메일 형식이 올바르지 않습니다.")
+        // 형식 검사는 320자까지 통과시키지만 저장 칸(member.email)은 255자다. 넘으면 저장할 때 깨지므로 먼저 막는다.
+        @Size(max = 255, message = "이메일은 255자 이하로 입력해주세요.")
         String email,
 
         @NotBlank(message = "비밀번호는 필수입니다.")
-        @Size(min = 8, max = 64, message = "비밀번호는 8자 이상 64자 이하로 입력해주세요.")
-        @Pattern(
-                regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).+$",
-                message = "비밀번호는 대문자·소문자·숫자·특수문자를 각각 포함해야 합니다."
-        )
+        @NewPassword
         String password,
 
         @NotBlank(message = "이름은 필수입니다.")

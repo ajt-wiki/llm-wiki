@@ -39,8 +39,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -119,6 +122,25 @@ class ScheduleSourceServiceTest {
             assertThat(draft.scopeKeys()).containsExactly("D1", "D2");
         });
         assertThat(response.draftSchedules().getFirst().scheduleId()).isEqualTo("31");
+    }
+
+    @Test
+    @DisplayName("AI 가 일정 제목을 비워 보내도 파일 전체를 버리지 않고 「제목 없는 일정」으로 남겨 확인할 때 고치게 한다")
+    void fillsBlankExtractedTitle() {
+        given(aiClient.extractSchedules(any(ScheduleExtractionRequest.class))).willReturn(
+                new ScheduleExtractionResponse("extracted", List.of(
+                        new ScheduleExtractionResponse.ExtractedSchedule(1, null, "내용", null, null,
+                                "department", List.of(), "2026-08-01T01:00:00Z", "2026-08-01T03:00:00Z"),
+                        new ScheduleExtractionResponse.ExtractedSchedule(2, "  ", null, null, null,
+                                "department", List.of(), "2026-08-02T01:00:00Z", "2026-08-02T03:00:00Z")),
+                        List.of()));
+
+        ScheduleSourceUploadResponse response = service.upload(admin(), xlsx(), "all", null);
+
+        assertThat(response.status()).isEqualTo("extracted");
+        ArgumentCaptor<List<Schedule>> saved = ArgumentCaptor.captor();
+        verify(scheduleRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Schedule::title).containsExactly("제목 없는 일정", "제목 없는 일정");
     }
 
     @Test
@@ -212,8 +234,9 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
-    @DisplayName("AI 처리 실패(응답 5xx)는 503이 아니라 기존 서버 오류로 전파한다")
-    void keepsAiProcessingFailureAsServerError() {
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("AI 처리 실패(응답 5xx)는 503이 아니라 기존 서버 오류로 전파하고, AI 가 알려 준 이유를 로그에 남긴다")
+    void keepsAiProcessingFailureAsServerError(CapturedOutput output) {
         given(aiClient.extractSchedules(any(ScheduleExtractionRequest.class)))
                 .willThrow(new AiClientException(
                         AiClientFailureType.SERVER_ERROR, 500, "EXTRACTION_FAILED",
@@ -224,6 +247,7 @@ class ScheduleSourceServiceTest {
                 .isInstanceOf(AiClientException.class);
 
         assertThat(storageRoot.resolve("schedule-sources").toFile().list()).isEmpty();
+        assertThat(output).contains("EXTRACTION_FAILED", "추출에 실패했습니다.");
     }
 
     @Test
@@ -239,6 +263,20 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
+    @DisplayName("브라우저가 형식을 비워 보낸 CSV 도 내용이 글이면 받고, AI 에는 CSV 로 알린다")
+    void acceptsCsvWithoutBrowserType() {
+        givenExtraction(1);
+        MultipartFile csv = new MockMultipartFile("file", "8월일정.csv", "application/octet-stream",
+                "날짜,일정\n2026-08-01,워크숍".getBytes(StandardCharsets.UTF_8));
+
+        service.upload(admin(), csv, "all", null);
+
+        ArgumentCaptor<SourceParseRequest> parse = ArgumentCaptor.forClass(SourceParseRequest.class);
+        verify(aiClient).parseSource(parse.capture());
+        assertThat(parse.getValue().mimeType()).isEqualTo("text/csv");
+    }
+
+    @Test
     @DisplayName("허용하지 않는 파일 형식은 거절한다")
     void rejectsUnsupportedFileType() {
         MultipartFile png = new MockMultipartFile("file", "일정.png", "image/png", "x".getBytes());
@@ -247,6 +285,18 @@ class ScheduleSourceServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_SCHEDULE_SOURCE);
+    }
+
+    @Test
+    @DisplayName("이름이 255자를 넘는 파일은 AI 를 부르기 전에 알아듣게 거절한다")
+    void rejectsTooLongFileName() {
+        MultipartFile longName = new MockMultipartFile(
+                "file", "가".repeat(253) + ".md", "text/markdown", "# 일정".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> service.upload(admin(), longName, "all", null))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("파일 이름이 너무 깁니다. 255자 이하로 줄여서 올려 주세요.");
+        verify(aiClient, never()).parseSource(any());
     }
 
     @Test

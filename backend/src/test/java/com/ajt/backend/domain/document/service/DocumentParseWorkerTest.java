@@ -136,8 +136,118 @@ class DocumentParseWorkerTest {
             transactionService,
             new AiJobProgressRecorder(aiJobRepository, documentRepository),
             new DocumentEraser(
-                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage)
+                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage,
+                    org.mockito.Mockito.mock(PublicationFileCleanup.class))
     );
+
+    /** 운영처럼 AI 가 잠깐 안 될 때 세 번까지 부르되, 시험이 기다리지 않게 바로 다시 부른다. */
+    private final DocumentParseWorker retryingWorker = new DocumentParseWorker(
+            documentRepository,
+            fileStorage,
+            aiClient,
+            wikiTransformationService,
+            transactionService,
+            new AiJobProgressRecorder(aiJobRepository, documentRepository),
+            new DocumentEraser(
+                    documentRepository, org.mockito.Mockito.mock(DocumentVersionRepository.class), fileStorage,
+                    org.mockito.Mockito.mock(PublicationFileCleanup.class)),
+            new AiCallRetry(3, java.time.Duration.ZERO)
+    );
+
+    @Test
+    @DisplayName("AI 가 잠깐 응답하지 않거나 바쁘다고 하면 다시 불러 끝까지 처리한다")
+    void retriesTransientAiFailures() throws Exception {
+        Document document = document(15L, "first.md");
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
+        given(fileStorage.load(document.originalPath())).willReturn(resource("first"));
+        given(aiClient.parseSource(any(SourceParseRequest.class)))
+                .willThrow(status(AiClientFailureType.CONNECTION_FAILED, null))
+                .willAnswer(invocation -> response("15", "# first"));
+        given(fileStorage.storeParsedMarkdown(eq("ALL"), anyLong(), anyString())).willReturn("wiki/ALL/sources/p.md");
+        given(wikiTransformationService.requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any()))
+                .willThrow(status(AiClientFailureType.UNEXPECTED_STATUS, 429))
+                .willThrow(status(AiClientFailureType.SERVER_ERROR, 503))
+                .willReturn(versioned(transformationResponse("반영")));
+        given(transactionService.applyAddedDocument(anyLong(), anyString(), any()))
+                .willReturn(new WikiTransformationResult(List.of(), "반영"));
+
+        retryingWorker.parse(job);
+
+        assertReflected(job, 15L);
+        org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.times(2)).parseSource(any());
+        org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.times(3))
+                .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("시간이 초과되면 다시 부르지 않는다 — AI 서버가 앞 요청을 아직 하고 있어 뒤에 줄만 선다")
+    void neverRetriesTimeouts() throws Exception {
+        Document document = document(15L, "first.md");
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
+        given(fileStorage.load(document.originalPath())).willReturn(resource("first"));
+        given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("15", "# first"));
+        given(fileStorage.storeParsedMarkdown(eq("ALL"), anyLong(), anyString())).willReturn("wiki/ALL/sources/p.md");
+        given(wikiTransformationService.requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any()))
+                .willThrow(timeout());
+
+        retryingWorker.parse(job);
+
+        assertThat(document.status()).isEqualTo(DocumentStatus.FAILED);
+        org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.times(1))
+                .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("AI 서버가 정한 시간을 다 쓰고 실패하면 다시 부르지 않는다 — 수십 분을 세 번 되풀이할 뿐이다")
+    void neverRetriesWhenTheAgentUsedUpItsTime() throws Exception {
+        Document document = document(15L, "first.md");
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L))).willReturn(List.of(document));
+        given(fileStorage.load(document.originalPath())).willReturn(resource("first"));
+        given(aiClient.parseSource(any(SourceParseRequest.class))).willReturn(response("15", "# first"));
+        given(fileStorage.storeParsedMarkdown(eq("ALL"), anyLong(), anyString())).willReturn("wiki/ALL/sources/p.md");
+        given(wikiTransformationService.requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any()))
+                .willThrow(failureWithStage());
+
+        retryingWorker.parse(job);
+
+        assertThat(document.status()).isEqualTo(DocumentStatus.FAILED);
+        org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.times(1))
+                .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("잠깐 안 되는 것이 계속되면 세 번 부른 뒤 실패로 남기고, 요청이 잘못된 것은 다시 부르지 않는다")
+    void givesUpAfterThreeTriesAndNeverRetriesPermanentFailures() throws Exception {
+        Document busy = document(15L, "busy.md");
+        Document wrong = document(16L, "wrong.md");
+        AiJob job = AiJob.waiting(10L, "ALL", "wiki/ALL/jobs/1", List.of(15L, 16L));
+        stored(job);
+        given(documentRepository.findAllById(List.of(15L, 16L))).willReturn(List.of(busy, wrong));
+        given(fileStorage.load(anyString())).willReturn(resource("x"));
+        given(aiClient.parseSource(any(SourceParseRequest.class))).willAnswer(invocation -> {
+            throw "15".equals(invocation.<SourceParseRequest>getArgument(0).sourceId())
+                    ? status(AiClientFailureType.CONNECTION_FAILED, null)
+                    : status(AiClientFailureType.BAD_REQUEST, 400);
+        });
+
+        retryingWorker.parse(job);
+
+        assertThat(busy.status()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(wrong.status()).isEqualTo(DocumentStatus.FAILED);
+        assertThat(wrong.failureReason()).isEqualTo("AI 응답 400");
+        org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.times(4)).parseSource(any());
+    }
+
+    private static AiClientException status(AiClientFailureType type, Integer status) {
+        return new AiClientException(type, status, null, status == null ? null : "AI 응답 " + status,
+                List.<FieldErrorResponse>of(), null);
+    }
 
     @Test
     @DisplayName("첫 문서 반영이 실패해도 다음 문서 반영을 계속한다")
@@ -523,7 +633,7 @@ class DocumentParseWorkerTest {
     }
 
     @Test
-    @DisplayName("삭제 대기 문서는 걷어내기가 성공한 뒤에 행과 파일을 지운다")
+    @DisplayName("삭제 대기 문서는 걷어내기가 성공한 뒤에 「지운 자료」로 보내고, 파일은 30일 동안 남긴다")
     void deletesTheRowAndFilesOnlyAfterTheRemovalSucceeds() throws Exception {
         Document document = document(15L, "rule.md");
         document.markForDeletion();
@@ -544,10 +654,14 @@ class DocumentParseWorkerTest {
         worker.parse(job);
 
         // 걷어내기가 끝난 뒤에야 지운다 — 되돌릴 수 없는 일이 마지막이다 (S15P11B106-195).
-        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository, fileStorage);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionService, documentRepository);
         order.verify(transactionService).applyRemovedDocument(anyLong(), anyString(), any());
-        order.verify(documentRepository).delete(document);
-        order.verify(fileStorage).delete(document.originalPath());
+        order.verify(documentRepository).save(document);
+        assertThat(document.isDeleted()).isTrue();
+        assertThat(document.deletedBy()).as("작업을 건 사람이 지운 사람이다").isEqualTo(10L);
+        assertThat(document.documentWikiRefs()).isEmpty();
+        org.mockito.Mockito.verify(documentRepository, org.mockito.Mockito.never()).delete(any(Document.class));
+        org.mockito.Mockito.verify(fileStorage, org.mockito.Mockito.never()).delete(anyString());
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -680,7 +794,7 @@ class DocumentParseWorkerTest {
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
-        org.mockito.Mockito.verify(documentRepository).delete(document);
+        assertThat(document.isDeleted()).isTrue();
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
     }
 
@@ -704,7 +818,7 @@ class DocumentParseWorkerTest {
 
         org.mockito.Mockito.verify(wikiTransformationService, org.mockito.Mockito.never())
                 .requestForDocumentChange(anyLong(), anyLong(), anyString(), any(), any(), anyString());
-        org.mockito.Mockito.verify(documentRepository).delete(document);
+        assertThat(document.isDeleted()).isTrue();
         assertThat(job.status()).isEqualTo(AiJobStatus.COMPLETED);
         assertThat(job.documentResults().get(0).summary())
                 .contains("AJT 정보보안 기본 정책")
@@ -787,7 +901,7 @@ class DocumentParseWorkerTest {
                 "wiki/ALL/sources/" + id + "/original.md",
                 "text/markdown",
                 100L
-        );
+        ).approveOnUpload();
         assignId(document, id);
         return document;
     }

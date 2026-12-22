@@ -2,13 +2,17 @@ package com.ajt.backend.domain.inquiry;
 
 import com.ajt.backend.domain.inquiry.dto.InquiryAnswerRequest;
 import com.ajt.backend.domain.inquiry.dto.InquiryAnswerResponse;
+import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeChangeRequest;
 import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeListResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryAttachmentDownload;
 import com.ajt.backend.domain.inquiry.dto.InquiryCreateRequest;
 import com.ajt.backend.domain.inquiry.dto.InquiryListResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
+import com.ajt.backend.global.error.BusinessException;
+import com.ajt.backend.global.error.ErrorCode;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -18,6 +22,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -115,6 +120,27 @@ public class InquiryController {
     }
 
     /**
+     * PATCH /api/v1/inquiries/{inquiryId}/assignee
+     * 문의를 다른 담당자에게 넘깁니다. 지금 담당자와 최고관리자, 답을 받기 전의 작성자가 할 수 있습니다.
+     */
+    @PatchMapping("/api/v1/inquiries/{inquiryId}/assignee")
+    public InquiryResponse changeAssignee(
+            @AuthenticationPrincipal AuthenticatedMember loginMember,
+            @PathVariable long inquiryId,
+            @Valid @RequestBody InquiryAssigneeChangeRequest request
+    ) {
+        return inquiryService.changeAssignee(loginMember, inquiryId, parseAssigneeId(request.assigneeId()));
+    }
+
+    private static long parseAssigneeId(String value) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INQUIRY, "담당자 ID는 숫자여야 합니다.");
+        }
+    }
+
+    /**
      * DELETE /api/v1/inquiries/{inquiryId}
      * 작성자 또는 지정 담당자가 문의와 첨부·답변을 하드 삭제합니다.
      */
@@ -142,7 +168,7 @@ public class InquiryController {
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(download.mimeType());
         ContentDisposition disposition = ContentDisposition.inline()
-                .filename(download.fileName() == null ? "attachment" : download.fileName())
+                .filename(download.fileName() == null ? "attachment" : download.fileName(), StandardCharsets.UTF_8)
                 .build();
         return ResponseEntity.ok()
                 .contentType(mediaType)

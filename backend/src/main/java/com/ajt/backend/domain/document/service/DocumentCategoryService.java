@@ -13,6 +13,9 @@ import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -37,9 +40,7 @@ public class DocumentCategoryService {
         requireExistingScope(normalizedScopeKey);
         requireReadableScope(loginMember, normalizedScopeKey);
 
-        return DocumentCategoryListResponse.from(
-                documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(normalizedScopeKey)
-        );
+        return withDocumentCounts(documentCategoryRepository.findAllByScopeKeyOrderByNameAsc(normalizedScopeKey));
     }
 
     /**
@@ -48,8 +49,21 @@ public class DocumentCategoryService {
      */
     @Transactional(readOnly = true)
     public DocumentCategoryListResponse findAccessibleCategories(AuthenticatedMember loginMember) {
-        return DocumentCategoryListResponse.from(documentCategoryRepository.findAllByScopeKeyIn(
+        return withDocumentCounts(documentCategoryRepository.findAllByScopeKeyIn(
                 access(loginMember).readableScopeKeys(), Sort.by("scopeKey", "name")));
+    }
+
+    /** 카테고리마다 문서 수를 한 번에 세어 붙입니다. 지울 수 있는지와 같은 기준이다. */
+    private DocumentCategoryListResponse withDocumentCounts(List<DocumentCategory> categories) {
+        if (categories.isEmpty()) {
+            return DocumentCategoryListResponse.from(categories, Map.of());
+        }
+        Map<Long, Long> documentCounts = documentCategoryRepository
+                .countDocumentsByCategory(categories.stream().map(DocumentCategory::id).toList()).stream()
+                .collect(Collectors.toMap(
+                        DocumentCategoryRepository.DocumentCount::getCategoryId,
+                        DocumentCategoryRepository.DocumentCount::getDocumentCount));
+        return DocumentCategoryListResponse.from(categories, documentCounts);
     }
 
     /**
@@ -67,12 +81,13 @@ public class DocumentCategoryService {
         validateDuplicateName(scopeKey, name);
 
         DocumentCategory category = DocumentCategory.create(scopeKey, name, request.description());
-        return DocumentCategoryResponse.from(documentCategoryRepository.save(category));
+        return DocumentCategoryResponse.from(documentCategoryRepository.save(category), 0L);
     }
 
     /**
      * CAT-03 문서 카테고리 수정 기능입니다.
      * 이름은 보낸 경우에만 바꾸고, 설명은 null을 보내면 비우는 값으로 처리합니다.
+     * 「관리자 지시」 카테고리는 AI 고치기가 이름으로 찾으므로 이름을 바꾸지 못한다.
      */
     @Transactional
     public DocumentCategoryResponse updateCategory(
@@ -85,25 +100,39 @@ public class DocumentCategoryService {
 
         if (request.name() != null) {
             String name = normalizeName(request.name());
+            if (category.isAdminInstruction() && !name.equals(category.name())) {
+                throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
+            }
             validateDuplicateName(category.scopeKey(), name, category.id());
             category.changeName(name);
         }
         if (request.descriptionPresent()) {
             category.changeDescription(request.description());
         }
-        return DocumentCategoryResponse.from(category);
+        return withDocumentCounts(List.of(category)).items().getFirst();
     }
 
     /**
      * CAT-04 문서 카테고리 삭제 기능입니다.
      * 이미 문서가 사용 중인 카테고리는 문서 분류가 깨지지 않도록 삭제하지 않습니다.
+     * 「관리자 지시」 카테고리도 AI 고치기가 쓰므로 지우지 못한다.
      */
     @Transactional
     public void deleteCategory(AuthenticatedMember loginMember, Long categoryId) {
-        DocumentCategory category = findCategory(categoryId);
+        // 쓰기 잠금으로 잡아, 이 카테고리에 자료를 올리는 중이면 끝나길 기다렸다가 그 자료까지 보고 판단한다.
+        DocumentCategory category = documentCategoryRepository.findByIdForUpdate(categoryId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND));
         requireManageableScope(loginMember, category.scopeKey(), ErrorCode.DOCUMENT_CATEGORY_NOT_FOUND);
-        if (documentRepository.existsByDocumentCategoryId(category.id())) {
+        if (category.isAdminInstruction()) {
+            throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_RESERVED);
+        }
+        if (documentRepository.existsByDocumentCategoryIdAndDeletedAtIsNull(category.id())) {
             throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_IN_USE);
+        }
+        // 지운 자료만 남았으면 그 자료를 되살릴 자리가 없어지므로 지금은 지우지 않는다. 30일이 지나면 저절로 풀린다.
+        if (documentRepository.existsByDocumentCategoryId(category.id())) {
+            throw new BusinessException(ErrorCode.DOCUMENT_CATEGORY_IN_USE,
+                    "「지운 자료」에 이 카테고리의 자료가 남아 있습니다. 그 자료를 완전히 지우거나 30일이 지난 뒤에 지울 수 있습니다.");
         }
         documentCategoryRepository.delete(category);
     }

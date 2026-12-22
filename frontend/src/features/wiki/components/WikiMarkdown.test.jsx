@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./MermaidBlock', () => ({ default: () => null }))
 
+import { extractHeadings } from '../headings'
 import { EvidenceContext } from './EvidenceContext'
 import WikiMarkdown from './WikiMarkdown'
 
@@ -39,6 +40,17 @@ describe('WikiMarkdown 내부 링크', () => {
 
     expect(html).not.toContain('href="/wiki/')
     expect(html).toContain('line-through')
+  })
+})
+
+describe('WikiMarkdown 제목', () => {
+  it('되풀이되는 제목에도 목차와 같은 id를 붙인다', () => {
+    const markdown = '## 연차\n\n### 예외\n\n## 병가\n\n### 예외\n\n본문[^1]\n\n[^1]: 가.pdf'
+    const html = render(markdown)
+    const ids = [...html.matchAll(/<h[1-3] id="(wiki-h-[^"]*)"/g)].map((match) => match[1])
+
+    expect(ids).toEqual(extractHeadings(markdown).map((heading) => heading.id))
+    expect(new Set(ids).size).toBe(4)
   })
 })
 

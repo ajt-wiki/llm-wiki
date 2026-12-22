@@ -43,9 +43,10 @@ _PAGE_RE = re.compile(r"^(?:p\.?\s*(\d+)|(\d+)\s*(?:쪽|페이지|p))$", re.IGNO
 # period" or similar"`, 08-compensation.md 실측 2026-08-02). A non-greedy match
 # stopped at the first inner quote and truncated the citation mid-sentence,
 # which then failed `citation-quote-not-found` for a quote that was actually
-# correct. One footnote definition is one line with one quoted excerpt by
-# convention (`guide.py`'s citation format), so spanning to the line's last
-# quote mark does not risk merging two unrelated citations.
+# correct. One footnote definition is one line, so spanning to the line's last
+# quote mark does not risk merging two unrelated citations. A footnote that
+# introduces a table quotes several sentences (`"…" "…"`, 2026-12-18 job 6);
+# the match then spans all of them and `lint._quote_missing` splits them again.
 _QUOTE_RE = re.compile(r"[\"“”](.{4,})[\"“”]")
 
 # 반영 게이트가 남은 근거 오류의 각주 정의 줄 끝에 붙이는 표시 (`wiki_api/session.py._mark_unverified`).

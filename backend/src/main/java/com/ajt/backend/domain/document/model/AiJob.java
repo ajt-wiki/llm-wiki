@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.model;
 
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,6 +20,9 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "ai_job")
 public class AiJob {
+
+    /** AI 오류 본문이 길어도 실패로 남도록 이 길이에 맞춘다. */
+    private static final int FAILURE_REASON_MAX_LENGTH = 1000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -70,11 +74,15 @@ public class AiJob {
     @Column(name = "attempt", nullable = false)
     private int attempt;
 
+    /** 서버가 꺼지기 전에 대기로 돌려놓은 횟수입니다. 시도 횟수에서 빼고 센다. */
+    @Column(name = "restart_count", nullable = false)
+    private int restartCount;
+
     /** 이 시각까지 작업자가 갱신하지 않으면 멈춘 것으로 보고 다른 작업자가 이어받습니다. */
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
 
-    @Column(name = "failure_reason", length = 1000)
+    @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
     // 시각은 Instant로 다룬다(S15P11B106-276). LocalDateTime은 시간대가 없어 서버 JVM의 기본
@@ -152,13 +160,27 @@ public class AiJob {
         leaseExpiresAt = null;
     }
 
+    /** 서버가 꺼지기 전에 다시 대기로 돌려놓습니다. 작업이 서버를 죽인 것이 아니라 시도로 세지 않는다. */
+    public void handBack() {
+        requeue();
+        restartCount++;
+    }
+
+    /** 작업자가 사라져 이어받은 횟수입니다. 서버를 정상적으로 다시 켠 것은 세지 않는다. */
+    public int abandonedAttempts() {
+        return attempt - restartCount;
+    }
+
     /**
      * 집어 갈 때 받은 사본과 주인이 같은지 봅니다. 다른 작업자가 이어받았으면 시도 번호가 달라진다.
      *
-     * <p>취소된 작업도 이미 시작한 문서까지는 같은 작업자가 마무리하므로 주인으로 본다.
+     * <p>취소된 작업도 이미 시작한 문서까지는 같은 작업자가 마무리하므로 주인으로 본다. 단 임대가 비워지지 않았을 때만이다.
+     * 마무리하던 작업자가 사라진 것으로 보고 정리하면 시도 번호는 그대로 두고 임대만 비우므로, 시도 번호만으로는 늦게
+     * 깨어난 작업자를 가려낼 수 없다. 임대 갱신({@code AiJobRepository#renewLease})도 같은 기준으로 주인을 가린다.
      */
     public boolean isHeldBy(AiJob claimed) {
         return attempt == claimed.attempt
+                && leaseExpiresAt != null
                 && (status == AiJobStatus.PROCESSING || status == AiJobStatus.CANCELLED);
     }
 
@@ -181,7 +203,7 @@ public class AiJob {
             this.failureReason = null;
         } else {
             this.status = AiJobStatus.FAILED;
-            this.failureReason = firstFailureReason(documentResults);
+            this.failureReason = TextLimit.cut(firstFailureReason(documentResults), FAILURE_REASON_MAX_LENGTH);
         }
         this.finishedAt = Instant.now();
         release();
@@ -193,7 +215,7 @@ public class AiJob {
     public void fail(String failureReason) {
         requireProcessing();
         this.status = AiJobStatus.FAILED;
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.finishedAt = Instant.now();
         release();
     }

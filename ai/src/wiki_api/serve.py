@@ -35,7 +35,9 @@ S15P11B106-175 가 요청 본문으로 위키를 받는 push 경로를 지웠다
 
 `claude-code` 는 로컬에서 명시할 때만 뜬다 (`--runtime claude-code` 또는
 `AI_RUNTIME=claude-code`). 로그인 세션으로 과금하고 API 키가 없어도 되지만, 그 상태에서는
-챗봇(`/answers`)·파싱(`/source-parses`)만 되고 위키 엔드포인트는 위 이유로 거절된다.
+런타임을 쓰지 않는 파싱(`/source-parses`)과 일정 추출(`/schedule-extractions`)만 된다. 위키
+엔드포인트는 위 이유로 거절되고, 챗봇(`/answers`)도 도구를 같은 프로세스에서 돌려야 해서 안 된다
+(`ClaudeCodeRuntime.answer_model` 는 `NotImplementedError`).
 
   * **`AI_RUNTIME` 환경변수**로 기본값을 바꿀 수 있다. 명령줄이 환경변수를 이긴다 — 측정할
     때 남은 환경변수가 결과를 바꾸면 어느 런타임으로 쟀는지 모르게 된다.

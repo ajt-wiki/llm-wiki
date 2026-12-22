@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/shared/api/queryKeys'
+import { pollingQueryFn } from '@/shared/api/queryClient'
+import { isMissing, loadErrorOf } from '@/shared/lib/loadError'
 import { invalidateAfterAiJob, LIVE_QUERY_OPTIONS } from '../queries'
 import { fetchAiJob, cancelAiJob } from '../api'
 
@@ -21,9 +23,11 @@ function isSettled(job) {
 export function createAiJobPollingQuery(jobId) {
   return {
     queryKey: qk.aiJobs.detail(jobId),
-    queryFn: () => fetchAiJob(jobId),
+    // 진행 확인은 저절로 다시 묻는 것이라 로그인 시간을 늘리지 않는다.
+    queryFn: pollingQueryFn((config) => fetchAiJob(jobId, config)),
+    // 없거나 볼 수 없는 작업은 다시 물어도 같다. 잠깐 실패한 것은 계속 물어 되살아나면 바로 보인다.
     refetchInterval: (query) => {
-      return isSettled(query.state.data) ? false : POLL_INTERVAL_MS
+      return isSettled(query.state.data) || isMissing(query.state.error) ? false : POLL_INTERVAL_MS
     },
     // 단건·다중 진행 화면 모두 탭을 떠나 있어도 최신 종료 상태를 받는다.
     ...LIVE_QUERY_OPTIONS,
@@ -82,6 +86,9 @@ export function useAiJobPolling(jobId) {
     documentResults,
     progress,
     cancel: cancelMutation.mutate,
+    // 받아 둔 작업이 없을 때만 실패를 알린다. 받아 둔 것이 있으면 그것을 계속 보인다.
+    error: loadErrorOf(query),
+    refetch: query.refetch,
   }
 }
 
@@ -116,5 +123,9 @@ export function useAiJobsPolling(jobIds) {
     { total: 0, completed: 0, failed: 0, cancelled: 0, processing: 0 },
   )
 
-  return { jobs, isFinished, documentResults, progress }
+  // 받아 둔 것이 없는 작업이 실패하면 알린다. 잠깐 실패한 것은 계속 물어 되살아나면 사라진다.
+  const failed = results.find((result) => result.isError && result.data === undefined)
+  const refetch = () => Promise.all(results.map((result) => result.refetch()))
+
+  return { jobs, isFinished, documentResults, progress, error: failed?.error ?? null, refetch }
 }

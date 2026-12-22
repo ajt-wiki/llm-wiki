@@ -291,6 +291,34 @@ class ScheduleServiceTest {
     }
 
     @Test
+    @DisplayName("목록: 일정을 고칠 수 있는 사람에게만 어느 파일에서 찾았는지 함께 준다(FR-SCH-009)")
+    void listShowsSourceDocumentOnlyToManagers() {
+        Member manager = member("mgr@ajt.com");
+        Member reader = member("reader@ajt.com");
+        String scopeKey = space("개발", manager, SpaceRole.MANAGER);
+        join(scopeKey, reader, SpaceRole.MEMBER);
+        Schedule extracted = scheduleIn(manager.getId(), "코드 리뷰 데이", scopeKey);
+        extracted.linkSource("sg-1", "schedule-sources/sg-1/original/source.xlsx", "8월_일정.xlsx",
+                "schedule-sources/sg-1/parsed/content.md");
+        scheduleRepository.save(extracted);
+        scheduleRepository.save(scheduleIn(manager.getId(), "손으로 넣은 회의", scopeKey));
+
+        ScheduleListResponse managed = scheduleService.list(authOf(manager), FROM, TO, null, null, null);
+        ScheduleListResponse read = scheduleService.list(authOf(reader), FROM, TO, null, null, null);
+
+        assertThat(managed.items()).extracting(ScheduleListResponse.Item::title, item -> item.sourceDocument() == null
+                        ? null : item.sourceDocument().originalFileName())
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("코드 리뷰 데이", "8월_일정.xlsx"),
+                        org.assertj.core.groups.Tuple.tuple("손으로 넣은 회의", null));
+        assertThat(managed.items()).filteredOn(item -> item.sourceDocument() != null)
+                .singleElement()
+                .satisfies(item -> assertThat(item.sourceDocument().sourceFileUrl())
+                        .isEqualTo("/api/v1/schedules/%s/source-file".formatted(item.scheduleId())));
+        assertThat(read.items()).extracting(ScheduleListResponse.Item::sourceDocument).containsOnlyNulls();
+    }
+
+    @Test
     @DisplayName("목록: 관리자는 draft 일정도 함께 조회한다")
     void listReturnsDraftForAdmin() {
         Department dev = departmentRepository.save(new Department("개발부"));
@@ -394,6 +422,26 @@ class ScheduleServiceTest {
         ScheduleListResponse response = scheduleService.list(authOf(member), FROM, TO, null, null, dev);
 
         assertThat(response.items()).extracting(ScheduleListResponse.Item::title).containsExactly("개발 회의");
+    }
+
+    @Test
+    @DisplayName("목록: 날짜는 회사 시간(한국)의 하루로 읽어, 첫날 아침 8시 일정이 빠지지 않는다")
+    void listReadsDatesInCompanyTimeZone() {
+        Member employee = memberRepository.save(employee(departmentRepository.save(new Department("개발부"))));
+        // 8월 3일(월) 아침 8시 KST = 8월 2일 23시 UTC.
+        scheduleRepository.save(Schedule.create(employee.getId(), "월요일 아침 회의", null, null, null,
+                ScheduleVisibility.PERSONAL,
+                Instant.parse("2026-08-02T23:00:00Z"), Instant.parse("2026-08-02T23:30:00Z")));
+        // 8월 10일(다음 주 월) 아침 8시 KST = 8월 9일 23시 UTC. 이번 주(3~9일) 목록에 나오면 안 된다.
+        scheduleRepository.save(Schedule.create(employee.getId(), "다음 주 아침 회의", null, null, null,
+                ScheduleVisibility.PERSONAL,
+                Instant.parse("2026-08-09T23:00:00Z"), Instant.parse("2026-08-09T23:30:00Z")));
+
+        ScheduleListResponse week = scheduleService.list(
+                authOf(employee), "2026-08-03", "2026-08-09", null, null, null);
+
+        assertThat(week.items()).extracting(ScheduleListResponse.Item::title)
+                .containsExactly("월요일 아침 회의");
     }
 
     @Test
@@ -552,7 +600,7 @@ class ScheduleServiceTest {
         Schedule draft = scheduleRepository.save(Schedule.draft(
                 admin.getId(), "초안", null, null, null, ScheduleVisibility.ALL, START, END));
 
-        ScheduleDetailResponse response = scheduleService.approve(authOf(admin), draft.id());
+        ScheduleDetailResponse response = scheduleService.approve(authOf(admin), draft.id(), null);
 
         assertThat(response.status()).isEqualTo("approved");
     }
@@ -564,7 +612,7 @@ class ScheduleServiceTest {
         Schedule approved = scheduleRepository.save(Schedule.create(
                 admin.getId(), "승인됨", null, null, null, ScheduleVisibility.ALL, START, END));
 
-        assertThatThrownBy(() -> scheduleService.approve(authOf(admin), approved.id()))
+        assertThatThrownBy(() -> scheduleService.approve(authOf(admin), approved.id(), null))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.INVALID_SCHEDULE_STATUS);
@@ -579,8 +627,8 @@ class ScheduleServiceTest {
         join(dev, reader, SpaceRole.MEMBER);
         Schedule draft = scheduleRepository.save(draftIn(manager.getId(), "초안", dev));
 
-        assertError(ErrorCode.SCHEDULE_NOT_FOUND, () -> scheduleService.approve(authOf(reader), draft.id()));
-        assertThat(scheduleService.approve(authOf(manager), draft.id()).status()).isEqualTo("approved");
+        assertError(ErrorCode.SCHEDULE_NOT_FOUND, () -> scheduleService.approve(authOf(reader), draft.id(), null));
+        assertThat(scheduleService.approve(authOf(manager), draft.id(), null).status()).isEqualTo("approved");
         assertThat(scheduleService.getDetail(authOf(reader), draft.id()).title()).isEqualTo("초안");
     }
 

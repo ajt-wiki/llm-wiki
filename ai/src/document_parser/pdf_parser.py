@@ -1,5 +1,6 @@
 """Native PDF text extraction with OCR eligibility detection."""
 
+import threading
 from pathlib import Path
 
 import pymupdf
@@ -11,6 +12,9 @@ from .ocr import ocr_page
 # 원격 비전 OCR 에 넘길 페이지 렌더 해상도. 가독성엔 충분하고, 더 키우면 이미지 토큰·비용과
 # GMS 요청 크기만 늘어난다.
 _OCR_RENDER_DPI = 200
+
+# PyMuPDF 는 여러 스레드에서 함께 부를 수 없다. 파싱 요청은 저마다 다른 스레드에서 돈다.
+_PYMUPDF_LOCK = threading.Lock()
 
 
 def _run_ocr(page: pymupdf.Page, language: str,
@@ -35,10 +39,20 @@ def needs_ocr(text: str) -> bool:
     return compact.count("\ufffd") / len(compact) > 0.10
 
 
+def _is_blank(page: pymupdf.Page) -> bool:
+    """글자도 그림도 없는 빈 쪽인가. 그려 보아 한 가지 색뿐이면 읽을 것이 없다."""
+    return page.get_pixmap(dpi=72).is_unicolor
+
+
 def parse_pdf(path: Path, language: str = "eng",
               ocr_engine: OcrEngine | None = None) -> ParseResult:
     """Extract PDF text natively, using OCR only for sparse pages."""
+    with _PYMUPDF_LOCK:
+        return _parse_pdf(path, language, ocr_engine)
 
+
+def _parse_pdf(path: Path, language: str,
+               ocr_engine: OcrEngine | None) -> ParseResult:
     try:
         document = pymupdf.open(path)
     except (pymupdf.FileDataError, RuntimeError, OSError):
@@ -62,6 +76,8 @@ def parse_pdf(path: Path, language: str = "eng",
                     )
                 )
                 warnings.append("page_extraction_failed")
+                continue
+            if not text and _is_blank(page):
                 continue
             if needs_ocr(text):
                 try:
@@ -123,11 +139,14 @@ def parse_pdf(path: Path, language: str = "eng",
             ),
         )
 
+    if not pages:
+        return ParseResult(
+            error=ParseError("native_extraction_empty", "PDF에서 텍스트를 찾지 못했습니다.")
+        )
+
     return ParseResult(
         text=text,
         pages=tuple(pages),
         used_ocr=any(page.method == "ocr" for page in pages),
-        quality_score=(
-            sum(page.quality_score for page in pages) / len(pages) if pages else 0.0
-        ),
+        quality_score=sum(page.quality_score for page in pages) / len(pages),
     )

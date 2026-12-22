@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,6 +18,7 @@ import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.global.auth.AccessTokenService;
 import com.ajt.backend.global.auth.AuthCookieService;
 import com.ajt.backend.global.auth.CsrfTokenService;
+import com.ajt.backend.global.auth.PasswordResetCodeStore;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +45,7 @@ class AuthControllerTest {
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final AccessTokenService accessTokenService;
+    private final PasswordResetCodeStore passwordResetCodeStore;
 
 
     @Autowired
@@ -51,13 +54,15 @@ class AuthControllerTest {
             DepartmentRepository departmentRepository,
             MemberRepository memberRepository,
             PasswordEncoder passwordEncoder,
-            AccessTokenService accessTokenService
+            AccessTokenService accessTokenService,
+            PasswordResetCodeStore passwordResetCodeStore
     ) {
         this.mockMvc = mockMvc;
         this.departmentRepository = departmentRepository;
         this.memberRepository = memberRepository;
         this.passwordEncoder = passwordEncoder;
         this.accessTokenService = accessTokenService;
+        this.passwordResetCodeStore = passwordResetCodeStore;
     }
 
     @Test
@@ -158,6 +163,28 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 이메일이 255자를 넘으면 저장하지 않고 400과 쉬운 안내를 돌려준다")
+    void signupRejectsEmailLongerThanColumn() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        // 형식 검사(@Email)는 통과하지만(앞부분 64자, 도메인 각 칸 63자) 저장 칸(255자)보다 길다.
+        String label = "a".repeat(63);
+        String longEmail = "b".repeat(64) + "@" + String.join(".", label, label, label) + ".com"; // 260자;
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "%s",
+                                  "password": "Password1!",
+                                  "name": "홍길동",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(longEmail, department.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("이메일은 255자 이하로 입력해주세요.")));
+    }
+
+    @Test
     @DisplayName("POST /api/v1/auth/signup 요청은 비밀번호에 대문자가 없으면 400을 반환한다(S15P11B106-267)")
     void signupRejectsPasswordWithoutUppercase() throws Exception {
         Department department = departmentRepository.save(new Department("개발부"));
@@ -205,6 +232,62 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.user.department.name").value("개발부"))
                 .andExpect(jsonPath("$.user.role").value("member"))
                 .andExpect(jsonPath("$.user.spaces").isEmpty());
+    }
+
+    @Test
+    @DisplayName("같은 자리에서 비밀번호를 5번 틀리면 429로 몇 분 뒤에 다시 하라고 알리고 그 자리에서는 맞는 비밀번호도 받지 않지만, 다른 자리의 본인은 들어온다")
+    void loginLocksAfterRepeatedFailures() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        memberRepository.save(Member.approvedMember(
+                department, "locked@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+
+        for (int i = 0; i < 4; i++) {
+            login("locked@ajt.com", "wrong-password", "198.51.100.10")
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        }
+        login("locked@ajt.com", "wrong-password", "198.51.100.10")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_LOGIN_ATTEMPTS"))
+                .andExpect(jsonPath("$.message").value("로그인 시도가 너무 많습니다. 5분 뒤에 다시 시도해 주세요."));
+        login("locked@ajt.com", "password123!", "198.51.100.10")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        // 남이 일부러 틀려 본인을 계속 막을 수 없다.
+        login("locked@ajt.com", "password123!", "198.51.100.11")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("로그인에 성공하면 그 전에 틀린 횟수는 다시 0부터 센다")
+    void successfulLoginResetsFailures() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        memberRepository.save(Member.approvedMember(
+                department, "typo@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+
+        for (int i = 0; i < 4; i++) {
+            login("typo@ajt.com", "wrong-password", "198.51.100.20").andExpect(status().isUnauthorized());
+        }
+        login("typo@ajt.com", "password123!", "198.51.100.20").andExpect(status().isOk());
+        for (int i = 0; i < 4; i++) {
+            login("typo@ajt.com", "wrong-password", "198.51.100.20").andExpect(status().isUnauthorized());
+        }
+        login("typo@ajt.com", "password123!", "198.51.100.20").andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions login(String email, String password, String clientIp)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login")
+                .with(request -> {
+                    request.setRemoteAddr(clientIp);
+                    return request;
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "password": "%s"}
+                        """.formatted(email, password)));
     }
 
     @Test
@@ -280,6 +363,69 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isNoContent());
         assertThat(passwordEncoder.matches("newPassword123!", member.getPasswordHash())).isTrue();
+    }
+
+    @Test
+    @DisplayName("비밀번호를 바꾸면 그 전에 받은 로그인 쿠키로는 들어오지 못하고, 바꾼 브라우저는 새 쿠키로 계속 쓴다")
+    void changeMyPasswordEndsOtherSessionsButKeepsThisOne() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member member = memberRepository.save(Member.approvedMember(
+                department, "employee@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+        // 다른 곳(예: 공용 PC)에 남아 있거나 새어 나간 쿠키.
+        String leakedToken = accessTokenService.createAccessToken(member);
+        String thisBrowserToken = accessTokenService.createAccessToken(member);
+        String csrfToken = "csrf-token";
+
+        String renewedCookie = mockMvc.perform(patch("/api/v1/me/password")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME, thisBrowserToken))
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, csrfToken))
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, csrfToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "password123!",
+                                  "newPassword": "newPassword123!"
+                                }
+                                """))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE,
+                        containsString(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME)))
+                .andReturn().getResponse().getCookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME).getValue();
+
+        mockMvc.perform(get("/api/v1/me")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME, leakedToken)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/me")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME, renewedCookie)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("employee@ajt.com"));
+    }
+
+    @Test
+    @DisplayName("인증번호로 비밀번호를 새로 정하면 그 전에 받은 로그인 쿠키로는 들어오지 못한다")
+    void passwordResetEndsExistingSessions() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member member = memberRepository.save(Member.approvedMember(
+                department, "employee@ajt.com", "홍길동",
+                passwordEncoder.encode("password123!"), "AJT-2026-0001"));
+        String leakedToken = accessTokenService.createAccessToken(member);
+        passwordResetCodeStore.save("employee@ajt.com", "123456");
+
+        mockMvc.perform(post("/api/v1/auth/password-resets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "employee@ajt.com",
+                                  "code": "123456",
+                                  "newPassword": "newPassword123!"
+                                }
+                                """))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/me")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME, leakedToken)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -419,5 +565,69 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_OR_EXPIRED_RESET_CODE"))
                 .andExpect(jsonPath("$.message").value("인증번호가 올바르지 않거나 만료되었습니다."));
+    }
+
+    @Test
+    @DisplayName("BCrypt 가 받지 못하는 72바이트 넘는 비밀번호는 500 이 아니라 400 으로 알린다")
+    void rejectsPasswordLongerThanBcryptAccepts() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        // 27자지만 한글이 세 바이트씩이라 73바이트다.
+        String password = "Aa1!" + "가".repeat(23);
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "long@ajt.com", "password": "%s", "name": "홍길동", "departmentId": "%s"}
+                                """.formatted(password, department.getId())))
+                .andExpect(status().isBadRequest());
+
+        Member member = memberRepository.save(Member.approvedMember(
+                department, "member@ajt.com", "사원", passwordEncoder.encode("Password123!"), "AJT-1"));
+        mockMvc.perform(patch("/api/v1/me/password")
+                        .cookie(new Cookie(AuthCookieService.ACCESS_TOKEN_COOKIE_NAME,
+                                accessTokenService.createAccessToken(member)))
+                        .cookie(new Cookie(CsrfTokenService.CSRF_COOKIE_NAME, "csrf"))
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, "csrf")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword": "Password123!", "newPassword": "%s"}
+                                """.formatted(password)))
+                .andExpect(status().isBadRequest());
+
+        passwordResetCodeStore.save("member@ajt.com", "123456");
+        mockMvc.perform(post("/api/v1/auth/password-resets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "member@ajt.com", "code": "123456", "newPassword": "%s"}
+                                """.formatted(password)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("비밀번호를 바꾸거나 재설정할 때도 가입할 때와 같은 규칙을 지켜야 한다")
+    void appliesSignupPasswordPolicyWhenChanging() throws Exception {
+        passwordResetCodeStore.save("member@ajt.com", "123456");
+
+        mockMvc.perform(post("/api/v1/auth/password-resets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "member@ajt.com", "code": "123456", "newPassword": "aaaaaaaa"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("newPassword"));
+    }
+
+    @Test
+    @DisplayName("칸보다 긴 이메일은 「이미 신청했다」가 아니라 입력 오류로 알린다")
+    void rejectsEmailLongerThanColumn() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        String email = "a".repeat(60) + "@" + ("b".repeat(60) + ".").repeat(4) + "com";
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "%s", "password": "Password123!", "name": "홍길동", "departmentId": "%s"}
+                                """.formatted(email, department.getId())))
+                .andExpect(status().isBadRequest());
     }
 }

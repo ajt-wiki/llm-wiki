@@ -44,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(properties = {
         // 이 클래스만 쓰는 DB다. @Transactional 이 없어 저장이 실제로 커밋되는데, 공유 H2(ajt_test)는
         //   DB_CLOSE_DELAY=-1 로 컨텍스트 밖까지 남아 다른 테스트 픽스처의 UNIQUE 제약과 충돌한다.
-        "spring.datasource.url=jdbc:h2:mem:ajt_test_171;MODE=MySQL;DATABASE_TO_LOWER=TRUE"
+        "spring.datasource.url=jdbc:h2:mem:ajt_test_171;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
                 + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.open-in-view=false",
@@ -109,6 +109,46 @@ class QuestionAskSourceAuthorizationIntegrationTest {
 
         // 답변은 그대로 나가지만 볼 수 없는 일정은 출처로 인정하지 않는다.
         assertThat(response.sources()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AI가 출처 제목을 비워 보내도 답변을 잃지 않고 일정의 실제 제목으로 채운다")
+    void blankSourceTitleFallsBackToTheScheduleTitle() {
+        Member asker = member("blank-title-171@ajt.com", "E1713");
+        String space = space("개발3", asker);
+        Schedule sprint = spaceSchedule("스프린트 회의", space, asker.getId());
+        Schedule retro = spaceSchedule("회고", space, asker.getId());
+        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
+                "스프린트 회의는 8월 3일, 회고는 그 다음 날입니다.",
+                List.of(
+                        new AnswerGenerationResponse.Source("schedule", null, String.valueOf(sprint.id()), null),
+                        new AnswerGenerationResponse.Source("schedule", null, String.valueOf(retro.id()), "  ")),
+                "schedule"));
+
+        QuestionAskResponse response = questionAskService.ask(
+                employee(asker), new QuestionAskRequest(null, "이번 주 회의 언제예요?"));
+
+        assertThat(response.answer()).isEqualTo("스프린트 회의는 8월 3일, 회고는 그 다음 날입니다.");
+        assertThat(response.sources()).extracting(QuestionAskSourceResponse::title)
+                .containsExactly("스프린트 회의", "회고");
+    }
+
+    @Test
+    @DisplayName("AI가 모르는 질문 유형을 보내도 답변을 잃지 않고 출처로 유형을 정한다")
+    void unknownQuestionTypeFallsBackToTheSources() {
+        Member asker = member("odd-type-171@ajt.com", "E1714");
+        Schedule sprint = spaceSchedule("스프린트 회의", space("개발4", asker), asker.getId());
+        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
+                "스프린트 회의는 8월 3일입니다.",
+                List.of(new AnswerGenerationResponse.Source(
+                        "schedule", null, String.valueOf(sprint.id()), "스프린트 회의")),
+                "general"));
+
+        QuestionAskResponse response = questionAskService.ask(
+                employee(asker), new QuestionAskRequest(null, "스프린트 회의 언제예요?"));
+
+        assertThat(response.answer()).isEqualTo("스프린트 회의는 8월 3일입니다.");
+        assertThat(response.questionType()).isEqualTo("schedule");
     }
 
     private void givenAnswerFrom(Schedule schedule) {

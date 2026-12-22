@@ -585,7 +585,7 @@ class DeepAgentsRuntime:
                 counts = read_counts(tool_log)
                 # NFR-AI-003 wants a step, not just a message. The last tool the
                 # agent reached is the closest thing to one.
-                last = max(counts, key=counts.get) if counts else "시작 전"
+                last = last_stage(counts)
                 return RunResult(
                     text="", tool_calls=counts,
                     elapsed_seconds=round(time.monotonic() - started, 1),
@@ -829,7 +829,7 @@ class DeepAgentsRuntime:
             # 않는다 (`session.py::run_agent` 의 분기).
             raise
         except Exception as exc:
-            last = max(counts, key=counts.get) if counts else "시작 전"
+            last = last_stage(counts)
             # 원문은 로그에 남긴다 — 관리자에게는 번역문이 나가므로 여기가 유일한 원본이다.
             logger.warning("agent 실패 원문 — job=%s stage=%s: %r", job_id, last, exc)
             return RunResult(
@@ -911,6 +911,15 @@ class DeepAgentsRuntime:
         return text, _usage(messages), _turns(messages)
 
 
+def last_stage(counts: dict) -> str:
+    """마지막에 부른 도구 이름. 세는 쪽이 방금 부른 도구를 늘 맨 뒤로 옮겨 둔다."""
+    return next(reversed(counts), "시작 전")
+
+
+def _count(counts: dict, name: str) -> None:
+    counts[name] = counts.pop(name, 0) + 1
+
+
 def langchain_tools(tools: list, counter: dict | None = None,
                     repeat_guard=None) -> list:
     """`AgentTool` 목록을 LangChain 도구로 감싼다.
@@ -918,7 +927,8 @@ def langchain_tools(tools: list, counter: dict | None = None,
     LangChain 임포트를 이 파일 안에 둔다 — 배포 의존성을 깔지 않은 설치에서도
     `agent_runtime.tools` 는 임포트돼야 한다.
 
-    `counter` 를 주면 **호출될 때마다 이름별로 센다.** 그래프 상태에서 세지 않는 이유는
+    `counter` 를 주면 **호출될 때마다 이름별로 세고, 방금 부른 이름을 맨 뒤로 옮긴다**
+    (`last_stage`). 그래프 상태에서 세지 않는 이유는
     상한 예외로 끝난 실행에서는 그 상태를 받지 못하기 때문이다.
 
     `call` 이 코루틴 함수면 `coroutine=` 으로 넘긴다. sync 자리에 넣으면 LangChain 이
@@ -941,7 +951,7 @@ def langchain_tools(tools: list, counter: dict | None = None,
 
             async def acalled(**kwargs):
                 if counter is not None:
-                    counter[tool.name] = counter.get(tool.name, 0) + 1
+                    _count(counter, tool.name)
                 result = await tool.call(**kwargs)
                 if repeat_guard is not None:
                     warning = repeat_guard.note(tool.name, kwargs, result)
@@ -956,7 +966,7 @@ def langchain_tools(tools: list, counter: dict | None = None,
 
         def called(**kwargs):
             if counter is not None:
-                counter[tool.name] = counter.get(tool.name, 0) + 1
+                _count(counter, tool.name)
             result = tool.call(**kwargs)
             if repeat_guard is not None:
                 warning = repeat_guard.note(tool.name, kwargs, result)

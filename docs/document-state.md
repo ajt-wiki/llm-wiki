@@ -6,13 +6,14 @@
 **판단 기준**: 브라우저 뒤로가기로 돌아갈 수 있어야 하면 라우트, 아니면 상태(모달·다이얼로그·로컬 state)입니다.
 
 값 출처: `docs/db/erd.sql`(`document.status`, `ai_job.status` CHECK 제약), `docs/requirements/요구사항정의서.md`
-(FR-DOC-009, FR-DOC-012, FR-AI-001~003·007·008, DR-005, DR-011).
+(FR-DOC-009, FR-DOC-012, FR-AI-001~003·007·008, DR-005, DR-011). 이 번호는 2026-08-09에 요구사항정의서를 줄이기 전 판의 것이라 지금 문서의 번호와 다릅니다.
 
 ---
 
 ## 1. 문서 처리 상태 전이도
 
-`document.status` (`docs/db/erd.sql` 78~114행): `UPLOADED`, `PARSING`, `PROCESSING`, `COMPLETED`, `FAILED`, `CANCELLED`
+`document.status` (`docs/db/erd.sql`의 `document` 표): `UPLOADED`, `PARSING`, `PROCESSING`, `COMPLETED`, `FAILED`, `DELETING`, `CANCELLED`.
+`DELETING`은 삭제 요청을 받아 위키에서 내용을 빼는 동안의 상태이며, 다 빼면 「지운 자료」로 옮깁니다.
 
 ```mermaid
 stateDiagram-v2
@@ -88,7 +89,7 @@ stateDiagram-v2
 ```
 
 **도메인 규칙 (반드시 반영)**
-- 작업은 만들어지는 순간 대기열(`ai_job` 테이블)에 들어가고 작업자가 순서대로 집어 처리합니다. 업로드(`POST /documents`)만으로는 작업이 생기지 않으며, 공간을 확정한 뒤 `POST /ai-jobs`를 부르거나 관리자가 승인해야 생깁니다. `POST /ai-jobs/{jobId}/start`는 작업자를 깨우기만 하므로 여러 번 불러도 안전합니다(끝난 작업은 409).
+- 작업은 만들어지는 순간 대기열(`ai_job` 테이블)에 들어가고 작업자가 순서대로 집어 처리합니다. 공간 관리자가 공간을 정해 올리면(`POST /documents`) 바로 작업이 생깁니다. 공간을 정하지 않고 올린 자료는 공간을 정한 뒤 `POST /ai-jobs`를 불러야, 구성원이 올린 자료는 관리자가 승인해야 생깁니다. `POST /ai-jobs/{jobId}/start`는 작업자를 깨우기만 하므로 여러 번 불러도 안전합니다(끝난 작업은 409).
 - 재처리(`POST /documents/{id}/retry`), 파일 교체, 삭제·공간 이동으로 생기는 작업도 같은 대기열에 들어갑니다.
 - 작업 1건은 `document_ids`에 담긴 문서를 업로드 순서대로 1건씩 처리합니다(FR-AI-002·003). **같은 공간**의 두 작업이 함께 `PROCESSING`일 수 없습니다(`uk_ai_job_scope_processing`). 공간이 다르면 함께 처리합니다.
 - 개별 문서 실패는 작업 전체 실패가 아닙니다. 실패한 문서만 `document.status = FAILED`로 기록하고 나머지는 계속 진행하며, 작업은 `COMPLETED`로 끝날 수 있습니다(FR-AI-008).

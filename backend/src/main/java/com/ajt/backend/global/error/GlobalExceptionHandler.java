@@ -1,14 +1,16 @@
 package com.ajt.backend.global.error;
 
 import com.ajt.backend.domain.document.api.DocumentUploadValidationException;
+import com.ajt.backend.domain.inquiry.InquiryAssigneeHasPendingException;
+import com.ajt.backend.domain.space.SpaceManagerRequiredException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -48,6 +50,32 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI()));
     }
 
+    /** 막힌 사람을 모두 싣는다. 화면이 그 사람들의 문의만 넘기고 같은 일을 다시 한다. */
+    @ExceptionHandler(InquiryAssigneeHasPendingException.class)
+    ResponseEntity<ErrorResponse> handleInquiryAssigneeHasPending(
+            InquiryAssigneeHasPendingException exception,
+            HttpServletRequest request
+    ) {
+        ErrorCode errorCode = exception.errorCode();
+        return ResponseEntity
+                .status(errorCode.status())
+                .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI())
+                        .withPendingAssignees(exception.pendingAssignees()));
+    }
+
+    /** 관리자를 정해야 하는 공간을 모두 싣는다. 화면이 그 공간들로 가는 길을 보여 준다. */
+    @ExceptionHandler(SpaceManagerRequiredException.class)
+    ResponseEntity<ErrorResponse> handleSpaceManagerRequired(
+            SpaceManagerRequiredException exception,
+            HttpServletRequest request
+    ) {
+        ErrorCode errorCode = exception.errorCode();
+        return ResponseEntity
+                .status(errorCode.status())
+                .body(ErrorResponse.of(errorCode, exception.getMessage(), request.getRequestURI())
+                        .withSpacesNeedingManager(exception.spacesNeedingManager()));
+    }
+
     @ExceptionHandler(DocumentUploadValidationException.class)
     ResponseEntity<ErrorResponse> handleDocumentUploadValidationException(
             DocumentUploadValidationException exception,
@@ -85,8 +113,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     // 수정: 신규 추가. 동시성 등으로 DB 유니크/FK 제약 위반이 사전 체크를 빠져나가면 500 대신 409로 변환한다.
     //       내부 메시지(SQL·제약조건명)는 노출하지 않고 고정 문구만 반환한다(REST 컨벤션 §6.5).
-    /** 저장이 제약에 걸렸거나, 잠금을 기다리다 DB 가 한쪽을 멈춘 경우입니다. 둘 다 다시 하면 된다. */
-    @ExceptionHandler({DataIntegrityViolationException.class, PessimisticLockingFailureException.class})
+    /**
+     * 저장이 제약에 걸렸거나, 잠금을 기다리다 DB 가 한쪽을 멈췄거나, 고치거나 지우려는 행을 남이 먼저 지운 경우입니다.
+     * 모두 다시 하면 된다.
+     */
+    @ExceptionHandler({DataIntegrityViolationException.class, ConcurrencyFailureException.class})
     ResponseEntity<ErrorResponse> handleConcurrentChange(
             DataAccessException exception,
             HttpServletRequest request

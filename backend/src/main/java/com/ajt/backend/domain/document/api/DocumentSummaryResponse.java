@@ -25,6 +25,9 @@ public record DocumentSummaryResponse(
         String failureReason,
         String approvalStatus,
         String rejectionReason,
+        // 파일 내용의 SHA-256. 자료 승인 화면이 목록에서 고른 여러 자료를 승인할 때 그대로 되돌려 보내,
+        // 목록을 본 뒤 올린 사람이 파일을 바꿨으면 서버가 그 자료만 거절하게 한다.
+        String contentHash,
         // 이 문서를 근거로 삼고 있는 Wiki 수입니다(S15P11B106-306).
         // 「지금 Wiki 의 근거인가」를 목록이 판단하는 값이다 — 삭제·교체가 실패한 문서는 status 가
         // FAILED 여도 근거로는 그대로 남아 있어서, 상태만으로는 감출지 보일지 정할 수 없다.
@@ -34,7 +37,12 @@ public record DocumentSummaryResponse(
         int versionNo,
         DocumentUploaderResponse uploadedBy,
         Instant uploadedAt,
-        Instant updatedAt
+        Instant updatedAt,
+        // 옮기기 전 공간의 위키에 이 자료 내용이 아직 남아 있는지
+        boolean removalPending,
+        // 그 공간. 보는 사람이 볼 수 없는 공간이면 키·이름 모두 null 이다.
+        String pendingRemovalScopeKey,
+        String pendingRemovalSpaceName
 ) {
 
     /**
@@ -46,6 +54,20 @@ public record DocumentSummaryResponse(
             String spaceName,
             List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
             DocumentUploaderResponse uploadedBy
+    ) {
+        return from(document, documentCategoryName, spaceName, relatedWikis, uploadedBy, false, null, null);
+    }
+
+    /** @param pendingRemovalScopeKey 옮기기 전 공간. 보는 사람이 볼 수 없으면 {@code null} 로 넘긴다 */
+    public static DocumentSummaryResponse from(
+            Document document,
+            String documentCategoryName,
+            String spaceName,
+            List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis,
+            DocumentUploaderResponse uploadedBy,
+            boolean removalPending,
+            String pendingRemovalScopeKey,
+            String pendingRemovalSpaceName
     ) {
         return new DocumentSummaryResponse(
                 String.valueOf(document.id()),
@@ -62,12 +84,16 @@ public record DocumentSummaryResponse(
                 document.failureReason(),
                 document.approval().name().toLowerCase(),
                 document.rejectionReason(),
-                document.documentWikiRefs().size(),
+                document.contentHash(),
+                relatedWikis.size(),
                 relatedWikis,
                 document.versionNo(),
                 uploadedBy,
                 document.createdAt(),
-                document.updatedAt()
+                document.updatedAt(),
+                removalPending,
+                pendingRemovalScopeKey,
+                pendingRemovalSpaceName
         );
     }
 

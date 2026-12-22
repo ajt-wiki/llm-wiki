@@ -16,6 +16,8 @@ import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.text.TextLimit;
+import com.ajt.backend.global.file.UploadFileType;
 import java.io.IOException;
 import java.security.SecureRandom;
 import java.time.LocalDate;
@@ -23,11 +25,12 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -39,14 +42,17 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class ScheduleSourceService {
 
+    private static final Logger log = LoggerFactory.getLogger(ScheduleSourceService.class);
+    private static final String UNTITLED_SCHEDULE = "제목 없는 일정";
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
-    private static final Map<String, Set<String>> ALLOWED_MIME_TYPES = Map.of(
-            "txt", Set.of("text/plain"),
-            "md", Set.of("text/markdown", "text/plain"),
-            "pdf", Set.of("application/pdf"),
-            "docx", Set.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-            "csv", Set.of("text/csv", "text/plain", "application/vnd.ms-excel"),
-            "xlsx", Set.of("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    /** 확장자별로 받는 형식. 첫 값이 대표 형식이다(브라우저가 형식을 비워 보내면 이것으로 알린다). */
+    private static final Map<String, List<String>> ALLOWED_MIME_TYPES = Map.of(
+            "txt", List.of("text/plain"),
+            "md", List.of("text/markdown", "text/plain"),
+            "pdf", List.of("application/pdf"),
+            "docx", List.of("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            "csv", List.of("text/csv", "text/plain", "application/vnd.ms-excel"),
+            "xlsx", List.of("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     );
     private static final Set<ScheduleVisibility> ALLOWED_VISIBILITIES =
             Set.of(ScheduleVisibility.ALL, ScheduleVisibility.SPACE);
@@ -65,14 +71,14 @@ public class ScheduleSourceService {
      */
     public ScheduleSourceUploadResponse upload(
             AuthenticatedMember loginMember,
-            MultipartFile file,
+            MultipartFile uploaded,
             String visibilityType,
             List<String> requestedScopeKeys
     ) {
         if (loginMember == null) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
-        validateFile(file);
+        MultipartFile file = validateFile(uploaded);
         ScheduleVisibility visibility = parseVisibility(visibilityType);
         List<String> scopeKeys = accessPolicy.requirePublishable(
                 visibility, requestedScopeKeys, List.of(),
@@ -145,6 +151,9 @@ public class ScheduleSourceService {
      * 수렴시킨다 — "연결 불가"와 "AI 처리 실패"를 구분한다.
      */
     private RuntimeException mapAiFailure(AiClientException exception) {
+        // 화면에는 이유가 나가지 않으므로 여기서 남긴다.
+        log.warn("AI 로 일정을 읽지 못했습니다: failureType={}, code={}, reason={}",
+                exception.failureType(), exception.upstreamCode(), exception.upstreamMessage());
         if (exception.failureType().isServerUnavailable()) {
             return new BusinessException(ErrorCode.AI_SERVER_UNAVAILABLE);
         }
@@ -169,12 +178,14 @@ public class ScheduleSourceService {
         for (ScheduleExtractionResponse.ExtractedSchedule item : extracted) {
             Schedule draft;
             try {
+                // 제목·대상·장소는 AI 가 뽑은 글이라 칸보다 길 수 있다. 넘치면 파일 하나가 통째로 실패하므로 칸에 맞추고,
+                // 사람은 확인할 일정에서 고친다.
                 draft = Schedule.draft(
                         loginMember.memberId(),
-                        item.title(),
+                        draftTitle(item.title()),
                         item.content(),
-                        item.targetText(),
-                        item.location(),
+                        TextLimit.cut(item.targetText(), 500),
+                        TextLimit.cut(item.location(), 200),
                         visibility,
                         item.startAtInstant(),
                         item.endAtInstant()
@@ -187,6 +198,14 @@ public class ScheduleSourceService {
             drafts.add(draft);
         }
         return drafts;
+    }
+
+    /** AI 가 제목을 비워 보내면 「제목 없는 일정」으로 남긴다. 사람이 확인할 일정에서 제목을 고친다. */
+    private static String draftTitle(String aiTitle) {
+        if (aiTitle == null || aiTitle.isBlank()) {
+            return UNTITLED_SCHEDULE;
+        }
+        return TextLimit.cut(aiTitle.strip(), 200);
     }
 
     private String storeOriginal(String sourceGroupKey, MultipartFile file) {
@@ -225,33 +244,20 @@ public class ScheduleSourceService {
         );
     }
 
-    private void validateFile(MultipartFile file) {
+    /** 형식을 대표 형식으로 맞춘 파일을 돌려준다. 이후에는 이 파일을 쓴다. */
+    private MultipartFile validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, "원본문서 파일을 첨부해야 합니다.");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
             throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, "파일당 최대 크기는 20MB입니다.");
         }
-        String extension = extensionOf(file.getOriginalFilename());
-        String contentType = file.getContentType();
-        if (extension == null || contentType == null || !ALLOWED_MIME_TYPES
-                .getOrDefault(extension, Set.of())
-                .contains(contentType.toLowerCase(Locale.ROOT))) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_SCHEDULE_SOURCE,
-                    "TXT, MD, DOCX, PDF, CSV, XLSX 파일만 업로드할 수 있습니다.");
+        if (UploadFileType.isNameTooLong(file)) {
+            throw new BusinessException(ErrorCode.INVALID_SCHEDULE_SOURCE, UploadFileType.NAME_TOO_LONG_MESSAGE);
         }
-    }
-
-    private String extensionOf(String originalFileName) {
-        if (originalFileName == null) {
-            return null;
-        }
-        int extensionStart = originalFileName.lastIndexOf('.');
-        if (extensionStart < 0 || extensionStart == originalFileName.length() - 1) {
-            return null;
-        }
-        return originalFileName.substring(extensionStart + 1).toLowerCase(Locale.ROOT);
+        return UploadFileType.check(file, ALLOWED_MIME_TYPES).orElseThrow(() -> new BusinessException(
+                ErrorCode.INVALID_SCHEDULE_SOURCE,
+                "TXT, MD, DOCX, PDF, CSV, XLSX 파일만 업로드할 수 있습니다."));
     }
 
     private ScheduleVisibility parseVisibility(String visibilityType) {

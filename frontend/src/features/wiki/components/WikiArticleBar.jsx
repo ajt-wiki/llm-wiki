@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, ListOrdered, Network, Sparkles } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Download, ListOrdered, MessageSquare, Network, Printer, Sparkles } from 'lucide-react'
 import { useToast } from '@/components/ui'
+import { draftFromWiki, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { dayLabel } from '@/shared/lib/dateLabel'
-import { fetchWikiFile } from '../api'
+import { downloadWikiFile } from '../wikiDownload'
 import WikiTocList from './WikiTocList'
 
-// 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·내려받기다.
+// 제목 아래 한 줄. 왼쪽은 언제 바뀌었고 무엇을 근거로 하는지, 오른쪽은 목차·관계·문의·인쇄·내려받기다.
+// 종이에는 찍지 않는다(print:hidden). 언제 바뀐 글인지는 WikiDetail 이 인쇄용으로 따로 적는다.
 // 본문을 내려도 위에 남는다(`sticky`) — 긴 규정에서 목차로 다른 절에 건너뛸 수 있어야 한다.
 export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRelations, onEdit }) {
   const toast = useToast()
@@ -48,26 +51,14 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
 
   async function handleDownload() {
     setDownloading(true)
-    try {
-      const { blob, fileName } = await fetchWikiFile(wiki.wikiId)
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = fileName ?? `${wiki.title}.md`
-      anchor.click()
-      URL.revokeObjectURL(url)
-    } catch (error) {
-      if (error?.status === 403) toast.error('내려받을 권한이 없습니다.')
-      else toast.error('파일을 내려받지 못했습니다.')
-    } finally {
-      setDownloading(false)
-    }
+    await downloadWikiFile(wiki, toast)
+    setDownloading(false)
   }
 
   return (
     <div
       ref={barRef}
-      className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-b border-slate-200 bg-white px-2 py-2.5 text-[0.84375rem] text-slate-500"
+      className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-b border-slate-200 bg-white px-2 py-2.5 text-[0.84375rem] text-slate-500 print:hidden"
     >
       {/* 폭이 모자라면 도구가 아랫줄로 내려가 왼쪽부터 선다. */}
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
@@ -114,6 +105,16 @@ export default function WikiArticleBar({ wiki, headings, onShowSources, onShowRe
             AI로 고치기
           </button>
         )}
+        {/* 이 페이지로 풀리지 않으면 그 공간의 관리자에게 바로 묻는다. 무엇을 보고 묻는지 채워 넘긴다. */}
+        <Link to="/inquiries/new" state={inquiryDraftState(draftFromWiki(wiki))} className={TOOL}>
+          <MessageSquare className="size-4" />
+          이 페이지에 대해 문의
+        </Link>
+        {/* 종이로 나눠 주거나 PDF로 보내는 일이 .md 파일보다 흔하다. 그래서 내려받기보다 앞에 둔다. */}
+        <button type="button" onClick={() => window.print()} className={TOOL}>
+          <Printer className="size-4" />
+          인쇄·PDF로 저장
+        </button>
         <button type="button" onClick={handleDownload} disabled={downloading} className={TOOL}>
           <Download className="size-4" />
           내려받기

@@ -57,7 +57,12 @@ export function takeTerminalAiJobNotifications(jobs) {
   return terminalJobs
 }
 
+/** 끝난 AI 작업을 알릴 말. 어떻게 끝났든 그 작업의 결과(요약 화면)로 바로 가는 단추를 단다. */
 export function aiJobNotificationFor(job) {
+  return { ...aiJobOutcome(job), action: { label: '결과 보기', to: `/admin/documents/jobs/${job.jobId}/summary` } }
+}
+
+function aiJobOutcome(job) {
   const results = job.documentResults ?? []
   const completed = results.filter((result) => result.status === 'completed').length
   const failed = results.filter((result) => result.status === 'failed').length
@@ -83,10 +88,11 @@ export function aiJobNotificationFor(job) {
   }
 }
 
-export function clearTrackedAiJobsForTest() {
+/** 로그아웃할 때 부른다. 남겨 두면 다음 사람이 볼 수 없는 작업의 상태를 계속 물어본다. */
+export function clearTrackedAiJobs() {
   try {
     globalThis.sessionStorage?.removeItem(STORAGE_KEY)
   } catch {
-    // 테스트·브라우저 저장소가 막힌 경우에도 호출자는 계속 진행한다.
+    // 브라우저 저장소가 막혀 있어도 로그아웃은 계속한다.
   }
 }

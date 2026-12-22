@@ -1,6 +1,6 @@
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { loginSchema } from '@/shared/validation/auth'
 import { applyFieldErrors } from '@/shared/lib/fieldErrors'
@@ -9,10 +9,6 @@ import { Button, Input } from '@/components/ui'
 // S0 로그인 화면. AuthLayout(좌 브랜드 패널) 안의 우측 폼.
 export default function LoginPage() {
   const { login } = useAuth()
-  const navigate = useNavigate()
-  const location = useLocation()
-  // ProtectedRoute가 넘겨준 원래 목적지. 없으면 홈으로.
-  const from = location.state?.from?.pathname ?? '/'
 
   const {
     register,
@@ -23,8 +19,8 @@ export default function LoginPage() {
 
   const onSubmit = async (values) => {
     try {
+      // 로그인하면 GuestRoute가 가려던 곳으로 옮긴다.
       await login(values)
-      navigate(from, { replace: true })
     } catch (err) {
       // 자격 증명 오류 등은 폼 전체(root)에 표시한다.
       applyFieldErrors(err, setError, { fallbackField: 'root' })

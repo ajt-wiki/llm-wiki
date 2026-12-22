@@ -17,6 +17,7 @@ import com.ajt.backend.domain.department.DepartmentRepository;
 import com.ajt.backend.domain.inquiry.InquiryAssigneePolicy;
 import com.ajt.backend.domain.member.dto.SignupApprovalResponse;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceManagerGuard;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.domain.space.TestSpaces;
 import com.ajt.backend.global.auth.AuthenticatedMember;
@@ -55,6 +56,8 @@ class MemberServiceApprovalRetryTest {
     @Mock
     private SpaceService spaceService;
     @Mock
+    private SpaceManagerGuard managerGuard;
+    @Mock
     private ActivityLogService activityLog;
     @Mock
     private ObjectProvider<MemberService> selfProvider;
@@ -66,7 +69,7 @@ class MemberServiceApprovalRetryTest {
         Clock clock = Clock.fixed(Instant.parse("2026-07-31T00:00:00Z"), ZoneOffset.UTC);
         memberService = new MemberService(
                 memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
-                activityLog, clock, selfProvider);
+                managerGuard, activityLog, clock, selfProvider);
         when(spaceAccessPolicy.resolve(99L)).thenReturn(TestSpaces.superAdmin());
         // self 프록시 호출이 실제 인스턴스 메서드를 그대로 실행하도록 한다(트랜잭션 경계는 이 단위테스트의 관심사가 아님).
         when(selfProvider.getObject()).thenReturn(memberService);
@@ -77,7 +80,7 @@ class MemberServiceApprovalRetryTest {
     void retriesOnEmployeeNoConflictThenSucceeds() {
         // 실패한 시도는 롤백 후 회원을 다시 읽으므로, 시도마다 깨끗한(PENDING) 회원을 돌려준다.
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
-        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
         // 첫 flush는 사번 충돌, 두 번째 flush는 성공한다.
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .doNothing()
@@ -93,10 +96,27 @@ class MemberServiceApprovalRetryTest {
     }
 
     @Test
+    @DisplayName("새해 아침에 승인하면 사번의 연도는 한국 날짜로 새해다")
+    void employeeNoYearFollowsCompanyTimeZone() {
+        // 2027년 1월 1일 0시 30분 KST = 2026년 12월 31일 15시 30분 UTC.
+        Clock newYearMorning = Clock.fixed(Instant.parse("2026-12-31T15:30:00Z"), ZoneOffset.UTC);
+        MemberService service = new MemberService(
+                memberRepository, departmentRepository, inquiryAssigneePolicy, spaceAccessPolicy, spaceService,
+                managerGuard, activityLog, newYearMorning, selfProvider);
+        when(selfProvider.getObject()).thenReturn(service);
+        when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
+
+        SignupApprovalResponse response = service.approveSignupRequest(admin(), 1L, List.of("D1"));
+
+        assertThat(response.employeeNo()).isEqualTo("AJT-2027-0001");
+    }
+
+    @Test
     @DisplayName("사번 충돌이 최대 시도 횟수만큼 계속되면 409로 실패한다")
     void failsWithConflictAfterMaxAttempts() {
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
-        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .when(memberRepository).flush();
 

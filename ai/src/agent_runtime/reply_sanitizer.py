@@ -31,6 +31,9 @@ _JARGON_KEYWORDS = (
 )
 _JARGON_RE = re.compile("|".join(re.escape(k) for k in _JARGON_KEYWORDS), re.IGNORECASE)
 
+# 따옴표나 굵은 글씨로 감싼 위키 제목. 제목에 든 「검증」·「오류」는 점검 서술이 아니다.
+_TITLE_RE = re.compile(r"「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|\"[^\"]*\"|'[^']*'|\*\*[^*]*\*\*")
+
 # 첫 문단과 나머지를 가르는 경계: 빈 줄(문단 구분) 또는 `---` 구분선.
 _PARAGRAPH_BREAK_RE = re.compile(r"\n\s*(?:---\s*)?\n")
 
@@ -93,7 +96,7 @@ def sanitize_admin_reply(text: str) -> str:
     if match:
         first_paragraph = text[:match.start()]
         rest = text[match.end():]
-        if _JARGON_RE.search(first_paragraph) and rest.strip():
+        if _mentions_check_result(first_paragraph) and rest.strip():
             stripped = rest
 
     stripped = _drop_check_result_prose(stripped)
@@ -120,6 +123,11 @@ def scrub_internal_tokens(text: str) -> str:
     cleaned = _INTERNAL_ADDRESS_RE.sub("", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     return cleaned.strip()
+
+
+def _mentions_check_result(text: str) -> bool:
+    """점검 서술인가. 「보안 검증 절차」 같은 위키 제목은 빼고 본다."""
+    return _JARGON_RE.search(_TITLE_RE.sub("", text)) is not None
 
 
 def _drop_check_result_prose(text: str) -> str:
@@ -150,7 +158,7 @@ def _drop_check_result_prose(text: str) -> str:
             kept_lines.append(line)
             continue
         sentences = _SENTENCE_SPLIT_RE.split(line)
-        survivors = [s for s in sentences if not _JARGON_RE.search(s)]
+        survivors = [s for s in sentences if not _mentions_check_result(s)]
         if survivors:
             kept_lines.append(" ".join(survivors))
         # 한 줄이 전부 점검 서술이면 그 줄을 버린다 (아래에서 전체가 비면 되돌린다).

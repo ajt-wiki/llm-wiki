@@ -61,7 +61,8 @@ class DocumentUploadControllerTest {
                 "D1-D2",
                 "uploaded",
                 "pending",
-                Instant.parse("2026-07-28T13:00:00Z")
+                Instant.parse("2026-07-28T13:00:00Z"),
+                null
         ));
 
         mockMvc.perform(multipart("/api/v1/documents")
@@ -131,7 +132,10 @@ class DocumentUploadControllerTest {
                 new DocumentUploaderResponse("10", "김관리"),
                 Instant.parse("2026-07-28T05:00:00Z"),
                 "/api/v1/documents/15/file",
-                List.of()
+                List.of(),
+                false,
+                null,
+                null
         ));
 
         mockMvc.perform(get("/api/v1/documents/{documentId}", 15L))
@@ -172,12 +176,16 @@ class DocumentUploadControllerTest {
                                 null,
                                 "approved",
                                 null,
+                                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
                                 1,
                                 List.of(new DocumentDetailResponse.RelatedWikiResponse("101", "휴가 규정")),
                                 2,
                                 new DocumentUploaderResponse("10", "김관리"),
                                 Instant.parse("2026-07-28T05:00:00Z"),
-                                Instant.parse("2026-07-29T05:00:00Z")
+                                Instant.parse("2026-07-29T05:00:00Z"),
+                                false,
+                                null,
+                                null
                         )),
                         1,
                         20,
@@ -195,6 +203,8 @@ class DocumentUploadControllerTest {
                 .andExpect(jsonPath("$.items[0].documentCategoryName").value("취업규칙"))
                 .andExpect(jsonPath("$.items[0].uploadedBy.name").value("김관리"))
                 .andExpect(jsonPath("$.items[0].status").value("uploaded"))
+                .andExpect(jsonPath("$.items[0].contentHash")
+                        .value("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.totalCount").value(1))
@@ -316,7 +326,10 @@ class DocumentUploadControllerTest {
                         new DocumentUploaderResponse("10", "김관리"),
                         Instant.parse("2026-07-28T05:00:00Z"),
                         "/api/v1/documents/15/file",
-                        List.of()
+                        List.of(),
+                        false,
+                        null,
+                        null
                 )));
 
         mockMvc.perform(patch("/api/v1/documents/{documentId}", 15L)

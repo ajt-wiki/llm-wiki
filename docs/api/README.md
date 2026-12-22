@@ -2,9 +2,9 @@
 
 ## 계약 버전
 
-- 현재 버전: `2.0.0`
+- 현재 버전: `2.2.1`
 - 기준 요구사항: `docs/requirements/요구사항정의서.md` v2.19
-- 공개 API: 77개
+- 공개 API: 96개
 - Spring Boot → FastAPI 내부 API: 5개
 - FastAPI → Spring Boot Wiki 조회 API: 8개
 - FastAPI → Spring Boot 일정 조회 API: 2개
@@ -33,6 +33,8 @@ Frontend는 `AJT Backend Public API`만 호출한다. `AJT FastAPI Internal API`
 
 공개 API 인증은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키를 사용한다. 로그인 응답의 쿠키를 Postman Cookie Jar에 저장하고, 상태 변경 요청 전 `GET /api/v1/auth/csrf`로 받은 `XSRF-TOKEN` 값을 `csrfToken` 환경 변수와 `X-XSRF-TOKEN` 헤더로 전송한다. 로그아웃은 `POST /api/v1/auth/logout`이 인증 쿠키를 만료한다.
 
+인증 쿠키는 남은 수명이 절반 아래일 때 요청이 오면 새로 내려 활동하는 동안 로그인이 이어진다. 화면이 사람의 조작 없이 저절로 다시 묻는 요청(메뉴 숫자·알림·AI 작업 진행 확인)에는 `X-AJT-Background: 1` 헤더를 붙인다. 서버는 이 요청을 인증만 하고 쿠키를 새로 내리지 않아, 켜 두기만 한 창은 정해진 시간이 지나면 로그아웃된다.
+
 ## Saved Example 사용법
 
 P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장되어 있다.
@@ -49,6 +51,7 @@ P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장�
 - 업무 오류 코드: 대문자 `SNAKE_CASE`
 - ID: JSON 문자열
 - 날짜·시각: RFC 3339 UTC 문자열
+- 날짜만 받는 조회 조건(`startDate`·`endDate`, `uploadedFrom`·`uploadedTo`, `createdFrom`·`createdTo`): 회사 시간대(백엔드 설정 `ajt.company.time-zone`, 기본 `Asia/Seoul`)의 하루로 읽는다. 시작일 0시부터 종료일 다음 날 0시 전까지다
 - 목록 결과 없음: `[]`
 - 단일 선택값 없음: `null`
 - 페이지 응답: `items`, `page`, `size`, `totalCount`, `totalPages`
@@ -75,7 +78,9 @@ Wiki 변환·문맥 선택 오류 응답은 공통 오류 구조에 선택 필�
 }
 ```
 
-필드 오류가 없으면 `fieldErrors`는 빈 배열로 반환한다. 권한이 없는 데이터의 존재를 숨겨야 하는 상세 조회는 요구사항에 따라 `404 Not Found`를 사용할 수 있다.
+필드 오류가 없으면 `fieldErrors`는 빈 배열로 반환한다.
+
+답하지 않은 문의를 맡은 사람이 담당 자격을 잃어 막힌 오류(`INQUIRY_ASSIGNEE_HAS_PENDING`)에는 선택 필드 `pendingAssignees`가 붙는다. 막힌 사람을 모두 담는다: `[{ "userId": "7", "name": "김관리", "pendingCount": 2 }]`. 화면은 이 사람들의 문의만 넘긴 뒤 같은 요청을 다시 보낸다. 다른 오류에는 이 필드가 없다. 승인을 기다리는 자료가 있는 공간에 활성 관리자가 남지 않게 되어 막힌 오류(`SPACE_MANAGER_REQUIRED`)에는 선택 필드 `spacesNeedingManager`가 붙는다: `[{ "scopeKey": "S4f1c2a9b8d7e", "name": "영업", "pendingCount": 3 }]`. 화면은 그 공간에 다른 관리자를 정하게 한 뒤 같은 요청을 다시 보낸다. 권한이 없는 데이터의 존재를 숨겨야 하는 상세 조회는 요구사항에 따라 `404 Not Found`를 사용할 수 있다.
 
 ## P0 공개 API
 
@@ -128,7 +133,7 @@ FastAPI 내부 API 5개는 모두 P0다.
 2. 요청·응답 Example을 먼저 수정한다.
 3. 프론트엔드·공개 백엔드·AI 서버 중 영향받는 담당자가 변경을 확인한다.
 4. 하위 호환 변경은 patch, 호환되지 않는 변경은 minor 이상으로 `contractVersion`을 올린다.
-5. `node postman/generate-postman-collections.mjs`를 실행한다.
+5. `node docs/api/generate-postman-collections.mjs`를 실행하고 `node docs/api/validate-postman-collections.mjs`로 확인한다.
 6. `node scripts/validate-artifact-consistency.mjs`가 통과한 컬렉션만 팀에 공유한다.
 
-생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. 계약 변경은 `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 수행한다.
+생성된 JSON을 Postman에서 직접 수정한 뒤 생성기를 실행하면 변경 내용이 사라진다. CI는 `node docs/api/generate-postman-collections.mjs --check`로 저장된 JSON이 생성기 결과와 같은지 확인한다. 계약 변경은 `generate-postman-collections.mjs` 또는 `postman-contract-examples.mjs`에서 수행한다.

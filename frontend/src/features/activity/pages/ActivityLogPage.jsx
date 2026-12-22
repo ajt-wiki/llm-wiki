@@ -25,6 +25,8 @@ const COLUMNS = [
   {
     key: 'action',
     header: '한 일',
+    // 휴대폰에서는 날짜보다 무엇을 했는지가 줄을 알아보기 쉽다.
+    narrowTitle: true,
     render: (log) => (
       <span className="font-semibold text-slate-900">{ACTIVITY_LABELS[log.action] ?? log.action}</span>
     ),
@@ -47,7 +49,7 @@ export default function ActivityLogPage() {
   const [scopeKey, setScopeKey] = useState('')
   const [page, setPage] = useState(1)
   const params = { page, size: PAGE_SIZE, scopeKey: scopeKey || undefined }
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: qk.activityLogs.list(params),
     queryFn: () => fetchActivityLogs(params),
     // 방금 한 일이 바로 보여야 한다.
@@ -82,7 +84,10 @@ export default function ActivityLogPage() {
         rows={data?.items ?? []}
         rowKey="activityId"
         loading={isLoading}
-        tableClassName="min-w-[900px]"
+        error={error}
+        onRetry={refetch}
+        tableClassName="sm:min-w-[900px]"
+        stackOnNarrow
         emptyState={<EmptyState title="아직 기록이 없습니다" />}
       />
       <Pagination

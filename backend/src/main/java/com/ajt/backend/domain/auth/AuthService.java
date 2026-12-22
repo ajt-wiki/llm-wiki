@@ -19,6 +19,7 @@ import com.ajt.backend.domain.member.SignupStatus;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.global.auth.AccessTokenService;
 import com.ajt.backend.global.auth.AuthenticatedMember;
+import com.ajt.backend.global.auth.LoginAttemptLimiter;
 import com.ajt.backend.global.auth.PasswordResetCodeStore;
 import com.ajt.backend.global.auth.PasswordResetRateLimiter;
 import com.ajt.backend.global.error.BusinessException;
@@ -43,6 +44,7 @@ public class AuthService {
     // 수정: 링크 토큰(PasswordResetTokenService) → 인증번호 방식으로 교체. 코드 저장소 + 메일 발송기를 사용한다.
     private final PasswordResetCodeStore passwordResetCodeStore;
     private final PasswordResetRateLimiter passwordResetRateLimiter;
+    private final LoginAttemptLimiter loginAttemptLimiter;
     private final EmailSender emailSender;
     private final SpaceService spaceService;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -54,6 +56,7 @@ public class AuthService {
             AccessTokenService accessTokenService,
             PasswordResetCodeStore passwordResetCodeStore,
             PasswordResetRateLimiter passwordResetRateLimiter,
+            LoginAttemptLimiter loginAttemptLimiter,
             EmailSender emailSender,
             SpaceService spaceService
     ) {
@@ -63,6 +66,7 @@ public class AuthService {
         this.accessTokenService = accessTokenService;
         this.passwordResetCodeStore = passwordResetCodeStore;
         this.passwordResetRateLimiter = passwordResetRateLimiter;
+        this.loginAttemptLimiter = loginAttemptLimiter;
         this.emailSender = emailSender;
         this.spaceService = spaceService;
     }
@@ -85,14 +89,26 @@ public class AuthService {
     /**
      * AUTH-02 로그인입니다.
      * 승인 완료이면서 활성 상태인 회원만 accessToken을 받을 수 있습니다.
+     *
+     * <p>같은 주소에서 같은 이메일로, 한 주소에서, 여러 주소에서 한 이메일로 여러 번 틀리면 잠시 막는다
+     * ({@link LoginAttemptLimiter}). 막힌 동안은 맞는 비밀번호도 확인하지 않고, 이번 실패로 막혔으면 다음 시도를
+     * 기다리게 하지 않고 바로 알린다.
+     * 없는 이메일도 똑같이 세어, 막히는지로 가입 여부를 알 수 없게 한다.
      */
     @Transactional(readOnly = true)
-    public LoginResult login(LoginRequest request) {
+    public LoginResult login(LoginRequest request, String clientIp) {
         String email = Member.normalizeEmail(request.email());
+        loginAttemptLimiter.checkAllowed(email, clientIp);
         Member member = memberRepository.findByEmail(email)
                 .filter(found -> passwordEncoder.matches(request.password(), found.getPasswordHash()))
                 .filter(this::canLogin)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
+                .orElse(null);
+        if (member == null) {
+            loginAttemptLimiter.recordFailure(email, clientIp);
+            loginAttemptLimiter.checkAllowed(email, clientIp);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        loginAttemptLimiter.recordSuccess(email, clientIp);
 
         return new LoginResult(
                 accessTokenService.createAccessToken(member),
@@ -105,10 +121,16 @@ public class AuthService {
      * FR-USR-013 로그인 상태 비밀번호 변경입니다(S15P11B106-98).
      * 인증된 본인 계정에만 적용한다(대상 userId를 받지 않아 타인 계정 변경이 구조적으로 불가능하다).
      * 현재 비밀번호가 일치해야 하며, 새 비밀번호가 현재와 같으면 거절하고, 새 비밀번호는 암호화해 저장한다.
+     *
+     * <p>바꾸면 그 전에 받은 로그인 쿠키는 모두 통하지 않는다. 바꾼 브라우저는 계속 쓰도록 새 번호로 만든
+     * accessToken을 돌려주고, 컨트롤러가 쿠키로 다시 내린다.
+     *
+     * <p>회원 행을 잠그고 읽는다. 저장할 때 행의 모든 칸을 다시 쓰므로, 비밀번호를 암호화하는 사이 관리자가 비활성화하거나
+     * 역할을 내렸으면 잠그지 않을 때 그 변경이 되돌려진다.
      */
     @Transactional
-    public void changeMyPassword(AuthenticatedMember loginMember, ChangePasswordRequest request) {
-        Member member = memberRepository.findById(loginMember.memberId())
+    public String changeMyPassword(AuthenticatedMember loginMember, ChangePasswordRequest request) {
+        Member member = memberRepository.findByIdForUpdate(loginMember.memberId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         if (!passwordEncoder.matches(request.currentPassword(), member.getPasswordHash())) {
@@ -119,20 +141,25 @@ public class AuthService {
         }
 
         member.changePassword(passwordEncoder.encode(request.newPassword()));
+        return accessTokenService.createAccessToken(member);
     }
 
     /**
      * AUTH-05 비밀번호 재설정 요청입니다.
      * 수정: 링크 토큰 대신 6자리 인증번호를 만들어 저장하고 이메일로 발송한다.
      * 계정 존재 여부를 숨기기 위해 등록 여부와 관계없이 같은 메시지를 반환한다.
+     *
+     * <p>트랜잭션을 열지 않는다. 회원을 한 번 읽을 뿐인데, 열어 두면 요청이 끝날 때까지 DB 연결을 쥔다. 메일은
+     * {@link EmailSender} 가 따로 보내므로 메일 서버가 느려도 응답은 늦어지지 않는다.
      */
-    @Transactional(readOnly = true)
     public PasswordResetRequestResponse requestPasswordReset(PasswordResetRequest request, String clientIp) {
         String email = Member.normalizeEmail(request.email());
         // 수정: 요청 rate limit(429). 이메일·IP 기준으로 과도한 요청을 차단한다(무차별·이메일 폭탄 방지).
-        passwordResetRateLimiter.check("email:" + email);
+        //   주소부터 본다. 이메일부터 세면 이미 막힌 주소가 남의 이메일 한도를 대신 다 써 버릴 수 있다.
         passwordResetRateLimiter.check("ip:" + clientIp);
-        memberRepository.findByEmail(email).ifPresent(member -> {
+        passwordResetRateLimiter.check("email:" + email);
+        // 승인 전이거나 비활성화된 계정은 비밀번호를 바꿔도 로그인할 수 없다.
+        memberRepository.findByEmail(email).filter(this::canLogin).ifPresent(member -> {
             String code = generateCode();
             passwordResetCodeStore.save(email, code);
             emailSender.sendPasswordResetCode(member.getEmail(), code);
@@ -156,6 +183,8 @@ public class AuthService {
     /**
      * AUTH-06 비밀번호 재설정입니다.
      * 수정: 인증번호가 유효하면 새 비밀번호로 바꾸고, 사용한 인증번호는 즉시 폐기한다.
+     * 바꾸면 그 전에 받은 로그인 쿠키는 모두 통하지 않는다(누가 쓰고 있던 세션도 끊긴다).
+     * 회원 행을 잠그는 까닭은 {@link #changeMyPassword} 와 같다.
      */
     @Transactional
     public void resetPassword(PasswordResetConfirmRequest request) {
@@ -163,7 +192,7 @@ public class AuthService {
         if (!passwordResetCodeStore.matches(email, request.code())) {
             throw new BusinessException(ErrorCode.INVALID_OR_EXPIRED_RESET_CODE);
         }
-        Member member = memberRepository.findByEmail(email)
+        Member member = memberRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_OR_EXPIRED_RESET_CODE));
 
         member.changePassword(passwordEncoder.encode(request.newPassword()));

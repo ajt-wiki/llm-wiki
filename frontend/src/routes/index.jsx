@@ -23,6 +23,7 @@ import AiJobProgressPage from '@/features/document/pages/AiJobProgressPage'
 import AiJobSummaryPage from '@/features/document/pages/AiJobSummaryPage'
 import AiJobSummaryListPage from '@/features/document/pages/AiJobSummaryListPage'
 import DocumentCategoryPage from '@/features/document/pages/DocumentCategoryPage'
+import DeletedDocumentsPage from '@/features/document/pages/DeletedDocumentsPage'
 import WikiPage from '@/features/wiki/pages/WikiPage'
 import EmployeeListPage from '@/features/member/pages/EmployeeListPage'
 import EmployeeDetailPage from '@/features/member/pages/EmployeeDetailPage'
@@ -39,6 +40,7 @@ import MyDocumentsPage from '@/features/document/pages/MyDocumentsPage'
 import DocumentReviewPage from '@/features/document/pages/DocumentReviewPage'
 import SpaceListPage from '@/features/space/pages/SpaceListPage'
 import SpaceDetailPage from '@/features/space/pages/SpaceDetailPage'
+import SpaceFinderPage from '@/features/space/pages/SpaceFinderPage'
 import ActivityLogPage from '@/features/activity/pages/ActivityLogPage'
 
 // 라우트 레벨 접근 제어:
@@ -75,12 +77,14 @@ export const router = createBrowserRouter([
           { path: 'me', element: <MyProfilePage /> },
           { path: 'my-documents', element: <MyDocumentsPage /> },
           { path: 'spaces', element: <SpaceListPage /> },
+          { path: 'spaces/find', element: <SpaceFinderPage /> },
           { path: 'spaces/:scopeKey', element: <SpaceDetailPage /> },
           { path: 'inquiries', element: <EmployeeInquiriesPage /> },
           { path: 'inquiries/new', element: <CreateInquiryPage /> },
           {
             element: <SuperAdminRoute />,
             children: [
+              { path: 'admin/users', element: <EmployeeListPage /> },
               { path: 'admin/users/:userId', element: <EmployeeDetailPage /> },
               { path: 'admin/users/:userId/edit', element: <EmployeeEditPage /> },
               { path: 'admin/signup-requests', element: <SignupRequestsPage /> },
@@ -91,7 +95,6 @@ export const router = createBrowserRouter([
           {
             element: <SpaceManagerRoute />,
             children: [
-              { path: 'admin/users', element: <EmployeeListPage /> },
               { path: 'admin/reviews', element: <DocumentReviewPage /> },
               { path: 'admin/activity', element: <ActivityLogPage /> },
               { path: 'admin/inquiries', element: <InquiryManagementPage /> },
@@ -105,6 +108,7 @@ export const router = createBrowserRouter([
               { path: 'admin/documents/jobs/:jobId/summary', element: <AiJobSummaryPage /> },
               { path: 'admin/documents/summaries', element: <AiJobSummaryListPage /> },
               { path: 'admin/documents/categories', element: <DocumentCategoryPage /> },
+              { path: 'admin/documents/deleted', element: <DeletedDocumentsPage /> },
             ],
           },
         ],

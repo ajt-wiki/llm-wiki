@@ -52,6 +52,16 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
 
     boolean existsByOriginalPathOrParsedPath(String originalPath, String parsedPath);
 
+    /** 이 버전의 파일을 보관 설정으로 지웠는지 DB 에서 바로 읽습니다. 이미 읽어 둔 버전 행과 상관없이 지금 값을 본다. */
+    @Query("select case when count(v) > 0 then true else false end from DocumentVersion v"
+            + " where v.documentId = :documentId and v.versionNo = :versionNo and v.fileRemovedAt is not null")
+    boolean isFileRemoved(@Param("documentId") long documentId, @Param("versionNo") int versionNo);
+
+    /** 파일이 남아 있는 옛 버전이 이 경로를 쓰는지 봅니다. 보관 설정으로 파일을 지운 버전은 행만 남아 경로를 쓰지 않는다. */
+    @Query("select case when count(v) > 0 then true else false end from DocumentVersion v"
+            + " where v.fileRemovedAt is null and (v.originalPath = :path or v.parsedPath = :path)")
+    boolean existsWithFile(@Param("path") String path);
+
     @Query("select v from DocumentVersion v where v.documentId in (select d.id from Document d where d.scopeKey = :scopeKey)")
     List<DocumentVersion> findAllInScope(@Param("scopeKey") String scopeKey);
 

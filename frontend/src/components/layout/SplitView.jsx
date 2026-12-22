@@ -33,6 +33,7 @@ const SCROLL = 'max-h-48 overflow-y-auto lg:max-h-none lg:overflow-visible'
 /**
  * 왼쪽 목록. 좁은 화면에서는 목록이 길어지지 않게 안에서 민다.
  * groups=[{ key, label, mark?, items }]를 주면 묶음마다 이름과 개수를 먼저 보인다(이름이 없으면 제목 없음).
+ * leading(item)을 주면 줄마다 고르는 단추 앞에 둔다(고르기 상자처럼 줄을 열지 않고 따로 누르는 것).
  */
 export function SplitList({ items, groups, ...rowProps }) {
   if (!groups) return <SplitRows items={items} className={cn('space-y-px', SCROLL)} {...rowProps} />
@@ -54,20 +55,21 @@ export function SplitList({ items, groups, ...rowProps }) {
   )
 }
 
-function SplitRows({ items, selectedKey, onSelect, itemKey, render, className }) {
+function SplitRows({ items, selectedKey, onSelect, itemKey, render, leading, className }) {
   return (
     <ul className={className}>
       {items.map((item) => {
         const active = item[itemKey] === selectedKey
         const { title, detail } = render(item)
         return (
-          <li key={item[itemKey]}>
+          <li key={item[itemKey]} className={cn(leading && 'flex items-start gap-1')}>
+            {leading?.(item)}
             <button
               type="button"
               aria-current={active}
               onClick={() => onSelect(item[itemKey])}
               className={cn(
-                'focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors',
+                'focus-ring w-full min-w-0 rounded-lg px-3 py-2 text-left transition-colors',
                 active ? 'bg-primary-100' : 'hover:bg-slate-100',
               )}
             >

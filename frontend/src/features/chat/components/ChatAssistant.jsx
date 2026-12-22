@@ -5,7 +5,13 @@ import { ArrowUpRight, Send, Sparkles, X } from 'lucide-react'
 import { useDialog } from '@/components/ui/useDialog'
 import ColumnResizer from '@/features/wiki/components/ColumnResizer'
 import ChatMarkdown from '@/features/wiki/components/ChatMarkdown'
+import SourceDocuments from '@/features/wiki/components/SourceDocuments'
+import { draftFromQuestion, inquiryDraftState } from '@/features/inquiry/inquiryDraft'
 import { askQuestion, fetchQuestionHistory } from '../api'
+import { questionBehindLastAnswer } from '../askPerson'
+import { isConversationGone } from '../conversation'
+import { failedAnswerMessage } from '../failedAnswer'
+import ChatWikiFallback from './ChatWikiFallback'
 
 // 대화창 폭(px). 최소 390, 최대 화면 절반(50vw). 조정값은 localStorage로 유지한다.
 // 패널이 우측에 고정돼 있어 왼쪽 가장자리 손잡이를 왼쪽으로 끌면 넓어진다(ColumnResizer invert).
@@ -25,11 +31,9 @@ const WELCOME_MESSAGE = {
   sources: [],
 }
 
-// 위키 출처는 그 위키로 넘어간다. 종전에는 눌러도 접기/펼치기만 됐고, 펼치면
-// `source.evidenceDocuments` 를 그리게 돼 있었는데 **응답에 그런 필드가 없다**
-// (`QuestionSourceResponse` 는 type·wikiId·scheduleId·title 넷뿐이다). 그래서 눌러도
-// 늘 빈 칸이 열렸다. 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로
-// 만들지 않고 표시만 한다.
+// 위키 출처는 그 위키로 넘어가고, 아래에 그 위키가 기댄 원본 문서를 둔다(누르면 미리 보고 내려받는다).
+// 원본 문서는 방금 받은 답에만 온다 — 지난 대화 이력(`QuestionSourceResponse`)에는 없다.
+// 일정은 사원이 볼 상세 경로가 없어(admin/schedules 뿐) 링크로 만들지 않고 표시만 한다.
 function SourceCard({ source, onNavigate }) {
   const isWiki = source.type === 'wiki' && source.wikiId
   const body = (
@@ -44,21 +48,40 @@ function SourceCard({ source, onNavigate }) {
   const shell = 'mt-2 block overflow-hidden rounded-lg border border-primary-100 bg-primary-50/60'
   if (!isWiki) return <div className={shell}>{body}</div>
   return (
-    <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
-          className={`${shell} focus-ring transition hover:border-primary-300 hover:bg-primary-50`}>
-      {body}
-    </Link>
+    <div className={shell}>
+      <Link to={`/wiki/${source.wikiId}`} onClick={onNavigate}
+            className="focus-ring block transition hover:bg-primary-50">
+        {body}
+      </Link>
+      <SourceDocuments documents={source.evidenceDocuments} className="px-3 pb-2" />
+    </div>
   )
 }
 
-function MessageBubble({ message, onNavigate }) {
+export function MessageBubble({ message, askedQuestion, onNavigate }) {
   const mine = message.role === 'user'
   return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+    <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
       <div className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-6 ${mine ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-slate-200 bg-white text-slate-900'}`}>
         <ChatMarkdown markdown={message.content} tone={mine ? 'admin' : 'agent'} />
-        {message.sources?.map((source) => <SourceCard key={`${source.type}-${source.wikiId ?? source.scheduleId}`} source={source} onNavigate={onNavigate} />)}
+        {/* 지워진 자료는 번호 없이 오므로 번호를 key로 쓰면 겹친다. 순서는 바뀌지 않는다. */}
+        {message.sources?.map((source, index) => <SourceCard key={index} source={source} onNavigate={onNavigate} />)}
+        {message.wikiFallbackKeyword && <ChatWikiFallback keyword={message.wikiFallbackKeyword} onNavigate={onNavigate} />}
       </div>
+      {/* 마지막 답에만 단다. 물은 말을 채워 넘겨 다시 적지 않게 한다. */}
+      {askedQuestion && (
+        <p className="mt-1.5 px-1 text-xs text-slate-500">
+          답이 부족하면{' '}
+          <Link
+            to="/inquiries/new"
+            state={inquiryDraftState(draftFromQuestion(askedQuestion))}
+            onClick={onNavigate}
+            className="focus-ring rounded-sm font-semibold text-primary-700 hover:underline"
+          >
+            담당자에게 문의하기
+          </Link>
+        </p>
+      )}
     </div>
   )
 }
@@ -80,9 +103,13 @@ export default function ChatAssistant() {
   widthRef.current = width
   const persistWidth = (value) => globalThis.localStorage?.setItem(WIDTH_STORAGE_KEY, String(value))
 
+  // 지난 대화를 더 불러올 필요가 없는지. 이미 불러왔거나, 여기서 새 답을 받아 화면이 서버 이력보다 자세할 때 참이다
+  // (원본 문서 단추는 방금 받은 답에만 온다).
+  const restoredRef = useRef(false)
   const mutation = useMutation({
     mutationFn: (text) => askQuestion(text, conversationId),
     onSuccess: (data) => {
+      restoredRef.current = true
       setConversationId(data.conversationId)
       if (data.conversationId) {
         globalThis.localStorage?.setItem(CONVERSATION_STORAGE_KEY, data.conversationId)
@@ -94,13 +121,8 @@ export default function ChatAssistant() {
         sources: data.sources ?? [],
       }])
     },
-    onError: (error) => {
-      setMessages((current) => [...current, {
-        id: `error-${Date.now()}`,
-        role: 'assistant',
-        content: error.message ?? '답을 받지 못했습니다. 잠시 뒤에 다시 물어봐 주세요.',
-        sources: [],
-      }])
+    onError: (error, text) => {
+      setMessages((current) => [...current, failedAnswerMessage(error, text)])
     },
   })
 
@@ -109,17 +131,16 @@ export default function ChatAssistant() {
   }, [messages, mutation.isPending])
 
   // 새로고침하면 컴포넌트 상태가 초기화돼 대화가 사라져 보였다. 저장해 둔 대화 id 로
-  // 서버에서 이력을 받아 복원한다. 실패하면 조용히 새 대화로 시작한다 — 이력을 못
+  // 서버에서 이력을 받아 복원한다. 실패해도 조용히 넘어간다 — 이력을 못
   // 불러온 것 때문에 질문 자체를 막을 이유는 없다.
-  const restoredRef = useRef(false)
   useEffect(() => {
     if (!open || restoredRef.current || !conversationId) return
-    restoredRef.current = true
     let cancelled = false
     fetchQuestionHistory({ conversationId, size: 50 })
       .then((data) => {
         const items = data?.items ?? []
-        if (cancelled) return
+        if (cancelled || restoredRef.current) return
+        restoredRef.current = true
         // 0건이면 남의 대화이거나 사라진 대화다. 그대로 두면 다음 질문이 이 id 를 실어
         // 보내고 서버가 404 를 낸다(다른 사용자의 대화는 존재를 숨기려 404). 지우고
         // 새 대화로 시작한다.
@@ -143,9 +164,12 @@ export default function ChatAssistant() {
             }
             return turn
           })
-        setMessages([WELCOME_MESSAGE, ...restored])
+        // 불러오는 사이 보낸 질문은 지난 대화 뒤에 그대로 둔다.
+        setMessages(([welcome, ...asked]) => [welcome, ...restored, ...asked])
       })
-      .catch(() => {
+      .catch((error) => {
+        // 잠깐 못 불러온 것이면 대화는 그대로 두고, 창을 다시 열 때 또 불러 본다.
+        if (cancelled || !isConversationGone(error)) return
         globalThis.localStorage?.removeItem(CONVERSATION_STORAGE_KEY)
         setConversationId(null)
       })
@@ -158,6 +182,8 @@ export default function ChatAssistant() {
     setConversationId(null)
     setMessages([WELCOME_MESSAGE])
   }
+
+  const lastAnswer = mutation.isPending ? null : questionBehindLastAnswer(messages)
 
   const submit = () => {
     const text = question.trim()
@@ -225,7 +251,12 @@ export default function ChatAssistant() {
           {/* 출처를 누르면 위키로 넘어간다. 패널이 z-50 으로 화면을 덮고 있어 닫아 주지
               않으면 넘어간 위키가 가려진다. */}
           {messages.map((message) => (
-            <MessageBubble key={message.id} message={message} onNavigate={() => setOpen(false)} />
+            <MessageBubble
+              key={message.id}
+              message={message}
+              askedQuestion={lastAnswer?.answerId === message.id ? lastAnswer.question : null}
+              onNavigate={() => setOpen(false)}
+            />
           ))}
           {mutation.isPending && (
             <div role="status" className="flex items-center gap-2 text-sm text-slate-600">

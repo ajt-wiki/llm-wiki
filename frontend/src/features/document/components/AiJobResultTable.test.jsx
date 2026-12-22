@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import AiJobResultTable from './AiJobResultTable'
 
 const job = { jobId: '9', createdAt: '2026-12-14T15:05:00', status: 'completed' }
@@ -46,5 +47,12 @@ describe('AiJobResultTable', () => {
     ])
     expect(html).toContain('12월 11일 오전 9:00')
     expect(html).toContain('실패')
+  })
+
+  it('휴대폰에서는 옆으로 밀지 않아도 결과와 바뀐 위키가 파일 이름 아래에 보인다', () => {
+    const html = render([{ job, result }])
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['취업규칙', '결과', '완료', 'href="/wiki/21"', '12월 14일 오후 3:05']) expect(phone).toContain(text)
   })
 })

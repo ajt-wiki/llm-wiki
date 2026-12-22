@@ -66,5 +66,5 @@ JSON 컬럼에는 FK를 걸 수 없어, 가리키던 행이 지워져도 DB가 �
 
 ### 아직 JSON으로 남아 있는 연결
 
-`wiki.document_refs`, `document.document_wiki_refs`, `wiki.wiki_refs`, `wiki_scope.department_refs`, `ai_job.document_ids`는 예전 규칙에 따라 JSON으로 저장되어 있다.
+`wiki.document_refs`, `document.document_wiki_refs`, `wiki.wiki_refs`, `ai_job.document_ids`는 예전 규칙에 따라 JSON으로 저장되어 있다.
 한꺼번에 바꾸지 않고, 고칠 일이 생긴 연결부터 하나씩 옮긴다.

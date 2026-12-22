@@ -30,7 +30,8 @@ public class AccessTokenService extends SignedTokenSupport {
                 String.valueOf(member.getId()),
                 member.getEmail(),
                 member.getRole().apiValue(),
-                String.valueOf(expiresAt)
+                String.valueOf(expiresAt),
+                String.valueOf(member.getCredentialVersion())
         );
         return signPayload(payload, properties.accessTokenSecret());
     }
@@ -38,7 +39,10 @@ public class AccessTokenService extends SignedTokenSupport {
     public AccessTokenData parse(String token) {
         String payload = verifyAndReadPayload(token, properties.accessTokenSecret());
         String[] values = payload.split("\n", -1);
-        if (values.length != 5 || !"access".equals(values[0])) {
+        // 비밀번호 변경 번호가 없는 5칸짜리는 이 번호를 넣기 전에 발급한 토큰이다. 배포 직후 모두가
+        // 다시 로그인하지 않도록 0번으로 읽는다 — 그 뒤 비밀번호를 바꾼 회원에게는 통하지 않는다.
+        boolean legacy = values.length == 5;
+        if ((!legacy && values.length != 6) || !"access".equals(values[0])) {
             throw invalidTokenException();
         }
 
@@ -51,7 +55,8 @@ public class AccessTokenService extends SignedTokenSupport {
                     Long.valueOf(values[1]),
                     values[2],
                     Role.fromApiValue(values[3]),
-                    expiresAt
+                    expiresAt,
+                    legacy ? 0 : Integer.parseInt(values[5])
             );
         } catch (RuntimeException exception) {
             throw invalidTokenException();

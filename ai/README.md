@@ -11,7 +11,7 @@ Python 3.12+ 와 [uv](https://docs.astral.sh/uv/)를 사용한다.
 
 ```sh
 cd ai
-uv sync
+uv sync --all-extras        # 배포와 같은 런타임(deepagents)까지 설치
 uv run pytest -m "not ocr"   # OCR 제외 전체 테스트
 uv run pytest                # OCR 포함 — 로컬 Tesseract 필요
 ```
@@ -23,9 +23,9 @@ OCR 테스트는 시스템에 [Tesseract](https://github.com/tesseract-ocr/tesse
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/document_parser/` | 원본문서 파싱 — TXT·MD·DOCX·PDF, PDF 텍스트 부족 시 OCR 대체 |
+| `src/document_parser/` | 원본문서 파싱 — TXT·MD·DOCX·PDF와 일정 문서용 CSV·XLSX, PDF 텍스트 부족 시 OCR 대체 |
 | `src/wiki_mcp/` | 위키 저장 계층(VaultFS)과 편집 에이전트가 쓰는 MCP 툴 |
-| `src/agent_runtime/` | 에이전트를 실제로 돌리는 층. 런타임 2종과 시간 상한 |
+| `src/agent_runtime/` | 에이전트를 실제로 돌리는 층. 런타임과 시간 상한 |
 | `src/wiki_api/` | Spring Boot 가 호출하는 내부 API (`/internal/v1`)와 기동 진입점 |
 | `src/schedule_extractor/` | 일정 문서에서 일정 초안 추출 — 프롬프트·시각 변환·근거 검사 |
 | `viewer/` | 위키 참조 그래프 뷰어 (개발 도구, React·Vite) |
@@ -48,7 +48,7 @@ OCR 테스트는 시스템에 [Tesseract](https://github.com/tesseract-ocr/tesse
 - **저장 계층(`wiki_mcp.vaultfs`)** — 라이브 위키는 읽기 전용이고 모든 쓰기가
   `work/{jobId}/output/` 으로 간다. 읽기는 두 계층을 겹쳐 보여주므로 쓰고 다시
   읽어 고칠 수 있다. `base.py`가 포트이고, 로컬 파일 어댑터(`local.py`)와
-  Spring 푸시 어댑터(`spring.py`)가 그 포트를 구현한다. 파일이 정본이고
+  Spring 조회 API 어댑터(`federated.py`)가 그 포트를 구현한다. 파일이 정본이고
   SQLite는 파생 색인이라 `rebuild.py`로 언제든 다시 만든다.
 - **MCP 툴(`wiki_mcp.tools`)** — 조회·검색·생성·수정·병합·삭제와 기계 검증
   (`lint`). 툴은 포트만 알고 저장 구현을 모른다.
@@ -64,13 +64,13 @@ OCR 테스트는 시스템에 [Tesseract](https://github.com/tesseract-ocr/tesse
 ## 에이전트 런타임
 
 `src/agent_runtime/` 은 위 MCP 서버를 붙여 에이전트를 한 번 돌리는 층이다.
-런타임이 두 개이고 같은 서버·같은 `guide` 를 쓴다. 그래서 둘의 결과 차이는
-프롬프트 차이가 아니라 하네스 차이다.
+서버는 `deep_agents.py` 로 돈다. 위키와 챗봇은 도구가 같은 프로세스에서 돌아야 Spring 조회 API의
+내용을 볼 수 있어서, CLI 를 하위 프로세스로 띄우는 `claude_code.py` 로는 되지 않는다.
 
 | 런타임 | 언제 쓰나 |
 | --- | --- |
-| `claude_code.py` | 지금. Claude Code CLI 를 subprocess 로 띄운다. 구독 과금이라 API 키가 없어도 된다 |
-| `deep_agents.py` | 배포 형태. FastAPI 안에서 `claude -p` 를 띄우는 것은 성립하지 않는다. `uv sync --extra deepagents` 로 설치 |
+| `deep_agents.py` | 기본값이자 배포 형태. `uv sync --extra deepagents` 로 설치 |
+| `claude_code.py` | 로컬에서 `AI_RUNTIME=claude-code` 로 명시할 때만. 이 상태의 서버는 파싱과 일정 추출만 된다 |
 
 - `base.py` — 두 런타임이 지키는 인터페이스와 작업별 지시문 생성
 - `limits.py` — 문서 크기에 비례한 시간 상한 (NFR-PERF-002)
@@ -79,19 +79,19 @@ OCR 테스트는 시스템에 [Tesseract](https://github.com/tesseract-ocr/tesse
 ## 내부 API
 
 Spring Boot 만 호출한다. 계약은
-`docs/api/AJT-FastAPI-Internal-API.postman_collection.json` (v1.1.0)이 정본이다.
+`docs/api/AJT-FastAPI-Internal-API.postman_collection.json` 이 정본이다.
 
 | 엔드포인트 | 하는 일 |
 | --- | --- |
 | `POST /internal/v1/source-parses` | 원본문서 파일에서 Markdown 을 추출한다 |
-| `POST /internal/v1/wiki-context-selections` | 새 문서와 목차만 보고 변환에 필요한 위키를 최대 5개 고른다 |
-| `POST /internal/v1/wiki-transformations` | 선택된 위키를 받아 변환하고 변경안을 돌려준다 |
+| `POST /internal/v1/wiki-transformations` | 새 문서를 읽고 관련 위키를 찾아 고친 변경안을 돌려준다 |
 | `POST /internal/v1/wiki-edits` | 관리자의 채팅 수정 지시를 반영한 변경안을 돌려준다 |
 | `POST /internal/v1/schedule-extractions` | 일정 문서 Markdown 에서 일정 초안을 뽑는다 |
+| `POST /internal/v1/answers` | 질문한 사람이 볼 수 있는 위키·일정을 찾아 읽고 답한다 |
 
-Spring 이 2단계로 부르는 push 방식이다 — 이 서버는 Spring 을 되물어 읽지 않고, DB·파일에도
-닿지 않는다. 요청마다 임시 작업 공간을 만들어 요청 본문의 위키를 라이브 계층에 채우고,
-에이전트를 돌린 뒤, 작업 계층의 차이를 변경안으로 조립해 돌려주고 공간을 버린다.
+위키는 요청 본문에 실려 오지 않는다. 에이전트가 필요한 것을 Spring 의 조회 API로 그때그때 읽고, 이
+서버는 DB·파일에 닿지 않는다. 요청마다 임시 작업 공간을 만들어 에이전트를 돌린 뒤, 작업 계층의 차이를
+변경안으로 조립해 돌려주고 공간을 버린다. 무엇을 읽을 수 있는지는 Spring 이 요청별로 정한다.
 
 인증은 `X-Internal-API-Key` 헤더다. 키가 없으면 모든 요청이 401 이다.
 

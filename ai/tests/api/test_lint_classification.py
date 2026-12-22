@@ -32,7 +32,9 @@ LEGACY_BODY = '본문[^1].\n\n[^1]: 취업규칙.pdf, 2장 — "주간 회의는
 
 
 class _StubFS:
-    """분류와 게이트가 읽는 것만: 작업 층 주소, 지금 본문, 라이브 본문."""
+    """분류와 게이트가 읽는 것만: 작업 층 주소, 지금 본문, 라이브 본문, 교체된 각주."""
+
+    replaced_citations = frozenset()
 
     async def pending_changes(self, scope_id):
         return [{"address": address, "type": "update"} for address in WORK_ADDRESSES]

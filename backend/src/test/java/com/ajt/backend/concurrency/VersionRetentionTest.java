@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
 import com.ajt.backend.domain.document.api.VersionFilesSummary;
@@ -47,6 +49,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -58,6 +63,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -111,6 +117,7 @@ class VersionRetentionTest {
     @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
     @MockitoSpyBean private DocumentFileStorage fileStorage;
+    @MockitoSpyBean private ActivityLogService activityLog;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private long categoryOfAll;
@@ -199,6 +206,41 @@ class VersionRetentionTest {
     }
 
     @Test
+    @DisplayName("저장한 뒤의 정리는 저장하기 전에 보여 준 것보다 더 지우지 않는다")
+    void cleanupAfterSavingRemovesNoMoreThanPreview() throws Exception {
+        long id = documentWithOldVersions("취업규칙", 3);
+        allReplacedAgo(Duration.ZERO);
+        replacedAgo(id, 1, OLD);
+        // 남길 개수를 넘었지만 미리 볼 때는 아직 30일이 안 됐다가, 저장한 직후 30일을 넘기는 버전
+        replacedAt(id, 2, Instant.now().minus(Duration.ofDays(30)).plusMillis(300));
+
+        VersionFilesSummary preview = retention.preview(SUPER_ADMIN, 1);
+        assertThat(preview.count()).isEqualTo(1);
+        retention.change(SUPER_ADMIN, 1);
+        Thread.sleep(1000);
+
+        assertThat(cleanup.cleanUp()).as("보여 준 만큼만 지운다").isEqualTo(preview.count());
+        assertThat(versions.findVersions(id).items()).extracting(DocumentVersionListResponse.Item::fileRemoved)
+                .containsExactly(false, false, false, true);
+    }
+
+    @Test
+    @DisplayName("받으려는 사이 그 버전이 정리되면, 파일이 없다고 하지 않고 보관 기간이 지나 정리됐다고 알린다")
+    void downloadRacingCleanupSaysVersionWasCleaned() throws Exception {
+        long id = documentWithOldVersions("취업규칙", 2);
+        allReplacedAgo(OLD);
+        retention.change(SUPER_ADMIN, 1);
+        // 버전을 찾은 뒤 파일을 열기 직전에 정리가 끝난다.
+        doAnswer(invocation -> {
+            assertThat(threads.submit(cleanup::cleanUp).get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            return invocation.callRealMethod();
+        }).when(fileStorage).load(anyString());
+
+        assertThatThrownBy(() -> versions.downloadVersion(id, 1))
+                .isInstanceOfSatisfying(BusinessException.class, VersionRetentionTest::assertRemoved);
+    }
+
+    @Test
     @DisplayName("정리된 버전은 받을 수도 되돌릴 수도 없다고 알려 준다")
     void removedVersionIsGone() throws Exception {
         long id = documentWithOldVersions("취업규칙", 2);
@@ -216,7 +258,8 @@ class VersionRetentionTest {
     @DisplayName("바뀐 지 30일이 안 된 파일은 개수를 넘어도 남긴다")
     void keepsRecentlyReplacedFiles() throws Exception {
         long id = documentWithOldVersions("취업규칙", 3);
-        replacedAgo(id, 1, Duration.ofDays(30).plusHours(1));
+        // 30일은 날짜로 센다. 오늘 0시(회사 시간)에서 30일 전보다 먼저 바뀐 파일만 지운다.
+        replacedAgo(id, 1, OLD);
         replacedAgo(id, 2, Duration.ofDays(30).minusHours(1));
         replacedAgo(id, 3, Duration.ZERO);
         retention.change(SUPER_ADMIN, 1);
@@ -310,13 +353,100 @@ class VersionRetentionTest {
         cleanup.cleanUp();
         retention.change(SUPER_ADMIN, null);
 
+        // 옛 버전을 만들며 파일을 바꾼 기록은 다른 시험이 본다.
         assertThat(jdbc.queryForList("select action || ' | ' || coalesce(scope_key, '-') || ' | ' || target || ' | '"
-                + " || detail from activity_log order by activity_log_id", String.class)).containsExactly(
+                + " || detail from activity_log where action <> 'DOCUMENT_REPLACED' order by activity_log_id",
+                String.class)).containsExactly(
                 "VERSION_RETENTION_CHANGED | - | 옛 버전 보관 | 모두 보관 → 최근 1개만 남기기",
                 "DOCUMENT_RETENTION_CHANGED | ALL | 취업규칙.md | 모든 버전 보관 켬",
                 "DOCUMENT_RETENTION_CHANGED | ALL | 취업규칙.md | 모든 버전 보관 끔",
                 "DOCUMENT_VERSIONS_CLEANED | ALL | 취업규칙.md | 자동 정리: 1~2번째 버전의 파일 2개를 지움",
                 "VERSION_RETENTION_CHANGED | - | 옛 버전 보관 | 최근 1개만 남기기 → 모두 보관");
+    }
+
+    @Test
+    @DisplayName("위키에 반영된 자료를 새 파일로 바꾸거나 옛 버전으로 되돌린 일이 활동 기록에 남는다")
+    void recordsReplacementsAndRestores() throws Exception {
+        long id = processed("취업규칙 1");
+        replace(id, "취업규칙 2");
+        management.replaceFile(id, file("취업규칙_개정.md", "취업규칙 3"));
+        runNext();
+        versions.restore(id, 1);
+        runNext();
+
+        assertThat(jdbc.queryForList("select action || ' | ' || scope_key || ' | ' || target || ' | ' || detail"
+                + " from activity_log order by activity_log_id", String.class)).containsExactly(
+                "DOCUMENT_REPLACED | ALL | 취업규칙.md | 1번째 → 2번째 버전",
+                "DOCUMENT_REPLACED | ALL | 취업규칙.md | 2번째 → 3번째 버전, 새 이름: 취업규칙_개정.md",
+                "DOCUMENT_RESTORED | ALL | 취업규칙_개정.md | 1번째 버전으로 되돌림 (3번째 → 4번째 버전)");
+    }
+
+    @Test
+    @DisplayName("AI 반영이 실패해 파일이 그대로면 바꾼 기록도 남지 않는다")
+    void failedReplacementLeavesNoRecord() throws Exception {
+        long id = processed("취업규칙 1");
+        when(aiClient.transformWiki(any())).thenThrow(new IllegalStateException("AI 서버 오류"));
+
+        management.replaceFile(id, file("취업규칙.md", "취업규칙 2"));
+        worker.parse(queue.claimNext().orElseThrow());
+
+        assertThat(documents.findById(id).orElseThrow().versionNo()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from activity_log", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("따로 올린 자료를 합친 일은 합친 기록 하나만 남는다")
+    void mergeLeavesOnlyMergeRecord() throws Exception {
+        long id = processed("취업규칙 1");
+        // 문서 관리에서 하듯 공간을 정하지 않고 올렸다. 공간을 정해 올리면 AI 가 바로 읽어 합칠 수 없다.
+        long uploaded = Long.parseLong(uploads.upload(DocumentUploadRequest.of(
+                List.of(file("취업규칙_최종.md", "취업규칙 2")), null, null)).documentIds().getFirst());
+
+        versions.mergeAsNewVersion(id, uploaded, null);
+        runNext();
+
+        assertThat(documents.findById(id).orElseThrow().versionNo()).isEqualTo(2);
+        assertThat(jdbc.queryForList("select action from activity_log", String.class))
+                .containsExactly("DOCUMENT_MERGED");
+    }
+
+    @Test
+    @DisplayName("처음 정하는 남길 개수를 두 사람이 함께 저장해도 둘 다 저장되고 나중에 저장한 값이 남는다")
+    void concurrentFirstSavesBothSucceed() throws Exception {
+        for (int round = 0; round < 10; round++) {
+            jdbc.execute("truncate table version_retention, activity_log");
+
+            List<Object> results = together(() -> retention.change(SUPER_ADMIN, 3), () -> retention.change(SUPER_ADMIN, 5));
+
+            assertThat(results).as("%d번째", round).allMatch(VersionRetentionResponse.class::isInstance);
+            int last = retention.find(SUPER_ADMIN).keepCount();
+            int first = last == 3 ? 5 : 3;
+            assertThat(jdbc.queryForList("select detail from activity_log order by activity_log_id", String.class))
+                    .as("%d번째: 하나씩 차례로 바꾼다", round)
+                    .containsExactly(
+                            "모두 보관 → 최근 %d개만 남기기".formatted(first),
+                            "최근 %d개만 남기기 → 최근 %d개만 남기기".formatted(first, last));
+        }
+    }
+
+    @Test
+    @DisplayName("처음 저장하는 사이 다른 사람이 먼저 저장을 마쳤으면, 그 값에서 바꾼 것으로 기록한다")
+    void firstSaveNoticesValueSavedMeanwhile() throws Exception {
+        AtomicBoolean interrupted = new AtomicBoolean();
+        // 기록은 트랜잭션 안에서만 부를 수 있어, 바꿔치기도 트랜잭션 안에서 한다.
+        transaction.executeWithoutResult(status -> doAnswer(invocation -> {
+            // 행이 없는 것을 본 뒤, 새로 만들기 전이다.
+            if (interrupted.compareAndSet(false, true)) {
+                threads.submit(() -> retention.change(SUPER_ADMIN, 5)).get(10, TimeUnit.SECONDS);
+            }
+            return invocation.callRealMethod();
+        }).when(activityLog).record(anyLong(), any(), any(), any(), any()));
+
+        retention.change(SUPER_ADMIN, 3);
+
+        assertThat(retention.find(SUPER_ADMIN).keepCount()).isEqualTo(3);
+        assertThat(jdbc.queryForList("select detail from activity_log order by activity_log_id", String.class))
+                .containsExactly("모두 보관 → 최근 5개만 남기기", "최근 5개만 남기기 → 최근 3개만 남기기");
     }
 
     @Test
@@ -434,7 +564,7 @@ class VersionRetentionTest {
             // 정리는 한 자료가 실패해도 넘어가므로, 교착으로 실패한 것은 로그에만 남는다.
             assertThat(output.getAll()).as("%d번째", round).doesNotContain("정리하지 못했습니다");
             assertThat(documents.count()).isZero();
-            assertThat(storedFiles()).allMatch(path -> path.endsWith(".properties"));
+            assertThat(storedFiles()).as("%d번째", round).isEmpty();
         }
     }
 
@@ -464,8 +594,7 @@ class VersionRetentionTest {
     private long processed(String scopeKey, long category, String name, String text) throws Exception {
         long id = Long.parseLong(uploads.upload(DocumentUploadRequest.of(List.of(file(name, text)), category, scopeKey))
                 .documentIds().getFirst());
-        jobs.save(AiJob.waiting(1L, scopeKey, scopeKey + "/jobs/test", List.of(id)));
-        runNext();
+        runNext();  // 공간 관리자가 공간을 정해 올리면 AI 가 바로 읽는다.
         return id;
     }
 
@@ -483,6 +612,11 @@ class VersionRetentionTest {
     private void allReplacedAgo(Duration ago) {
         jdbc.update("update document_version set replaced_at = (now() at time zone 'UTC') - make_interval(secs => ?)",
                 ago.toSeconds());
+    }
+
+    private void replacedAt(long documentId, int versionNo, Instant at) {
+        jdbc.update("update document_version set replaced_at = ? where document_id = ? and version_no = ?",
+                LocalDateTime.ofInstant(at, ZoneOffset.UTC), documentId, versionNo);
     }
 
     private void replacedAgo(long documentId, int versionNo, Duration ago) {

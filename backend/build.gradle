@@ -47,6 +47,9 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 시험 클래스마다 다른 흉내 빈을 쓰면 스프링 문맥이 따로 생겨 캐시에 쌓인다. 기본 512MB 로는 다 담지 못해
+	// 전체 시험이 "Java heap space" 로 멈추므로 시험 JVM 의 힙을 넉넉히 준다.
+	maxHeapSize = '1536m'
 	// 시험용 PostgreSQL 이 이 파일들로 만들어진다. 알려 주지 않으면 스키마만 고쳤을 때 시험을 다시 돌리지 않는다.
 	inputs.files('../docs/db/erd.sql', '../docker/postgres/Dockerfile').withPathSensitivity(PathSensitivity.NONE)
 }

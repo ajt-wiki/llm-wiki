@@ -2,15 +2,33 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ wiki: null }))
+const state = vi.hoisted(() => ({ wiki: null, error: null }))
 vi.mock('../queries', () => ({
-  useWiki: () => ({ data: state.wiki, isLoading: false, isError: !state.wiki }),
+  useWiki: () => ({
+    data: state.wiki,
+    isLoading: false,
+    isError: !state.wiki || Boolean(state.error),
+    error: state.error,
+    refetch: async () => {},
+  }),
   useWikis: () => ({ data: { items: [] } }),
   useWikiSpaces: () => ({ data: [{ scopeKey: 'team-a', name: '인사팀' }] }),
 }))
 vi.mock('./MermaidBlock', () => ({ default: () => null }))
 vi.mock('./WikiRelationGraphDialog', () => ({ default: () => null }))
 vi.mock('./WikiSourcePreviewModal', () => ({ default: () => null }))
+// 화면 이동 상태(state)는 그린 HTML 에 남지 않는다. 링크가 넘기는 상태를 적어 두게 바꿔 본다.
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    Link: ({ to, state, children, ...rest }) => (
+      <a href={to} data-state={state ? JSON.stringify(state) : undefined} {...rest}>
+        {children}
+      </a>
+    ),
+  }
+})
 vi.mock('@/components/ui', async () => ({
   EmptyState: (await vi.importActual('@/components/ui/EmptyState')).default,
   useToast: () => ({ error: () => {} }),
@@ -26,6 +44,7 @@ const render = (props) =>
   )
 
 beforeEach(() => {
+  state.error = null
   state.wiki = {
     wikiId: '1',
     scopeKey: 'team-a',
@@ -92,8 +111,37 @@ describe('WikiDetail', () => {
     expect(render()).toContain('href="/wiki/2"')
   })
 
+  it('이 페이지에 대해 문의하면 보던 위키와 그 공간을 채워 넘긴다', () => {
+    const link = render().match(/<a href="\/inquiries\/new" data-state="([^"]*)"[^>]*>(.*?)<\/a>/)
+    expect(link[2]).toContain('이 페이지에 대해 문의')
+    expect(JSON.parse(link[1].replaceAll('&quot;', '"')).inquiryDraft).toEqual({
+      title: '「휴가 규정」 문의',
+      content: '위키 「휴가 규정」 페이지를 보고 묻습니다.\n\n',
+      scopeKey: 'team-a',
+    })
+  })
+
   it('찾을 수 없는 위키는 이유를 알려 준다', () => {
     state.wiki = null
-    expect(render()).toContain('위키를 찾을 수 없습니다')
+    state.error = { status: 404, code: 'NOT_FOUND' }
+    const html = render()
+    expect(html).toContain('위키를 찾을 수 없습니다')
+    expect(html).not.toContain('다시 시도')
+  })
+
+  it('잠깐 불러오지 못한 위키는 없다고 하지 않고 다시 시도하게 한다', () => {
+    state.wiki = null
+    state.error = { status: 503, code: 'SERVICE_UNAVAILABLE' }
+    const html = render()
+    expect(html).not.toContain('위키를 찾을 수 없습니다')
+    expect(html).toContain('위키를 불러오지 못했습니다.')
+    expect(html).toContain('다시 시도')
+  })
+
+  it('보던 위키는 다시 받다가 잠깐 실패해도 그대로 보인다', () => {
+    state.error = { status: 503, code: 'SERVICE_UNAVAILABLE' }
+    const html = render()
+    expect(html).toContain('휴가 규정')
+    expect(html).not.toContain('위키를 찾을 수 없습니다')
   })
 })

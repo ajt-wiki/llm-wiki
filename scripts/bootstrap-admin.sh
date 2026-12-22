@@ -20,9 +20,12 @@ is_commit_sha() {
 
 [[ -f "$DEPLOY_ENV_FILE" ]] || die_config "deploy env file not found: $DEPLOY_ENV_FILE"
 [[ -f "$DEPLOY_COMPOSE_FILE" ]] || die_config "compose file not found: $DEPLOY_COMPOSE_FILE"
-[[ -f "$STATE_FILE" ]] || die_config "deployed image state not found: $STATE_FILE"
 
-IMAGE_TAG="${IMAGE_TAG:-$(tr -d '[:space:]' < "$STATE_FILE")}"
+if [[ -z "${IMAGE_TAG:-}" ]]; then
+  [[ -f "$STATE_FILE" ]] \
+    || die_config "deployed image state not found: $STATE_FILE (set IMAGE_TAG if deploy.sh was not used)"
+  IMAGE_TAG="$(tr -d '[:space:]' < "$STATE_FILE")"
+fi
 is_commit_sha "$IMAGE_TAG" || die_config "invalid deployed image tag: $IMAGE_TAG"
 
 command -v docker >/dev/null 2>&1 || die_config "docker command not found"
@@ -114,7 +117,10 @@ VALUES (
   'ALL',
   '일반',
   '전체 공개 문서 기본 카테고리'
-)
+),
+-- AI 로 위키를 고칠 때 지시를 남기는 분류다. 백엔드는 켜질 때만 빠진 분류를 채우는데 이 공간은 켜진 뒤에
+-- 생기므로, 여기서 넣지 않으면 백엔드를 다시 켤 때까지 전체 공개 위키를 AI 로 고칠 수 없다.
+('ALL', '관리자 지시', NULL)
 ON CONFLICT (scope_key, name) DO NOTHING;
 COMMIT;
 " >/dev/null

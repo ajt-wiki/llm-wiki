@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useToast } from '@/components/ui'
 import { useAiJobsPolling } from './hooks/useAiJobPolling'
 import { AI_JOB_TRACKED_EVENT, aiJobNotificationFor, getTrackedAiJobIds, takeTerminalAiJobNotifications } from './aiJobNotifications'
 
 export default function AiJobCompletionNotifier() {
   const toast = useToast()
+  const navigate = useNavigate()
   const [jobIds, setJobIds] = useState(getTrackedAiJobIds)
   const { jobs } = useAiJobsPolling(jobIds)
 
@@ -16,10 +18,10 @@ export default function AiJobCompletionNotifier() {
 
   useEffect(() => {
     takeTerminalAiJobNotifications(jobs).forEach((job) => {
-      const notification = aiJobNotificationFor(job)
-      toast[notification.tone](notification.title, notification.description)
+      const { action, ...notification } = aiJobNotificationFor(job)
+      toast({ ...notification, action: { label: action.label, onClick: () => navigate(action.to) } })
     })
-  }, [jobs, toast])
+  }, [jobs, toast, navigate])
 
   return null
 }

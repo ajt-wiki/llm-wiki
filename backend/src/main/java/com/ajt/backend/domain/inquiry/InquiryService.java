@@ -1,10 +1,16 @@
 package com.ajt.backend.domain.inquiry;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
+import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.inquiry.dto.InquiryAnswerResponse;
+import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeCandidateResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryAssigneeListResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryAttachmentDownload;
 import com.ajt.backend.domain.inquiry.dto.InquiryCreateRequest;
 import com.ajt.backend.domain.inquiry.dto.InquiryListResponse;
+import com.ajt.backend.domain.inquiry.dto.InquiryManagedSpaceResponse;
 import com.ajt.backend.domain.inquiry.dto.InquiryResponse;
 import com.ajt.backend.domain.inquiry.dto.InquirySummaryResponse;
 import com.ajt.backend.domain.inquiry.storage.InquiryFileStorage;
@@ -13,11 +19,15 @@ import com.ajt.backend.domain.member.Member;
 import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.member.SignupStatus;
+import com.ajt.backend.domain.space.SpaceAccessPolicy;
 import com.ajt.backend.domain.space.SpaceMember;
+import com.ajt.backend.domain.space.SpaceMemberRepository;
 import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
+import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Fetch;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
@@ -28,18 +38,23 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -56,42 +71,80 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class InquiryService {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     private final InquiryRepository inquiryRepository;
     private final InquiryReplyRepository inquiryReplyRepository;
     private final MemberRepository memberRepository;
     private final InquiryFileStorage fileStorage;
     private final InquiryAssigneePolicy assigneePolicy;
+    private final SpaceAccessPolicy spaceAccessPolicy;
+    private final SpaceMemberRepository spaceMemberRepository;
+    private final WikiScopeRepository spaceRepository;
+    private final ActivityLogService activityLog;
 
     public InquiryService(
             InquiryRepository inquiryRepository,
             InquiryReplyRepository inquiryReplyRepository,
             MemberRepository memberRepository,
             InquiryFileStorage fileStorage,
-            InquiryAssigneePolicy assigneePolicy
+            InquiryAssigneePolicy assigneePolicy,
+            SpaceAccessPolicy spaceAccessPolicy,
+            SpaceMemberRepository spaceMemberRepository,
+            WikiScopeRepository spaceRepository,
+            ActivityLogService activityLog
     ) {
         this.inquiryRepository = inquiryRepository;
         this.inquiryReplyRepository = inquiryReplyRepository;
         this.memberRepository = memberRepository;
         this.fileStorage = fileStorage;
         this.assigneePolicy = assigneePolicy;
+        this.spaceAccessPolicy = spaceAccessPolicy;
+        this.spaceMemberRepository = spaceMemberRepository;
+        this.spaceRepository = spaceRepository;
+        this.activityLog = activityLog;
     }
 
     /**
      * INQ-09 문의 담당자 후보 조회입니다.
-     * 승인·활성 상태의 최고관리자와 공간 관리자를 반환합니다.
+     * 승인·활성 상태의 최고관리자와 공간 관리자를, 각자 관리하는 공간과 함께 반환합니다.
+     * 공간은 묻는 사람이 볼 수 있는 것만 알린다. 들어가 있지 않은 공간은 이름도 숨긴다.
      */
     @Transactional(readOnly = true)
     public InquiryAssigneeListResponse findAssignees(AuthenticatedMember loginMember, String keyword) {
         requireLogin(loginMember);
-        // TODO(개선): 계약은 keyword 형식 오류 시 400을 명시하지만 현재는 모든 keyword를 통과시킨다.
-        //  길이·문자 제한 등 검증 규칙이 확정되면 INVALID_INQUIRY_FILTER로 검증을 추가한다.
         List<Member> candidates = memberRepository.findAll(assigneeSpecification(keyword),
                 Sort.by(Sort.Direction.ASC, "name"));
-        return InquiryAssigneeListResponse.from(candidates);
+        Set<String> visible = spaceAccessPolicy.resolve(loginMember.memberId()).readableScopeKeys();
+        Map<Long, List<String>> managedKeys = spaceMemberRepository
+                .findAllByMemberIdIn(candidates.stream().map(Member::getId).toList()).stream()
+                .filter(SpaceMember::isManager)
+                .filter(spaceMember -> visible.contains(spaceMember.scopeKey()))
+                .collect(Collectors.groupingBy(SpaceMember::memberId,
+                        Collectors.mapping(SpaceMember::scopeKey, Collectors.toList())));
+        Map<String, WikiScope> spaces = spaceRepository
+                .findAllById(managedKeys.values().stream().flatMap(List::stream).distinct().toList()).stream()
+                .collect(Collectors.toMap(WikiScope::scopeKey, Function.identity()));
+        return new InquiryAssigneeListResponse(candidates.stream()
+                .map(candidate -> InquiryAssigneeCandidateResponse.of(candidate,
+                        managedSpacesOf(candidate, managedKeys.getOrDefault(candidate.getId(), List.of()), spaces)))
+                .toList());
+    }
+
+    /** 최고관리자는 전체 공개 공간을 관리한다. 그 공간을 맨 앞에, 나머지는 이름 순으로 둔다. */
+    private static List<InquiryManagedSpaceResponse> managedSpacesOf(
+            Member candidate, List<String> scopeKeys, Map<String, WikiScope> spaces
+    ) {
+        List<InquiryManagedSpaceResponse> managed = new ArrayList<>();
+        if (candidate.isSuperAdmin()) {
+            managed.add(InquiryManagedSpaceResponse.from(WikiScope.all()));
+        }
+        scopeKeys.stream()
+                .map(spaces::get)
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(WikiScope::name))
+                .map(InquiryManagedSpaceResponse::from)
+                .forEach(managed::add);
+        return managed;
     }
 
     /**
@@ -112,19 +165,15 @@ public class InquiryService {
         }
         inquiryRepository.save(inquiry);
 
-        // TODO(팀 협업): 최대 100MB 첨부 저장을 트랜잭션 내부에서 수행해 DB 커넥션을 오래 점유한다.
-        //  문서 업로드 도메인과 동일한 패턴이라, 파일 I/O를 트랜잭션 밖으로 분리할지 팀과 함께 결정한다.
-        //  아울러 커밋이 최종 실패하면 이미 기록된 첨부 파일이 고아로 남을 수 있어 정리 전략도 함께 논의한다.
+        // 문의 번호로 저장 경로를 만들므로 트랜잭션 안에서 저장한다. 올린 파일은 이미 서버에 받아 둔 것이라 디스크 복사만 남았다.
         List<String> storedPaths = new ArrayList<>();
-        try {
-            List<InquiryAttachment> attachments = storeAttachments(inquiry.getId(), request.attachments(), storedPaths);
-            if (!attachments.isEmpty()) {
-                inquiry.attach(attachments);
-            }
-        } catch (RuntimeException exception) {
-            deleteStoredFiles(storedPaths);
-            throw exception;
+        deleteStoredFilesOnRollback(storedPaths);
+        List<InquiryAttachment> attachments = storeAttachments(inquiry.getId(), request.attachments(), storedPaths);
+        if (!attachments.isEmpty()) {
+            inquiry.attach(attachments);
         }
+        // 제약에 걸릴 저장이면 여기서 드러나 롤백되게 한다. 커밋하다 드러나면 결과를 알 수 없는 것으로 보고 파일을 두고 간다.
+        inquiryRepository.flush();
 
         return InquiryResponse.from(inquiry, null);
     }
@@ -153,7 +202,7 @@ public class InquiryService {
                 loginMember, loginMember.isSuperAdmin(), status, priority, memberId, assigneeId,
                 createdFrom, createdTo, keyword);
         Page<InquirySummaryResponse> result = inquiryRepository.findAll(specification, pageable)
-                .map(InquirySummaryResponse::from);
+                .map(inquiry -> InquirySummaryResponse.from(inquiry, isAuthor(loginMember, inquiry)));
         return InquiryListResponse.from(result);
     }
 
@@ -161,10 +210,48 @@ public class InquiryService {
      * 문의 상세 조회입니다.
      * 조회 권한이 없는 문의와 존재하지 않는 문의는 동일하게 404로 응답해 존재를 노출하지 않습니다.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public InquiryResponse getInquiry(AuthenticatedMember loginMember, long inquiryId) {
         requireLogin(loginMember);
         Inquiry inquiry = findVisibleInquiry(loginMember, inquiryId);
+        InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId).orElse(null);
+        InquiryResponse response = InquiryResponse.from(inquiry, reply);
+        // 쓴 사람이 답을 열어 보면 「새 답변」 알림을 지운다. 담당자가 여는 것은 읽은 것으로 치지 않는다.
+        if (isAuthor(loginMember, inquiry) && inquiry.hasUnreadAnswer()) {
+            inquiryRepository.markReadByAuthor(inquiryId, Instant.now());
+        }
+        return response;
+    }
+
+    /**
+     * 문의를 다른 담당자에게 넘깁니다.
+     * 지금 담당자와 최고관리자는 언제든, 쓴 사람은 답을 받기 전까지만 넘길 수 있습니다. 관계없는 사람에게는
+     * 문의가 있는지도 알리지 않는다(404).
+     *
+     * <p>넘겨받을 사람의 행을 먼저 공유 잠금으로 읽는다. 맡기는 사이 그 사람을 비활성화하거나 관리자에서 빼면
+     * 한쪽이 기다렸다가 상대의 결과를 보고 거절한다. 그다음 문의를 잠가 같은 문의를 동시에 넘기거나 지우지 못하게 한다.
+     */
+    @Transactional
+    public InquiryResponse changeAssignee(AuthenticatedMember loginMember, long inquiryId, long assigneeId) {
+        requireLogin(loginMember);
+        Member next = assigneePolicy.requireEligible(assigneeId);
+        Inquiry inquiry = inquiryRepository.findByIdForUpdate(inquiryId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
+        boolean author = isAuthor(loginMember, inquiry);
+        boolean handler = loginMember.isSuperAdmin() || isAssignee(loginMember, inquiry);
+        if (!author && !handler) {
+            throw new BusinessException(ErrorCode.INQUIRY_NOT_FOUND);
+        }
+        if (!handler && inquiry.getStatus() != InquiryStatus.PENDING) {
+            throw new BusinessException(ErrorCode.INQUIRY_ALREADY_ANSWERED);
+        }
+        Member previous = inquiry.getAssignee();
+        if (!previous.getId().equals(next.getId())) {
+            inquiry.changeAssignee(next);
+            activityLog.record(loginMember.memberId(), ActivityAction.INQUIRY_REASSIGNED, null,
+                    "문의 「%s」".formatted(inquiry.getTitle()),
+                    "%s → %s".formatted(ActivityLogService.nameOf(previous), ActivityLogService.nameOf(next)));
+        }
         InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId).orElse(null);
         return InquiryResponse.from(inquiry, reply);
     }
@@ -236,7 +323,7 @@ public class InquiryService {
         try {
             reply = inquiryReplyRepository.findByInquiryId(inquiryId)
                     .map(existing -> {
-                        existing.updateReply(content);
+                        existing.updateReply(responder, content);
                         return existing;
                     })
                     .orElseGet(() -> inquiryReplyRepository.save(
@@ -245,17 +332,20 @@ public class InquiryService {
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.INVALID_INQUIRY, exception.getMessage());
         } catch (DataIntegrityViolationException exception) {
-            // 동시 등록으로 다른 담당자가 먼저 답변을 저장해 inquiry_id UNIQUE 제약에 걸린 경우로 한정한다.
-            // (이 흐름에서 발생하는 무결성 위반은 중복 답변뿐이다.)
-            throw new BusinessException(ErrorCode.INQUIRY_ANSWER_ALREADY_EXISTS);
+            // 답을 쓰는 사이 문의가 지워졌으면 외래 키에, 다른 담당자가 먼저 답했으면 inquiry_id UNIQUE 에 걸린다.
+            throw new BusinessException(isForeignKeyViolation(exception)
+                    ? ErrorCode.INQUIRY_NOT_FOUND : ErrorCode.INQUIRY_ANSWER_ALREADY_EXISTS);
         }
-        inquiry.markAnswered();
+        inquiry.answeredBy(responder);
         return InquiryAnswerResponse.from(reply);
     }
 
     /**
      * INQ-06 문의 답변 삭제입니다.
-     * 지정 담당자만 삭제할 수 있으며 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.
+     * 지정 담당자와 최고관리자만 삭제할 수 있으며 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.
+     *
+     * <p>담당자가 이제 문의를 맡을 수 없으면(비활성화, 관리자에서 빠짐) 지우지 않는다. 답한 문의만 남은 담당자는 자격을
+     * 뺄 수 있어, 여기서 대기로 되돌리면 답할 사람이 없는 문의가 된다(DR-027).
      */
     @Transactional
     public void deleteAnswer(AuthenticatedMember loginMember, long inquiryId) {
@@ -264,8 +354,24 @@ public class InquiryService {
         requireAnswerPermission(loginMember, inquiry);
         InquiryReply reply = inquiryReplyRepository.findByInquiryId(inquiryId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_ANSWER_NOT_FOUND));
+        requireAssigneeCanAnswer(inquiry.getAssignee());
         inquiryReplyRepository.delete(reply);
         inquiry.markPending();
+    }
+
+    private void requireAssigneeCanAnswer(Member assignee) {
+        try {
+            assigneePolicy.requireEligible(assignee.getId());
+        } catch (BusinessException exception) {
+            throw new BusinessException(exception.errorCode(),
+                    "담당자 %s님은 이제 문의를 맡을 수 없습니다. 다른 담당자에게 넘긴 뒤 답변을 지워 주세요."
+                            .formatted(assignee.getName()));
+        }
+    }
+
+    private static boolean isForeignKeyViolation(DataIntegrityViolationException exception) {
+        return exception.getCause() instanceof ConstraintViolationException violation
+                && violation.getKind() == ConstraintViolationException.ConstraintKind.FOREIGN_KEY;
     }
 
     private List<InquiryAttachment> storeAttachments(
@@ -295,6 +401,18 @@ public class InquiryService {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** 등록이 취소되면 그때까지 저장한 첨부를 지웁니다. 커밋됐는지 알 수 없으면 쓰이는 파일일 수 있어 두고 간다. */
+    private void deleteStoredFilesOnRollback(List<String> storedPaths) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    deleteStoredFiles(storedPaths);
+                }
+            }
+        });
     }
 
     /**
@@ -470,15 +588,7 @@ public class InquiryService {
     }
 
     private Pageable createPageable(Integer page, Integer size, String sortValue) {
-        int safePage = page == null ? DEFAULT_PAGE : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_INQUIRY_FILTER, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sortValue));
+        return PageRequests.of(page, size, parseSort(sortValue), ErrorCode.INVALID_INQUIRY_FILTER);
     }
 
     private Sort parseSort(String sortValue) {
@@ -529,14 +639,14 @@ public class InquiryService {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(parseDate(value).atStartOfDay(ZoneOffset.UTC).toInstant());
+        return Optional.of(CompanyTime.startOfDay(parseDate(value)));
     }
 
     private Optional<Instant> parseDateEndExclusive(String value) {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(parseDate(value).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
+        return Optional.of(CompanyTime.endOfDayExclusive(parseDate(value)));
     }
 
     private LocalDate parseDate(String value) {

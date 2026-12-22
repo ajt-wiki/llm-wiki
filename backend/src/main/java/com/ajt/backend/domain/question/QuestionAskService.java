@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.question;
 
+import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
@@ -27,6 +28,7 @@ import com.ajt.backend.global.error.ErrorCode;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -117,8 +119,9 @@ public class QuestionAskService {
         AiQuestion aiQuestion = answerTransactionService.saveQuestion(member, conversationKey, question);
 
         List<AnswerGenerationRequest.ConversationMessage> history =
-                conversationHistory(member.getId(), conversationKey, aiQuestion.getId());
+                conversationHistory(member.getId(), conversationKey);
         SpaceAccess access = spaceAccessPolicy.resolve(member.getId());
+        List<AnswerGenerationRequest.WikiIndex> wikiIndexes = wikiIndexes(access.readableScopeKeys());
 
         try {
             AnswerGenerationResponse answer = generateWithOneRetry(new AnswerGenerationRequest(
@@ -126,7 +129,7 @@ public class QuestionAskService {
                     conversationKey,
                     question,
                     history,
-                    wikiIndexes(access.readableScopeKeys())
+                    wikiIndexes
             ));
 
             return answerTransactionService.saveAnswer(
@@ -144,6 +147,9 @@ public class QuestionAskService {
             throw new BusinessException(
                     ErrorCode.AI_SERVER_UNAVAILABLE,
                     AiClientErrorMapper.messageFor(exception.upstreamCode()));
+        } finally {
+            // 답을 받았거나 포기했으면 더는 조회할 일이 없다. 거두지 않으면 유효 기간까지 쓸 수 있고, 메모리에도 계속 쌓인다.
+            wikiIndexes.forEach(index -> wikiCapabilityService.revoke(index.wikiCapability()));
         }
     }
 
@@ -196,28 +202,21 @@ public class QuestionAskService {
 
     /**
      * 같은 대화의 최근 질문·답변을 계약의 {@code conversationMessages} 형태로 만듭니다.
-     * 방금 저장한 이번 질문은 제외한다 — 그건 {@code question} 필드로 따로 간다.
+     * 방금 저장한 이번 질문은 아직 답이 없어 들어가지 않는다 — 그건 {@code question} 필드로 따로 간다.
      */
     private List<AnswerGenerationRequest.ConversationMessage> conversationHistory(
             long memberId,
-            String conversationKey,
-            long currentQuestionId
+            String conversationKey
     ) {
-        List<AiQuestion> previous = questionRepository
-                .findByMember_IdAndConversationKeyOrderByCreatedAtAsc(memberId, conversationKey);
         List<AnswerGenerationRequest.ConversationMessage> messages = new ArrayList<>();
-        for (AiQuestion past : previous) {
-            if (past.getId() == currentQuestionId || !past.isSuccess()) {
-                continue;
-            }
-            messages.add(new AnswerGenerationRequest.ConversationMessage("user", past.getContent()));
-            String answer = answerTransactionService.answerContentOf(past.getId());
-            if (answer != null && !answer.isBlank()) {
-                messages.add(new AnswerGenerationRequest.ConversationMessage("assistant", answer));
+        for (AiAnswer past : answerTransactionService.recentAnswers(
+                memberId, conversationKey, CONVERSATION_HISTORY_LIMIT)) {
+            messages.add(new AnswerGenerationRequest.ConversationMessage("user", past.getQuestion().getContent()));
+            if (!past.getContent().isBlank()) {
+                messages.add(new AnswerGenerationRequest.ConversationMessage("assistant", past.getContent()));
             }
         }
-        int from = Math.max(0, messages.size() - CONVERSATION_HISTORY_LIMIT * 2);
-        return List.copyOf(messages.subList(from, messages.size()));
+        return List.copyOf(messages);
     }
 
     /**
@@ -271,22 +270,40 @@ public class QuestionAskService {
         }
 
         Map<Long, List<Long>> wikiDocumentRefs = new LinkedHashMap<>();
+        Map<Long, String> wikiTitles = new HashMap<>();
         if (!wikiIds.isEmpty()) {
-            wikiRepository.findAllById(wikiIds).stream()
+            List<Wiki> readableWikis = wikiRepository.findAllById(wikiIds).stream()
                     .filter(wiki -> access.canRead(wiki.scopeKey()))
-                    .forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs()));
+                    .toList();
+            // 근거 자료는 그 위키의 공간에 있는 자료만 보인다. 다른 공간으로 옮겼거나 지운 자료는 뺀다.
+            Map<Long, Document> documentsById = new HashMap<>();
+            documentRepository.findAllById(readableWikis.stream()
+                            .flatMap(wiki -> wiki.documentRefs().stream()).distinct().toList())
+                    .forEach(document -> documentsById.put(document.id(), document));
+            readableWikis.forEach(wiki -> wikiTitles.put(wiki.id(), wiki.title()));
+            readableWikis.forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs().stream()
+                    .filter(documentId -> {
+                        Document document = documentsById.get(documentId);
+                        return document != null && !document.isDeleted()
+                                && wiki.scopeKey().equals(document.scopeKey());
+                    })
+                    .toList()));
         }
 
         Set<Long> readableScheduleIds = new HashSet<>();
+        Map<Long, String> scheduleTitles = new HashMap<>();
         if (!scheduleIds.isEmpty()) {
             // 수정(S15P11B106-171): 공개 공간을 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
             //   findAllById 로 읽으면 detached 엔티티의 lazy 컬렉션을 건드려 500이 난다.
             scheduleRepository.findAllByIdWithSpaces(scheduleIds).stream()
                     .filter(schedule -> scheduleAccessPolicy.isAnswerSource(schedule, memberId, access))
-                    .forEach(schedule -> readableScheduleIds.add(schedule.id()));
+                    .forEach(schedule -> {
+                        readableScheduleIds.add(schedule.id());
+                        scheduleTitles.put(schedule.id(), schedule.title());
+                    });
         }
 
-        return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds);
+        return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds, wikiTitles, scheduleTitles);
     }
 
     private String readIndexQuietly(WikiScope scope) {
@@ -331,13 +348,27 @@ public class QuestionAskService {
     }
 
     /**
-     * 열람 권한을 통과한 출처입니다. 제목은 AI 응답의 값을 쓰므로 담지 않고, <b>인정된 ID와 그
-     * Wiki의 연결 원본문서만</b> 담는다.
+     * 열람 권한을 통과한 출처입니다. <b>인정된 ID와 그 Wiki의 연결 원본문서</b>, 그리고 AI가 제목을
+     * 비워 보냈을 때 대신 쓸 실제 제목을 담는다. 제목은 AI 응답의 값이 먼저다.
      */
     public record AuthorizedSources(
             Map<Long, List<Long>> wikiDocumentRefs,
-            Set<Long> scheduleIds
+            Set<Long> scheduleIds,
+            Map<Long, String> wikiTitles,
+            Map<Long, String> scheduleTitles
     ) {
+        public AuthorizedSources(Map<Long, List<Long>> wikiDocumentRefs, Set<Long> scheduleIds) {
+            this(wikiDocumentRefs, scheduleIds, Map.of(), Map.of());
+        }
+
+        public String wikiTitle(Long wikiId) {
+            return wikiTitles.get(wikiId);
+        }
+
+        public String scheduleTitle(Long scheduleId) {
+            return scheduleTitles.get(scheduleId);
+        }
+
         public boolean allowsWiki(Long wikiId) {
             return wikiId != null && wikiDocumentRefs.containsKey(wikiId);
         }

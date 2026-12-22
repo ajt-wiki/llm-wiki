@@ -69,11 +69,24 @@ def has_date_pattern(markdown: str) -> bool:
     return any(pattern.search(markdown) for pattern in _PATTERNS)
 
 
+_MONTH, _DAY = r"(?:1[0-2]|0?[1-9])", r"(?:3[01]|[12]\d|0?[1-9])"
+_MONTH2, _DAY2 = r"(?:1[0-2]|0[1-9])", r"(?:3[01]|[12]\d|0[1-9])"
+_EN_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+             r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?")
+
 # `has_any_date_evidence` 전용 — `has_date_pattern` 의 정규식·테스트는 손대지 않는다.
 _LENIENT_PATTERNS = (
     re.compile(r"\d{1,2}\s*월"),            # 월 단독 — "8월 행사"처럼 일과 떨어진 월 파편
     re.compile(r"\d{1,2}\s*일(?!요일)"),     # 일 단독 — "12일에 진행"처럼 월과 떨어진 일 파편.
                                              # "요일"(화요일 등)과 안 겹치게 부정 lookahead로 뺀다
+    # '26. 8. 12 · 26/08/12 — 두 자리 연도
+    re.compile(rf"(?<![\d.])\d{{2}}\s*[-./]\s*{_MONTH}\s*[-./]\s*{_DAY}(?!\d)"),
+    re.compile(rf"(?<!\d)20\d{{2}}{_MONTH2}{_DAY2}(?!\d)"),   # 20260812
+    # 8.12 — 소수·버전·절 번호(`1.2 적용 범위`)와 모양이 같다. 날짜로 끝나는 자리(마침표·물결표·
+    # 시각·표 칸·줄 끝)가 뒤따를 때만 본다.
+    re.compile(rf"(?<![\d.]){_MONTH}\s*\.\s*{_DAY}(?!\d)"
+               r"(?=\s*(?:\.(?!\d)|~|\||\d{1,2}:\d{2}|\d{1,2}\s*시|$))", re.MULTILINE),
+    re.compile(rf"\b{_EN_MONTH}\s+\d{{1,2}}\b|\b\d{{1,2}}\s+{_EN_MONTH}", re.IGNORECASE),
     re.compile(r"\d{4}\s*년"),               # 연도 표기 — "2026년 계획". "년" 없이 숫자 4개만으로는
                                              # 전화번호(010-1234-5678)와 안 갈라지므로 요구한다
     re.compile(r"[월화수목금토일]요일"),      # 요일 전체 표기 — "화요일"

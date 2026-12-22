@@ -33,6 +33,10 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
      * <p>다른 작업자가 집고 있는 행은 기다리지 않고 건너뛴다({@code SKIP LOCKED}). 그래서 작업자가 여럿이어도
      * 서로 줄을 서지 않는다. 대신 공간마다 <b>맨 앞 작업만</b> 후보로 둔다. 그러지 않으면 맨 앞 작업이 잠긴 순간
      * 다른 작업자가 같은 공간의 뒤 작업을 집어, 같은 문서의 교체와 삭제 순서가 뒤바뀔 수 있다.
+     *
+     * <p>처리 중에 취소한 작업도 작업자가 시작한 문서를 마무리하는 동안(임대가 남아 있는 동안)은 그 공간을 쓰는
+     * 중으로 본다. 처리 중 작업만 보면 그사이 다음 작업이 함께 돌아 「공간마다 하나씩」이 깨진다. 작업자가 손을 떼거나
+     * 사라진 작업자의 작업을 정리하면 임대가 비워져 다음 작업을 집는다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = SKIP_LOCKED))
@@ -43,6 +47,7 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
                 select 1 from AiJob other
                 where other.scopeKey = j.scopeKey
                   and (other.status = AiJobStatus.PROCESSING
+                    or (other.status = AiJobStatus.CANCELLED and other.leaseExpiresAt is not null)
                     or (other.status = AiJobStatus.WAITING and other.id < j.id)))
             order by j.id
             """)
@@ -61,6 +66,16 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
             order by j.id
             """)
     List<AiJob> findAbandonedForUpdate(@Param("now") Instant now, Limit limit);
+
+    /**
+     * DB 의 지금 시각입니다. 임대 시각은 서버마다 다를 수 있는 서버 시계가 아니라 이 시계 하나로 정하고 비교한다.
+     *
+     * <p>지금 시각을 SQL 안에서 바로 쓰지 않고 읽어 와 다시 넘기는 이유: 임대 시각 열은 시간대 없이 UTC 로 적는데
+     * ({@code hibernate.jdbc.time_zone}), DB 의 지금 시각을 그 열과 SQL 에서 바로 비교하면 접속의 시간대로 바뀌어
+     * 어긋난다. 한 번 {@link Instant} 로 받아 다른 시각과 같은 길로 적으면 그럴 일이 없다.
+     */
+    @Query("select instant")
+    Instant databaseNow();
 
     /** 아직 내가 주인인 작업만 임대를 늘립니다. 놓았거나 다른 작업자가 이어받은 작업은 건드리지 않는다. */
     @Modifying
@@ -105,6 +120,8 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
      * 최근 목록 안에 있습니다.
      */
     List<AiJob> findByScopeKeyOrderByIdDesc(String scopeKey, Pageable pageable);
+
+    List<AiJob> findAllByScopeKey(String scopeKey);
 
     void deleteAllByScopeKey(String scopeKey);
 }

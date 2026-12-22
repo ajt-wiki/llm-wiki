@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Download, RotateCcw } from 'lucide-react'
 import { ConfirmDialog, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { dayLabel } from '@/shared/lib/dateLabel'
 import { fetchDocumentFile } from '../api'
 import { useChangeKeepAllVersions, useDocumentVersions, useRestoreDocumentVersion } from '../queries'
@@ -9,7 +10,7 @@ import { useChangeKeepAllVersions, useDocumentVersions, useRestoreDocumentVersio
 // 되돌리면 위키까지 바뀌므로 공간 관리자에게만 되돌리기를 보여 준다.
 export default function DocumentVersionHistory({ documentId, canManage, onRestoreStarted }) {
   const toast = useToast()
-  const { data } = useDocumentVersions(documentId)
+  const { data, isError, error, refetch } = useDocumentVersions(documentId)
   const keepAllMutation = useChangeKeepAllVersions(documentId)
   const restoreMutation = useRestoreDocumentVersion(documentId)
   const [restoring, setRestoring] = useState(null)
@@ -60,7 +61,11 @@ export default function DocumentVersionHistory({ documentId, canManage, onRestor
           onChange={canManage ? changeKeepAll : undefined}
         />
       )}
-      <VersionList versions={data?.items ?? []} onDownload={download} onRestore={canManage ? setRestoring : undefined} />
+      {!data && isError ? (
+        <LoadError compact error={error} onRetry={refetch} title="버전 기록을 불러오지 못했습니다." />
+      ) : (
+        <VersionList versions={data?.items ?? []} onDownload={download} onRestore={canManage ? setRestoring : undefined} />
+      )}
       <ConfirmDialog
         open={Boolean(restoring)}
         onClose={() => setRestoring(null)}

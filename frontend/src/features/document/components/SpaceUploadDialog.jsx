@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { Button, ConfirmDialog, Modal, Select, Spinner, useToast } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import DropArea from '@/components/ui/DropArea'
 import StateText from '@/components/ui/StateText'
 import { ALL_SCOPE_KEY, FILE_ACCEPT } from '@/shared/constants/enums'
@@ -11,15 +12,20 @@ import { checkUploadFiles, formatNames } from '../uploadFileChecks'
 import { validateWikiSourceFile } from '../validateWikiSourceFile'
 import { FileTypeMark } from './FileCell'
 
+const NO_ITEMS = []
+
 // 파일과 공간, 카테고리를 정해 올린다. 내가 관리하지 않는 공간이면 관리자의 승인을 기다린다.
-export default function SpaceUploadDialog({ onClose }) {
+// initialScopeKey: 빈 공간에서 「자료 올리기」를 누르면 그 공간을 미리 골라 둔다.
+export default function SpaceUploadDialog({ onClose, initialScopeKey = '' }) {
   const toast = useToast()
-  const { data: spaces } = useReadableSpaces()
-  const [scopeKey, setScopeKey] = useState('')
+  const spacesQuery = useReadableSpaces()
+  const spaces = spacesQuery.data
+  const [scopeKey, setScopeKey] = useState(initialScopeKey)
   const [categoryId, setCategoryId] = useState('')
   const [items, setItems] = useState([]) // { file, state: ready|uploading|done|failed, message }
   const [checked, setChecked] = useState(false) // 올리기를 눌러 봐야 빠뜨린 곳을 알린다.
-  const { data: categories = [], isSuccess: categoriesLoaded } = useDocumentCategories(scopeKey)
+  const categoriesQuery = useDocumentCategories(scopeKey)
+  const { data: categories = NO_ITEMS, isSuccess: categoriesLoaded } = categoriesQuery
   const uploadMutation = useUploadDocuments()
   const space = spaces.find((item) => item.scopeKey === scopeKey)
   const noReviewer = space && space.scopeKey !== ALL_SCOPE_KEY && space.managerCount === 0
@@ -81,7 +87,7 @@ export default function SpaceUploadDialog({ onClose }) {
       open
       size="lg"
       title="자료 올리기"
-      description="공간 관리자가 승인하면 AI가 위키로 정리합니다."
+      description="내가 관리하는 공간이면 AI가 바로 읽고, 아니면 공간 관리자가 승인한 뒤 읽습니다."
       onClose={uploading ? undefined : close}
       closeOnOverlay={false}
       footer={
@@ -124,7 +130,19 @@ export default function SpaceUploadDialog({ onClose }) {
             placeholder="공간 고르기"
             value={scopeKey}
             disabled={uploading}
-            error={checked && !scopeKey ? '어느 공간에 올릴지 골라 주세요.' : undefined}
+            error={
+              spacesQuery.isError && spaces.length === 0 ? (
+                <LoadError
+                  compact
+                  error={spacesQuery.error}
+                  onRetry={spacesQuery.refetch}
+                  title="공간 목록을 불러오지 못했습니다."
+                  className="inline text-xs leading-normal text-inherit"
+                />
+              ) : checked && !scopeKey ? (
+                '어느 공간에 올릴지 골라 주세요.'
+              ) : undefined
+            }
             onChange={(event) => {
               setScopeKey(event.target.value)
               setCategoryId('')
@@ -136,7 +154,19 @@ export default function SpaceUploadDialog({ onClose }) {
             placeholder={scopeKey ? '카테고리 고르기' : '공간을 먼저 고르세요'}
             value={categoryId}
             disabled={!scopeKey || uploading}
-            error={checked && scopeKey && !categoryId && !noCategory ? '카테고리를 골라 주세요.' : undefined}
+            error={
+              !categoriesQuery.data && categoriesQuery.isError ? (
+                <LoadError
+                  compact
+                  error={categoriesQuery.error}
+                  onRetry={categoriesQuery.refetch}
+                  title="카테고리를 불러오지 못했습니다."
+                  className="inline text-xs leading-normal text-inherit"
+                />
+              ) : checked && scopeKey && !categoryId && !noCategory ? (
+                '카테고리를 골라 주세요.'
+              ) : undefined
+            }
             onChange={(event) => setCategoryId(event.target.value)}
             options={categories.map((item) => ({ value: item.documentCategoryId, label: item.name }))}
           />

@@ -44,6 +44,7 @@ npm run dev            # http://localhost:5173
 | `npm run build` | 프로덕션 빌드 (`dist/`) |
 | `npm run preview` | 빌드 결과 미리보기 |
 | `npm run lint` | oxlint 검사 |
+| `npm test` | 시험 (Vitest) |
 
 ## 환경 변수
 
@@ -52,6 +53,7 @@ npm run dev            # http://localhost:5173
 | 변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `/api/v1` | 백엔드 공개 API base URL |
+| `VITE_ENABLE_MSW` | `false` | `true`면 백엔드 없이 가짜 API(`src/mocks/`)로 화면을 띄웁니다 |
 
 개발 중에는 Vite 프록시(`vite.config.js`)가 `/api` 요청을 `http://localhost:8080`으로 전달하므로 CORS 설정 없이 백엔드와 연동됩니다.
 
@@ -61,7 +63,6 @@ npm run dev            # http://localhost:5173
 src/
 ├── api/          # axios 인스턴스(client.js)와 도메인별 API 호출 모듈
 ├── components/   # 공용 컴포넌트 (layout 등)
-├── constants/    # 공용 상수 (roles.js 등)
 ├── context/      # React Context (AuthContext / AuthProvider)
 ├── hooks/        # 커스텀 훅 (useAuth 등)
 ├── lib/          # 순수 유틸 (authStorage 등)
@@ -81,13 +82,14 @@ import { useAuth } from '@/hooks/useAuth'
 
 ### 2. API 호출
 직접 `axios`를 쓰지 말고 **`@/api/client`의 공통 인스턴스**를 사용합니다.
-- 요청 인터셉터가 `Authorization: Bearer <token>`을 자동 첨부합니다.
+- 로그인 토큰은 서버가 준 HttpOnly 쿠키에 있어 `withCredentials`로 함께 갑니다. 화면 코드는 토큰을 읽을 수 없습니다.
+- 요청 인터셉터가 상태를 바꾸는 요청에 CSRF 토큰 헤더를 붙입니다.
 - 응답 인터셉터가 백엔드 오류 envelope(`{ code, message, fieldErrors, ... }`)를 정규화하고, 401은 전역 로그아웃 처리합니다.
 - 도메인별 호출은 `src/api/<domain>.js`에 함수로 모읍니다(예: `api/auth.js`).
 
 ### 3. 인증 상태
 `useAuth()`로 접근합니다: `{ user, role, isAuthenticated, login, logout, refreshUser, isSuperAdmin, managesAnySpace, canManageSpace(scopeKey) }`.
-토큰·사용자 정보는 `localStorage`에 영속되어 새로고침 후에도 복원됩니다.
+`localStorage`에는 새로고침 때 첫 화면이 깜빡이지 않도록 사용자 요약만 둡니다. 로그인 상태는 켤 때마다 `GET /me`로 확정합니다.
 
 ### 4. 라우트 가드 (역할별 접근 제어)
 `src/routes/index.jsx`에서 라우트 레벨로 접근을 제어합니다.

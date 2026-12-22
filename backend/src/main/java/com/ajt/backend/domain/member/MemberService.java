@@ -15,11 +15,15 @@ import com.ajt.backend.domain.member.dto.UserSummaryResponse;
 import com.ajt.backend.domain.member.dto.UserUpdateRequest;
 import com.ajt.backend.domain.space.SpaceAccess;
 import com.ajt.backend.domain.space.SpaceAccessPolicy;
+import com.ajt.backend.domain.space.SpaceManagerGuard;
 import com.ajt.backend.domain.space.SpaceService;
 import com.ajt.backend.domain.space.dto.SpaceMembershipResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.error.SpaceNeedingManagerResponse;
+import com.ajt.backend.global.page.PageRequests;
+import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -28,8 +32,8 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -39,9 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MemberService {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     // 수정(S15P11B106-72): 사번 UNIQUE 충돌 시 새 트랜잭션으로 재시도하기 위한 최대 시도 횟수.
     //   동시 승인 경쟁은 매우 드물어 소수의 재시도로 충분하다.
@@ -52,6 +53,7 @@ public class MemberService {
     private final InquiryAssigneePolicy inquiryAssigneePolicy;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final SpaceService spaceService;
+    private final SpaceManagerGuard managerGuard;
     private final ActivityLogService activityLog;
     private final Clock clock;
     // 수정(S15P11B106-72): 사번 재시도는 승인 1회(approveSignupOnce)를 트랜잭션 단위로 실행하는데, 같은 빈의
@@ -65,6 +67,7 @@ public class MemberService {
             InquiryAssigneePolicy inquiryAssigneePolicy,
             SpaceAccessPolicy spaceAccessPolicy,
             SpaceService spaceService,
+            SpaceManagerGuard managerGuard,
             ActivityLogService activityLog,
             Clock clock,
             ObjectProvider<MemberService> selfProvider
@@ -74,6 +77,7 @@ public class MemberService {
         this.inquiryAssigneePolicy = inquiryAssigneePolicy;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.spaceService = spaceService;
+        this.managerGuard = managerGuard;
         this.activityLog = activityLog;
         this.clock = clock;
         this.selfProvider = selfProvider;
@@ -145,11 +149,17 @@ public class MemberService {
     public UserResponse updateUser(AuthenticatedMember loginMember, Long userId, UserUpdateRequest request) {
         // 최고관리자들의 수정을 한 줄로 세운 뒤 내가 아직 최고관리자인지 본다. 잠그지 않으면 두 사람이 동시에
         // 서로를 해제해 최고관리자가 한 명도 남지 않을 수 있다.
-        if (loginMember == null || memberRepository.lockActiveSuperAdmins().stream()
-                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()))) {
+        // 고칠 사람도 함께 잠근다. 문의를 맡기는 쪽은 담당자 행을 공유 잠금으로 읽으므로, 잠그지 않으면 비활성화와
+        // 맡기기가 서로를 못 보고 지나쳐 답할 사람 없는 문의가 남는다. 공간 삭제처럼 번호순으로 한 번에 잠근다.
+        List<Member> locked = loginMember == null ? List.of() : memberRepository.lockActiveSuperAdminsAnd(userId);
+        if (loginMember == null || locked.stream()
+                .noneMatch(admin -> admin.getId().equals(loginMember.memberId()) && admin.isSuperAdmin())) {
             throw new BusinessException(ErrorCode.ADMIN_PERMISSION_REQUIRED, "사용자 정보 수정은 최고관리자만 가능합니다.");
         }
-        Member member = findMember(userId);
+        Member member = locked.stream()
+                .filter(candidate -> candidate.getId().equals(userId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:
         //   "관리자는 승인된 사용자 계정을 조회·수정"). PENDING/REJECTED 계정을 여기서 ACTIVE·ADMIN으로 바꾸면
@@ -173,6 +183,10 @@ public class MemberService {
         //   본인이 관리자 권한을 잃어 관리자 화면에 못 들어가는 운영 사고가 나므로 409로 거절한다. 이름·부서 등
         //   권한과 무관한 필드의 본인 수정은 허용한다.
         rejectSelfPrivilegeRemoval(loginMember, member, role, accountStatus);
+        // 바꾸기 전에 그 사람이 관리하는 공간을 잠그고 본다. 막힌 계정은 자료를 승인하지 못한다.
+        List<SpaceNeedingManagerResponse> stranded = accountStatus == AccountStatus.INACTIVE
+                ? managerGuard.strandedIfBlocked(member)
+                : List.of();
         Role oldRole = member.getRole();
         AccountStatus oldStatus = member.getAccountStatus();
 
@@ -181,10 +195,18 @@ public class MemberService {
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, exception.getMessage());
         }
+        // 공간에서 뺄 때처럼 바꾼 상태를 먼저 써 두고 남은 문의를 본다. 검사가 DB 를 읽어도 바뀐 값을 본다.
+        memberRepository.flush();
         inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
+        SpaceManagerGuard.requireNone(stranded);
         if (member.getRole() != oldRole) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_ROLE_CHANGED, null,
                     ActivityLogService.nameOf(member), member.getRole() == Role.SUPER_ADMIN ? "최고관리자로 지정" : "최고관리자 해제");
+        }
+        if (member.getAccountStatus() != oldStatus && member.getAccountStatus() == AccountStatus.INACTIVE) {
+            // 막힌 사람은 들어와도 로그인하지 못한다. 관리자가 처리할 요청으로 남겨 두지 않는다. 사람 행을 잠근 뒤라
+            // 같은 사람의 요청·승인과 겹치지 않는다.
+            spaceService.dropPendingJoinRequestsOf(member.getId());
         }
         if (member.getAccountStatus() != oldStatus) {
             activityLog.record(loginMember.memberId(), ActivityAction.USER_STATUS_CHANGED, null,
@@ -349,15 +371,7 @@ public class MemberService {
     }
 
     private Pageable createPageable(Integer page, Integer size, String sortValue) {
-        int safePage = page == null ? DEFAULT_PAGE : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sortValue));
+        return PageRequests.of(page, size, parseSort(sortValue), ErrorCode.INVALID_REQUEST);
     }
 
     private Sort parseSort(String sortValue) {
@@ -499,13 +513,17 @@ public class MemberService {
         }
     }
 
+    /**
+     * 그해 가장 큰 번호의 다음 사번입니다. 두 명을 동시에 승인하면 같은 번호가 나올 수 있다. 그때는 UNIQUE 제약에 걸린
+     * 쪽을 {@link #approveSignupRequest} 가 다시 승인하며 새 번호를 받는다.
+     */
     private String generateEmployeeNo() {
-        String prefix = "AJT-%d-".formatted(clock.instant().atZone(java.time.ZoneOffset.UTC).getYear());
-        int sequence = 1;
-        String employeeNo;
-        do {
-            employeeNo = prefix + "%04d".formatted(sequence++);
-        } while (memberRepository.existsByEmployeeNo(employeeNo));
-        return employeeNo;
+        // 연도는 회사 시간으로 센다. UTC 로 세면 새해 아침 9시 전에 승인한 사람이 지난해 사번을 받는다.
+        String prefix = "AJT-%d-".formatted(clock.instant().atZone(CompanyTime.zone()).getYear());
+        int last = memberRepository.findEmployeeNosFromLargest(prefix, Limit.of(1)).stream()
+                .mapToInt(employeeNo -> Integer.parseInt(employeeNo.substring(prefix.length())))
+                .findFirst()
+                .orElse(0);
+        return prefix + "%04d".formatted(last + 1);
     }
 }

@@ -6,7 +6,6 @@ import com.ajt.backend.global.ai.client.AiClient;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import com.ajt.backend.global.ai.client.WikiTransformationRequest;
 import com.ajt.backend.global.ai.client.WikiTransformationResponse;
-import java.time.Duration;
 import org.springframework.stereotype.Service;
 
 /**
@@ -31,28 +30,6 @@ public class WikiTransformationService {
         this.aiClient = aiClient;
         this.wikiScopeRepository = wikiScopeRepository;
         this.wikiCapabilityService = wikiCapabilityService;
-    }
-
-    /**
-     * 문서 추가에 대한 Wiki 변환을 FastAPI에 요청합니다.
-     *
-     * <p>AI 호출은 장시간 걸릴 수 있어 트랜잭션 없이 수행합니다. 응답 반영은 호출자가 별도
-     * 트랜잭션 서비스에 맡깁니다.
-     */
-    public VersionedTransformation requestForAddedDocument(
-            long jobId,
-            long documentId,
-            String scopeKey,
-            String parsedMarkdown
-    ) {
-        return requestForDocumentChange(
-                jobId,
-                documentId,
-                scopeKey,
-                WikiDocumentChangeType.DOCUMENT_ADDED,
-                parsedMarkdown,
-                null
-        );
     }
 
     /**
@@ -97,7 +74,7 @@ public class WikiTransformationService {
             long jobId, long documentId, String scopeKey, WikiDocumentChangeType changeType,
             String parsedMarkdown, String removedParsedMarkdown, long scopeVersion, String replacementFileName
     ) {
-        String capability = wikiCapabilityService.issue(scopeKey, scopeVersion, Duration.ofMinutes(30));
+        String capability = wikiCapabilityService.issue(scopeKey, scopeVersion, AiClient.WIKI_TIME_LIMIT);
         try {
             return aiClient.transformWiki(new WikiTransformationRequest(
                     String.valueOf(jobId),

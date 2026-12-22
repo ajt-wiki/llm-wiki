@@ -44,8 +44,8 @@ GMS_UPSTREAM = "https://gms.ssafy.io/gmsapi/api.anthropic.com"
 TERMINAL_JOB_STATUSES = {"completed", "failed", "cancelled"}
 # 업로드 한 번에 20건까지(Postman 계약).
 UPLOAD_BATCH = 20
-# nginx 2160초보다 길게 기다려야 nginx·Spring 쪽에서 끊긴 것을 우리 쪽 시간 초과와 구분한다.
-EDIT_READ_TIMEOUT_SECONDS = 2200
+# nginx 3000초(50분)보다 길게 기다려야 nginx·Spring 쪽에서 끊긴 것을 우리 쪽 시간 초과와 구분한다.
+EDIT_READ_TIMEOUT_SECONDS = 3040
 POLL_INTERVAL_SECONDS = 3
 # 판정에서 빼는 단계: 상태를 만드는 시드, 업로드 중 수정 사례에서 겹침을 만드는 배경 업로드.
 NON_VERDICT_KINDS = {"seed", "background"}
@@ -695,8 +695,8 @@ def main() -> None:
     parser.add_argument("--out", help="결과 JSON 경로")
     parser.add_argument("--summarize", nargs="+", metavar="LABEL",
                         help="results/<라벨>/*.json 을 비교하는 표를 출력한다")
-    parser.add_argument("--poll-timeout", type=float, default=2400,
-                        help="작업 완료를 기다리는 최대 초 (기본 2400 — nginx 2160초보다 길게)")
+    parser.add_argument("--poll-timeout", type=float, default=3240,
+                        help="작업 완료를 기다리는 최대 초 (기본 3240 — nginx 3000초보다 길게)")
     parser.add_argument("--proxy-port", type=int, default=18080)
     parser.add_argument("--upstream", default=GMS_UPSTREAM, help="중계 서버가 넘길 모델 API")
     parser.add_argument("--no-proxy", action="store_true",

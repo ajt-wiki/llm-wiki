@@ -9,7 +9,7 @@ import FileCell from './FileCell'
 import RelatedWikiCell from './RelatedWikiCell'
 
 // 원본 문서 목록. 파일 이름을 누르면 상세로, 관련 위키를 누르면 그 위키로 간다.
-export default function SourceDocumentTable({ documents, loading, emptyState }) {
+export default function SourceDocumentTable({ documents, loading, emptyState, error, onRetry }) {
   return (
     <DataTable
       columns={COLUMNS}
@@ -17,7 +17,10 @@ export default function SourceDocumentTable({ documents, loading, emptyState }) 
       rowKey="documentId"
       loading={loading}
       emptyState={emptyState}
-      tableClassName="min-w-[720px]"
+      error={error}
+      onRetry={onRetry}
+      tableClassName="sm:min-w-[720px]"
+      stackOnNarrow
     />
   )
 }

@@ -1,5 +1,6 @@
 package com.ajt.backend.domain.document.model;
 
+import com.ajt.backend.global.text.TextLimit;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,6 +19,12 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "document")
 public class Document {
+
+    /** AI 오류 본문이 길어도 실패로 남도록 이 길이에 맞춘다. */
+    private static final int FAILURE_REASON_MAX_LENGTH = 1000;
+
+    /** 지운 자료를 되살릴 수 있는 날 수입니다. 지나면 지난 버전까지 파일째 지운다. */
+    public static final int TRASH_DAYS = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -66,6 +73,30 @@ public class Document {
     @Column(name = "keep_all_versions", nullable = false, updatable = false)
     private boolean keepAllVersions;
 
+    /**
+     * 옮기기 전 공간의 위키에서 아직 이 자료 내용을 빼지 못한 공간입니다. 빼면 비운다.
+     *
+     * <p>옮긴 뒤에는 두 공간의 작업이 함께 돈다. 새 공간 작업이 들고 있던 옛 값으로 덮어쓰지 못하게 따로 고친다
+     * ({@code DocumentRepository.markRemovalPending}).
+     */
+    @Column(name = "pending_removal_scope_key", length = 255, updatable = false)
+    private String pendingRemovalScopeKey;
+
+    /**
+     * 그 공간의 위키에 들어 있는 이 자료의 본문입니다. 빼거나 다시 맞출 때 AI 에 넘긴다. 빼면 비운다.
+     *
+     * <p>작업 행의 옛 본문은 작업이 끝나면 지우고, 자료의 지금 본문은 그 뒤에 바뀔 수 있어 여기에 따로 둔다.
+     */
+    @Column(name = "pending_removal_markdown", columnDefinition = "text", updatable = false)
+    private String pendingRemovalMarkdown;
+
+    /** 지운 때입니다. 지운 자료는 이때부터 {@link #TRASH_DAYS}일 동안 되살릴 수 있다. 지우지 않았으면 {@code null}. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "document_wiki_refs", nullable = false)
     private List<Long> documentWikiRefs = List.of();
@@ -74,12 +105,13 @@ public class Document {
     @Column(name = "status", nullable = false, length = 30)
     private DocumentStatus status;
 
-    @Column(name = "failure_reason", length = 1000)
+    @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "approval_status", nullable = false, length = 20)
-    private DocumentApproval approval = DocumentApproval.APPROVED;
+    // 빠뜨려도 안전하게 승인 전이 기본이다. 자료를 만드는 쪽은 approveOnUpload 나 requestApproval 로 직접 정한다.
+    private DocumentApproval approval = DocumentApproval.PENDING;
 
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
@@ -89,6 +121,10 @@ public class Document {
 
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
+
+    /** 올린 사람이 반려를 「내 자료」에서 본 때. 다시 검토되면 비운다. DocumentRepository.markRejectionsSeen 이 채운다. */
+    @Column(name = "rejection_seen_at")
+    private Instant rejectionSeenAt;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -138,6 +174,18 @@ public class Document {
         );
     }
 
+    /**
+     * 확인할 필요가 없는 자료를 올리면서 바로 승인합니다. 공간 관리자가 공간을 정해 올린 자료나 AI 고치기 지시처럼
+     * 올린 사람이 곧 확인할 사람인 경우다. 따로 확인한 사람은 없다.
+     */
+    public Document approveOnUpload() {
+        if (status != DocumentStatus.UPLOADED) {
+            throw new IllegalStateException("AI 처리를 시작한 자료는 올릴 때처럼 승인할 수 없습니다.");
+        }
+        review(DocumentApproval.APPROVED, null, null);
+        return this;
+    }
+
     /** 공간 관리자의 확인을 받게 합니다. 반려된 자료를 고쳤을 때도 이리로 돌아온다. */
     public void requestApproval() {
         if (status != DocumentStatus.UPLOADED) {
@@ -159,9 +207,13 @@ public class Document {
         this.reviewedBy = reviewerId;
         this.reviewedAt = reviewerId == null ? null : Instant.now();
         this.rejectionReason = reason;
+        this.rejectionSeenAt = null;
     }
 
     public void startParsing() {
+        if (isDeleted()) {
+            throw new IllegalStateException("지운 자료는 처리할 수 없습니다.");
+        }
         if (!isApproved()) {
             throw new IllegalStateException("승인된 자료만 처리할 수 있습니다.");
         }
@@ -188,7 +240,7 @@ public class Document {
     /** 이어서 처리하기를 포기한 문서를 실패로 남깁니다. 실패로 남아야 관리자가 다시 시도하거나 지울 수 있다. */
     public void failInterrupted(String failureReason) {
         if (isInProgress()) {
-            this.failureReason = failureReason;
+            this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
             this.status = DocumentStatus.FAILED;
         }
     }
@@ -249,7 +301,7 @@ public class Document {
 
     public void failParsing(String failureReason) {
         ensureParsing();
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -260,7 +312,7 @@ public class Document {
         if (status != DocumentStatus.PROCESSING) {
             throw new IllegalStateException("PROCESSING 상태의 문서만 변환 실패로 처리할 수 있습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -288,8 +340,60 @@ public class Document {
         if (status != DocumentStatus.DELETING) {
             throw new IllegalStateException("DELETING 상태의 문서만 삭제 실패로 처리할 수 있습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
+    }
+
+    /**
+     * 위키에서 빼기 전에 삭제를 멈췄습니다. 지우는 중이 아니면 아무것도 하지 않는다. 그대로 두면 맡은 작업이 없는데도
+     * 지우는 중으로 남아 다시 시도하거나 지울 수 없다.
+     */
+    public void stopDeleting() {
+        if (status == DocumentStatus.DELETING) {
+            failDeleting("지우기를 멈춰 위키에 내용이 남아 있습니다. 지우려면 「다시 시도」를 눌러 주세요.");
+        }
+    }
+
+    /**
+     * 위키에서 뺀 자료를 「지운 자료」로 옮깁니다. 위키에 반영되지 않은 자료로 돌아가므로, 되살리면 AI 가 다시 읽는다.
+     *
+     * @param memberId 지운 사람
+     */
+    public void moveToTrash(long memberId, Instant now) {
+        if (status == DocumentStatus.PARSING || status == DocumentStatus.PROCESSING) {
+            throw new IllegalStateException("처리 중인 문서는 지울 수 없습니다.");
+        }
+        this.status = DocumentStatus.UPLOADED;
+        this.failureReason = null;
+        this.documentWikiRefs = List.of();
+        this.deletedAt = now;
+        this.deletedBy = memberId;
+    }
+
+    /** 「지운 자료」에서 꺼냅니다. 위키에 넣으려면 AI 가 다시 읽어야 한다. */
+    public void restoreFromTrash() {
+        if (!isDeleted()) {
+            throw new IllegalStateException("지운 자료가 아닙니다.");
+        }
+        this.deletedAt = null;
+        this.deletedBy = null;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public Instant deletedAt() {
+        return deletedAt;
+    }
+
+    public Long deletedBy() {
+        return deletedBy;
+    }
+
+    /** 이때가 지나면 지운 자료를 파일째 지웁니다. 지우지 않았으면 {@code null}. */
+    public Instant purgeAt() {
+        return deletedAt == null ? null : deletedAt.plus(java.time.Duration.ofDays(TRASH_DAYS));
     }
 
     public void retryParsing() {
@@ -309,7 +413,7 @@ public class Document {
         if (isInProgress()) {
             throw new IllegalStateException("처리 중인 문서는 교체 실패로 표시할 수 없습니다.");
         }
-        this.failureReason = failureReason;
+        this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);
         this.status = DocumentStatus.FAILED;
     }
 
@@ -437,6 +541,15 @@ public class Document {
 
     public boolean keepsAllVersions() {
         return keepAllVersions;
+    }
+
+    /** 옮기기 전 공간의 위키에 이 자료 내용이 남아 있으면 그 공간입니다. 없으면 {@code null}. */
+    public String pendingRemovalScopeKey() {
+        return pendingRemovalScopeKey;
+    }
+
+    public String pendingRemovalMarkdown() {
+        return pendingRemovalMarkdown;
     }
 
     public DocumentStatus status() {

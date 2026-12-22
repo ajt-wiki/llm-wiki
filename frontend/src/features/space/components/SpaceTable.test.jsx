@@ -34,9 +34,19 @@ describe('SpaceTable', () => {
     expect(render({ ...all, canManage: false })).toContain('보기')
   })
 
+  it('기다리는 들어가기 요청이 있으면 공간 이름 아래에 알린다', () => {
+    expect(render({ joinRequestCount: 2 })).toContain('들어가기 요청 2건')
+    expect(render({ joinRequestCount: 0 })).not.toContain('들어가기 요청')
+  })
+
   it('승인할 사람이 없는 공간과 들어가 있지 않은 공간을 알린다', () => {
     const html = render({ managerCount: 0, myRole: null })
     expect(html).toContain('관리자 없음')
     expect(html).toContain('들어가 있지 않음')
+  })
+  it('좁은 화면에서는 옆으로 밀지 않고 내 역할을 공간 이름 아래에 쌓는다', () => {
+    const html = render()
+    expect(html).not.toMatch(/class="[^"]*(?<![\w:-])min-w-\[640px\]/)
+    expect(html).toMatch(/<div class="[^"]*sm:hidden[^"]*">.*내 역할.*공간 관리자/)
   })
 })

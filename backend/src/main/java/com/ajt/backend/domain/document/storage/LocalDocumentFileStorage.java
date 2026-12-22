@@ -21,27 +21,6 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
     }
 
     @Override
-    public DocumentFileMutation moveToScope(String originalPath, String parsedPath, String targetScopeKey, long documentId)
-            throws IOException {
-        String targetDirectory = "wiki/" + targetScopeKey + "/sources/" + documentId + "/";
-        if (originalPath.contains("/versions/")) {
-            targetDirectory += "versions/" + UUID.randomUUID() + "/";
-        }
-        String movedOriginal = targetDirectory + "original." + extensionOf(originalPath);
-        String movedParsed = parsedPath == null ? null : targetDirectory + "parsed.md";
-        move(originalPath, movedOriginal);
-        try {
-            if (movedParsed != null) {
-                move(parsedPath, movedParsed);
-            }
-        } catch (IOException exception) {
-            move(movedOriginal, originalPath);
-            throw exception;
-        }
-        return new ScopeMove(originalPath, parsedPath, movedOriginal, movedParsed);
-    }
-
-    @Override
     public String storeOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException {
         String extension = extensionOf(file.getOriginalFilename());
         String storedPath = "wiki/" + scopeKey + "/sources/" + documentId + "/original." + extension;
@@ -92,31 +71,6 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
     }
 
     @Override
-    public StagedOriginalFile stageOriginal(String scopeKey, long documentId, MultipartFile file) throws IOException {
-        String extension = extensionOf(file.getOriginalFilename());
-        String finalPath = "wiki/" + scopeKey + "/sources/" + documentId + "/original." + extension;
-        // 최종 경로와 충돌하지 않도록 문서별 .staging 하위에 고유 이름으로 저장한다.
-        String stagingPath =
-                "wiki/" + scopeKey + "/sources/" + documentId + "/.staging/" + UUID.randomUUID() + "." + extension;
-        Path target = resolve(stagingPath);
-        Files.createDirectories(target.getParent());
-        try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-        return new StagedOriginalFile(stagingPath, finalPath);
-    }
-
-    @Override
-    public void promoteStagedOriginal(String stagingPath, String finalPath) throws IOException {
-        Path source = resolve(stagingPath);
-        Path target = resolve(finalPath);
-        Files.createDirectories(target.getParent());
-        // 최종 경로에 기존 파일이 있으면 덮어쓴다(같은 확장자 교체). ATOMIC_MOVE는 REPLACE_EXISTING과
-        // 함께 일부 플랫폼에서 지원되지 않으므로 일반 move를 쓴다(staging과 최종은 같은 저장 루트).
-        Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-    }
-
-    @Override
     public String storeParsedMarkdown(String scopeKey, long documentId, String parsedMarkdown) throws IOException {
         String storedPath = "wiki/" + scopeKey + "/sources/" + documentId + "/parsed.md";
         Path target = resolve(storedPath);
@@ -149,13 +103,6 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
         Files.deleteIfExists(resolve(storedPath));
     }
 
-    private void move(String sourcePath, String targetPath) throws IOException {
-        Path source = resolve(sourcePath);
-        Path target = resolve(targetPath);
-        Files.createDirectories(target.getParent());
-        Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
-    }
-
     private Path resolve(String storedPath) {
         Path path = storageRoot.resolve(storedPath).normalize();
         if (!path.startsWith(storageRoot)) {
@@ -167,31 +114,5 @@ public class LocalDocumentFileStorage implements DocumentFileStorage {
     private String extensionOf(String fileName) {
         int extensionStart = fileName.lastIndexOf('.');
         return fileName.substring(extensionStart + 1);
-    }
-
-    private final class ScopeMove implements DocumentFileMutation {
-
-        private final String previousOriginalPath;
-        private final String previousParsedPath;
-        private final String originalPath;
-        private final String parsedPath;
-
-        private ScopeMove(String previousOriginalPath, String previousParsedPath, String originalPath, String parsedPath) {
-            this.previousOriginalPath = previousOriginalPath;
-            this.previousParsedPath = previousParsedPath;
-            this.originalPath = originalPath;
-            this.parsedPath = parsedPath;
-        }
-
-        @Override public String originalPath() { return originalPath; }
-        @Override public String parsedPath() { return parsedPath; }
-
-        @Override
-        public void rollback() throws IOException {
-            if (parsedPath != null) move(parsedPath, previousParsedPath);
-            move(originalPath, previousOriginalPath);
-        }
-
-        @Override public void discardBackup() { }
     }
 }

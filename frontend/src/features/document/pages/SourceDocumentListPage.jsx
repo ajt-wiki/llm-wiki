@@ -33,7 +33,7 @@ export default function SourceDocumentListPage() {
     : SORTS[0].value
   const page = Number(searchParams.get('page') ?? '1')
 
-  const { data, isLoading } = useDocuments({ ...filters, ...SOURCE_DOCUMENTS, sort, page, size: PAGE_SIZE })
+  const { data, isLoading, error, refetch } = useDocuments({ ...filters, ...SOURCE_DOCUMENTS, sort, page, size: PAGE_SIZE })
   const { data: allData } = useDocuments({ ...SOURCE_DOCUMENTS, page: 1, size: FACET_SIZE })
   const { data: spaces = NO_ITEMS } = useSpaces()
 
@@ -122,6 +122,8 @@ export default function SourceDocumentListPage() {
           <SourceDocumentTable
             documents={data?.items ?? NO_ITEMS}
             loading={isLoading}
+            error={error}
+            onRetry={refetch}
             emptyState={
               Object.keys(filters).length > 0 ? (
                 <EmptyState title="조건에 맞는 문서가 없습니다" description="공간이나 카테고리, 파일 이름을 바꿔 보세요." />

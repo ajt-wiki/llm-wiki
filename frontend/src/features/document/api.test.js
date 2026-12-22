@@ -6,10 +6,11 @@ import {
   fetchDocuments,
   fetchSimilarDocuments,
   mergeDocumentAsVersion,
+  updateDocument,
   uploadDocuments,
 } from './api'
 
-vi.mock('@/api/client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/api/client', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }))
 
 describe('fetchDocumentFile', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -71,5 +72,28 @@ describe('올리기와 승인', () => {
     })
     const { items } = await fetchDocuments()
     expect(items[0]).toMatchObject({ scopeKey: null, spaceName: null })
+  })
+})
+
+describe('updateDocument', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('서버가 문서를 document 안에 담아 주므로 거기서 꺼내고, 작업은 따로 둔다', async () => {
+    apiClient.patch.mockResolvedValue({
+      data: {
+        jobId: '42',
+        status: 'waiting',
+        reprocessJobs: [{ scopeKey: 'S1', jobId: '41' }],
+        document: { documentId: '15', documentCategoryId: 3, documentCategoryName: '규정', scopeKey: 'S2' },
+      },
+    })
+
+    const result = await updateDocument('15', { documentCategoryId: 3, scopeKey: 'S2' })
+
+    expect(result).toMatchObject({
+      jobId: '42',
+      jobs: [{ jobId: '41' }],
+      document: { documentId: '15', documentCategoryId: 3, documentCategoryName: '규정', scopeKey: 'S2' },
+    })
   })
 })

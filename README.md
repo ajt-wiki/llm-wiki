@@ -19,7 +19,8 @@
 
 </div>
 
-> 원본은 SSAFY 교육용 GitLab이고, 이 저장소는 그 미러다.
+> SSAFY 교육용 GitLab에서 만든 팀 프로젝트를 옮겨 왔고, 프로젝트가 끝난 뒤에는 이 저장소에서 계속 고치고 있다.
+> 무엇을 왜 고쳤는지는 [프로젝트가 끝난 뒤 고친 것](#-프로젝트가-끝난-뒤-고친-것)에 있다.
 
 ---
 
@@ -33,6 +34,7 @@
 - [🧱 시스템 아키텍처](#-시스템-아키텍처)
 - [🤖 AI 파이프라인](#-ai-파이프라인)
 - [🧪 기술적 도전](#-기술적-도전)
+- [🔧 프로젝트가 끝난 뒤 고친 것](#-프로젝트가-끝난-뒤-고친-것)
 - [📄 프로젝트 산출물](#-프로젝트-산출물)
 - [📁 저장소 구조](#-저장소-구조)
 - [🚀 실행 방법](#-실행-방법)
@@ -111,7 +113,7 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 - 위키 원본문서(TXT·MD·PDF·DOCX)와 일정 문서(TXT·MD·DOCX·PDF·CSV·XLSX)를 **분리된 화면**에서 업로드
 - 업로드 시 카테고리와 올릴 **공간**을 직접 지정. 구성원이 올린 자료는 공간 관리자가 **승인해야** 위키에 반영
 - 한 번에 최대 20건 / 총 100MB / 파일당 20MB 검증
-- 텍스트가 없는 **스캔 PDF·DOCX는 OCR로 자동 대체 추출** — 실패 시 사유를 상태로 기록
+- 텍스트가 없는 **스캔 PDF는 OCR로 자동 대체 추출** — 실패 시 사유를 상태로 기록. 그림만 든 DOCX는 읽지 못하고 실패로 알림
 - 처리 상태(업로드 완료 → 파싱 중 → 처리 중 → 완료 / 실패 / 취소) 추적, 실패·취소분은 **재처리**
 
 ### 2️⃣ 위키 편집자 에이전트 — 생성·수정·병합·제거
@@ -156,18 +158,18 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 - 관리자 **수동 등록**(전체·공간) + 사원 **개인 일정**
 - 사원은 전체·공간·개인 일정을 **통합 달력**에서 유형 구분해 조회
 - 일정 원본문서·파싱 파일은 관리자와 에이전트에게만 노출
-- 동시 수정은 **낙관적 동시성** — 오래된 조회 시점으로 덮어쓰면 409
+- 두 관리자가 겹치면 행을 잠근 뒤 **화면에서 본 시각**과 비교해, 그사이 바뀐 일정의 수정·승인은 409로 거절
 
 ### 6️⃣ 권한·조직 관리 & 문의사항
 
 <img src="docs/assets/feature-admin.png" width="900" />
 
-- JWT를 **HttpOnly·Secure 쿠키**로 발급 (응답 본문·JS에 토큰 미노출) + CSRF 토큰 검증
+- 서버가 서명한 로그인 토큰을 **HttpOnly·Secure 쿠키**로 발급 (응답 본문·JS에 토큰 미노출) + CSRF 토큰 검증
 - 가입 신청 → **최고관리자 승인** 시 사번 자동 생성 및 활성화
 - 공간마다 **구성원과 관리자** 지정 — 빼면 다음 요청부터 바로 보이지 않음
 - 권한 변경·승인·삭제를 누가 했는지 **활동 기록**으로 남김
 - 이메일 6자리 인증번호 비밀번호 재설정 (5분 유효, 5회 초과 폐기, DB 미저장)
-- 문의사항: 사원이 **담당자 1명을 지정**해 등록 → 그 담당자에게만 표시 → 답변 시 처리 완료
+- 문의사항: 사원이 **담당자 1명을 지정**해 등록 → 그 담당자와 최고관리자에게만 표시 → 답변 시 처리 완료
 - 권한 밖 자료는 목록·검색·상세·다운로드·챗봇에서 **제목과 존재 여부까지** 제외
 
 ---
@@ -206,7 +208,7 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 | 기술 | 선택 이유 |
 | --- | --- |
 | **Java 21 + Spring Boot 4.1** | 역할·범위 기반 접근 제어가 요구사항의 핵심이라 Spring Security의 필터·인증 모델을 활용 |
-| **Spring Security (JWT + HttpOnly 쿠키)** | XSS로 토큰이 유출되지 않게 JS에서 읽을 수 없는 쿠키로 인증, 상태 변경 요청은 CSRF 토큰 검증 |
+| **Spring Security (서명 토큰 + HttpOnly 쿠키)** | XSS로 토큰이 유출되지 않게 JS에서 읽을 수 없는 쿠키로 인증, 상태 변경 요청은 CSRF 토큰 검증. 토큰은 JWT 형식이 아니라 HMAC-SHA256으로 서명한 값이고, 역할과 계정 상태는 요청마다 DB에서 다시 확인 |
 | **Spring Data JPA** | 문서·위키·일정·권한 등 관계형 도메인이 많고 `scope_key` 단위 조회가 반복됨 |
 | **PostgreSQL 17 + pg_bigm** | `docs/db/erd.sql`을 스키마 SSOT로 두고 **컨테이너 초기화 스크립트로 그대로 사용**. 한국어 검색은 `pg_bigm` 2-gram 색인 |
 | **Spring Mail (SMTP)** | 비밀번호 재설정 인증번호 발송 |
@@ -219,9 +221,9 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 | **Python 3.12 + FastAPI** | 문서 파싱·OCR·LLM 생태계가 Python에 몰려 있어 **AI 서버를 별도 프로세스로 분리**. 위키 변환은 수 분이 걸려 백엔드 요청 스레드를 오래 잡지 않도록 내부 API로 분리 |
 | **deepagents + LangChain** | 에이전트가 **스스로 툴을 선택해 위키를 읽고 쓰는** 구조가 필요. 모델 교체를 `init_chat_model` 한 곳에서 처리 |
 | **MCP (Model Context Protocol)** | 위키 조회·수정 툴을 표준 프로토콜로 노출해 런타임(deepagents / claude-code)을 바꿔도 툴을 재사용 |
-| **Claude Sonnet 4.6 / Haiku 4.5** | 위키 변환은 품질 모델, 일정 추출처럼 형식이 정해진 작업은 빠른 모델로 분리 (`AI_MODEL_QUALITY` / `AI_MODEL_FAST`) |
+| **Claude Sonnet 4.6 / Haiku 4.5** | 위키 변환과 챗봇은 Sonnet(`AI_MODEL`), 형식이 정해진 일정 추출과 긴 대화 요약은 빠르고 값싼 Haiku(`SCHEDULE_EXTRACTOR_MODEL`, `AI_MODEL_FAST`)로 분리 |
 | **PyMuPDF, python-docx, openpyxl** | PDF·DOCX·XLSX에서 텍스트와 표를 Markdown으로 정규화 |
-| **Google Gemini Vision (OCR)** | 스캔 문서 OCR. 사내 LLM 게이트웨이의 본문 크기 제한으로 스캔 페이지 전송이 실패해 비전 경로를 분리, **키가 없으면 로컬 Tesseract로 폴백** |
+| **Google Gemini Vision (OCR)** | 스캔 문서 OCR. 사내 LLM 게이트웨이의 본문 크기 제한으로 스캔 페이지 전송이 실패해 비전 경로를 분리. 키가 없으면 로컬 Tesseract를 쓰지만 배포 이미지에는 들어 있지 않아 **서버에서는 키가 있어야 한다** |
 
 ### Infra / DevOps
 
@@ -230,6 +232,7 @@ AI가 문서를 자유롭게 읽고 요약하는 구조는 편리한 만큼 **�
 | **Docker Compose** | frontend·backend·ai·postgres 4개 컨테이너를 한 호스트에서 기동하고, **외부 노출은 443 하나로 제한** |
 | **nginx (alpine)** | React 정적 파일 서빙 + TLS 종단 + `/api/` 리버스 프록시 |
 | **Jenkins** | Build/Test → Docker Build → **배포 승인** → Deploy 파이프라인. `master`(운영) / `develop`(검증) 스택을 볼륨까지 분리 |
+| **GitHub Actions** | PR과 `develop`마다 백엔드·화면·AI 서버 시험, API 계약과 배포 스크립트 검사. 백엔드는 건너뛴 시험이 있으면 실패 |
 | **Let's Encrypt** | HTTPS 인증서 |
 
 ---
@@ -268,7 +271,7 @@ flowchart LR
 | `postgres` | 5432 (내부) | 데이터 저장 |
 
 원본문서·파싱 Markdown·위키 본문·문의 첨부는 DB가 아닌 **파일 저장소(`/data/ajt`)** 에 두고,
-경로와 메타데이터만 업무 테이블에 저장합니다. 상세는 [포팅 매뉴얼](exec/README.md)을 참고하세요.
+경로와 메타데이터만 업무 테이블에 저장합니다. 상세는 [배포 런북](docs/infra/deployment-runbook.md)을 참고하세요.
 
 ---
 
@@ -287,8 +290,8 @@ sequenceDiagram
     BE->>AI: 텍스트 추출 요청
     AI-->>BE: 파싱 Markdown (실패 시 OCR 폴백)
     Note over BE: 같은 scope_key 안에서는 직렬 큐<br/>문서 1건씩 업로드 순서대로
-    BE->>AI: 위키 변환 요청 (index.md + 조회 허가값)
-    Agent->>BE: 필요한 위키 본문·관계를 내부 API로 직접 조회
+    BE->>AI: 위키 변환 요청 (문서 본문 + 조회 허가값)
+    Agent->>BE: 목차와 필요한 위키 본문·관계를 내부 API로 직접 조회
     Agent-->>BE: 생성 / 수정 / 병합 / 제거 변경안
     Note over BE: 임시 참조를 실제 위키 ID로 치환<br/>링크 검증 후 index.md 갱신
     BE-->>Admin: 문서별 작업 요약 (변경 목록 + 근거 위치)
@@ -310,7 +313,7 @@ sequenceDiagram
 **1. 컨텍스트 사전 선택을 버리고 에이전트 자율 조회로 전환**
 초기에는 백엔드가 위키 본문을 골라 프롬프트에 실어 보냈습니다. 이 방식은 위키가 늘어날수록
 **보내지 못한 위키는 수정·병합 대상에서 아예 빠지는** 문제가 있었습니다.
-목차와 조회 허가값만 전달하고 에이전트가 내부 API로 직접 읽는 구조로 바꿔 이 한계를 없앴습니다.
+위키 본문 대신 조회 허가값을 주고 에이전트가 내부 API로 직접 읽는 구조로 바꿔 이 한계를 없앴습니다.
 
 **2. 모델·런타임 비교 실험**
 `ai/experiments/` 에 모델(Sonnet / Haiku / 그 외)과 툴 연결 방식(MCP · in-process · 게이트웨이)을 바꿔가며
@@ -319,11 +322,38 @@ sequenceDiagram
 
 **3. 스캔 문서 OCR 경로 분리**
 사내 LLM 게이트웨이의 요청 본문 크기 제한 때문에 스캔 PDF 페이지는 Anthropic 경로로 거의 통과하지 못했습니다.
-비전 OCR만 Gemini로 분리하고, 키가 없는 환경에서는 로컬 Tesseract로 폴백해 **배포가 죽지 않도록** 했습니다.
+비전 OCR만 Gemini로 분리했습니다. 키가 없어도 서버는 뜨고, 로컬에 Tesseract가 있으면 그것으로 읽습니다.
+배포 이미지에는 Tesseract가 없어 키가 없으면 **스캔 문서만 사유와 함께 실패로 남고** 나머지 문서는 그대로 처리됩니다.
 
 **4. 권한 격리를 백엔드에서 최종 판정**
 공간(`scope_key`) 단위로 위키를 격리하고, 프론트의 메뉴 숨김은 UX 보조로만 두었습니다.
 권한 판정은 항상 최신 DB 기준으로 백엔드가 수행하며, 권한 밖 자료는 404 또는 목록 제외로 **존재 자체를 감춥니다.**
+
+---
+
+## 🔧 프로젝트가 끝난 뒤 고친 것
+
+2026년 9월부터 이어서 고쳤습니다. PostgreSQL 이전은 배용호, 나머지는 최민서가 했습니다.
+아래 시험이 고친 동작을 지킵니다. 동시성 시험은 H2가 아니라 실제 PostgreSQL 17에서 돌립니다.
+
+| 문제 | 까닭 | 고친 방법 | 확인하는 시험 |
+| --- | --- | --- | --- |
+| 문서를 반영하는 동안 채팅으로 고친 위키가 사라짐 | AI 응답을 기다리는 사이 바뀐 것을 비교하지 않음 | 요청 전에 읽은 공간의 판 번호를 반영할 때 행을 잠그고 비교. 다르면 새 내용으로 다시 요청(최대 3번) | `WikiPublicationConcurrencyTest` |
+| 취소한 AI 작업이 되돌아감 (취소 32건 중 16건) | 작업자가 들고 있던 옛 작업 행을 통째로 저장 | 작업 상태는 행을 잠근 짧은 트랜잭션에서만 바꿈 | `WikiPublicationConcurrencyTest` |
+| 채팅 3건이 AI를 기다리는 동안 DB 연결 3개가 모두 묶임 | AI 호출 내내 트랜잭션을 열어 둠. 운영 설정에서는 open-in-view도 켜져 있었음 | 준비 → AI 호출 → 반영으로 트랜잭션을 나누고 open-in-view를 끔 | `ProductionAiWaitConnectionTest` |
+| 서버가 꺼지면 대기 중이던 작업이 멈춤 | 대기열이 메모리에만 있음 | `ai_job` 테이블을 대기열로 쓰고 `FOR UPDATE SKIP LOCKED`로 집음. 관리할 서버를 늘리지 않으려고 별도 큐 제품은 쓰지 않음 | `AiJobQueueConcurrencyTest` |
+| 겸직·프로젝트 단위 업무를 권한으로 나타낼 수 없음 | 한 사람이 부서 하나에만 속함 | 부서 권한을 **공간** 권한으로 바꿈. 위키와 권한의 경계가 같아 한 글에 여러 권한이 섞이지 않음 | `DataAccessBoundaryTest` |
+| 보지 않은 일정이 승인되거나, 고친 제목이 승인하면서 옛 값으로 돌아감 | 승인·거부가 행을 잠그지 않고 본 시각도 비교하지 않음 | 행을 잠그고 화면에서 본 시각과 비교. 다르면 409 | `ScheduleReviewConcurrencyTest` |
+| 큰 문서를 위키로 바꾸다 10분에 끊기고 처음부터 다시 시작함 | AI 서버는 문서 크기에 맞춰 더 오래 일하는데 백엔드는 10분만 기다렸고, 시간 초과도 다시 보냄 | 위키 작업은 45분까지 기다리고 시간 초과는 다시 보내지 않음. nginx가 먼저 끊지 않는지도 시험으로 확인 | `AiApiConfigTest`, `DocumentParseWorkerTest`, `frontend/nginx.conf.test.js` |
+| 이름이 다른 파일로 자료를 교체하면 위키 반영이 실패할 수 있음 | 에이전트가 보는 검사는 옛 문서명 각주를 "그대로 두라"고 하고, 반영 직전 검사는 같은 각주를 막음 | 두 검사가 같은 판정을 쓰게 하고, 새 문서명으로 고치라고 알려 줌 | `test_changetype.py` |
+
+설계와 쓰지 않은 방법은 [공간 권한·자료 버전·동시성 설계](docs/superpowers/specs/2026-12-16-space-version-concurrency-design.md)에 있습니다.
+
+### 남은 한계
+
+- **서버 한 대를 전제로 합니다.** 파일은 서버의 디스크에, 위키 조회 허가값·로그인 시도 횟수·비밀번호 재설정 번호는 서버의 메모리에 있습니다. 서버를 늘리려면 이것부터 함께 쓰는 저장소로 옮겨야 합니다.
+- **문장으로 물으면 위키 검색이 약합니다.** 검색은 뜻이 아니라 글자로 찾습니다(어절 중 하나라도 들어 있으면 후보). 합성 위키 100장에 질의 40건으로 쟀을 때 R@5가 정확한 말은 0.95, 문장은 0.30이었습니다([측정 기록](ai/experiments/INDEX.md)).
+- **일정 파일은 드물게 남을 수 있습니다.** 마지막 초안을 거부한 직후 서버가 꺼지면 원본 파일이 지워지지 않습니다. 문서 쪽은 정리 목록이 있어 다시 지웁니다.
 
 ---
 
@@ -339,7 +369,7 @@ sequenceDiagram
 | Git 컨벤션 | [docs/conventions/git-convention.md](docs/conventions/git-convention.md) |
 | Backend 코드 컨벤션 | [docs/conventions/backend-spring-convention.md](docs/conventions/backend-spring-convention.md) |
 | 배포 런북 | [docs/infra/deployment-runbook.md](docs/infra/deployment-runbook.md) |
-| 포팅 매뉴얼 (빌드·배포·DB·시연) | [exec/](exec/README.md) |
+| 포팅 매뉴얼 (2026-08 제출본) | [exec/](exec/README.md) |
 | 시연 시나리오 | [exec/04_시연_시나리오.md](exec/04_시연_시나리오.md) |
 
 ---
@@ -358,17 +388,36 @@ S15P11B106/
 │   ├── src/schedule_extractor/ # 일정 추출
 │   └── experiments/            # 모델·런타임 비교 실험 기록
 ├── docs/               # 공통 문서 단일 관리 지점 (요구사항·컨벤션·ERD·API 계약)
-├── exec/               # 포팅 매뉴얼 (빌드·배포·DB 덤프·시연)
-├── scripts/            # 배포·부트스트랩 스크립트
+├── docker/             # pg_bigm을 넣은 PostgreSQL 이미지
+├── exec/               # 2026-08 제출한 포팅 매뉴얼 (빌드·배포·DB 덤프·시연)
+├── scripts/            # 배포·부트스트랩·정합성 검사 스크립트
+├── .github/workflows/  # PR·develop 검사 (GitHub Actions)
 ├── docker-compose.yml  # 운영 배포 정의
-└── Jenkinsfile         # CI/CD 파이프라인
+└── Jenkinsfile         # 빌드·시험·배포 파이프라인
 ```
 
 ---
 
 ## 🚀 실행 방법
 
-전체 절차는 [exec/01_빌드_및_배포_가이드.md](exec/01_빌드_및_배포_가이드.md)를 참고하세요.
+### 로컬에서 띄우기
+
+Java 21과 Node 22만 있으면 됩니다. DB는 메모리에 뜨는 H2를 쓰고 예시 회원·위키·일정이 저절로 들어갑니다.
+AI 서버와 pg_bigm이 없어 AI 답변·문서 변환과 위키 본문 검색은 되지 않습니다.
+
+```bash
+cd backend && ./gradlew bootRun
+```
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+`http://localhost:5173`에서 `admin@ajt.com`(공간 관리자)이나 `superadmin@ajt.com`(최고관리자)으로 로그인합니다. 비밀번호는 모두 `password123!`입니다.
+
+### 서버에 배포하기
+
+전체 절차는 [배포 런북](docs/infra/deployment-runbook.md)에 있습니다. 화면 컨테이너는 `/etc/letsencrypt`의 인증서가 있어야 뜹니다. 인증서 경로에 프로젝트 때 쓴 도메인이 적혀 있으니 다른 서버라면 [nginx.conf](frontend/nginx.conf)의 두 줄을 먼저 바꿉니다.
 
 ```bash
 # 1. 환경변수 파일 작성 (.env.example 를 복사해 실제 값 채우기)
@@ -379,18 +428,19 @@ export IMAGE_TAG=$(git rev-parse --short=12 HEAD)
 docker build --tag "ajt-backend:${IMAGE_TAG}" backend
 docker build --tag "ajt-frontend:${IMAGE_TAG}" frontend
 docker build --target runtime --tag "ajt-ai:${IMAGE_TAG}" ai
+docker build --tag "ajt-postgres:${IMAGE_TAG}" docker/postgres
 
 # 3. 기동
 docker compose --project-name ajt-prod --env-file .env up -d
 
-# 4. 최초 1회 — 최고관리자 계정 생성
-bash scripts/bootstrap-admin.sh admin@example.com
+# 4. 최초 1회 — 최고관리자 계정 생성 (2번에서 정한 IMAGE_TAG를 그대로 쓴다)
+DEPLOY_ENV_FILE=.env bash scripts/bootstrap-admin.sh admin@example.com
 
 # 5. 헬스체크
 curl -k https://127.0.0.1/api/v1/health
 ```
 
-필수 비밀값: `AJT_ACCESS_TOKEN_SECRET`, `AJT_PASSWORD_RESET_SECRET`,
+필수 비밀값: `AJT_ACCESS_TOKEN_SECRET`,
 `POSTGRES_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, `AI_INTERNAL_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`
 
 ---
@@ -418,7 +468,7 @@ curl -k https://127.0.0.1/api/v1/health
 
 | 이름 | 담당 | 주요 기능 | GitHub |
 | --- | --- | --- | --- |
-| **문종빈** | Backend · Infra | 인증·인가(HttpOnly 쿠키 JWT, 비밀번호 재설정·변경), 사용자·부서·카테고리 API와 최고관리자/부서관리자 권한 가드, 일정 조회·생성·승인·삭제 API와 낙관적 동시성, 문의·답변 API, 공통 오류 응답 핸들러 | [@jngbnss](https://github.com/jngbnss) |
+| **문종빈** | Backend · Infra | 인증·인가(HttpOnly 쿠키 로그인 토큰, 비밀번호 재설정·변경), 사용자·부서·카테고리 API와 최고관리자/부서관리자 권한 가드, 일정 조회·생성·승인·삭제 API와 낙관적 동시성, 문의·답변 API, 공통 오류 응답 핸들러 | [@jngbnss](https://github.com/jngbnss) |
 | **박재욱** | PM · Frontend | 문서 관리 화면 전반(목록·업로드·상세·카테고리), AI 작업 시작·요약·폴링 화면, 위키 3분할 레이아웃과 목차·본문 내부 링크·mermaid 렌더, 위키 편집 에이전트 지시 탭, 직원·가입 승인 관리 화면, 사이드바 접기·유동 레이아웃 등 공통 UX | [@PJW32](https://github.com/PJW32) |
 | **배용호** | AI · Backend | FastAPI AI 서버 전반 — 문서 파싱 모듈(PDF·DOCX·CSV·XLSX)과 스캔 PDF 비전 OCR, 위키 편집 에이전트 런타임과 편집 MCP 툴, 위키 변환·일정 추출·챗봇 응답 내부 API, 에이전트 턴·비용 안전장치, 위키 관계 그래프 조회 | [@YonghoBae](https://github.com/YonghoBae) |
 | **이선형** | Infra · Frontend | Docker Compose 배포와 nginx TLS(443) 적용, Jenkins CI/CD 승인 분기, 시연용 H2 데모 compose, 프론트 공통 인프라·디자인 시스템·인증 화면, 통합 달력·개인 일정·관리자 일정 초안 검수 화면 | [@LeeSeonHyeong](https://github.com/LeeSeonHyeong) |
@@ -429,7 +479,7 @@ curl -k https://127.0.0.1/api/v1/health
 
 ## 데모 데이터에 관하여
 
-`sample-docs/`, `ai/experiments/`, `exec/db/`의 문서·회원·일정은 전부 **합성 데이터**다.
+`ai/experiments/`, `exec/db/`의 문서·회원·일정은 전부 **합성 데이터**다.
 가상 회사 `AJT`와 가상 인물로 만들었고 실제 조직·개인의 자료가 아니다.
 측정에 쓴 코퍼스도 합성 한국어 위키 100장과 영어 문서 12건이라, 수치는 절대 성능이 아니라
 방식 사이의 상대 비교로만 읽어야 한다.

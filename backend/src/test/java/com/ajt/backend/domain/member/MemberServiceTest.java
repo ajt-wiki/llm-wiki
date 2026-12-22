@@ -6,7 +6,11 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.ajt.backend.domain.department.Department;
 import com.ajt.backend.domain.department.DepartmentRepository;
+import com.ajt.backend.domain.document.model.Document;
+import com.ajt.backend.domain.document.model.DocumentCategory;
 import com.ajt.backend.domain.document.model.WikiScope;
+import com.ajt.backend.domain.document.repository.DocumentCategoryRepository;
+import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.inquiry.Inquiry;
 import com.ajt.backend.domain.inquiry.InquiryPriority;
@@ -23,7 +27,9 @@ import com.ajt.backend.domain.space.SpaceRole;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.time.CompanyTime;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -46,7 +52,8 @@ class MemberServiceTest {
     private final SpaceMemberRepository spaceMemberRepository;
     private final InquiryRepository inquiryRepository;
     private final PasswordEncoder passwordEncoder;
-
+    private final DocumentRepository documentRepository;
+    private final DocumentCategoryRepository documentCategoryRepository;
 
     @Autowired
     MemberServiceTest(
@@ -56,7 +63,9 @@ class MemberServiceTest {
             WikiScopeRepository spaceRepository,
             SpaceMemberRepository spaceMemberRepository,
             InquiryRepository inquiryRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            DocumentRepository documentRepository,
+            DocumentCategoryRepository documentCategoryRepository
     ) {
         this.memberService = memberService;
         this.departmentRepository = departmentRepository;
@@ -65,6 +74,8 @@ class MemberServiceTest {
         this.spaceMemberRepository = spaceMemberRepository;
         this.inquiryRepository = inquiryRepository;
         this.passwordEncoder = passwordEncoder;
+        this.documentRepository = documentRepository;
+        this.documentCategoryRepository = documentCategoryRepository;
     }
 
     @Test
@@ -256,6 +267,24 @@ class MemberServiceTest {
     }
 
     @Test
+    @DisplayName("사번은 그해 가장 큰 번호의 다음이다 — 9999번을 넘어도 이어진다")
+    void employeeNoFollowsTheLargestOfTheYear() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        Member admin = memberRepository.save(superAdmin(department));
+        String year = "AJT-%d-".formatted(LocalDate.now(CompanyTime.zone()).getYear());
+        memberRepository.save(approvedMember(department, "a@ajt.com", "가", year + "0001"));
+        memberRepository.save(approvedMember(department, "b@ajt.com", "나", year + "9999"));
+        memberRepository.save(approvedMember(department, "c@ajt.com", "다", year + "10000"));
+        memberRepository.save(approvedMember(department, "d@ajt.com", "라", "AJT-2020-20000"));
+        Member pending = memberRepository.save(Member.signup(department, "pending@ajt.com", "신청자", "hash"));
+
+        SignupApprovalResponse response = memberService.approveSignupRequest(
+                new AuthenticatedMember(admin.getId(), admin.getEmail(), Role.SUPER_ADMIN), pending.getId(), List.of());
+
+        assertThat(response.employeeNo()).isEqualTo(year + "10001");
+    }
+
+    @Test
     @DisplayName("가입 신청 목록은 승인 완료 항목에 발급된 사번을 담고, 대기 항목은 사번이 null이다")
     void signupRequestListIncludesEmployeeNo() {
         Department department = departmentRepository.save(new Department("개발부"));
@@ -349,12 +378,45 @@ class MemberServiceTest {
         UserUpdateRequest deactivate = new UserUpdateRequest();
         deactivate.setAccountStatus("inactive");
 
-        assertError(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING,
-                () -> memberService.updateUser(actor, manager.getId(), deactivate));
+        assertThatThrownBy(() -> memberService.updateUser(actor, manager.getId(), deactivate))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.INQUIRY_ASSIGNEE_HAS_PENDING);
+                    // 무엇이 막는지와 어떻게 풀면 되는지를 함께 알려 준다.
+                    assertThat(exception.getMessage()).contains("공간 관리자", "1건", "넘긴 뒤");
+                });
         inquiry.markAnswered();
         inquiryRepository.saveAndFlush(inquiry);
         assertThat(memberService.updateUser(actor, manager.getId(), deactivate).accountStatus())
                 .isEqualTo("inactive");
+    }
+
+    @Test
+    @DisplayName("승인을 기다리는 자료가 있는 공간의 마지막 관리자는 비활성화할 수 없고, 다른 관리자가 있으면 된다")
+    void deactivationWaitsForAnotherManager() {
+        Department department = departmentRepository.save(new Department("개발부"));
+        AuthenticatedMember actor = auth(memberRepository.save(superAdmin(department)));
+        Member manager = spaceManager(department, "개발");
+        String scopeKey = spaceMemberRepository.findAllByMemberId(manager.getId()).getFirst().scopeKey();
+        long categoryId = documentCategoryRepository.save(DocumentCategory.create(scopeKey, "규정", null)).id();
+        Document pending = Document.uploaded(manager.getId(), categoryId, scopeKey,
+                "출장 규정.md", "wiki/" + scopeKey + "/sources/출장 규정.md", "text/markdown", 1L);
+        pending.requestApproval();
+        documentRepository.saveAndFlush(pending);
+        UserUpdateRequest deactivate = new UserUpdateRequest();
+        deactivate.setAccountStatus("inactive");
+
+        assertThatThrownBy(() -> memberService.updateUser(actor, manager.getId(), deactivate))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.errorCode().name()).isEqualTo("SPACE_MANAGER_REQUIRED");
+                    assertThat(exception.getMessage()).contains("개발", "1건");
+                });
+        // 실패한 요청은 실제로는 되돌려진다. 이 시험은 한 트랜잭션이라 직접 되돌린다.
+        manager.updateByAdmin(null, null, null, AccountStatus.ACTIVE);
+        memberRepository.saveAndFlush(manager);
+
+        Member another = memberRepository.save(approvedMember(department, "another@ajt.com", "다른 관리자", "AJT-2026-0009"));
+        spaceMemberRepository.saveAndFlush(SpaceMember.of(scopeKey, another.getId(), SpaceRole.MANAGER));
+        assertThat(memberService.updateUser(actor, manager.getId(), deactivate).accountStatus()).isEqualTo("inactive");
     }
 
     private Member spaceManager(Department department, String spaceName) {

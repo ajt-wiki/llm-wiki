@@ -152,3 +152,23 @@ async def test_arun_reports_the_time_limit_as_its_own_failure(tmp_path):
         assert run.error and "1초" in run.error
     finally:
         await LocalVaultFS.close()
+
+
+def test_the_counter_keeps_the_last_called_tool_last():
+    """실패 문구의 「마지막 도달 단계」는 가장 많이 부른 도구가 아니라 마지막에 부른 도구다."""
+    from agent_runtime.deep_agents import langchain_tools, last_stage
+
+    counts: dict = {}
+    echo, other = langchain_tools(
+        [_tool(), AgentTool(name="write", description="쓴다", input_schema=_tool().input_schema,
+                            call=lambda text: text)], counts)
+    for text in ("가", "나", "다"):
+        echo.invoke({"text": text})
+    other.invoke({"text": "라"})
+    assert last_stage(counts) == "write"
+
+    echo.invoke({"text": "마"})
+
+    assert last_stage(counts) == "echo"
+    assert counts == {"echo": 4, "write": 1}
+    assert last_stage({}) == "시작 전"

@@ -257,7 +257,8 @@ def reconcile_instruction(document_address: str, scope_key: str, change_type: st
         what = (f"원본문서 `{document_address}`가 **교체**됐다. **그 주소를 `read` 하면 "
                 f"이미 새 내용이 들어 있다** — 옛 내용은 남아 있지 않다. 새 내용을 읽고 옛 "
                 f"내용을 근거로 쓴 문단을 새 내용에 맞게 고친다. 각주의 인용문도 새 내용에서 "
-                f"그대로 옮겨 적는다. 새 내용에 없는 주장은 지운다.")
+                f"그대로 옮겨 적는다. 내용이 그대로인 문단도 각주의 문서명은 `read` 가 알려주는 "
+                f"새 문서명으로 맞춘다. 새 내용에 없는 주장은 지운다.")
     else:
         # 교체 분기와 같은 이유로 **작업 공간의 실제 상태를 적어 준다.** 삭제 재조정도
         # 지울 문서의 옛 본문을 얹는다 (`routers/wiki.py` 의 `load_source`) — 그래야 각주가

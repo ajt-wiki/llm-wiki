@@ -12,6 +12,7 @@ import {
   useDeleteSchedule,
   useUpdateSchedule,
 } from '@/features/schedule/useSchedules'
+import { approveDraft } from '@/features/schedule/approveDraft'
 import { toLocalInput } from '@/features/schedule/scheduleTime'
 import ScheduleTimeFields from './ScheduleTimeFields'
 import ScheduleScopeField from './ScheduleScopeField'
@@ -71,7 +72,7 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
       ? differenceInCalendarDays(endDate, startDate) + 1
       : 1
 
-  // 출처 문서는 관리자 상세 응답(sourceDocument)에만 실린다.
+  // 찾은 파일(sourceDocument)은 그 일정을 고칠 수 있는 사람에게만 목록·상세 응답에 실린다.
   const sourceDocument = draft.raw?.sourceDocument ?? null
 
   const onApprove = async (values) => {
@@ -88,10 +89,12 @@ export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
     try {
       // 검수 중 수정한 내용이 있으면 승인 전에 먼저 저장한다.
       // S15P11B106-87: 마지막으로 본 초안의 updatedAt을 expectedUpdatedAt으로 보내 동시 수정 충돌을 막는다.
-      if (isDirty) {
-        await updateMutation.mutateAsync({ scheduleId: draft.id, expectedUpdatedAt: draft.updatedAt, ...payload })
-      }
-      await approveMutation.mutateAsync(draft.id)
+      await approveDraft({
+        draft,
+        changes: isDirty ? payload : null,
+        update: updateMutation.mutateAsync,
+        approve: approveMutation.mutateAsync,
+      })
       toast.success('일정을 승인했습니다', '이제 고른 사람들의 달력에 보입니다.')
       onClose?.()
     } catch (err) {

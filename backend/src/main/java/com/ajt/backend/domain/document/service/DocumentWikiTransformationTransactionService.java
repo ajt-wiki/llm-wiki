@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.document.service;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.model.AiJob;
 import com.ajt.backend.domain.document.model.AiJobStatus;
 import com.ajt.backend.domain.document.model.Document;
@@ -37,6 +39,7 @@ public class DocumentWikiTransformationTransactionService {
     private final AiJobProgressRecorder progress;
     private final DocumentVersionRepository versions;
     private final DocumentDuplicates duplicates;
+    private final ActivityLogService activityLog;
 
     @Autowired
     public DocumentWikiTransformationTransactionService(
@@ -46,7 +49,8 @@ public class DocumentWikiTransformationTransactionService {
             PublicationFileCleanup fileCleanup,
             AiJobProgressRecorder progress,
             DocumentVersionRepository versions,
-            DocumentDuplicates duplicates
+            DocumentDuplicates duplicates,
+            ActivityLogService activityLog
     ) {
         this.documentRepository = documentRepository;
         this.applier = applier;
@@ -55,13 +59,14 @@ public class DocumentWikiTransformationTransactionService {
         this.progress = progress;
         this.versions = versions;
         this.duplicates = duplicates;
+        this.activityLog = activityLog;
     }
 
     DocumentWikiTransformationTransactionService(
             DocumentRepository documentRepository,
             WikiTransformationApplier applier
     ) {
-        this(documentRepository, applier, null, null, null, null, null);
+        this(documentRepository, applier, null, null, null, null, null, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -112,10 +117,8 @@ public class DocumentWikiTransformationTransactionService {
     }
 
     public PreparedPublication prepareReplacement(String scopeKey, VersionedTransformation transformation) {
-        PreparedPublication prepared = applier.prepareReplacement(scopeKey, transformation.scopeVersion(), transformation.response());
-        // DB 커밋 여부를 알 수 없는 종료에서도 현재 참조 상태를 확인한 뒤에만 후보를 삭제한다.
-        fileCleanup.retire(prepared.paths().values());
-        return prepared;
+        // 준비한 파일은 쓰기 전에 정리 대기열에 적힌다. 대기열은 DB 가 가리키지 않을 때만 지운다.
+        return applier.prepareReplacement(scopeKey, transformation.scopeVersion(), transformation.response());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -149,17 +152,42 @@ public class DocumentWikiTransformationTransactionService {
         retiredFiles.add(DocumentReplacement.manifestPathOf(replacement.originalPath()));
         List<Long> affectedWikiIds = applier.applyPreparedReplacement(
                 scopeKey, documentId, transformation.response(), publication, retiredFiles);
+        String previousFileName = document.originalFileName();
+        int previousVersionNo = document.versionNo();
         document.publishReplacement(replacement.fileName(), replacement.originalPath(), replacement.mimeType(),
                 replacement.fileSize(), replacement.contentHash(), replacement.parsedPath(), affectedWikiIds);
+        if (!replacement.merged()) {
+            // 다시 시도한 사람이 아니라 파일을 바꾸거나 되돌린 사람의 일로 남기고, 다시 시도한 사람은 덧붙인다.
+            String retriedBy = uploaderId == job.requesterId() ? null : activityLog.nameOf(job.requesterId());
+            recordReplacement(uploaderId, document, previousFileName, previousVersionNo, replacement, retriedBy);
+        }
         // 교체를 준비하는 동안 다른 사람이 같은 파일을 새 자료로 등록했을 수 있다.
         duplicates.saveAndFlush(document);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                fileCleanup.retire(retiredFiles);
-            }
-        });
+        // 커밋 전에 적어 커밋 직후 서버가 꺼져도 남지 않게 한다. 롤백되면 옛 위키 파일은 위키가, 교체 안내는
+        // 다시 시도를 기다리는 작업이 가리키므로 정리 작업이 지우지 않는다.
+        fileCleanup.retireOrFail(retiredFiles);
         job.finish(List.of(AiJob.DocumentParseResult.succeeded(
                 documentId, replacement.fileName(), transformation.response().summary(), affectedWikisOf(affectedWikiIds))));
+    }
+
+    /**
+     * 파일을 바꾼 일을 활동 기록에 남깁니다. 요청할 때가 아니라 위키에 반영된 뒤에 남겨, AI 가 실패해 그대로인
+     * 자료가 바뀐 것처럼 적히지 않게 한다. 기록은 이름이 바뀌기 전의 자료 이름으로 찾을 수 있다.
+     */
+    private void recordReplacement(
+            long actorId, Document document, String previousFileName, int previousVersionNo,
+            DocumentReplacement replacement, String retriedBy
+    ) {
+        String versions = "%d번째 → %d번째 버전".formatted(previousVersionNo, document.versionNo());
+        String retried = retriedBy == null ? "" : " · 다시 시도: " + retriedBy;
+        if (replacement.restoredVersionNo() != null) {
+            activityLog.record(actorId, ActivityAction.DOCUMENT_RESTORED, document.scopeKey(), previousFileName,
+                    "%d번째 버전으로 되돌림 (%s)".formatted(replacement.restoredVersionNo(), versions) + retried);
+            return;
+        }
+        String renamed = previousFileName.equals(replacement.fileName()) ? "" : ", 새 이름: " + replacement.fileName();
+        activityLog.record(actorId, ActivityAction.DOCUMENT_REPLACED, document.scopeKey(), previousFileName,
+                versions + renamed + retried);
     }
 
     /** 작업 결과를 남기는 트랜잭션({@link AiJobProgressRecorder#complete}) 안에서 부릅니다. */
@@ -170,7 +198,9 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
-        Document document = documentRepository.findById(documentId)
+        // 자료를 공간보다 먼저 잠근다. 공간 삭제와 같은 순서(자료 → 카테고리 → 공간)라야 반영 뒤 자료를 고칠 때
+        // 그 자료를 잠근 채 공간을 기다리는 삭제와 서로 멈추지 않는다.
+        Document document = documentRepository.findByIdForUpdate(documentId)
                 .orElseThrow(() -> new IllegalArgumentException("문서를 찾을 수 없습니다: " + documentId));
         List<Long> affectedWikiIds = applier.apply(scopeKey, documentId, transformation.scopeVersion(), response);
         document.completeProcessing(affectedWikiIds);
@@ -192,6 +222,8 @@ public class DocumentWikiTransformationTransactionService {
             VersionedTransformation transformation
     ) {
         WikiTransformationResponse response = transformation.response();
+        // 반영 뒤 부른 쪽이 이 자료를 고치거나 지운다. 추가 반영처럼 자료를 공간보다 먼저 잠근다.
+        documentRepository.findByIdForUpdate(documentId);
         WikiTransformationApplier.RemovedDocumentResult removed = applier.applyRemovedDocument(
                 scopeKey, documentId, transformation.scopeVersion(), response);
         return new WikiTransformationResult(

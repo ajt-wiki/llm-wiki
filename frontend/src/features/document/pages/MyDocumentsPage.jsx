@@ -6,6 +6,7 @@ import { SectionTabs } from '@/components/layout/SectionBar'
 import { DOCUMENT_APPROVAL } from '@/shared/constants/enums'
 import { useListConditions } from '@/shared/lib/listAddress'
 import { useAuth } from '@/hooks/useAuth'
+import { useSeeRejections } from '@/features/notice/useNotices'
 import { useDeleteDocument, useDocuments } from '../queries'
 import DocumentReplaceDialog from '../components/DocumentReplaceDialog'
 import MyDocumentTable from '../components/MyDocumentTable'
@@ -23,15 +24,20 @@ export default function MyDocumentsPage() {
   const [replacing, setReplacing] = useState(null)
   const [withdrawing, setWithdrawing] = useState(null)
   const deleteMutation = useDeleteDocument()
+  // 이 화면을 열면 메뉴의 「반려된 자료」 숫자를 지운다. 반려 이유는 목록에서 본다.
+  useSeeRejections()
 
   const mine = { uploaderId: user.userId }
-  const { data, isLoading } = useDocuments({
-    ...mine,
-    approvalStatus: approvalStatus || undefined,
-    keyword: keyword || undefined,
-    page,
-    size: 20,
-  })
+  const { data, isLoading, error, refetch } = useDocuments(
+    {
+      ...mine,
+      approvalStatus: approvalStatus || undefined,
+      keyword: keyword || undefined,
+      page,
+      size: 20,
+    },
+    { followReading: true },
+  )
   const all = useDocuments({ ...mine, page: 1, size: 1 })
   const pending = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.PENDING, page: 1, size: 1 })
   const rejected = useDocuments({ ...mine, approvalStatus: DOCUMENT_APPROVAL.REJECTED, page: 1, size: 1 })
@@ -65,6 +71,8 @@ export default function MyDocumentsPage() {
       <MyDocumentTable
         documents={data?.items ?? NO_ITEMS}
         loading={isLoading}
+        error={error}
+        onRetry={refetch}
         canManageSpace={canManageSpace}
         onReplace={setReplacing}
         onWithdraw={setWithdrawing}

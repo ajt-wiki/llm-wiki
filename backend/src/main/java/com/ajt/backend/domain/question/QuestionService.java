@@ -5,6 +5,7 @@ import com.ajt.backend.domain.question.dto.QuestionHistoryResponse;
 import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -26,9 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class QuestionService {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     private final AiQuestionRepository questionRepository;
     private final AiAnswerRepository answerRepository;
@@ -119,18 +116,10 @@ public class QuestionService {
     }
 
     private Pageable createPageable(Integer page, Integer size) {
-        int safePage = page == null ? DEFAULT_PAGE : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_QUESTION_FILTER, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_QUESTION_FILTER, "size는 1 이상 100 이하여야 합니다.");
-        }
         // 최신순. 같은 시각이면 id 내림차순으로 안정 정렬한다.
-        return PageRequest.of(safePage - 1, safeSize, Sort.by(
+        return PageRequests.of(page, size, Sort.by(
                 Sort.Order.desc("createdAt"),
                 Sort.Order.desc("id")
-        ));
+        ), ErrorCode.INVALID_QUESTION_FILTER);
     }
 }

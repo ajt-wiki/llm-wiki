@@ -47,8 +47,17 @@ class DocumentUploadServiceTest {
             documentRepository,
             fileStorage,
             spaceAccessPolicy,
-            new DocumentDuplicates(documentRepository)
+            new DocumentDuplicates(documentRepository),
+            aiJobRepository(),
+            mock(DocumentParseJobLauncher.class)
     );
+
+    /** 저장한 작업을 그대로 돌려준다. 공간 관리자가 올린 자료는 AI 가 바로 읽는다. */
+    private static com.ajt.backend.domain.document.repository.AiJobRepository aiJobRepository() {
+        var repository = mock(com.ajt.backend.domain.document.repository.AiJobRepository.class);
+        given(repository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        return repository;
+    }
 
     private static SpaceAccessPolicy superAdminScopePolicy() {
         SpaceAccessPolicy policy = mock(SpaceAccessPolicy.class);
@@ -75,7 +84,7 @@ class DocumentUploadServiceTest {
     void preparesAllScope() throws Exception {
         MockMultipartFile file = markdownFile("a.md");
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공지사항", null)));
         given(wikiScopeRepository.existsById("ALL")).willReturn(false);
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
@@ -98,7 +107,7 @@ class DocumentUploadServiceTest {
                 List.of(first, second), 7L, "D1-D2"
         );
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1-D2", "인사규정", null)));
         given(documentRepository.save(any(Document.class))).willAnswer(invocation -> {
             Document document = invocation.getArgument(0);
@@ -158,7 +167,7 @@ class DocumentUploadServiceTest {
                 List.of(markdownFile("one.md")), 7L, "ALL"
         );
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("D1", "부서규정", null)));
 
         assertThatThrownBy(() -> service.upload(request))
@@ -174,7 +183,7 @@ class DocumentUploadServiceTest {
         MockMultipartFile second = markdownFile("two.md");
         DocumentUploadRequest request = DocumentUploadRequest.of(List.of(file, second), 7L, "ALL");
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
-        given(documentCategoryRepository.findById(7L))
+        given(documentCategoryRepository.findByIdForShare(7L))
                 .willReturn(Optional.of(DocumentCategory.create("ALL", "공통규정", null)));
         given(wikiScopeRepository.existsById("ALL")).willReturn(true);
         given(documentRepository.save(any(Document.class)))

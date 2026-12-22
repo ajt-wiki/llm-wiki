@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Send } from 'lucide-react'
-import { Button, useToast } from '@/components/ui'
+import { Button } from '@/components/ui'
+import LoadError from '@/components/ui/LoadError'
 import { cn } from '@/shared/lib/cn'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
+import { composerReducer, emptyComposer } from '../chatComposer'
+import { chatTimeline } from '../chatPages'
+import { pathAfterDeletion } from '../chatReply'
 import { useSendWikiChatMessage, useWiki, useWikiChatMessages, useWikiSpaces } from '../queries'
 import ChatMarkdown from './ChatMarkdown'
 
@@ -47,24 +51,51 @@ function WikiLinkTag({ wikiId, wikiTitle, currentWikiId }) {
 
 // titled: 서랍에 담을 때는 서랍이 제목을 적으므로 끈다.
 export default function WikiAgentChat({ wikiId, titled = true }) {
-  const toast = useToast()
-  const [content, setContent] = useState('')
+  const [{ content, error }, dispatch] = useReducer(composerReducer, emptyComposer)
   const listRef = useRef(null)
-  const { data: messages = [], isLoading } = useWikiChatMessages(wikiId)
-  const sendMutation = useSendWikiChatMessage(wikiId)
+  const chat = useWikiChatMessages(wikiId)
+  const { isLoading, hasNextPage, isFetchingNextPage } = chat
+  const messages = chatTimeline(chat.data)
+  const sendMutation = useSendWikiChatMessage()
+  const navigate = useNavigate()
+  const viewedWikiId = useRef(wikiId)
+  useEffect(() => {
+    viewedWikiId.current = wikiId
+  }, [wikiId])
   const sending = sendMutation.isPending
   const scopeLabel = useScopeLabel(wikiId)
+  const lastMessageId = messages.at(-1)?.messageId
 
+  // 새 말이 붙을 때만 맨 아래로 내린다. 이전 대화를 위에 불러올 때 내리면 읽으려던 곳을 놓친다.
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
-  }, [messages, sending])
+  }, [lastMessageId, sending])
+
+  // 이전 대화를 위에 붙인 뒤에도 보던 말이 그 자리에 있게 한다.
+  const keptFromBottom = useRef(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list || keptFromBottom.current === null || isFetchingNextPage) return
+    list.scrollTop = list.scrollHeight - keptFromBottom.current
+    keptFromBottom.current = null
+  }, [chat.data, isFetchingNextPage])
+
+  function loadOlder() {
+    if (listRef.current) keptFromBottom.current = listRef.current.scrollHeight - listRef.current.scrollTop
+    chat.fetchNextPage()
+  }
 
   function handleSend() {
     const trimmed = content.trim()
     if (!trimmed || sending) return
-    setContent('')
-    sendMutation.mutate(trimmed, {
-      onError: () => toast.error('보내지 못했습니다. 잠시 뒤에 다시 보내 주세요.'),
+    dispatch({ type: 'sent' })
+    sendMutation.mutate({ wikiId, content: trimmed }, {
+      onSuccess: (reply) => {
+        const path = pathAfterDeletion(reply)
+        // 답을 기다리는 사이 이미 다른 위키로 옮겨 갔으면 그대로 둔다.
+        if (path && viewedWikiId.current === wikiId) navigate(path, { replace: true })
+      },
+      onError: (failure) => dispatch({ type: 'failed', content, error: failure }),
     })
   }
 
@@ -79,11 +110,18 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
       </header>
 
       <div ref={listRef} className="thin-scroll flex flex-1 flex-col gap-3 overflow-y-auto p-[18px]">
+        {hasNextPage && (
+          <Button variant="ghost" size="sm" onClick={loadOlder} loading={isFetchingNextPage} className="self-center">
+            이전 대화 보기
+          </Button>
+        )}
         {isLoading ? (
           <div className="animate-pulse space-y-3" aria-label="불러오는 중">
             <div className="ml-auto h-10 w-2/3 rounded-xl bg-slate-100" />
             <div className="h-16 w-4/5 rounded-xl bg-slate-100" />
           </div>
+        ) : !chat.data && chat.isError ? (
+          <LoadError compact error={chat.error} onRetry={chat.refetch} title="지난 대화를 불러오지 못했습니다." />
         ) : messages.length === 0 ? (
           <p className="text-sm leading-6 text-slate-500">
             예: 「신청 기한을 3일 전에서 5일 전으로 바꿔 줘」, 「반차 설명을 표로 정리해 줘」
@@ -125,10 +163,15 @@ export default function WikiAgentChat({ wikiId, titled = true }) {
         )}
       </div>
 
+      {error && (
+        <p role="alert" className="mx-4 mb-2 shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700">
+          {error}
+        </p>
+      )}
       <div className="flex shrink-0 items-end gap-2 px-4 pb-4">
         <textarea
           value={content}
-          onChange={(event) => setContent(event.target.value)}
+          onChange={(event) => dispatch({ type: 'typed', content: event.target.value })}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()

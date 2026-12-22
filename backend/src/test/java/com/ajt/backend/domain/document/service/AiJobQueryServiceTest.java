@@ -469,6 +469,23 @@ class AiJobQueryServiceTest {
     }
 
     @Test
+    @DisplayName("읽기 전에 멈춘 자료는 나중에 다시 읽어 완료돼도, 멈춘 작업에서는 멈춤으로 남는다")
+    void stoppedJobDoesNotFollowLaterSuccess() throws Exception {
+        AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/56", List.of(36L));
+        assign(job, "id", 56L);
+        assign(job, "createdAt", Instant.parse("2026-08-03T15:32:00Z"));
+        job.cancel();
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        given(aiJobRepository.findById(56L)).willReturn(Optional.of(job));
+        given(documentRepository.findAllById(List.of(36L))).willReturn(List.of(completedDocument(36L, "규정.docx")));
+
+        AiJobResponse.DocumentResultResponse result = service.getAiJob(56L).documentResults().getFirst();
+
+        assertThat(result.status()).isEqualTo("cancelled");
+        assertThat(result.currentStage()).isEqualTo("cancelled");
+    }
+
+    @Test
     @DisplayName("진행 중인 작업은 문서의 현재 상태로 진행 단계를 보여준다")
     void runningJobFollowsDocumentStatus() throws Exception {
         AiJob job = AiJob.waiting(10L, "ALL", "ALL/jobs/55", List.of(35L));
@@ -513,7 +530,7 @@ class AiJobQueryServiceTest {
                 "wiki/ALL/sources/%d/original.md".formatted(id),
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
         assign(document, "id", id);
         return document;
     }

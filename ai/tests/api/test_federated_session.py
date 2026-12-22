@@ -9,6 +9,8 @@
 **클라이언트가 기억한 것**을 실행 뒤 확인한다.
 """
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -396,3 +398,60 @@ async def test_the_query_client_is_released_even_when_hydration_fails():
     assert session._query_client is None
     assert not session_module._SCOPE_LOCKS[SCOPE].locked()
     assert session_module._SLOTS._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS
+
+
+async def test_waiting_for_the_previous_job_has_a_limit(monkeypatch):
+    """앞 작업이 끝나지 않으면 끝없이 줄 서지 않고 실패로 답한다.
+
+    Spring 이 기다리는 시간(45분)보다 늦게 끝나는 실행은 결과가 버려진다. 그런데도 줄에 남아
+    있으면 버려질 일이 다음 작업을 막는다."""
+    from wiki_api import session as session_module
+
+    monkeypatch.setattr(session_module, "SESSION_WAIT_SECONDS", 0.05)
+    # 잠금은 처음 기다린 이벤트 루프에 묶인다. 시험마다 루프가 달라 새것을 쓴다.
+    lock = asyncio.Lock()
+    slots = asyncio.Semaphore(session_module.MAX_CONCURRENT_WIKI_SESSIONS)
+    monkeypatch.setattr(session_module, "_SCOPE_LOCKS", {SCOPE: lock})
+    monkeypatch.setattr(session_module, "_SLOTS", slots)
+    await lock.acquire()
+    try:
+        with pytest.raises(InternalError) as raised:
+            await asyncio.wait_for(session_module.WikiSession(
+                scope_key=SCOPE, job_id="job-2", runtime=InProcessRuntime(),
+                wiki_capability="cap-1", scope_version=47,
+                backend_base_url="http://backend.test").__aenter__(), timeout=2)
+    finally:
+        # 남의 잠금을 풀지 않았어야 한다.
+        assert lock.locked()
+        lock.release()
+        assert slots._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS
+
+    assert raised.value.failure_stage is FailureStage.CONTEXT_LOAD
+    assert "다른 문서" in raised.value.message
+
+
+async def test_waiting_for_a_free_slot_has_the_same_limit(monkeypatch):
+    """다른 공간의 작업이 칸을 다 써도 같은 상한에서 끝나고, 잡아 둔 범위 잠금을 놓는다."""
+    from wiki_api import session as session_module
+
+    monkeypatch.setattr(session_module, "SESSION_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(session_module, "_SCOPE_LOCKS", {})
+    monkeypatch.setattr(session_module, "_SLOTS", asyncio.Semaphore(0))
+
+    with pytest.raises(InternalError) as raised:
+        await asyncio.wait_for(session_module.WikiSession(
+            scope_key=SCOPE, job_id="job-3", runtime=InProcessRuntime(),
+            wiki_capability="cap-1", scope_version=47,
+            backend_base_url="http://backend.test").__aenter__(), timeout=2)
+
+    assert raised.value.failure_stage is FailureStage.CONTEXT_LOAD
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked()
+    assert session_module._SLOTS._value == 0
+
+
+def test_the_longest_job_ends_before_spring_stops_waiting():
+    """Spring 은 위키 작업을 45분 기다린다 (`AiClient.WIKI_TIME_LIMIT`)."""
+    from agent_runtime.limits import DEFAULT_CEILING_SECONDS
+    from wiki_api.session import SESSION_WAIT_SECONDS
+
+    assert SESSION_WAIT_SECONDS + DEFAULT_CEILING_SECONDS + 5 * 60 <= 45 * 60

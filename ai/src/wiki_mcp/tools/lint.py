@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from mcp.server.fastmcp import Context, FastMCP
@@ -164,6 +164,12 @@ MARKABLE_CODES = frozenset({"citation-location-not-found", "unresolved-citation"
 # 도구 결과가 요약으로 사라지면 키를 지어낸다. 같은 날 사용자 결정으로 실패 대신 고친다.
 LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 
+# 이번에 교체된 원본을 인용하던 각주(`fs.replaced_citations`)에 남으면 **막는** 코드. 표시하고
+# 통과시키지 않고, 손대지 않은 페이지여도 막는다 — 공개될 새 원본과 맞지 않는 인용이 그대로
+# 남는다. 교체가 실패해도 이전 원본과 위키가 그대로 공개되므로 막는 쪽이 안전하다.
+REPLACED_BLOCKING_CODES = frozenset({"replaced-citation", "citation-location-not-found",
+                                     "citation-quote-not-found"})
+
 
 async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, scope_id: str,
                    links_repaired: bool = False, editing: bool = True) -> Verdict:
@@ -182,6 +188,7 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
 
       * `error` 가 아니면 참고다. `uncited-source` 도 참고다 (FR-DOC-012 — 정당한 무변경
         재투입이 있다)
+      * 이번에 교체된 원본을 인용하던 각주의 근거 오류(`REPLACED_BLOCKING_CODES`)는 막는다
       * 작업 층 — 실행 전부터 있던 `unresolved-citation` 은 참고, 라벨이 있는 근거 오류
         (`MARKABLE_CODES`)는 서버가 표시, 링크 대상이 있는 `dangling-link` 는 서버가 고친다.
         나머지 `error`(frontmatter, 각주 정의 누락·중복)는 막는다
@@ -192,6 +199,9 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
     """
     if issue.severity != "error" or issue.code == "uncited-source":
         return "info"
+    if issue.code in REPLACED_BLOCKING_CODES and \
+            (issue.address, issue.footnote) in fs.replaced_citations:
+        return "block"
     if issue.address not in work_addresses:
         if issue.code in LIVE_ONLY_BLOCKING_CODES and issue.link_target in work_addresses:
             return "block"
@@ -495,6 +505,7 @@ class LintHandler:
                 # 남은 페이지로 다시 만들고(`wiki_api/changes.py`) 에이전트는 목차를 고칠 수
                 # 없다(`tools/write.py`). 반영 게이트도 이 결과를 읽으므로 여기서 뺀다.
                 issues.extend(self._lint_links_we_broke(doc, removed))
+                issues.extend(await self._lint_replaced_citations(doc))
 
         if include_graph:
             issues.extend(i for i in await self._uncited() if self._matches(i.address, pattern))
@@ -672,7 +683,9 @@ class LintHandler:
                 # 같은 함수로 통과시키는 것과 같은 규칙이다 (`tools/footnotes.py`).
                 # 편집 세션에서만 가린다 — 작업 층이 없는 개발 도구 세션은 라이브가 곧 현재라
                 # 모든 각주가 「원래 있던 것」이 되어 사람이 읽는 진단이 비어 버린다.
-                if self._editing and \
+                # 이번에 교체된 원본의 각주는 옛것이어도 고칠 대상이라 가리지 않는다
+                # (`_judge_replaced`).
+                if self._editing and (address, footnote) not in self.fs.replaced_citations and \
                         await is_legacy_footnote(self.fs, self.scope_id, address, footnote):
                     legacy += 1
                     continue
@@ -720,7 +733,7 @@ class LintHandler:
             issues.append(LintIssue(
                 "info", "legacy-footnotes", address,
                 f"기존 각주 {legacy}개 — 고치지 않는다"))
-        return issues
+        return [self._judge_replaced(issue) for issue in issues]
 
     async def _lint_stale_citations(self, address: str, content: str) -> list[LintIssue]:
         """옛 각주가 붙은 문장이 이번 작업에서 바뀌었고, 인용문에 없는 숫자가 생겼는가.
@@ -794,6 +807,34 @@ class LintHandler:
                 ))
         return issues
 
+    async def _lint_replaced_citations(self, doc: dict) -> list[LintIssue]:
+        """이번 작업이 손대지 않은 페이지에 남은, 교체되기 전 문서를 가리키는 각주.
+
+        라이브 전용 페이지는 내용 검사를 하지 않지만 이것은 이번 교체가 만든 문제다. 게이트만
+        막고 보고서에 없으면 에이전트는 어느 페이지를 더 고쳐야 하는지 모른 채 실패한다.
+        """
+        address = doc["address"]
+        if not any(address == cited for cited, _ in self.fs.replaced_citations):
+            return []
+        return [issue for issue in await self._lint_citations(address, doc.get("content") or "")
+                if issue.code == "replaced-citation"]
+
+    def _judge_replaced(self, issue: LintIssue) -> LintIssue:
+        """교체된 원본을 인용하던 각주는 하나도 옛것으로 남길 수 없다.
+
+        새 파일의 이름이 다르면 옛 이름을 적은 각주는 원본을 찾지 못해 「이번 작업 전부터 있던
+        것이니 그대로 둔다」로 나갔다. 그런데 반영 게이트는 그 각주를 막으므로, 안내를 따른
+        에이전트의 작업이 실패했다 (2026-12-22 네 서버를 함께 띄워 확인).
+        """
+        if (issue.address, issue.footnote) not in self.fs.replaced_citations:
+            return issue
+        if issue.code == "unresolved-citation":
+            name = self.fs.replacement_name
+            return replace(issue, severity="error", code="replaced-citation", message=(
+                f"각주 `^{issue.footnote}`가 교체되기 전 문서를 가리킨다 — 새 내용과 맞는지 보고 "
+                f"문서명을 `{name}`으로 고친다. 새 내용에 없는 주장이면 문단과 함께 지운다"))
+        return replace(issue, severity="error")
+
     async def _check_page(self, target: dict, parsed: dict) -> str | None:
         page = parsed["page"]
         if page is None:
@@ -806,9 +847,9 @@ class LintHandler:
         return None
 
     def _location_missing(self, location: str, source_text: str) -> bool:
-        """A section name may be worded differently, so require every word to be
-        absent before calling it wrong. A false error here teaches the agent to
-        ignore lint."""
+        """The words may be in a different order or place, but every one of them has
+        to be in the source. This is the minimum that stops a made-up location, so
+        one unknown word is enough to call it wrong."""
         if len(location) < _MIN_LOCATION_CHARS or not source_text:
             return False
         haystack = source_text.lower()
@@ -823,11 +864,17 @@ class LintHandler:
         Not word-by-word like a location: a quote claims to be the source's own
         words. Ellipses are how a model elides, so each segment is checked
         separately.
+
+        **인용문이 여러 개인 각주도 덩어리마다 따로 본다.** 표를 소개하는 문장에는 각주를
+        하나만 달므로(`guide.py`) 그 각주가 원문 여러 문장을 `"…" "…"` 로 함께 인용한다.
+        `parse_citation` 은 첫 따옴표부터 마지막 따옴표까지를 하나로 잡으니 여기 오는
+        문자열은 `…한다." "전날…` 이고, 통째로는 어느 원문에도 없다. 교체 재조정 게이트가
+        이 경고를 막는 쪽으로 올려 job 6 이 실패했다 (`tests/mcp/test_multi_quote_footnote.py`).
         """
         if not quote or len(quote) < _MIN_QUOTE_CHARS or not source_text:
             return False
         haystack = _fold_quote_marks(re.sub(r"\s+", " ", source_text)).lower()
-        for segment in re.split(r"\s*(?:\.\.\.|…)\s*", quote):
+        for segment in re.split(r"\s*(?:\.\.\.|…|[\"“”]\s*[\"“”])\s*", quote):
             segment = _fold_quote_marks(re.sub(r"\s+", " ", segment)).strip().lower()
             if len(segment) < _MIN_QUOTE_CHARS:
                 continue

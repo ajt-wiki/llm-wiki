@@ -18,17 +18,20 @@ import com.ajt.backend.global.ai.client.SourceType;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -53,7 +56,9 @@ public class DocumentParseWorker {
     private final DocumentWikiTransformationTransactionService transactionService;
     private final AiJobProgressRecorder progress;
     private final DocumentEraser eraser;
+    private final AiCallRetry aiRetry;
 
+    @Autowired
     public DocumentParseWorker(
             DocumentRepository documentRepository,
             DocumentFileStorage fileStorage,
@@ -61,7 +66,8 @@ public class DocumentParseWorker {
             WikiTransformationService wikiTransformationService,
             DocumentWikiTransformationTransactionService transactionService,
             AiJobProgressRecorder progress,
-            DocumentEraser eraser
+            DocumentEraser eraser,
+            AiCallRetry aiRetry
     ) {
         this.documentRepository = documentRepository;
         this.fileStorage = fileStorage;
@@ -70,6 +76,21 @@ public class DocumentParseWorker {
         this.transactionService = transactionService;
         this.progress = progress;
         this.eraser = eraser;
+        this.aiRetry = aiRetry;
+    }
+
+    /** AI 를 다시 부르지 않는 작업자입니다. 시험에서 쓴다. */
+    DocumentParseWorker(
+            DocumentRepository documentRepository,
+            DocumentFileStorage fileStorage,
+            AiClient aiClient,
+            WikiTransformationService wikiTransformationService,
+            DocumentWikiTransformationTransactionService transactionService,
+            AiJobProgressRecorder progress,
+            DocumentEraser eraser
+    ) {
+        this(documentRepository, fileStorage, aiClient, wikiTransformationService, transactionService, progress, eraser,
+                AiCallRetry.once());
     }
 
     /**
@@ -155,15 +176,17 @@ public class DocumentParseWorker {
             }
             String previousMarkdown = replacement.previousParsedPath() == null
                     ? null : fileStorage.readText(replacement.previousParsedPath());
-            String parsedMarkdown = parseReplacementCandidate(document, replacement);
+            String parsedMarkdown = parseReplacementCandidate(job, document, replacement);
             if (!transactionService.startReplacementTransformation(job, document.id())) {
                 return;
             }
 
-            var versioned = wikiTransformationService.requestForReplacement(
-                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName());
-            var prepared = transactionService.prepareReplacement(job.scopeKey(), versioned);
-            transactionService.publishReplacement(job, document.id(), job.scopeKey(), replacement, versioned, prepared);
+            onCurrentScope(job,
+                    () -> wikiTransformationService.requestForReplacement(job.id(), document.id(), job.scopeKey(),
+                            parsedMarkdown, previousMarkdown, replacement.fileName()),
+                    versioned -> transactionService.publishReplacement(
+                            job, document.id(), job.scopeKey(), replacement, versioned,
+                            transactionService.prepareReplacement(job.scopeKey(), versioned)));
         } catch (AiClientException exception) {
             transactionService.failReplacement(job, document.id(), failureReason(exception), exception.failureStage());
         } catch (IOException | RuntimeException exception) {
@@ -171,15 +194,24 @@ public class DocumentParseWorker {
         }
     }
 
-    private String parseReplacementCandidate(Document document, DocumentReplacement replacement) throws IOException {
+    private String parseReplacementCandidate(AiJob job, Document document, DocumentReplacement replacement)
+            throws IOException {
         if (fileStorage.load(replacement.parsedPath()).isReadable()) {
             return fileStorage.readText(replacement.parsedPath());
         }
-        SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+        SourceParseResponse response = callAi(job, () -> aiClient.parseSource(new SourceParseRequest(
                 UUID.randomUUID().toString(), SourceType.WIKI, String.valueOf(document.id()),
-                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType()));
-        fileStorage.writeText(replacement.parsedPath(), response.parsedMarkdown());
+                fileStorage.load(replacement.originalPath()), replacement.fileName(), replacement.mimeType())));
+        progress.whileHeld(job, () -> writeText(replacement.parsedPath(), response.parsedMarkdown()));
         return response.parsedMarkdown();
+    }
+
+    private void writeText(String path, String text) {
+        try {
+            fileStorage.writeText(path, text);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     /**
@@ -198,19 +230,21 @@ public class DocumentParseWorker {
     ) {
         String parsedMarkdown;
         try {
-            SourceParseResponse response = aiClient.parseSource(new SourceParseRequest(
+            SourceParseResponse response = callAi(job, () -> aiClient.parseSource(new SourceParseRequest(
                     UUID.randomUUID().toString(),
                     SourceType.WIKI,
                     String.valueOf(document.id()),
                     fileStorage.load(document.originalPath()),
                     document.originalFileName(),
                     document.mimeType()
-            ));
+            )));
             parsedMarkdown = response.parsedMarkdown();
-            String parsedPath = storeParsedMarkdown(document, parsedMarkdown);
-            // 수정(S15P11B106-174): 자료 선택 단계가 없어졌다. 참조 목록은 변환이 끝난 뒤
-            //   completeProcessing 이 실제 영향받은 Wiki 로 채운다.
-            document.completeParsing(parsedPath);
+            progress.whileHeld(job, () -> {
+                // 수정(S15P11B106-174): 자료 선택 단계가 없어졌다. 참조 목록은 변환이 끝난 뒤
+                //   completeProcessing 이 실제 영향받은 Wiki 로 채운다.
+                document.completeParsing(storeParsedMarkdown(document, parsedMarkdown));
+                documentRepository.save(document);
+            });
         } catch (AiClientException exception) {
             failDocument(job, document, Document::failParsing, failureReason(exception), exception.failureStage());
             return;
@@ -218,7 +252,6 @@ public class DocumentParseWorker {
             failDocument(job, document, Document::failParsing, exception.getMessage(), null);
             return;
         }
-        progress.saveDocument(job, document);
         transformWiki(job, document, changeType, parsedMarkdown, removedParsedMarkdown);
     }
 
@@ -269,7 +302,7 @@ public class DocumentParseWorker {
             if (prune.remainingReferencingWikis() == 0) {
                 // 걷어낼 것이 남지 않았다 — AI 를 부르지 않고 끝낸다 (LLM 비용 0).
                 progress.complete(job, () -> {
-                    finishDeletion(documentId);
+                    finishRemoval(job, documentId);
                     return AiJob.DocumentParseResult.succeeded(documentId, fileName, pruneSummary(prune), pruned);
                 });
                 return;
@@ -310,13 +343,13 @@ public class DocumentParseWorker {
         if (result.referencingWikiCount() > 0 && transformation.response().wikiChanges().isEmpty()) {
             log.warn("걷어내기 변경이 비어 문서를 지우지 않습니다: documentId={}, scopeKey={}, 참조 Wiki={}건",
                     documentId, job.scopeKey(), result.referencingWikiCount());
-            markDeletionFailed(documentId, EMPTY_REMOVAL_REASON);
+            recordRemovalFailure(job, documentId, EMPTY_REMOVAL_REASON);
             return AiJob.DocumentParseResult.failed(
                     documentId, fileName, EMPTY_REMOVAL_REASON, null, pruned);
         }
 
         // 여기까지 왔으면 Wiki 에서 이 문서의 근거가 걷혔다. 이제 지운다.
-        finishDeletion(documentId);
+        finishRemoval(job, documentId);
         String summary = prune.deletedWikiTitles().isEmpty()
                 ? result.summary()
                 : pruneSummary(prune) + "\n\n" + result.summary();
@@ -330,7 +363,7 @@ public class DocumentParseWorker {
             List<AiJob.AffectedWiki> pruned
     ) {
         progress.complete(job, () -> {
-            markDeletionFailed(documentId, reason);
+            recordRemovalFailure(job, documentId, reason);
             return AiJob.DocumentParseResult.failed(documentId, fileName, reason, failureStage, pruned);
         });
     }
@@ -389,30 +422,42 @@ public class DocumentParseWorker {
     }
 
     /**
-     * 걷어내기가 끝난 문서의 행과 파일을 지웁니다(S15P11B106-195, DR-014 하드 삭제).
+     * 걷어내기가 끝난 문서를 마무리합니다.
      *
-     * <p>범위 변경 재처리도 이 경로를 쓰지만 그때 문서는 {@code DELETING}이 아니다 — 이미 새 범위로
-     * 옮겨져 그쪽 작업이 상태를 관리한다. 그래서 {@code DELETING}일 때만 지운다.
+     * <p>지우려던 문서({@code DELETING})는 「지운 자료」로 보낸다. 30일 동안 되살릴 수 있고 그 뒤에 파일째 지운다
+     * (S15P11B106-195 의 하드 삭제를 미뤘다). 공간에 들어가지 않은 자료는 그대로 지운다. 다른 공간으로 옮긴 문서는
+     * 새 공간 작업이 상태를 관리하므로 건드리지 않고, 예전에 이 공간에서 빼지 못했다고 적어 둔 것만 지운다.
      */
-    private void finishDeletion(long documentId) {
+    private void finishRemoval(AiJob job, long documentId) {
         documentRepository.findById(documentId).ifPresent(document -> {
-            if (document.status() != DocumentStatus.DELETING) {
+            if (document.status() == DocumentStatus.DELETING) {
+                if (DocumentManagementService.keepsInTrash(document)) {
+                    document.moveToTrash(job.requesterId(), Instant.now());
+                    documentRepository.save(document);
+                } else {
+                    eraser.erase(document);
+                }
                 return;
             }
-            eraser.erase(document);
+            documentRepository.clearRemovalPending(documentId, job.scopeKey());
         });
     }
 
     /**
-     * 걷어내기에 실패한 삭제를 실패로 남깁니다. 행·파일은 그대로 두어 관리자가 다시 삭제할 수 있다.
+     * 걷어내기에 실패한 것을 문서에 남깁니다. 행·파일은 그대로 두어 관리자가 다시 할 수 있다.
+     *
+     * <p>지우려던 문서는 실패로 남긴다. 다른 공간으로 옮긴 문서는 새 공간에서 잘 쓰이고 있을 수 있어 상태는 두고,
+     * 옛 공간의 위키에 내용이 남았다고 적는다. 적지 않으면 옛 공간 위키에 내용이 남은 것을 아무도 모르고, 다시
+     * 시도도 새 공간의 작업만 보게 된다.
      */
-    private void markDeletionFailed(long documentId, String failureReason) {
+    private void recordRemovalFailure(AiJob job, long documentId, String failureReason) {
         documentRepository.findById(documentId).ifPresent(document -> {
-            if (document.status() != DocumentStatus.DELETING) {
-                return;
+            if (document.status() == DocumentStatus.DELETING) {
+                document.failDeleting(failureReason);
+                documentRepository.save(document);
+            } else {
+                PendingRemovals.recordIfMovedAway(documentRepository, job, document);
             }
-            document.failDeleting(failureReason);
-            documentRepository.save(document);
         });
     }
 
@@ -436,6 +481,8 @@ public class DocumentParseWorker {
                     transformation -> {
                         WikiTransformationResult result =
                                 transactionService.applyAddedDocument(document.id(), scopeKey, transformation);
+                        // 빼지 못한 공간으로 되돌려 옮긴 자료라면 그 공간에 남은 옛 본문을 방금 바꿨다.
+                        documentRepository.clearRemovalPending(document.id(), scopeKey);
                         return AiJob.DocumentParseResult.succeeded(
                                 document.id(), document.originalFileName(), result.summary(), result.affectedWikis());
                     });
@@ -458,10 +505,18 @@ public class DocumentParseWorker {
             Supplier<VersionedTransformation> request,
             Function<VersionedTransformation, AiJob.DocumentParseResult> publish
     ) {
+        onCurrentScope(job, request,
+                transformation -> progress.complete(job, () -> publish.apply(transformation)));
+    }
+
+    /** {@code publish} 는 위키가 그 사이 바뀌었으면 아무것도 남기지 않고 {@link WikiScopeChangedException} 을 던져야 한다. */
+    private void onCurrentScope(
+            AiJob job, Supplier<VersionedTransformation> request, Consumer<VersionedTransformation> publish
+    ) {
         for (int attempt = 1; ; attempt++) {
-            VersionedTransformation transformation = request.get();
+            VersionedTransformation transformation = callAi(job, request);
             try {
-                progress.complete(job, () -> publish.apply(transformation));
+                publish.accept(transformation);
                 return;
             } catch (WikiScopeChangedException changed) {
                 if (attempt == MAX_PUBLISH_ATTEMPTS) {
@@ -470,6 +525,11 @@ public class DocumentParseWorker {
                 log.info("반영하기 전에 위키가 바뀌어 새 내용으로 다시 요청합니다({}/{})", attempt, MAX_PUBLISH_ATTEMPTS);
             }
         }
+    }
+
+    /** AI 가 잠깐 안 되면 작업이 아직 이 작업자의 것일 때만 다시 부릅니다. */
+    private <T> T callAi(AiJob job, Supplier<T> request) {
+        return aiRetry.call(() -> progress.isRunning(job), request);
     }
 
     private String storeParsedMarkdown(Document document, String parsedMarkdown) {

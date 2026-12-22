@@ -104,17 +104,35 @@ class AiJobCreateServiceTest {
     }
 
     @Test
-    @DisplayName("이미 처리된 문서는 다시 넣을 수 없다")
-    void rejectsAlreadyProcessedDocument() throws Exception {
+    @DisplayName("AI 가 읽는 중인 자료는 다시 넣을 수 없고, 어느 파일인지 알린다")
+    void rejectsDocumentInProgress() throws Exception {
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         Document document = classifiedDocument(15L, "ALL");
         document.startParsing();
         given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(document));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_IN_PROGRESS);
+                    assertThat(error.getMessage()).contains("「rule.md」", "읽는 중");
+                });
+    }
+
+    @Test
+    @DisplayName("이미 위키에 반영한 자료는 다시 넣을 수 없다")
+    void rejectsAlreadyProcessedDocument() throws Exception {
+        given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
+        Document document = classifiedDocument(15L, "ALL");
+        document.startParsing();
+        document.completeParsing("wiki/ALL/sources/15/parsed.md");
+        document.completeProcessing(List.of());
+        given(documentRepository.findAllByIdForUpdate(List.of(15L))).willReturn(List.of(document));
+
+        assertThatThrownBy(() -> service.create(List.of(15L)))
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_ALREADY_PROCESSED);
+                    assertThat(error.getMessage()).contains("「rule.md」", "이미 위키에 반영");
+                });
     }
 
     @Test
@@ -126,9 +144,10 @@ class AiJobCreateServiceTest {
                 .willReturn(List.of(pending));
 
         assertThatThrownBy(() -> service.create(List.of(15L)))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.RESOURCE_CONFLICT);
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(ErrorCode.DOCUMENT_ALREADY_IN_JOB);
+                    assertThat(error.getMessage()).contains("「rule.md」", "AI 작업을 기다리는");
+                });
         verify(aiJobRepository, never()).save(any(AiJob.class));
     }
 
@@ -194,7 +213,7 @@ class AiJobCreateServiceTest {
                 "wiki/" + scopeKey + "/sources/" + id + "/original.md",
                 "text/markdown",
                 1024L
-        );
+        ).approveOnUpload();
         assignId(document, id);
         return document;
     }

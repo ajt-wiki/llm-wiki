@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
+import { displayQuote } from '../footnotes'
 
 const NO_QUOTES = []
 // 문서 하나에서 이만큼까지는 펼쳐 두고, 나머지는 눌러서 본다.
@@ -10,6 +11,7 @@ const QUOTES_SHOWN = 3
 //
 // 파일과 그 파일에서 인용한 원문을 한자리에 둔다. 파일을 누르면 본문에서 그 문서를 근거로 쓴 문장이
 // 칠해지고, 원본 파일은 옆 단추로 연다. 본문 각주에 나오지 않는 문서는 칠할 문장이 없으므로 원본만 열 수 있다.
+// 종이에는 근거 문서와 인용한 원문만 찍는다. 누르는 단추, 화면에서만 쓰는 안내, 관련 위키는 찍지 않는다.
 export default function WikiEvidenceSections({
   ref,
   documents,
@@ -25,12 +27,12 @@ export default function WikiEvidenceSections({
   if (!hasSources && !related.length) return null
 
   return (
-    <footer ref={ref} className="mt-7 scroll-mt-16 border-t border-slate-200 pt-4">
+    <footer ref={ref} className={cn('mt-7 scroll-mt-16 border-t border-slate-200 pt-4', !hasSources && 'print:hidden')}>
       {hasSources && (
         <section>
           <h2 className="text-sm font-bold text-slate-900">근거 문서</h2>
           {cited.size > 0 && (
-            <p className="mt-0.5 text-xs text-slate-500">누르면 이 문서에서 나온 문장을 본문에 칠합니다.</p>
+            <p className="mt-0.5 text-xs text-slate-500 print:hidden">누르면 이 문서에서 나온 문장을 본문에 칠합니다.</p>
           )}
           <ul className="mt-2.5 space-y-2.5">
             {documents.map((document, index) => (
@@ -60,7 +62,7 @@ export default function WikiEvidenceSections({
       )}
 
       {related.length > 0 && (
-        <section className={hasSources ? 'mt-6' : undefined}>
+        <section className={cn(hasSources && 'mt-6', 'print:hidden')}>
           <h2 className="text-sm font-bold text-slate-900">관련 위키</h2>
           <ul className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
             {related.map((wiki) => (
@@ -127,7 +129,7 @@ function EvidenceDocument({ number, document, quotes, cited, active, onSelect, o
           onClick={() => onPreview(document)}
           aria-label={`${name} 원본 보기`}
           title="원본 보기"
-          className="focus-ring-inset flex w-10 shrink-0 items-center justify-center rounded-r-lg text-slate-500 hover:text-primary-700"
+          className="focus-ring-inset flex w-10 shrink-0 items-center justify-center rounded-r-lg text-slate-500 hover:text-primary-700 print:hidden"
         >
           <ExternalLink className="size-4" />
         </button>
@@ -145,7 +147,7 @@ function Quotes({ items = NO_QUOTES }) {
     <div className="pr-4 pb-3 pl-[38px] text-[13px] leading-relaxed text-slate-600">
       <QuoteList items={items.slice(0, QUOTES_SHOWN)} />
       {rest.length > 0 && (
-        <details className="mt-1.5">
+        <details className="mt-1.5 print:hidden">
           <summary className="focus-ring w-max cursor-pointer rounded-sm text-slate-500 hover:text-primary-700">
             인용 {rest.length}개 더 보기
           </summary>
@@ -153,6 +155,12 @@ function Quotes({ items = NO_QUOTES }) {
             <QuoteList items={rest} />
           </div>
         </details>
+      )}
+      {/* 접어 둔 인용은 인쇄되지 않는다. 종이에는 모두 남긴다. */}
+      {rest.length > 0 && (
+        <div className="mt-1 hidden print:block">
+          <QuoteList items={rest} />
+        </div>
       )}
     </div>
   )
@@ -164,7 +172,7 @@ function QuoteList({ items }) {
       {items.map(({ location, quote }) => (
         <li key={`${location}|${quote}`}>
           {location && <span className="mr-2 text-slate-500">{location}</span>}
-          {quote && `“${quote}”`}
+          {quote && displayQuote(quote)}
         </li>
       ))}
     </ul>

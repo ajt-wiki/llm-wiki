@@ -20,14 +20,13 @@ import logging
 import re
 import shutil
 import tempfile
-from collections.abc import Iterable
 from pathlib import Path
 
 from agent_runtime.base import TURN_CAP_MARKER, runs_tools_in_process
 from agent_runtime.guards import wrote_without_reading
 from agent_runtime.limits import exceeds_ceiling
 from wiki_mcp.tools.footnotes import FOOTNOTE_DEF_RE
-from wiki_mcp.tools.references import (UNVERIFIED_MARK, parse_citation, rewrite_wiki_links,
+from wiki_mcp.tools.references import (UNVERIFIED_MARK, rewrite_wiki_links,
                                        sync_references)
 from wiki_mcp.vaultfs import FederatedVaultFS, LocalVaultFS, SpringVaultFS
 from wiki_mcp.vaultfs.query_client import (QueryBudgetExceeded, ScopeChangedError,
@@ -53,14 +52,6 @@ logger = logging.getLogger("llmwiki.api")
 # 링크를 고치고, 각주에 표시를 붙이고, 막는다.
 
 
-# 문서 교체에서 이전 원본을 인용하던 각주에 남으면 막는 근거 오류 (`assert_lint_clean`).
-# `classify` 보다 먼저 본다 — 표시(`server`)로 통과시키지 않는다. 실행 전부터 있던 각주의 미해결
-# 인용은 lint 가 이슈로 내지 않으므로 `_unresolved_replacement_citations` 가 따로 찾는다.
-_REPLACEMENT_BLOCKING_CODES = frozenset({
-    "unresolved-citation", "citation-location-not-found", "citation-quote-not-found",
-})
-
-
 def _fold_title(text: str) -> str:
     """깨진 링크의 글자와 페이지 제목을 맞대는 꼴 — 앞뒤 공백·연속 공백·대소문자를 무시한다."""
     return " ".join(text.split()).casefold()
@@ -72,12 +63,10 @@ def _fold_title(text: str) -> str:
 #   * **같은 범위(`scopeKey`)는 차례로 처리한다.** 업로드 변환이 도는 중에 같은 범위의
 #     수정이 먼저 끝나면 Spring 이 그 범위의 `scopeVersion` 을 올리고, 돌던 업로드는
 #     `scope_changed` 로 실패한다 — Spring 에는 그 단계의 재시도가 없다. 그래서 같은
-#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. **이 대기에는 여기서 상한을 두지
-#     않는다.** Spring 은 끝나지 않은 문서 작업이 있는 범위의 수정을 409
+#     범위의 뒤 요청은 앞 요청이 끝날 때까지 기다린다. Spring 은 끝나지 않은 문서 작업이 있는 범위의 수정을 409
 #     `WIKI_EDIT_IN_PROGRESS` 로 거절하므로(`WikiChatMessageService.requireNoUnfinishedJob`)
 #     업로드 뒤에 수정이 줄 서지는 않는다. 그러나 수정→수정, 수정→업로드는 여전히 범위
-#     잠금에서 줄 설 수 있고, 그 대기가 Spring `AI_READ_TIMEOUT`(35분)·nginx(2160초) 안에
-#     든다는 보장은 없다
+#     잠금에서 줄 설 수 있다
 #   * **다른 범위는 동시에 돈다, 전체 4건까지.** 4는 근거 없는 시작값이다 — 측정으로
 #     맞춘다
 #
@@ -92,6 +81,11 @@ def _fold_title(text: str) -> str:
 MAX_CONCURRENT_WIKI_SESSIONS = 4
 _SLOTS = asyncio.Semaphore(MAX_CONCURRENT_WIKI_SESSIONS)
 _SCOPE_LOCKS: dict[str, asyncio.Lock] = {}
+
+# 앞 작업을 기다리는 최대 초. 범위 잠금과 칸을 기다린 시간을 합쳐 센다. 이것과 에이전트 천장(`limits.DEFAULT_CEILING_SECONDS`, 30분)을
+# 더해도 Spring 이 끊는 시간(`AiClient.WIKI_TIME_LIMIT`, 45분)보다 짧아야 한다. 길면 Spring 이
+# 이미 버린 작업을 계속 돌리며 뒤 작업을 막는다. 못 기다리고 실패하면 Spring 이 다시 부른다.
+SESSION_WAIT_SECONDS = 600
 
 # 런타임이 `RunResult.error` 문장에 남기는 실패의 성격. 예외가 아니라 문자열로 오므로
 # (CLI 는 오류에도 종료 코드 0 이고, DeepAgents 어댑터는 예외를 문장으로 바꾼다) 여기서
@@ -217,19 +211,25 @@ class WikiSession:
         self.fs: SpringVaultFS | None = None
 
     async def __aenter__(self) -> "WikiSession":
-        # 모듈 주석 참고: 범위 잠금 → 칸 순서로 잡는다.
-        scope_lock = _SCOPE_LOCKS.setdefault(self.scope_key, asyncio.Lock())
-        await scope_lock.acquire()
-        self._scope_lock = scope_lock
-        # 범위 잠금을 잡은 뒤부터는 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면
-        # `async with` 본문이 시작되지 않아 `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면
-        # 잠금과 칸이 남고 `acquire()` 에 timeout 이 없으므로 그 범위의 뒤 요청이 영구히
-        # 매달린다(칸이 4번 새면 서버 전체가 죽지 않고 조용히 멈춘다). `BaseException` 까지
+        # 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면 `async with` 본문이 시작되지 않아
+        # `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면 잠금과 칸이 남고 그 범위의 뒤
+        # 요청이 시작하지 못한다(칸이 4번 새면 서버 전체가 조용히 멈춘다). `BaseException` 까지
         # 잡는 이유는 `CancelledError` 다: 클라이언트가 칸을 기다리거나 하이드레이션 중에 끊으면
         # uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
         try:
-            await _SLOTS.acquire()
-            self._holds_slot = True
+            try:
+                async with asyncio.timeout(SESSION_WAIT_SECONDS):
+                    # 모듈 주석 참고: 범위 잠금 → 칸 순서로 잡는다.
+                    scope_lock = _SCOPE_LOCKS.setdefault(self.scope_key, asyncio.Lock())
+                    await scope_lock.acquire()
+                    self._scope_lock = scope_lock
+                    await _SLOTS.acquire()
+                    self._holds_slot = True
+            except TimeoutError as exc:
+                raise InternalError(
+                    self.error_code,
+                    "다른 문서의 위키 작업이 끝나지 않아 시작하지 못했습니다. 잠시 뒤 다시 "
+                    "시도해 주세요.", FailureStage.CONTEXT_LOAD) from exc
             self._assert_runtime_can_use_the_gateway()
             self._root = Path(tempfile.mkdtemp(prefix="ajt-ai-"))
             try:
@@ -603,7 +603,7 @@ class WikiSession:
             raise _promote_gateway_call(
                 exc, self.error_code, "인용 관계를 불러오지 못했습니다") from exc
 
-    async def assert_lint_clean(self, replacement_backlinks: Iterable[dict] = ()) -> None:
+    async def assert_lint_clean(self) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
         한 번 돌리고, 깨진 링크를 고쳤을 때만 한 번 더 돌린다. 앞 판본이 주소별로 나눠 돌린
@@ -630,10 +630,9 @@ class WikiSession:
         확인하도록 표시한다. 2026-12-07 사용자 결정이고 되돌릴 수 있다 — 되돌리려면
         `wiki_mcp/tools/lint.MARKABLE_CODES` 를 비운다.
 
-        **문서 교체는 예외다** (`replacement_backlinks`). 교체 전 원본을 인용하던 각주(호출부가
-        이전 파일명으로 수집했다)에 남은 근거 오류는 위 판정과 상관없이 막는다 — 실행 전부터
-        있던 각주라 참고로 내려가거나 표시로 통과하면, 공개될 새 원본과 맞지 않는 인용이 그대로
-        남는다. 교체가 실패해도 이전 원본과 위키가 그대로 공개되므로 막는 쪽이 안전하다.
+        **문서 교체는 예외다.** 교체 전 원본을 인용하던 각주(`fs.replaced_citations`)에 남은 근거
+        오류는 표시로 통과시키지 않고 막는다. 이 판정도 `lint` 가 한다(`REPLACED_BLOCKING_CODES`,
+        `LintHandler._judge_replaced`) — 에이전트도 같은 판정을 봐야 고칠 수 있다.
         """
         from wiki_mcp.tools.lint import LintIssue, classify
 
@@ -650,16 +649,9 @@ class WikiSession:
         if to_repair and await self._repair_dangling_links(to_repair):
             issues = await self._collect_lint_issues()
 
-        replacement_footnotes = {(edge["address"], edge["footnote"])
-                                 for edge in replacement_backlinks}
-        blocking: list[LintIssue] = await self._unresolved_replacement_citations(
-            replacement_footnotes)
+        blocking: list[LintIssue] = []
         to_mark: dict[str, set[str]] = {}
         for issue in issues:
-            if (issue.address, issue.footnote) in replacement_footnotes and \
-                    issue.code in _REPLACEMENT_BLOCKING_CODES:
-                blocking.append(issue)
-                continue
             # 링크 수정은 이미 한 번 했다 — 그 뒤에도 남은 작업 층의 깨진 링크는 막는다.
             judged = await verdict(issue, links_repaired=True)
             if judged == "block":
@@ -674,29 +666,6 @@ class WikiSession:
                 f"검증에 실패했습니다 — [{first.code}] `{first.address}` — {first.message}",
                 FailureStage.LINT_FAILED)
         await self._mark_unverified(to_mark)
-
-    async def _unresolved_replacement_citations(self, footnotes: set[tuple[str, str]]) -> list:
-        """교체 전 원본을 인용하던 각주 중 아직 원본문서를 못 찾는 것.
-
-        `lint` 는 실행 전부터 있던 각주의 미해결 인용을 이슈로 내지 않고 「기존 각주 N개」로만
-        센다(`LintHandler._lint_citations`) — 다른 문서를 인용하는 기존 각주는 고칠 수단이 없어서다.
-        교체에서는 그 각주가 고칠 대상이므로(호출부가 이전 파일명으로 수집했다) 여기서 직접 본다.
-        """
-        from wiki_mcp.tools.lint import LintIssue
-
-        issues: list[LintIssue] = []
-        for address, label in sorted(footnotes):
-            content = (await self.fs.get(self.scope_id, address) or {}).get("content") or ""
-            for footnote, raw in FOOTNOTE_DEF_RE.findall(content):
-                if footnote != label:
-                    continue
-                name = parse_citation(raw)["name"]
-                if not await self.fs.find_source(self.scope_id, name):
-                    issues.append(LintIssue(
-                        "error", "unresolved-citation", address,
-                        f"각주 `^{footnote}`가 교체 전 원본 `{name}`을 가리킨다 — 새 원본으로 고쳐야 한다",
-                        footnote=footnote))
-        return issues
 
     async def _collect_lint_issues(self) -> list:
         from wiki_mcp.tools.lint import LintHandler

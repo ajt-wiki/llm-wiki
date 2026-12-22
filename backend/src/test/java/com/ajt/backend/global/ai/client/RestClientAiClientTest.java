@@ -15,15 +15,19 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.net.ConnectException;
 import java.time.Instant;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -343,6 +347,21 @@ class RestClientAiClientTest {
     }
 
     @Test
+    @DisplayName("연결하다 늦은 것은 요청이 AI 서버에 닿지 않은 것이라 연결 실패로 본다")
+    void mapsConnectTimeoutToConnectionFailed() throws Exception {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(200));
+        // 외부로 나가지 않는 문서용 주소(RFC 5737)라 아무도 답하지 않는다.
+        RestClientAiClient unreachable = new RestClientAiClient(
+                RestClient.builder().baseUrl("http://192.0.2.1:9").requestFactory(factory).build(), new ObjectMapper());
+
+        AiClientException error = catchThrowableOfType(
+                () -> unreachable.parseSource(TestSourceParseRequestFactory.create()), AiClientException.class);
+
+        assertThat(error.failureType()).isEqualTo(AiClientFailureType.CONNECTION_FAILED);
+    }
+
+    @Test
     void mapsConnectionFailureToConnectionFailed() {
         RestClientAiClient connectionClient = clientWithFailure(new ConnectException());
 
@@ -458,6 +477,30 @@ class RestClientAiClientTest {
         );
 
         assertThat(error.failureType()).isEqualTo(AiClientFailureType.INVALID_RESPONSE);
+    }
+
+    @Test
+    @DisplayName("추출 일정 중 시각이 잘못된 한 건만 빼고 나머지는 살린다 — 제목·공개 범위가 빈 일정도 남긴다")
+    void dropsOnlyTheUnusableExtractedSchedule() {
+        server.expect(requestTo("http://localhost:8000/internal/v1/schedule-extractions"))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "extracted",
+                          "schedules": [
+                            {"order": 1, "title": "8월 휴가 일정", "visibilityType": "department", "departmentIds": ["1"],
+                             "startAt": "2026-08-03 01:00", "endAt": "2026-08-03T03:00:00Z"},
+                            null,
+                            {"order": null, "title": null, "visibilityType": null, "departmentIds": null,
+                             "startAt": "2026-08-04T01:00:00Z", "endAt": "2026-08-04T03:00:00Z"}
+                          ],
+                          "warnings": []
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        ScheduleExtractionResponse response = client.extractSchedules(scheduleExtractionRequest());
+
+        assertThat(response.schedules()).extracting(ScheduleExtractionResponse.ExtractedSchedule::startAt)
+                .containsExactly("2026-08-04T01:00:00Z");
     }
 
     @Test
@@ -690,8 +733,8 @@ class RestClientAiClientTest {
     }
 
     @Test
-    @DisplayName("Wiki 수정 응답의 목차 항목이 불완전하면 잘못된 응답으로 처리한다")
-    void mapsIncompleteIndexEntryToInvalidResponse() {
+    @DisplayName("목차 항목의 순서·제목·요약이 비어도 변경안을 버리지 않고, 가리키는 Wiki가 없는 항목만 뺀다")
+    void keepsEditWhenIndexEntryIsIncomplete() {
         server.expect(requestTo("http://localhost:8000/internal/v1/wiki-edits"))
                 .andRespond(withSuccess("""
                         {
@@ -700,17 +743,17 @@ class RestClientAiClientTest {
                           "categoryChanges": [],
                           "relationChanges": [],
                           "indexEntries": [
-                            {"wikiRef": "100", "order": null, "title": "휴가 규정", "summary": "요약"}
+                            {"wikiRef": "100", "order": null, "title": null, "summary": "요약"},
+                            {"wikiRef": " ", "order": 2, "title": "휴가 규정", "summary": "요약"},
+                            null
                           ]
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        AiClientException error = catchThrowableOfType(
-                () -> client.editWiki(wikiEditRequest()),
-                AiClientException.class
-        );
+        WikiEditResponse response = client.editWiki(wikiEditRequest());
 
-        assertThat(error.failureType()).isEqualTo(AiClientFailureType.INVALID_RESPONSE);
+        assertThat(response.indexEntries()).extracting(WikiTransformationResponse.IndexEntry::wikiRef)
+                .containsExactly("100");
     }
 
     @Test
@@ -803,21 +846,50 @@ class RestClientAiClientTest {
     }
 
     @Test
-    @DisplayName("출처에 title이 없으면 잘못된 응답으로 본다 — source_title이 NOT NULL이다")
-    void rejectsSourceWithoutTitle() {
+    @DisplayName("출처 title이 비어 있어도 답변을 버리지 않는다 — 제목은 저장할 때 실제 Wiki·일정 제목으로 채운다")
+    void keepsAnswerWhenSourceTitleIsMissing() {
         server.expect(requestTo("http://localhost:8000/internal/v1/answers"))
                 .andRespond(withSuccess("""
                         {
                           "answer": "답",
-                          "sources": [{"type": "wiki", "wikiId": "101"}],
+                          "sources": [
+                            {"type": "wiki", "wikiId": "101"},
+                            {"type": "schedule", "scheduleId": "7", "title": "  "}
+                          ],
                           "questionType": "wiki"
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        AiClientException error = catchThrowableOfType(
-                AiClientException.class, () -> client.generateAnswer(answerRequest()));
+        AnswerGenerationResponse response = client.generateAnswer(answerRequest());
 
-        assertThat(error.failureType()).isEqualTo(AiClientFailureType.INVALID_RESPONSE);
+        assertThat(response.answer()).isEqualTo("답");
+        assertThat(response.sources()).extracting(AnswerGenerationResponse.Source::wikiId)
+                .containsExactly("101", null);
+    }
+
+    @Test
+    @DisplayName("저장할 수 없는 출처 한 건은 빼고 답변과 나머지 출처는 살린다")
+    void dropsOnlyTheUnusableSource() {
+        server.expect(requestTo("http://localhost:8000/internal/v1/answers"))
+                .andRespond(withSuccess("""
+                        {
+                          "answer": "답",
+                          "sources": [
+                            null,
+                            {"type": "memo", "wikiId": "1", "title": "메모"},
+                            {"type": "wiki", "title": "아이디 없음"},
+                            {"type": "wiki", "wikiId": "101", "scheduleId": "7", "title": "둘 다"},
+                            {"type": "wiki", "wikiId": "102", "title": "휴가 규정"}
+                          ],
+                          "questionType": "wiki"
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        AnswerGenerationResponse response = client.generateAnswer(answerRequest());
+
+        assertThat(response.answer()).isEqualTo("답");
+        assertThat(response.sources()).extracting(AnswerGenerationResponse.Source::title)
+                .containsExactly("휴가 규정");
     }
 
     @Test
@@ -858,6 +930,22 @@ class RestClientAiClientTest {
                 47L,
                 "817"
         );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"<html>점검 중</html>", "{\"summary\":", ""})
+    @DisplayName("성공 응답인데 읽을 수 없는 내용이면 잘못된 응답으로 알린다")
+    void unreadableSuccessIsInvalidResponse(String body) {
+        for (MediaType type : List.of(MediaType.APPLICATION_JSON, MediaType.TEXT_HTML)) {
+            server.reset();
+            server.expect(requestTo("http://localhost:8000/internal/v1/schedule-extractions"))
+                    .andRespond(withSuccess(body, type));
+
+            AiClientException error = catchThrowableOfType(
+                    () -> client.extractSchedules(scheduleExtractionRequest()), AiClientException.class);
+
+            assertThat(error.failureType()).isEqualTo(AiClientFailureType.INVALID_RESPONSE);
+        }
     }
 
     private ScheduleExtractionRequest scheduleExtractionRequest() {

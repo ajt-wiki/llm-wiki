@@ -1,9 +1,12 @@
 package com.ajt.backend.domain.inquiry;
 
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -283,6 +287,65 @@ class InquiryControllerTest {
                         .cookie(csrfCookie())
                         .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("PATCH /api/v1/inquiries/{inquiryId}/assignee는 문의를 넘기고 바뀐 문의를 돌려준다")
+    void changeAssigneeReturnsInquiry() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        Member next = memberRepository.save(approvedAdmin(department, "next@ajt.com", "이관리"));
+        InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
+
+        mockMvc.perform(patch("/api/v1/inquiries/{inquiryId}/assignee", created.inquiryId())
+                        .cookie(accessTokenCookie(employee))
+                        .cookie(csrfCookie())
+                        .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "assigneeId": "%d" }
+                                """.formatted(next.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignee.assigneeId").value(String.valueOf(next.getId())))
+                .andExpect(jsonPath("$.assignee.name").value("이관리"));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/v1/inquiries/{inquiryId}/assignee는 담당자를 고르지 않으면 400을 반환한다")
+    void changeAssigneeRequiresAssignee() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        InquiryResponse created = inquiryService.create(login(employee), request(admin.getId()));
+
+        for (String body : List.of("{}", "{ \"assigneeId\": \"김관리\" }")) {
+            mockMvc.perform(patch("/api/v1/inquiries/{inquiryId}/assignee", created.inquiryId())
+                            .cookie(accessTokenCookie(employee))
+                            .cookie(csrfCookie())
+                            .header(CsrfTokenService.CSRF_HEADER_NAME, CSRF_TOKEN)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    @DisplayName("한글 이름의 첨부는 이름이 깨지지 않게 UTF-8 로 적어 내려준다")
+    void attachmentKeepsKoreanFileName() throws Exception {
+        Department department = departmentRepository.save(new Department("인사부"));
+        Member employee = memberRepository.save(approvedMember(department, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
+        Member admin = memberRepository.save(approvedAdmin(department, "admin@ajt.com", "김관리"));
+        InquiryResponse created = inquiryService.create(login(employee), InquiryCreateRequest.of(
+                admin.getId(), "연차 문의", "화면을 봐 주세요.", "normal",
+                List.of(new MockMultipartFile("attachments", "화면.png", "image/png", new byte[] {1, 2, 3}))));
+
+        mockMvc.perform(get("/api/v1/inquiries/{inquiryId}/attachments/{attachmentId}",
+                        created.inquiryId(), created.attachments().getFirst().attachmentId())
+                        .cookie(accessTokenCookie(employee)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
+                        containsString("filename*=UTF-8''%ED%99%94%EB%A9%B4.png")));
     }
 
     private AuthenticatedMember login(Member member) {

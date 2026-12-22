@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, Spinner } from '@/components/ui'
+import { Button, Spinner, useToast } from '@/components/ui'
 import { RotateCcw } from 'lucide-react'
+import LoadError from '@/components/ui/LoadError'
 import StateText from '@/components/ui/StateText'
 import SectionBar, { BackLink } from '@/components/layout/SectionBar'
 import { dayTimeLabel } from '@/shared/lib/dateLabel'
@@ -21,7 +22,8 @@ const RETRYABLE = new Set(['failed', 'cancelled'])
 export default function AiJobSummaryPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
-  const { data: job, isLoading } = useAiJob(jobId)
+  const toast = useToast()
+  const { data: job, isLoading, isError, error, refetch } = useAiJob(jobId)
   const retryMutation = useRetryDocument()
 
   // 아직 종료되지 않은 작업이면 진행 화면으로 돌려보낸다(document-state.md 규칙).
@@ -40,9 +42,22 @@ export default function AiJobSummaryPage() {
       onSuccess: (data) => {
         if (data?.jobId) navigate(`/admin/documents/jobs/${data.jobId}/progress`)
       },
+      onError: (error) => toast.error(error?.message ?? '다시 읽지 못했습니다.'),
     })
   }
 
+  if (!job && isError) {
+    return (
+      <LoadError
+        error={error}
+        onRetry={refetch}
+        title="요약을 불러오지 못했습니다."
+        missingTitle="없거나 볼 수 없는 작업입니다."
+        backTo="/admin/documents/summaries"
+        backLabel="요약 목록으로"
+      />
+    )
+  }
   if (isLoading || !job) {
     return (
       <div className="flex justify-center py-16">

@@ -24,7 +24,7 @@ import org.testcontainers.utility.MountableFile;
 /**
  * pg_bigm 전문 검색의 유일한 회귀 테스트입니다.
  *
- * <p>이 저장소의 다른 테스트는 H2({@code MODE=MySQL})로 돌지만 pg_bigm 은 H2 에 없습니다.
+ * <p>이 저장소의 다른 테스트는 H2({@code MODE=PostgreSQL})로 돌지만 pg_bigm 은 H2 에 없습니다.
  * MySQL {@code ngram} 시절 이 native 쿼리는 <b>회귀 테스트가 없었습니다</b> — 호출부
  * 테스트가 리포지토리를 mock 했고, H2 에서는 {@code Function "match" not found} 로 실행조차
  * 되지 않았습니다. 그래서 이 한 클래스만 실제 PostgreSQL 로 돕니다.

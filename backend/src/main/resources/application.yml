@@ -4,6 +4,14 @@ spring:
   profiles:
     active: local
   jpa:
+    # 요청이 끝날 때까지 영속성 컨텍스트를 열어 두지 않는다. 켜 두면 채팅처럼 AI 답을 몇 분씩 기다리는 요청이
+    # 그동안 DB 연결을 쥐고 있어, 연결 수만큼 몰리면 다른 요청이 모두 멈춘다(ProductionAiWaitConnectionTest).
+    # 로컬 프로필에만 두면 운영(prod)에서는 기본값(켜짐)이 된다.
+    open-in-view: false
+    # 켤 때 DB 구조가 엔티티와 맞는지만 보고, 다르면 뜨지 않는다. docs/db/changes 를 빠뜨리고 배포해도 떠 버리면
+    # 상태 확인은 통과하고 그 표를 쓰는 요청만 실패한다(SchemaValidationStartupTest). 표를 만들거나 고치지는 않는다.
+    hibernate:
+      ddl-auto: validate
     properties:
       hibernate:
         # DATETIME 컬럼에 Instant를 쓸 때 어느 시간대의 벽시계로 적을지 고정한다(S15P11B106-276).
@@ -25,13 +33,21 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.ssl.enable: true
+      # 단위는 밀리초. JavaMail 은 이 값이 없으면 답하지 않는 메일 서버를 끝없이 기다린다.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 ajt:
+  company:
+    # 날짜만 받는 조회(이번 주 일정, 달력, 자료·문의의 등록 기간)를 어느 시간대의 하루로 읽을지 정한다.
+    # 시각은 UTC 로 저장하지만 사용자는 이 시간대로 날짜를 말한다(CompanyTime).
+    time-zone: ${AJT_COMPANY_TIME_ZONE:Asia/Seoul}
   auth:
-    access-token-secret: ${AJT_ACCESS_TOKEN_SECRET:local-dev-access-token-secret}
+    # 기본값을 두지 않는다. 비어 있으면 기동을 실패시켜 소스에 적힌 키로 토큰이 위조되는 것을 막는다.
+    # 로컬 기본값은 application-local.yml에만 둔다.
+    access-token-secret: ${AJT_ACCESS_TOKEN_SECRET:}
     access-token-expiration: ${AJT_ACCESS_TOKEN_EXPIRATION:1h}
-    password-reset-secret: ${AJT_PASSWORD_RESET_SECRET:local-dev-password-reset-secret}
-    password-reset-expiration: ${AJT_PASSWORD_RESET_EXPIRATION:30m}
     cookie-secure: ${AJT_AUTH_COOKIE_SECURE:true}
   mail:
     from: ${MAIL_FROM:noreply@ajt.local}
@@ -41,15 +57,16 @@ ajt:
     # 로컬 기본값은 application-local.yml에만 둔다.
     internal-api-key: ${AI_INTERNAL_API_KEY:}
     connect-timeout: ${AI_CONNECT_TIMEOUT:5s}
-    # AI 작업은 최대 30분(ai/src/agent_runtime/limits.py 상한 1800초)까지 걸린다.
-    # 바깥 대기는 안쪽 상한보다 길어야 하므로 Spring 35분, nginx 36분(2160초)으로 둔다.
-    # AWS Builders' Library: 타임아웃은 하위 호출의 최악 지연 시간에서 정한다.
-    read-timeout: ${AI_READ_TIMEOUT:35m}
+    # 위키 변환·수정은 이 값이 아니라 AiClient.WIKI_TIME_LIMIT(45분)을 쓴다.
+    read-timeout: ${AI_READ_TIMEOUT:10m}
     # 일정 추출은 계약상 최대 180초 동기 처리다. 파싱·Wiki 변환보다 짧게 따로 건다.
     schedule-extraction-read-timeout: ${AI_SCHEDULE_EXTRACTION_READ_TIMEOUT:180s}
   ai-job-queue:
     # 이 서버가 동시에 처리할 AI 작업 수. 같은 공간의 작업은 이 값과 상관없이 하나씩만 처리한다.
     workers: ${AI_JOB_WORKERS:2}
+    # AI 서버가 잠깐 안 될 때(닿지 않음·5xx·429) 한 작업 안에서 부르는 최대 횟수와 첫 대기 시간(매번 두 배).
+    ai-tries: ${AI_JOB_AI_TRIES:3}
+    ai-retry-delay: ${AI_JOB_AI_RETRY_DELAY:10s}
   document:
     storage:
       root-path: ${DOCUMENT_STORAGE_ROOT:build/ajt-documents}
@@ -62,6 +79,11 @@ ajt:
       root-path: ${INQUIRY_STORAGE_ROOT:build/ajt-inquiries}
 
 server:
+  # 운영에서는 모든 요청이 프론트 nginx 를 거쳐 들어와 백엔드가 보는 주소가 nginx 하나뿐이다.
+  # nginx 가 붙인 X-Forwarded-For 로 사용자 주소를 알아야 로그인·비밀번호 재설정 시도 제한이
+  # 한 사람이 아니라 회사 전체를 막는 일이 없다(LoginClientAddressTest). Tomcat 은 사설망·localhost
+  # 에서 온 요청의 헤더만 믿으므로, 바깥에서 백엔드로 바로 보낸 헤더로 주소를 속일 수는 없다.
+  forward-headers-strategy: native
   tomcat:
     # 업로드 용량 초과(413) 시 Tomcat이 미판독 요청 본문을 삼켜 연결을 유지하도록 한다.
     # 설정이 없으면(기본 2MB) 초과분을 못 삼켜 연결을 끊고 Tomcat 기본 HTML 오류를 반환하여

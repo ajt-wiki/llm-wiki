@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 @DisplayName("Wiki 원본문서 업로드 요청")
@@ -95,6 +97,42 @@ class DocumentUploadRequestTest {
         assertThatThrownBy(() -> DocumentUploadRequest.of(files, 3L, "ALL"))
                 .isInstanceOf(DocumentUploadValidationException.class)
                 .hasMessage("요청 전체 파일 크기는 최대 100MB입니다.");
+    }
+
+    @Test
+    @DisplayName("브라우저가 형식을 비우거나 octet-stream 으로 보내도, 내용이 그 확장자의 파일이면 받고 대표 형식으로 저장한다")
+    void acceptsUnknownTypeWhenContentMatchesExtension() {
+        DocumentUploadRequest request = DocumentUploadRequest.of(List.of(
+                new MockMultipartFile("files", "연차규정.md", "application/octet-stream",
+                        "# 연차\n3일 전에 신청".getBytes(StandardCharsets.UTF_8)),
+                new MockMultipartFile("files", "휴가.txt", "", "팀장 승인".getBytes(StandardCharsets.UTF_8)),
+                new MockMultipartFile("files", "규정.pdf", null, "%PDF-1.7\n...".getBytes(StandardCharsets.UTF_8))),
+                null, null);
+
+        assertThat(request.files()).extracting(MultipartFile::getContentType)
+                .containsExactly("text/markdown", "text/plain", "application/pdf");
+        assertThat(request.files()).extracting(MultipartFile::getOriginalFilename)
+                .containsExactly("연차규정.md", "휴가.txt", "규정.pdf");
+    }
+
+    @Test
+    @DisplayName("형식을 모르는 파일은 내용이 확장자와 다르면 거부한다")
+    void rejectsUnknownTypeWhenContentDiffers() {
+        assertThatThrownBy(() -> DocumentUploadRequest.of(List.of(new MockMultipartFile(
+                "files", "규정.pdf", "application/octet-stream", "그냥 글".getBytes(StandardCharsets.UTF_8))), null, null))
+                .isInstanceOf(DocumentUploadValidationException.class);
+        assertThatThrownBy(() -> DocumentUploadRequest.of(List.of(new MockMultipartFile(
+                "files", "프로그램.md", "application/octet-stream", new byte[] {0x4d, 0x5a, 0, 0, 1, 2})), null, null))
+                .isInstanceOf(DocumentUploadValidationException.class);
+    }
+
+    @Test
+    @DisplayName("이름이 255자를 넘는 파일은 저장할 칸에 들어가지 않아 알아듣게 거부한다")
+    void rejectsTooLongFileName() {
+        assertThatThrownBy(() -> DocumentUploadRequest.of(
+                List.of(file("가".repeat(253) + ".md", "text/markdown", 10)), 3L, "ALL"))
+                .isInstanceOf(DocumentUploadValidationException.class)
+                .hasMessage("파일 이름이 너무 깁니다. 255자 이하로 줄여서 올려 주세요.");
     }
 
     private MultipartFile file(String name, String contentType, long size) {

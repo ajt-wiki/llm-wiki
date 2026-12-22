@@ -1,7 +1,10 @@
 package com.ajt.backend.domain.wiki.repository;
 
 import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
+import java.util.Collection;
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -86,5 +89,90 @@ public interface WikiSearchChunkRepository extends JpaRepository<WikiSearchChunk
                 .limit(MAX_WORDS)
                 .map(word -> "%" + word + "%")
                 .collect(java.util.stream.Collectors.joining(PATTERN_SEPARATOR));
+    }
+
+    /**
+     * 사람이 쓰는 본문 검색의 앞부분입니다. 읽을 수 있는 공간({@code scopeKeys})에서 찾는 말이 든 위키를 {@code pages} 로 모은다.
+     *
+     * <ul>
+     *   <li>{@code hits}: 청크 찾기. {@code like any(patterns)} 라 {@code ft_wiki_search_content}(pg_bigm) 인덱스를 탄다.
+     *       pg_bigm 의 LIKE 는 대소문자를 가리므로 영문은 호출하는 쪽이 대소문자 꼴을 패턴에 함께 넣는다.
+     *       인덱스로 고른 청크에서 위키 맨 앞 YAML 머리말({@code ---} 줄 사이의 설명·날짜·태그·분류)을 떼고({@code body})
+     *       남은 본문으로 다시 거른다. 머리말에만 든 말로는 찾지 않고 미리보기에도 머리말이 나오지 않는다. 색인은 AI 검색
+     *       ({@link #searchByScopeKey})과 함께 쓰므로 그대로 두고, 사람이 쓰는 이 검색에서만 뗀다. 머리말은 첫 청크
+     *       맨 앞에만 있다(다른 청크는 제목 줄로 시작한다).</li>
+     *   <li>{@code words}: 소문자로 바꾼 찾는 말. 찾은 청크 안에서만 몇 개가 들었는지 센다(순위용).</li>
+     *   <li>{@code best}: 위키마다 찾는 말이 가장 많이 든 청크 하나. 결과의 미리보기가 된다.</li>
+     *   <li>{@code pages}: 본문이나 제목에 찾는 말이 든 위키. 제목은 위키 행 수만큼만 보므로 인덱스 없이 본다.</li>
+     * </ul>
+     *
+     * <p>찾는 말은 글자·숫자뿐이라({@code WikiSearchService}) LIKE 메타문자가 들어오지 않는다.
+     */
+    String BODY_SEARCH_PAGES = """
+            with words as (
+                select distinct word from unnest(string_to_array(:words, ' ')) as word
+            ),
+            hits as (
+                select c.wiki_id, c.chunk_index, c.breadcrumb, c.body as content,
+                       (select count(*) from words where lower(c.body) like '%' || words.word || '%') as terms,
+                       bigm_similarity(c.body, :query) as similarity
+                from (
+                    select chunk.wiki_id, chunk.chunk_index, chunk.breadcrumb,
+                           regexp_replace(chunk.content, '^---\\n.*?\\n---(\\n|$)', '') as body
+                    from wiki_search_chunk chunk
+                    where chunk.scope_key in (:scopeKeys)
+                      and chunk.content like any (string_to_array(:patterns, ' '))
+                ) c
+                where c.body like any (string_to_array(:patterns, ' '))
+            ),
+            best as (
+                select distinct on (h.wiki_id) h.wiki_id, h.breadcrumb, h.content, h.similarity
+                from hits h
+                order by h.wiki_id, h.terms desc, h.similarity desc, h.chunk_index
+            ),
+            pages as (
+                select w.wiki_id, w.updated_at,
+                       (select count(*) from words
+                        where lower(w.title) like '%' || words.word || '%'
+                           or exists (select 1 from hits h
+                                      where h.wiki_id = w.wiki_id
+                                        and lower(h.content) like '%' || words.word || '%')) as terms,
+                       (select count(*) from words where lower(w.title) like '%' || words.word || '%') as title_terms
+                from wiki w
+                where w.scope_key in (:scopeKeys)
+                  and (w.wiki_id in (select h.wiki_id from hits h)
+                       or exists (select 1 from words where lower(w.title) like '%' || words.word || '%'))
+            )
+            """;
+
+    /**
+     * 읽을 수 있는 공간의 위키를 본문·제목으로 찾아 쪽으로 나눠 줍니다.
+     *
+     * <p>순위: 찾는 말이 더 많이 든 위키 → 제목에 든 말이 많은 위키 → 미리보기 청크가 질의와 더 닮은 위키 →
+     * 최근에 고친 위키. 제목에만 맞은 위키는 {@code breadcrumb}·{@code content} 가 비어 있다.
+     */
+    @Query(value = BODY_SEARCH_PAGES + """
+            select p.wiki_id as "wikiId", b.breadcrumb as "breadcrumb", b.content as "content"
+            from pages p
+            left join best b on b.wiki_id = p.wiki_id
+            order by p.terms desc, p.title_terms desc, coalesce(b.similarity, 0) desc, p.updated_at desc, p.wiki_id
+            """,
+            countQuery = BODY_SEARCH_PAGES + "select count(*) from pages",
+            nativeQuery = true)
+    Page<BodyHit> searchBody(
+            @Param("scopeKeys") Collection<String> scopeKeys,
+            @Param("patterns") String patterns,
+            @Param("words") String words,
+            @Param("query") String query,
+            Pageable pageable
+    );
+
+    /** 본문 검색 한 줄: 위키와 그 위키에서 가장 잘 맞은 청크. */
+    interface BodyHit {
+        Long getWikiId();
+
+        String getBreadcrumb();
+
+        String getContent();
     }
 }

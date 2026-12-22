@@ -25,8 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 확정된 문서들로 AI 작업을 만들어 대기열에 넣는 서비스입니다(S15P11B106-276).
  *
- * <p>업로드는 더 이상 작업을 만들지 않는다({@link DocumentUploadService}). 관리자가 파일을 올린 뒤
- * 카테고리·공개 부서를 지정하고 「AI 작업 시작」을 누르면 이 서비스가 작업을 만든다.
+ * <p>공간을 정해 올린 관리자의 자료는 올릴 때 바로 작업이 생긴다({@link DocumentUploadService}). 여기서는 공간을 정하지
+ * 않고 올린 자료를 다룬다. 관리자가 카테고리와 공간을 정하고 「AI 작업 시작」을 누르면 작업을 만든다.
  *
  * <p>작업은 scope_key 하나에 묶이므로(AiJob.scopeKey), 공개 범위가 다른 문서가 섞여 오면
  * <b>범위별로 작업을 나눠</b> 만든다. 프론트가 미리 묶어 보내지 않아도 되게 하려는 것이다.
@@ -69,7 +69,10 @@ public class AiJobCreateService {
         }
 
         List<Long> distinctIds = documentIds.stream().distinct().toList();
-        List<Document> documents = documentRepository.findAllByIdForUpdate(distinctIds);
+        // 지운 자료는 「지운 자료」에서 되살리기 전에는 없는 자료다.
+        List<Document> documents = documentRepository.findAllByIdForUpdate(distinctIds).stream()
+                .filter(document -> !document.isDeleted())
+                .toList();
         if (documents.size() != distinctIds.size()) {
             throw new BusinessException(ErrorCode.DOCUMENT_NOT_FOUND);
         }
@@ -85,7 +88,9 @@ public class AiJobCreateService {
             Document document = byId.get(id);
             validate(document, access);
             if (activeDocumentIds.contains(id)) {
-                throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+                throw new BusinessException(ErrorCode.DOCUMENT_ALREADY_IN_JOB,
+                        "AI 작업을 기다리는 자료입니다: 「%s」. 그 작업이 끝난 뒤에 다시 시작해 주세요."
+                                .formatted(document.originalFileName()));
             }
             idsByScope.computeIfAbsent(document.scopeKey(), key -> new ArrayList<>()).add(document.id());
         }
@@ -124,8 +129,21 @@ public class AiJobCreateService {
             throw new BusinessException(ErrorCode.INVALID_DOCUMENT_STATUS, "승인된 자료만 AI 작업을 시작할 수 있습니다.");
         }
         // 이미 처리 중이거나 끝난 문서는 다시 넣지 않는다. 재처리는 retry·PATCH 경로가 담당한다.
+        // 여러 파일을 한꺼번에 시작하므로 어느 파일이 왜 안 되는지 알린다.
         if (document.status() != DocumentStatus.UPLOADED) {
-            throw new BusinessException(ErrorCode.RESOURCE_CONFLICT);
+            throw notWaiting(document);
         }
+    }
+
+    private static BusinessException notWaiting(Document document) {
+        String name = document.originalFileName();
+        return switch (document.status()) {
+            case PARSING, PROCESSING, DELETING -> new BusinessException(ErrorCode.DOCUMENT_IN_PROGRESS,
+                    "AI가 읽는 중인 자료입니다: 「%s」. 다 읽은 뒤에 다시 시작해 주세요.".formatted(name));
+            case COMPLETED -> new BusinessException(ErrorCode.DOCUMENT_ALREADY_PROCESSED,
+                    "이미 위키에 반영한 자료입니다: 「%s」. 다시 시작하지 않아도 됩니다.".formatted(name));
+            default -> new BusinessException(ErrorCode.DOCUMENT_ALREADY_PROCESSED,
+                    "AI 작업이 실패했거나 멈춘 자료입니다: 「%s」. 그 자료의 「다시 시도」를 눌러 주세요.".formatted(name));
+        };
     }
 }

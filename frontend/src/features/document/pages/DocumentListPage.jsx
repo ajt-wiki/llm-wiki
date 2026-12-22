@@ -23,6 +23,7 @@ import { inUploadOrder } from '../waitingOrder'
 import AiJobStartDialog from '../components/AiJobStartDialog'
 import AiJobProgressDialog from '../components/AiJobProgressDialog'
 import ScheduleExtractionDialog from '../components/ScheduleExtractionDialog'
+import { sortExtractionResults } from '../scheduleExtraction'
 import { validateScheduleSourceFile, validateWikiSourceFile } from '../validateWikiSourceFile'
 
 // Figma 4R — 문서 관리 목록. 업로드·처리 현황을 관리자가 확인하는 화면.
@@ -70,6 +71,8 @@ export default function DocumentListPage() {
     size: 100,
   })
   const unclassifiedQuery = useDocuments({ status: 'uploaded', classified: false, size: 100 })
+  // 공간을 정하지 않은 자료는 올리거나 파일을 바꾼 지 30일이 지나면 서버가 알리지 않고 지운다.
+  const unclassifiedCount = unclassifiedQuery.data?.items?.length ?? 0
   const pendingDocuments = [
     ...(unclassifiedQuery.data?.items ?? []),
     ...(approvedQuery.data?.items ?? []),
@@ -131,10 +134,8 @@ export default function DocumentListPage() {
     )
     finishScheduleExtraction()
 
-    const found = documents.filter((_, index) => results[index].status === 'fulfilled')
-    const failed = documents
-      .map((document, index) => ({ document, reason: uploadErrorMessage(results[index].reason) }))
-      .filter((_, index) => results[index].status === 'rejected')
+    // 일정이 하나도 없다는 답(no_schedule)도 못 찾은 것으로 세어 파일을 남긴다.
+    const { found, failed } = sortExtractionResults(documents, results)
     setScheduleResult({ found: found.length, failed })
     removeDocuments(found.map((document) => document.documentId))
     // 다른 화면으로 옮겨 창을 볼 수 없으면 알림으로 알린다.
@@ -154,7 +155,7 @@ export default function DocumentListPage() {
       setRemoving(null)
       return
     }
-    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 행과 파일을 즉시 지운다.
+    // 서버에 올라간 문서다. 위키에 반영된 적이 없으므로 서버가 바로 지운다. 공간을 정한 자료는 「지운 자료」로 간다.
     try {
       await deleteDocumentMutation.mutateAsync(document.documentId)
     } catch (error) {
@@ -233,7 +234,11 @@ export default function DocumentListPage() {
             </h2>
             <p className={`mt-0.5 text-sm ${unassignedCount ? 'text-amber-700' : 'text-slate-600'}`}>
               {unassignedCount
-                ? `${unassignedCount}개는 아직 공간이나 카테고리를 고르지 않았습니다. 모두 골라야 시작할 수 있습니다.`
+                ? `${unassignedCount}개는 아직 공간이나 카테고리를 고르지 않았습니다. ${
+                    unclassifiedCount
+                      ? '30일 안에 공간을 정하지 않으면 지워집니다.'
+                      : '모두 골라야 시작할 수 있습니다.'
+                  }`
                 : '올린 파일의 공간과 카테고리를 고르고 시작하면 AI가 읽고 위키에 반영합니다.'}
             </p>
           </div>
@@ -245,6 +250,8 @@ export default function DocumentListPage() {
         <DocumentTable
           documents={waitingDocuments}
           loading={approvedQuery.isLoading || unclassifiedQuery.isLoading}
+          error={approvedQuery.error ?? unclassifiedQuery.error}
+          onRetry={() => Promise.all([approvedQuery.refetch(), unclassifiedQuery.refetch()])}
           // 서버에 있는 문서는 지정 즉시 PATCH로 저장한다 — 그래야 새로고침해도 남는다.
           // 일정 파일은 아직 로컬 대기라 화면 상태만 바꾼다.
           // 지정값은 화면 오버레이에 담는다. 서버 저장은 필드 컴포넌트가 한다 —
@@ -356,7 +363,11 @@ export default function DocumentListPage() {
         onClose={() => setRemoving(null)}
         onConfirm={removeWaiting}
         title="올린 파일을 지울까요?"
-        description={`「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`}
+        description={
+          removing?.documentCategoryId && !removing.previewOnly
+            ? `「${removing.originalFileName ?? ''}」 파일을 지웁니다. 30일 동안 「지운 자료」에서 되살릴 수 있습니다.`
+            : `「${removing?.originalFileName ?? ''}」 파일을 지웁니다. 다시 쓰려면 새로 올려야 합니다.`
+        }
         confirmLabel="지우기"
         tone="danger"
         loading={deleteDocumentMutation.isPending}

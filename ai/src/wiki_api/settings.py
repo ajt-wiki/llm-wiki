@@ -43,8 +43,8 @@ class ServerSettings(BaseSettings):
     # (`wiki_api/session.py._assert_runtime_can_use_the_gateway`). `claude-code` 는
     # 하위 프로세스라 그 조건을 만족하지 못해 위키 엔드포인트를 하나도 못 쓴다.
     # 그래서 기본값을 `deepagents` 로 둔다 — `claude-code` 는 로컬에서 명시로만 쓴다
-    # (`--runtime claude-code` 또는 `AI_RUNTIME=claude-code`), 그 경우에도 챗봇
-    # (`/answers`)·파싱(`/source-parses`)은 그대로 된다.
+    # (`--runtime claude-code` 또는 `AI_RUNTIME=claude-code`). 그때는 챗봇(`/answers`)도
+    # 안 되고, 런타임을 쓰지 않는 파싱(`/source-parses`)과 일정 추출만 된다.
     runtime: str = Field("deepagents", validation_alias="AI_RUNTIME")
     # 정확한 이름을 쓴다 (`anthropic:claude-opus-4-6`). 별칭은 시점에 따라 다른 모델로
     # 해석돼 두 측정의 비교를 조용히 깨뜨린다.
