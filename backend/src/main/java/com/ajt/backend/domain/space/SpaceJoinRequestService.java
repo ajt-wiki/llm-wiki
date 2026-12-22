@@ -1,5 +1,7 @@
 package com.ajt.backend.domain.space;
 
+import com.ajt.backend.domain.activity.ActivityAction;
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.model.WikiScope;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.member.Member;
@@ -45,6 +47,7 @@ public class SpaceJoinRequestService {
     private final MemberRepository memberRepository;
     private final SpaceAccessPolicy spaceAccessPolicy;
     private final SpaceService spaceService;
+    private final ActivityLogService activityLog;
 
     public SpaceJoinRequestService(
             SpaceJoinRequestRepository requestRepository,
@@ -52,7 +55,8 @@ public class SpaceJoinRequestService {
             WikiScopeRepository spaceRepository,
             MemberRepository memberRepository,
             SpaceAccessPolicy spaceAccessPolicy,
-            SpaceService spaceService
+            SpaceService spaceService,
+            ActivityLogService activityLog
     ) {
         this.requestRepository = requestRepository;
         this.spaceMemberRepository = spaceMemberRepository;
@@ -60,6 +64,7 @@ public class SpaceJoinRequestService {
         this.memberRepository = memberRepository;
         this.spaceAccessPolicy = spaceAccessPolicy;
         this.spaceService = spaceService;
+        this.activityLog = activityLog;
     }
 
     /**
@@ -195,8 +200,9 @@ public class SpaceJoinRequestService {
             request.approve(loginMember.memberId(), Instant.now());
             requestRepository.flush();
             if (spaceMemberRepository.findByScopeKeyAndMemberId(request.scopeKey(), request.memberId()).isEmpty()) {
-                spaceService.putMember(loginMember, request.scopeKey(), request.memberId(), SpaceRole.MEMBER);
+                spaceService.putMember(loginMember, request.scopeKey(), request.memberId(), SpaceRole.MEMBER, false);
             }
+            recordDecision(loginMember, request, ActivityAction.SPACE_JOIN_APPROVED);
         }
         return response(request);
     }
@@ -211,8 +217,16 @@ public class SpaceJoinRequestService {
         if (request.isPending()) {
             request.reject(loginMember.memberId(), Instant.now());
             requestRepository.flush();
+            recordDecision(loginMember, request, ActivityAction.SPACE_JOIN_REJECTED);
         }
         return response(request);
+    }
+
+    /** 요청을 승인·거절한 일을 남깁니다. 나중에 보는 관리자가 바로 넣은 것과 구별하고, 요청한 사람이 적은 이유도 본다. */
+    private void recordDecision(AuthenticatedMember loginMember, SpaceJoinRequest request, ActivityAction action) {
+        String reason = request.reason();
+        activityLog.record(loginMember.memberId(), action, request.scopeKey(), activityLog.nameOf(request.memberId()),
+                reason == null || reason.isBlank() ? null : "이유: " + reason.strip());
     }
 
     /** 결정할 수 있는지 본 뒤 요청한 사람 → 요청 순서로 잠급니다. 잠근 뒤의 상태로 판단한다. */

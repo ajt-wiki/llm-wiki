@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -159,6 +160,28 @@ class AuthControllerTest {
                                 }
                                 """.formatted(longPassword, department.getId())))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/signup 요청은 이메일이 255자를 넘으면 저장하지 않고 400과 쉬운 안내를 돌려준다")
+    void signupRejectsEmailLongerThanColumn() throws Exception {
+        Department department = departmentRepository.save(new Department("개발부"));
+        // 형식 검사(@Email)는 통과하지만(앞부분 64자, 도메인 각 칸 63자) 저장 칸(255자)보다 길다.
+        String label = "a".repeat(63);
+        String longEmail = "b".repeat(64) + "@" + String.join(".", label, label, label) + ".com"; // 260자;
+
+        mockMvc.perform(post("/api/v1/auth/signup")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "%s",
+                                  "password": "Password1!",
+                                  "name": "홍길동",
+                                  "departmentId": "%s"
+                                }
+                                """.formatted(longEmail, department.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("이메일은 255자 이하로 입력해주세요.")));
     }
 
     @Test

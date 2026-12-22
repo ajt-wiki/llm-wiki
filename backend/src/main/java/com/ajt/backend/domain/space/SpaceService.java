@@ -214,6 +214,17 @@ public class SpaceService {
     public SpaceMemberResponse putMember(
             AuthenticatedMember loginMember, String scopeKey, long memberId, SpaceRole role
     ) {
+        return putMember(loginMember, scopeKey, memberId, role, true);
+    }
+
+    /**
+     * {@code recordJoin}이 거짓이면 넣은 기록을 남기지 않습니다. 들어가기 요청을 승인할 때 쓴다 — 그쪽이
+     * 「요청 승인」으로 한 번만 남긴다.
+     */
+    @Transactional
+    SpaceMemberResponse putMember(
+            AuthenticatedMember loginMember, String scopeKey, long memberId, SpaceRole role, boolean recordJoin
+    ) {
         SpaceAccess access = access(loginMember);
         findChangeable(scopeKey);
         requireVisible(access, scopeKey);
@@ -254,7 +265,9 @@ public class SpaceService {
             inquiryAssigneePolicy.requireNoOrphanedInquiry(member);
             SpaceManagerGuard.requireNone(stranded);
         }
-        recordJoin(loginMember.memberId(), scopeKey, member, existing == null, role);
+        if (recordJoin) {
+            recordJoin(loginMember.memberId(), scopeKey, member, existing == null, role);
+        }
         return SpaceMemberResponse.of(saved, member);
     }
 
