@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 건너뛸 줄 수가 int를 넘는 페이지 번호는 서버 오류(500)가 아니라 잘못된 요청(400)이다. */
 @SpringBootTest(properties = {
+        // 예시 자료를 넣는 시험과 DB 를 나눠 쓰면, 그 시험이 먼저 돌았을 때 부서 이름이 겹친다.
+        "spring.datasource.url=jdbc:h2:mem:ajt_test_huge_page;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"
+                + ";DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "ajt.local-data.enabled=false"
 })
