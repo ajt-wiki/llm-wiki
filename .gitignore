@@ -23,7 +23,10 @@
 /sample-docs.zip
 /erdTable-snapshot-ajt.json
 
-# 로컬에 두고 보는 문서 사본. 정본은 docs/ 안에 있다(루트 CLAUDE.md 의 단일 관리 지점 원칙).
+# 브라우저 자동화 도구의 로컬 기록
+/.playwright-mcp/
+
+# 로컬에 두고 보는 문서 사본. 정본은 docs/ 안에 있다(루트 AGENTS.md 의 「기준 문서」).
 /Git Convention.md
 /REST API 개발 컨벤션.md
 /요구사항정의서_v2 1.md
