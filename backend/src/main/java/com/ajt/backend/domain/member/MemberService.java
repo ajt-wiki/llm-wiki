@@ -22,6 +22,7 @@ import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import com.ajt.backend.global.error.SpaceNeedingManagerResponse;
+import com.ajt.backend.global.page.PageRequests;
 import com.ajt.backend.global.time.CompanyTime;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
@@ -31,8 +32,8 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -42,9 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MemberService {
 
-    private static final int DEFAULT_PAGE = 1;
-    private static final int DEFAULT_SIZE = 20;
-    private static final int MAX_SIZE = 100;
 
     // 수정(S15P11B106-72): 사번 UNIQUE 충돌 시 새 트랜잭션으로 재시도하기 위한 최대 시도 횟수.
     //   동시 승인 경쟁은 매우 드물어 소수의 재시도로 충분하다.
@@ -373,15 +371,7 @@ public class MemberService {
     }
 
     private Pageable createPageable(Integer page, Integer size, String sortValue) {
-        int safePage = page == null ? DEFAULT_PAGE : page;
-        int safeSize = size == null ? DEFAULT_SIZE : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > MAX_SIZE) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sortValue));
+        return PageRequests.of(page, size, parseSort(sortValue), ErrorCode.INVALID_REQUEST);
     }
 
     private Sort parseSort(String sortValue) {
@@ -523,14 +513,17 @@ public class MemberService {
         }
     }
 
+    /**
+     * 그해 가장 큰 번호의 다음 사번입니다. 두 명을 동시에 승인하면 같은 번호가 나올 수 있다. 그때는 UNIQUE 제약에 걸린
+     * 쪽을 {@link #approveSignupRequest} 가 다시 승인하며 새 번호를 받는다.
+     */
     private String generateEmployeeNo() {
         // 연도는 회사 시간으로 센다. UTC 로 세면 새해 아침 9시 전에 승인한 사람이 지난해 사번을 받는다.
         String prefix = "AJT-%d-".formatted(clock.instant().atZone(CompanyTime.zone()).getYear());
-        int sequence = 1;
-        String employeeNo;
-        do {
-            employeeNo = prefix + "%04d".formatted(sequence++);
-        } while (memberRepository.existsByEmployeeNo(employeeNo));
-        return employeeNo;
+        int last = memberRepository.findEmployeeNosFromLargest(prefix, Limit.of(1)).stream()
+                .mapToInt(employeeNo -> Integer.parseInt(employeeNo.substring(prefix.length())))
+                .findFirst()
+                .orElse(0);
+        return prefix + "%04d".formatted(last + 1);
     }
 }

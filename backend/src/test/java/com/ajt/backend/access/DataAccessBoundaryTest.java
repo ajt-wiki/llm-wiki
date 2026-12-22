@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @SpringBootTest(properties = {
         // 시작할 때 만드는 기본 부서가 다른 시험의 부서 수에 섞이지 않게 DB를 따로 쓴다.
-        "spring.datasource.url=jdbc:h2:mem:data_access_boundary;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:data_access_boundary;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "ajt.local-data.enabled=false"
 })

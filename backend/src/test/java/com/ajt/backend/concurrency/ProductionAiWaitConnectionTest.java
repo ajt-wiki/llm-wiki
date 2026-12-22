@@ -61,8 +61,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "ajt.local-data.enabled=false",
-        // 운영은 이 키가 없으면 뜨지 않는다. AI 는 가짜라 값은 쓰이지 않는다.
+        // 운영은 이 두 키가 없으면 뜨지 않는다. AI 는 가짜라 내부 키의 값은 쓰이지 않는다.
         "ajt.ai.internal-api-key=test-internal-key",
+        "ajt.auth.access-token-secret=test-access-token-secret",
         "spring.datasource.hikari.maximum-pool-size=3",
         "spring.datasource.hikari.connection-timeout=2000"
 })

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+import com.ajt.backend.domain.activity.ActivityLogService;
 import com.ajt.backend.domain.document.api.DocumentUploadRequest;
 import com.ajt.backend.domain.document.api.DocumentVersionListResponse;
 import com.ajt.backend.domain.document.api.VersionFilesSummary;
@@ -62,6 +63,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,6 +117,7 @@ class VersionRetentionTest {
     @MockitoBean private SpaceAccessPolicy scopePolicy;
     @MockitoBean private AiClient aiClient;
     @MockitoSpyBean private DocumentFileStorage fileStorage;
+    @MockitoSpyBean private ActivityLogService activityLog;
 
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private long categoryOfAll;
@@ -424,6 +427,26 @@ class VersionRetentionTest {
                             "모두 보관 → 최근 %d개만 남기기".formatted(first),
                             "최근 %d개만 남기기 → 최근 %d개만 남기기".formatted(first, last));
         }
+    }
+
+    @Test
+    @DisplayName("처음 저장하는 사이 다른 사람이 먼저 저장을 마쳤으면, 그 값에서 바꾼 것으로 기록한다")
+    void firstSaveNoticesValueSavedMeanwhile() throws Exception {
+        AtomicBoolean interrupted = new AtomicBoolean();
+        // 기록은 트랜잭션 안에서만 부를 수 있어, 바꿔치기도 트랜잭션 안에서 한다.
+        transaction.executeWithoutResult(status -> doAnswer(invocation -> {
+            // 행이 없는 것을 본 뒤, 새로 만들기 전이다.
+            if (interrupted.compareAndSet(false, true)) {
+                threads.submit(() -> retention.change(SUPER_ADMIN, 5)).get(10, TimeUnit.SECONDS);
+            }
+            return invocation.callRealMethod();
+        }).when(activityLog).record(anyLong(), any(), any(), any(), any()));
+
+        retention.change(SUPER_ADMIN, 3);
+
+        assertThat(retention.find(SUPER_ADMIN).keepCount()).isEqualTo(3);
+        assertThat(jdbc.queryForList("select detail from activity_log order by activity_log_id", String.class))
+                .containsExactly("모두 보관 → 최근 5개만 남기기", "최근 5개만 남기기 → 최근 3개만 남기기");
     }
 
     @Test

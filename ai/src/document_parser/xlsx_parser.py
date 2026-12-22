@@ -1,16 +1,31 @@
 """XLSX → Markdown. 첫 시트만 읽는다 (v1 범위 — 다중 시트는 근거 없음)."""
 
 import datetime
+import re
+import zipfile
 from pathlib import Path
 
 import openpyxl
+from openpyxl.utils import range_boundaries
 
 from .models import PageResult, ParseError, ParseResult
 from .tabular_markdown import rows_to_markdown
 
 
+# openpyxl 은 합친 범위의 칸을 여는 순간 모두 만든다(칸당 약 1KB). 일정표에서 합친 칸은
+# 많아야 수천 개라, 열이나 행을 통째로 합친 파일만 여기에 걸린다.
+_MAX_MERGED_CELLS = 100_000
+_MERGE_REF = re.compile(rb'<(?:\w+:)?mergeCell\s[^>]*?ref="([^"]+)"')
+
+
 def parse_xlsx(path: Path) -> ParseResult:
     try:
+        if _merged_cell_count(path) > _MAX_MERGED_CELLS:
+            return ParseResult(
+                error=ParseError(
+                    "too_many_merged_cells",
+                    "합친 칸이 너무 많은 XLSX입니다. 열이나 행 전체를 합친 곳을 풀고 다시 올려 주세요.")
+            )
         workbook = openpyxl.load_workbook(path, data_only=True)
     except Exception:
         return ParseResult(
@@ -40,6 +55,24 @@ def parse_xlsx(path: Path) -> ParseResult:
     )
 
 
+def _merged_cell_count(path: Path) -> int:
+    """파일을 열지 않고 합친 칸이 모두 몇 개인지 센다. 여는 순간에는 모든 시트가 읽힌다."""
+    count = 0
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            if not (name.startswith("xl/worksheets/") and name.endswith(".xml")):
+                continue
+            with archive.open(name) as part:
+                rest = b""
+                while chunk := part.read(1 << 20):
+                    # 태그가 조각 사이에서 잘리지 않게 마지막 `>` 뒤는 다음 조각에 붙인다.
+                    whole, _, rest = (rest + chunk).rpartition(b">")
+                    for ref in _MERGE_REF.findall(whole + b">"):
+                        min_col, min_row, max_col, max_row = range_boundaries(ref.decode())
+                        count += (max_col - min_col + 1) * (max_row - min_row + 1)
+    return count
+
+
 def _sheet_rows(sheet) -> list[list[str]]:
     merged_lookup = {}
     for merged_range in sheet.merged_cells.ranges:
@@ -48,11 +81,17 @@ def _sheet_rows(sheet) -> list[list[str]]:
             for col in range(merged_range.min_col, merged_range.max_col + 1):
                 merged_lookup[(row, col)] = top_left
 
-    rows = []
-    for row in sheet.iter_rows():
-        cells = [_cell_text(cell, merged_lookup) for cell in row]
-        rows.append(cells)
-    return rows
+    # 파일에 실제로 있는 칸만 본다. `iter_rows()` 는 첫 칸과 마지막 칸 사이의 빈칸까지
+    # 모두 만들어서, 멀리 떨어진 칸 하나가 메모리를 GB 단위로 쓴다. 공개 API 에는 있는
+    # 칸만 도는 방법이 없어 `_cells` 를 쓴다. 글자가 하나도 없는 행과 열은 뺀다.
+    texts = {}
+    for position, cell in sheet._cells.items():
+        text = _cell_text(cell, merged_lookup)
+        if text.strip():
+            texts[position] = text
+    rows = sorted({row for row, _ in texts})
+    columns = sorted({column for _, column in texts})
+    return [[texts.get((row, column), "") for column in columns] for row in rows]
 
 
 def _cell_text(cell, merged_lookup: dict) -> str:

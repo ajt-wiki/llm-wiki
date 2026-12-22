@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hmac
 import uuid
 
 from fastapi import Header, Request
@@ -15,7 +16,8 @@ from .errors import InternalError
 
 def make_api_key_guard(expected: str):
     async def require_api_key(x_internal_api_key: str = Header(default="")) -> None:
-        if not expected or x_internal_api_key != expected:
+        # 앞에서부터 몇 글자가 맞았는지가 응답 시간으로 새지 않게 비교한다.
+        if not expected or not hmac.compare_digest(x_internal_api_key.encode(), expected.encode()):
             raise InternalError("INVALID_INTERNAL_API_KEY",
                                 "내부 API 키가 올바르지 않습니다.", status=401)
 

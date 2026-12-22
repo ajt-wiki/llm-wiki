@@ -1,4 +1,6 @@
 import datetime
+import tracemalloc
+import zipfile
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -130,3 +132,52 @@ def test_a_corrupt_xlsx_is_reported(tmp_path: Path):
 
     assert result.error is not None
     assert result.error.code == "corrupt_document"
+
+
+def test_a_stray_cell_far_away_does_not_fill_memory(tmp_path: Path):
+    """멀리 떨어진 칸에 글자 하나가 남은 파일은 흔하다. 그 사이의 빈칸까지 만들면
+    5KB 파일이 메모리를 2GB 가까이 쓴다 — 컨테이너가 죽으면 다른 작업도 함께 죽는다."""
+    def build(wb):
+        ws = wb.active
+        ws.append(["제목", "장소"])
+        ws.append(["워크샵", "강당"])
+        ws.cell(20_000, 30, "메모")
+    path = _save(tmp_path, build)
+
+    tracemalloc.start()
+    try:
+        result = parse_xlsx(path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert result.text == (
+        "| 제목 | 장소 |  |\n| --- | --- | --- |\n| 워크샵 | 강당 |  |\n|  |  | 메모 |"
+    )
+    assert peak < 10_000_000
+
+
+def test_a_whole_column_merge_is_refused_before_it_fills_memory(tmp_path: Path):
+    """openpyxl 은 파일을 여는 순간 합친 범위의 칸을 모두 만든다. 열 하나를 통째로 합친
+    5KB 파일이 1GB 가까이 쓰므로 열기 전에 세어 거절한다."""
+    path = _save(tmp_path, lambda wb: wb.active.append(["제목"]))
+    with zipfile.ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    sheet = "xl/worksheets/sheet1.xml"
+    parts[sheet] = parts[sheet].replace(
+        b"</sheetData>",
+        b'</sheetData><mergeCells count="1"><mergeCell ref="A1:A200000"/></mergeCells>')
+    with zipfile.ZipFile(path, "w") as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+
+    tracemalloc.start()
+    try:
+        result = parse_xlsx(path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert result.error is not None
+    assert result.error.code == "too_many_merged_cells"
+    assert peak < 10_000_000

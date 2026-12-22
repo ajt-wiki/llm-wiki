@@ -7,7 +7,7 @@ function loadMermaid() {
   if (!mermaidPromise) {
     mermaidPromise = import('mermaid').then((module) => {
       const mermaid = module.default
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'default' })
+      mermaid.initialize({ startOnLoad: false, suppressErrorRendering: true, securityLevel: 'strict', theme: 'default' })
       return mermaid
     })
   }

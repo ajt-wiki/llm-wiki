@@ -17,7 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         "ajt.local-data.enabled=false",
         // 기동 시 러너가 커밋한 '전체'를 읽어야 하므로, 다른 테스트 컨텍스트와 공유되는 in-memory DB(ajt_local)에
         // 오염되지 않도록 이 테스트만 독립 DB를 쓴다(다른 컨텍스트의 create-drop이 데이터를 지우는 것을 방지).
-        "spring.datasource.url=jdbc:h2:mem:default_dept_startup;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
+        "spring.datasource.url=jdbc:h2:mem:default_dept_startup;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE"
 })
 @DisplayName("기본 부서 시작 시 자동 생성(S15P11B106-146)")
 class DefaultDepartmentStartupTest {

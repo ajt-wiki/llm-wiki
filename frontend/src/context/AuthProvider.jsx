@@ -8,6 +8,8 @@ import {
 } from '@/api/auth'
 import { UNAUTHORIZED_EVENT } from '@/api/client'
 import { getStoredUser, setStoredUser, clearStoredUser } from '@/lib/authStorage'
+import { clearTrackedAiJobs } from '@/features/document/aiJobNotifications'
+import { clearScheduleQueue } from '@/features/document/scheduleQueueStorage'
 import { spaceAccessOf } from '@/features/space/spaceAccess'
 
 // 쿠키 기반 인증.
@@ -69,6 +71,8 @@ export default function AuthProvider({ children }) {
       clearUser()
       // 로그아웃 후 남은 서버 상태 캐시를 제거해 다음 로그인 사용자에게 흔적이 남지 않게 한다.
       queryClient.clear()
+      clearTrackedAiJobs()
+      await clearScheduleQueue()
     }
   }, [clearUser, queryClient])
 

@@ -23,6 +23,7 @@ import com.ajt.backend.domain.member.MemberRepository;
 import com.ajt.backend.domain.member.Role;
 import com.ajt.backend.domain.question.QuestionAskService.AuthorizedSources;
 import com.ajt.backend.domain.question.dto.QuestionAskRequest;
+import com.ajt.backend.domain.question.dto.QuestionAskSourceResponse;
 import com.ajt.backend.domain.question.dto.QuestionAskResponse;
 import com.ajt.backend.domain.schedule.model.Schedule;
 import com.ajt.backend.domain.schedule.model.ScheduleVisibility;
@@ -148,6 +149,33 @@ class QuestionAskServiceTest {
     }
 
     @Test
+    @DisplayName("답을 받으면 발급한 허가값을 모두 거둔다")
+    void revokesCapabilitiesAfterTheAnswer() throws Exception {
+        givenMemberCanSee("ALL", "D1-D2");
+        given(capabilityService.issue(eq("ALL"), anyLong(), any())).willReturn("cap-all");
+        given(capabilityService.issue(eq("D1-D2"), anyLong(), any())).willReturn("cap-d1");
+        given(aiClient.generateAnswer(any())).willReturn(anyAnswer());
+        givenSaveAnswerEchoes();
+
+        service.ask(employee(), new QuestionAskRequest(null, "질문"));
+
+        verify(capabilityService).revoke("cap-all");
+        verify(capabilityService).revoke("cap-d1");
+    }
+
+    @Test
+    @DisplayName("답을 받지 못해도 발급한 허가값을 거둔다")
+    void revokesCapabilitiesWhenTheAiFails() throws Exception {
+        givenMemberCanSee("ALL");
+        given(aiClient.generateAnswer(any())).willThrow(new IllegalStateException("예상하지 못한 오류"));
+
+        assertThatThrownBy(() -> service.ask(employee(), new QuestionAskRequest(null, "질문")))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(capabilityService).revoke("cap");
+    }
+
+    @Test
     @DisplayName("일정 목록을 싣지 않는다 — 에이전트가 조회한다")
     void schedulesAreNotPushedAnyMore() throws Exception {
         givenMemberCanSee("ALL");
@@ -240,6 +268,15 @@ class QuestionAskServiceTest {
         given(document.scopeKey()).willReturn(scopeKey);
         given(document.isDeleted()).willReturn(deleted);
         return document;
+    }
+
+    @Test
+    @DisplayName("일정 출처의 응답에는 위키에만 있는 칸을 넣지 않는다")
+    void scheduleSourceOmitsWikiFields() {
+        String json = tools.jackson.databind.json.JsonMapper.shared()
+                .writeValueAsString(QuestionAskSourceResponse.schedule("31", "전사 일정"));
+
+        assertThat(json).contains("scheduleId").doesNotContain("wikiId", "evidenceDocuments");
     }
 
     @Test
@@ -399,8 +436,6 @@ class QuestionAskServiceTest {
         AiQuestion question = question(500L, member, "질문");
         given(memberRepository.findById(10L)).willReturn(Optional.of(member));
         given(answerTransactionService.saveQuestion(any(), anyString(), anyString())).willReturn(question);
-        given(questionRepository.findByMember_IdAndConversationKeyOrderByCreatedAtAsc(anyLong(), anyString()))
-                .willReturn(List.of());
 
         given(spaceAccessPolicy.resolve(10L)).willReturn(TestSpaces.memberOf(scopeKeys));
         for (String scopeKey : scopeKeys) {

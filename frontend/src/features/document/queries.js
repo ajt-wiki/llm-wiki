@@ -321,6 +321,12 @@ export function useAllDocumentCategories() {
   })
 }
 
+/** 카테고리 이름을 바꾸거나 지운 뒤 부른다. 자료·위키 목록도 그 이름을 함께 보여 준다. */
+export function invalidateAfterCategoryChange(queryClient) {
+  queryClient.invalidateQueries({ queryKey: qk.documentCategories.all })
+  invalidateAfterAiJob(queryClient)
+}
+
 // 카테고리 생성/수정/삭제 후에는 카테고리 관련 모든 목록을 무효화한다(S15P11B106-290).
 //   예전에는 'ALL' 캐시에 setQueryData로 직접 끼워넣어 실제 서버와 어긋났고, 삭제 후 재조회에서
 //   공간 카테고리가 통째로 사라지는(증발) 문제가 있었다. 이제 전체 조회 API가 있어 무효화만 하면 된다.
@@ -336,7 +342,7 @@ export function useUpdateDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ categoryId, ...payload }) => updateDocumentCategory(categoryId, payload),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documentCategories.all }),
+    onSuccess: () => invalidateAfterCategoryChange(queryClient),
   })
 }
 
@@ -344,7 +350,7 @@ export function useDeleteDocumentCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteDocumentCategory,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.documentCategories.all }),
+    onSuccess: () => invalidateAfterCategoryChange(queryClient),
   })
 }
 

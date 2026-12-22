@@ -12,6 +12,7 @@ import com.ajt.backend.global.auth.AuthenticatedMember;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -167,7 +168,7 @@ public class InquiryController {
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(download.mimeType());
         ContentDisposition disposition = ContentDisposition.inline()
-                .filename(download.fileName() == null ? "attachment" : download.fileName())
+                .filename(download.fileName() == null ? "attachment" : download.fileName(), StandardCharsets.UTF_8)
                 .build();
         return ResponseEntity.ok()
                 .contentType(mediaType)

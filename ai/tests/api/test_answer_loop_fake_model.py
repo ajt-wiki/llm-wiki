@@ -128,3 +128,20 @@ def test_조회가_실패해도_루프가_계속_돈다(monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["sources"] == []          # 읽은 것이 없다
     assert "확인할 수 없" in response.json()["answer"]
+
+
+def test_조회가_늦거나_끊겨도_모델_고장으로_보고하지_않는다(monkeypatch):
+    """백엔드가 15초 안에 답하지 않으면 도구가 예외를 던져 루프가 죽고, 이름도
+    `MODEL_CALL_FAILED` 로 나갔다. 오류 응답을 받은 것과 똑같이 문장으로 알린다."""
+    import httpx
+
+    def too_slow(request):
+        raise httpx.ReadTimeout("늦다", request=request)
+
+    response = _post(monkeypatch, [
+        _tool_call("read_wiki", {"scopeKey": "ALL", "wikiId": "101"}, "c1"),
+        _report(answer="지금은 확인할 수 없습니다.", usedWikiIds=["101"]),
+    ], transport=httpx.MockTransport(too_slow))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sources"] == []

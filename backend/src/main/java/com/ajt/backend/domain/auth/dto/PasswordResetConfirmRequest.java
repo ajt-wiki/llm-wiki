@@ -3,7 +3,6 @@ package com.ajt.backend.domain.auth.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 
 /**
  * 인증번호로 새 비밀번호를 저장할 때 사용하는 입력값입니다.
@@ -19,7 +18,7 @@ public record PasswordResetConfirmRequest(
         String code,
 
         @NotBlank(message = "새 비밀번호는 필수입니다.")
-        @Size(min = 8, max = 64, message = "새 비밀번호는 8자 이상 64자 이하로 입력해주세요.")
+        @NewPassword
         String newPassword
 ) {
 }

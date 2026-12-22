@@ -414,7 +414,23 @@ class LintHandler:
                     f"각주 `^{footnote}`: 인용문 \"{parsed['quote'][:40]}\"이 "
                     f"`{parsed['name']}` 원문에 없다", footnote=footnote,
                 ))
-        return issues
+        return [self._judge_replaced(issue) for issue in issues]
+
+    def _judge_replaced(self, issue: LintIssue) -> LintIssue:
+        """교체된 원본을 인용하던 각주는 하나도 옛것으로 남길 수 없다.
+
+        새 파일의 이름이 다르면 옛 이름을 적은 각주는 원본을 찾지 못해 「이번 작업 전부터 있던
+        것이니 그대로 둔다」로 나갔다. 그런데 반영 게이트는 그 각주를 막으므로, 안내를 따른
+        에이전트의 작업이 실패했다 (2026-12-22 네 서버를 함께 띄워 확인).
+        """
+        if (issue.address, issue.footnote) not in self.fs.replaced_citations:
+            return issue
+        if issue.code in ("unresolved-citation-legacy", "unresolved-citation"):
+            name = self.fs.replacement_name
+            return replace(issue, severity="error", code="replaced-citation", message=(
+                f"각주 `^{issue.footnote}`가 교체되기 전 문서를 가리킨다 — 새 내용과 맞는지 보고 "
+                f"문서명을 `{name}`으로 고친다. 새 내용에 없는 주장이면 문단과 함께 지운다"))
+        return replace(issue, severity="error")
 
     async def _check_page(self, target: dict, parsed: dict) -> str | None:
         page = parsed["page"]
@@ -428,9 +444,9 @@ class LintHandler:
         return None
 
     def _location_missing(self, location: str, source_text: str) -> bool:
-        """A section name may be worded differently, so require every word to be
-        absent before calling it wrong. A false error here teaches the agent to
-        ignore lint."""
+        """The words may be in a different order or place, but every one of them has
+        to be in the source. This is the minimum that stops a made-up location, so
+        one unknown word is enough to call it wrong."""
         if len(location) < _MIN_LOCATION_CHARS or not source_text:
             return False
         haystack = source_text.lower()

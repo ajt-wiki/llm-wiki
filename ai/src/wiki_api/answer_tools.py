@@ -114,7 +114,11 @@ class ChatQueryClient:
             if not capability:
                 raise QueryFailed(f"허가값이 없는 범위입니다: {scope_key}")
             headers["X-Wiki-Capability"] = capability
-        response = self._http.get(path, params=params or {}, headers=headers)
+        try:
+            response = self._http.get(path, params=params or {}, headers=headers)
+        except httpx.HTTPError as exc:
+            # 늦거나 끊긴 것도 조회 실패다. 그대로 두면 루프가 죽고 모델 고장으로 보고된다.
+            raise QueryFailed(f"조회 실패 {type(exc).__name__} — {path}") from exc
         if response.status_code >= 400:
             # 본문을 그대로 싣지 않는다 — 허가값이 되돌아올 여지를 남기지 않는다.
             raise QueryFailed(f"조회 실패 {response.status_code} — {path}")

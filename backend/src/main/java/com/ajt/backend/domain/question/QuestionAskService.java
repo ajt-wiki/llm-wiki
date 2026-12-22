@@ -119,8 +119,9 @@ public class QuestionAskService {
         AiQuestion aiQuestion = answerTransactionService.saveQuestion(member, conversationKey, question);
 
         List<AnswerGenerationRequest.ConversationMessage> history =
-                conversationHistory(member.getId(), conversationKey, aiQuestion.getId());
+                conversationHistory(member.getId(), conversationKey);
         SpaceAccess access = spaceAccessPolicy.resolve(member.getId());
+        List<AnswerGenerationRequest.WikiIndex> wikiIndexes = wikiIndexes(access.readableScopeKeys());
 
         try {
             AnswerGenerationResponse answer = generateWithOneRetry(new AnswerGenerationRequest(
@@ -128,7 +129,7 @@ public class QuestionAskService {
                     conversationKey,
                     question,
                     history,
-                    wikiIndexes(access.readableScopeKeys())
+                    wikiIndexes
             ));
 
             return answerTransactionService.saveAnswer(
@@ -146,6 +147,9 @@ public class QuestionAskService {
             throw new BusinessException(
                     ErrorCode.AI_SERVER_UNAVAILABLE,
                     AiClientErrorMapper.messageFor(exception.upstreamCode()));
+        } finally {
+            // 답을 받았거나 포기했으면 더는 조회할 일이 없다. 거두지 않으면 유효 기간까지 쓸 수 있고, 메모리에도 계속 쌓인다.
+            wikiIndexes.forEach(index -> wikiCapabilityService.revoke(index.wikiCapability()));
         }
     }
 
@@ -198,28 +202,21 @@ public class QuestionAskService {
 
     /**
      * 같은 대화의 최근 질문·답변을 계약의 {@code conversationMessages} 형태로 만듭니다.
-     * 방금 저장한 이번 질문은 제외한다 — 그건 {@code question} 필드로 따로 간다.
+     * 방금 저장한 이번 질문은 아직 답이 없어 들어가지 않는다 — 그건 {@code question} 필드로 따로 간다.
      */
     private List<AnswerGenerationRequest.ConversationMessage> conversationHistory(
             long memberId,
-            String conversationKey,
-            long currentQuestionId
+            String conversationKey
     ) {
-        List<AiQuestion> previous = questionRepository
-                .findByMember_IdAndConversationKeyOrderByCreatedAtAsc(memberId, conversationKey);
         List<AnswerGenerationRequest.ConversationMessage> messages = new ArrayList<>();
-        for (AiQuestion past : previous) {
-            if (past.getId() == currentQuestionId || !past.isSuccess()) {
-                continue;
-            }
-            messages.add(new AnswerGenerationRequest.ConversationMessage("user", past.getContent()));
-            String answer = answerTransactionService.answerContentOf(past.getId());
-            if (answer != null && !answer.isBlank()) {
-                messages.add(new AnswerGenerationRequest.ConversationMessage("assistant", answer));
+        for (AiAnswer past : answerTransactionService.recentAnswers(
+                memberId, conversationKey, CONVERSATION_HISTORY_LIMIT)) {
+            messages.add(new AnswerGenerationRequest.ConversationMessage("user", past.getQuestion().getContent()));
+            if (!past.getContent().isBlank()) {
+                messages.add(new AnswerGenerationRequest.ConversationMessage("assistant", past.getContent()));
             }
         }
-        int from = Math.max(0, messages.size() - CONVERSATION_HISTORY_LIMIT * 2);
-        return List.copyOf(messages.subList(from, messages.size()));
+        return List.copyOf(messages);
     }
 
     /**

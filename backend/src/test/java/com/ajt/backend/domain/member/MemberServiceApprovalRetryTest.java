@@ -80,7 +80,7 @@ class MemberServiceApprovalRetryTest {
     void retriesOnEmployeeNoConflictThenSucceeds() {
         // 실패한 시도는 롤백 후 회원을 다시 읽으므로, 시도마다 깨끗한(PENDING) 회원을 돌려준다.
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
-        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
         // 첫 flush는 사번 충돌, 두 번째 flush는 성공한다.
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .doNothing()
@@ -105,7 +105,7 @@ class MemberServiceApprovalRetryTest {
                 managerGuard, activityLog, newYearMorning, selfProvider);
         when(selfProvider.getObject()).thenReturn(service);
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
-        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
 
         SignupApprovalResponse response = service.approveSignupRequest(admin(), 1L, List.of("D1"));
 
@@ -116,7 +116,7 @@ class MemberServiceApprovalRetryTest {
     @DisplayName("사번 충돌이 최대 시도 횟수만큼 계속되면 409로 실패한다")
     void failsWithConflictAfterMaxAttempts() {
         when(memberRepository.findByIdForUpdate(1L)).thenAnswer(invocation -> Optional.of(newPending()));
-        when(memberRepository.existsByEmployeeNo(anyString())).thenReturn(false);
+        when(memberRepository.findEmployeeNosFromLargest(anyString(), any())).thenReturn(List.of());
         doThrow(new DataIntegrityViolationException("employee_no unique"))
                 .when(memberRepository).flush();
 

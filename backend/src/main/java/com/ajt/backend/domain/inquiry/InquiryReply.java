@@ -18,7 +18,7 @@ import lombok.Getter;
 
 /**
  * 문의 답변 엔티티입니다.
- * 문의 한 건당 답변은 최대 한 건만 존재하며(inquiry_id UNIQUE), 지정 담당자만 작성합니다.
+ * 문의 한 건당 답변은 최대 한 건만 존재하며(inquiry_id UNIQUE), 지정 담당자와 최고관리자만 작성합니다.
  */
 @Getter
 @Entity
@@ -60,9 +60,10 @@ public class InquiryReply {
     }
 
     /**
-     * 답변은 임시 저장 없이 전체 교체합니다.
+     * 답변은 임시 저장 없이 전체 교체합니다. 고친 사람이 답한 사람이 된다. 남의 이름으로 바뀐 글이 보이지 않게 한다.
      */
-    public void updateReply(String reply) {
+    public void updateReply(Member responder, String reply) {
+        this.responder = Objects.requireNonNull(responder, "답변 작성자는 필수입니다.");
         this.reply = requireReply(reply);
         touch();
     }

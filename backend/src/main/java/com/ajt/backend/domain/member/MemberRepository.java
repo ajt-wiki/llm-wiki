@@ -3,6 +3,7 @@ package com.ajt.backend.domain.member;
 import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -17,7 +18,15 @@ public interface MemberRepository extends JpaRepository<Member, Long>, JpaSpecif
 
     Optional<Member> findByEmail(String email);
 
-    boolean existsByEmployeeNo(String employeeNo);
+    /**
+     * 이 글자로 시작하는 사번을 번호가 큰 것부터 돌려줍니다. 번호는 네 자리까지 0 으로 채우므로, 그보다 길어진 번호를
+     * 먼저 보면 글자 순서가 곧 번호 순서다.
+     */
+    @Query("""
+            select m.employeeNo from Member m where m.employeeNo like concat(:prefix, '%')
+            order by length(m.employeeNo) desc, m.employeeNo desc
+            """)
+    List<String> findEmployeeNosFromLargest(@Param("prefix") String prefix, Limit limit);
 
     boolean existsByDepartment_Id(Long departmentId);
 
@@ -28,6 +37,10 @@ public interface MemberRepository extends JpaRepository<Member, Long>, JpaSpecif
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select m from Member m where m.id = :id")
     Optional<Member> findByIdForShare(@Param("id") long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.email = :email")
+    Optional<Member> findByEmailForUpdate(@Param("email") String email);
 
     /**
      * 지금 일할 수 있는 최고관리자들과 고칠 사람을 한꺼번에 번호순으로 잠급니다. 두 최고관리자가 동시에 서로를

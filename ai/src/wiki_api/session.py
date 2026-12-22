@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import shutil
 import tempfile
-from collections.abc import Iterable
 from pathlib import Path
 
 from agent_runtime.base import runs_tools_in_process
@@ -63,6 +62,11 @@ _LIVE_ONLY_BLOCKING_CODES = frozenset({"dangling-link"})
 # 전역 직렬 큐로 처리한다. 병렬이 필요해지면 잠금을 없애는 것이 아니라 `local.py` 의
 # 연결을 세션 단위로 바꾼 뒤에 없애야 한다.
 _SESSION_LOCK = asyncio.Lock()
+
+# 앞 작업을 기다리는 최대 초. 이것과 에이전트 천장(`limits.DEFAULT_CEILING_SECONDS`, 30분)을
+# 더해도 Spring 이 끊는 시간(`AiClient.WIKI_TIME_LIMIT`, 45분)보다 짧아야 한다. 길면 Spring 이
+# 이미 버린 작업을 계속 돌리며 뒤 작업을 막는다. 못 기다리고 실패하면 Spring 이 다시 부른다.
+SESSION_WAIT_SECONDS = 600
 
 # 런타임이 `RunResult.error` 문장에 남기는 실패의 성격. 예외가 아니라 문자열로 오므로
 # (CLI 는 오류에도 종료 코드 0 이고, DeepAgents 어댑터는 예외를 문장으로 바꾼다) 여기서
@@ -160,12 +164,17 @@ class WikiSession:
 
     async def __aenter__(self) -> "WikiSession":
         # 모듈 주석 참고: 임시 색인 연결이 프로세스 전역이라 세션이 겹치면 서로 덮는다.
-        await _SESSION_LOCK.acquire()
+        try:
+            await asyncio.wait_for(_SESSION_LOCK.acquire(), SESSION_WAIT_SECONDS)
+        except TimeoutError as exc:
+            raise InternalError(
+                self.error_code,
+                "다른 문서의 위키 작업이 끝나지 않아 시작하지 못했습니다. 잠시 뒤 다시 "
+                "시도해 주세요.", FailureStage.CONTEXT_LOAD) from exc
         self._locked = True
         # `acquire()` 뒤부터는 전부 이 try 안이다. `__aenter__` 가 예외로 빠지면 `async with`
         # 본문이 시작되지 않아 `__aexit__` 도 불리지 않는다 — 여기서 놓지 않으면 잠금이 남고
-        # `acquire()` 에 timeout 이 없으므로 그 뒤 모든 요청이 영구히 매달린다(서버가 죽지
-        # 않고 조용히 멈춘다). `BaseException` 까지 잡는 이유는 `CancelledError` 다: 클라이언트
+        # 그 뒤 모든 요청이 시작하지 못한다(서버가 죽지 않고 조용히 멈춘다). `BaseException` 까지 잡는 이유는 `CancelledError` 다: 클라이언트
         # 가 하이드레이션 중 끊으면 uvicorn 이 태스크를 취소하고, 그것은 `Exception` 이 아니다.
         try:
             self._assert_runtime_can_use_the_gateway()
@@ -499,7 +508,7 @@ class WikiSession:
             raise _promote_gateway_call(
                 exc, self.error_code, "인용 관계를 불러오지 못했습니다") from exc
 
-    async def assert_lint_clean(self, replacement_backlinks: Iterable[dict] = ()) -> None:
+    async def assert_lint_clean(self) -> None:
         """반영 전 기계 검증. error 가 남으면 이 문서분을 반영하지 않는다.
 
         한 번만 돌린다. 앞 판본이 주소별로 나눠 돌린 것은 보고서 절단(`_MAX_PER_GROUP`)을
@@ -517,7 +526,8 @@ class WikiSession:
         `warn` 으로 낸다 — 실행 전부터 있던 미해결 인용(`unresolved-citation-legacy`)과 목차의
         frontmatter 계열이다. 판정을 `lint` 로 내린 이유는 **에이전트도 같은 판정을 봐야**
         하기 때문이다. 게이트만 알고 있던 동안 에이전트는 게이트가 용서할 오류를 고치려고 턴을
-        다 썼다 (`wiki_mcp/services/footnotes.py` docstring 의 실측).
+        다 썼다 (`wiki_mcp/services/footnotes.py` docstring 의 실측). 거꾸로 **교체된 원본의 옛
+        각주를 더 엄하게 보는 것도** `lint` 가 한다 (`LintHandler._judge_replaced`).
         """
         from wiki_mcp.tools.lint import LintHandler, LintIssue
 
@@ -537,15 +547,8 @@ class WikiSession:
             raise InternalError(self.error_code, str(exc),
                                 FailureStage.AGENT_ERROR) from exc
 
-        replacement_footnotes = {(edge["address"], edge["footnote"]) for edge in replacement_backlinks}
         blocking: list[LintIssue] = []
         for issue in issues:
-            if (issue.address, issue.footnote) in replacement_footnotes and issue.code in {
-                "unresolved-citation-legacy", "unresolved-citation",
-                "citation-location-not-found", "citation-quote-not-found",
-            }:
-                blocking.append(issue)
-                continue
             if issue.severity != "error" or issue.code == "uncited-source":
                 continue
             if issue.address in work_addresses:

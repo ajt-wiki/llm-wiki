@@ -429,6 +429,27 @@ class SpacePermissionConcurrencyTest {
         }
     }
 
+    @Test
+    @DisplayName("답변을 고치는 사이 문의를 넘겨도 넘긴 것이 되돌아가지 않는다")
+    void editingAnswerDoesNotRevertHandOver() {
+        spaces.putMember(admin(KIM), space("공간"), PARK, SpaceRole.MANAGER);
+        long inquiryId = Long.parseLong(inquiries.create(admin(PARK), InquiryCreateRequest.of(
+                KIM, "연차 문의", "기준이 궁금합니다.", "normal", List.of())).inquiryId());
+        inquiries.upsertAnswer(admin(KIM), inquiryId, "첫 답변");
+
+        transactions.executeWithoutResult(status -> {
+            inquiries.upsertAnswer(admin(KIM), inquiryId, "고친 답변");
+            try {
+                threads.submit(() -> inquiries.changeAssignee(admin(KIM), inquiryId, PARK)).get(20, TimeUnit.SECONDS);
+            } catch (Exception exception) {
+                throw new IllegalStateException(exception);
+            }
+        });
+
+        assertThat(jdbc.queryForObject("select assignee_id from inquiry where inquiry_id = ?", Long.class, inquiryId))
+                .isEqualTo(PARK);
+    }
+
     private static UserUpdateRequest deactivate() {
         UserUpdateRequest request = new UserUpdateRequest();
         request.setAccountStatus("inactive");

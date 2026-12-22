@@ -105,3 +105,12 @@ jobs:
       - run: node docs/api/generate-postman-collections.mjs --check
       - run: node docs/api/validate-postman-collections.mjs
       - run: node scripts/validate-artifact-consistency.mjs
+
+  scripts:
+    name: 배포 스크립트 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # 서버와 비밀 값 없이 돈다. docker·curl 은 가짜로 바꾸고, Compose 는 설정을 풀어 보기만 한다.
+      - run: for test in scripts/tests/*.sh; do echo "== $test"; bash "$test" || exit 1; done

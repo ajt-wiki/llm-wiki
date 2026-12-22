@@ -85,14 +85,16 @@ public class ScheduleController {
 
     /**
      * POST /api/v1/schedules/{scheduleId}/approve
-     * 관리자가 AI가 추출한 draft 일정을 승인합니다.
+     * 관리자가 AI가 추출한 draft 일정을 승인합니다. 마지막으로 본 뒤에 바뀐 일정이면 409로 거절합니다.
      */
     @PostMapping("/api/v1/schedules/{scheduleId}/approve")
     public ScheduleDetailResponse approveSchedule(
             @AuthenticationPrincipal AuthenticatedMember loginMember,
-            @PathVariable long scheduleId
+            @PathVariable long scheduleId,
+            @RequestBody(required = false) ScheduleApproveRequest request
     ) {
-        return scheduleService.approve(loginMember, scheduleId);
+        return scheduleService.approve(
+                loginMember, scheduleId, request == null ? null : request.expectedUpdatedAt());
     }
 
     /**

@@ -35,6 +35,7 @@ import com.ajt.backend.domain.wiki.repository.WikiRepository;
 import com.ajt.backend.global.ai.client.WikiDocumentChangeType;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import jakarta.persistence.criteria.Predicate;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -55,7 +56,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -796,8 +796,8 @@ public class DocumentManagementService {
     }
 
     /**
-     * 작업(DOC-05): 원본문서 하드 삭제. (DR-014)
-     * 문서와 관련 파일을 삭제한 뒤 이 문서를 근거로 쓴 Wiki를 걷어낸다(202 + jobId).
+     * 작업(DOC-05): 원본문서 삭제. (DR-014)
+     * 이 문서를 근거로 쓴 Wiki 에서 먼저 걷어내고(202 + jobId), 끝나면 「지운 자료」로 옮긴다. 30일 뒤에 파일째 지운다.
      *
      * <p>걷어내기는 {@code document_removed}로 나가며, 반영 단계에서 남은 Wiki의
      * {@code documentRefs}에서 이 문서를 지운다. 근거가 전부 사라진 페이지의 삭제는 에이전트가
@@ -969,7 +969,8 @@ public class DocumentManagementService {
      * <p>예전에는 {@code List.of()} 로 비워 둬서 상세 화면이 언제나 「이 문서로 반영된 위키가
      * 없습니다」 였다. 참조는 문서 행({@code document_wiki_refs})에 이미 있었고 제목만 채우면 됐다.
      *
-     * <p>순서는 문서에 저장된 참조 순서를 지킨다. 지워진 Wiki 를 가리키는 참조는 건너뛴다.
+     * <p>순서는 문서에 저장된 참조 순서를 지킨다. 지워진 Wiki 를 가리키는 참조는 건너뛴다. 옮기기 전 공간의 Wiki 도
+     * 건너뛴다. 새 공간의 구성원은 그 공간을 볼 수 없을 수 있어 제목도 알리지 않는다.
      */
     List<DocumentDetailResponse.RelatedWikiResponse> relatedWikis(Document document) {
         return relatedWikis(document, wikisById(document.documentWikiRefs()));
@@ -979,6 +980,7 @@ public class DocumentManagementService {
         return document.documentWikiRefs().stream()
                 .map(wikis::get)
                 .filter(Objects::nonNull)
+                .filter(wiki -> wiki.scopeKey().equals(document.scopeKey()))
                 .map(wiki -> new DocumentDetailResponse.RelatedWikiResponse(
                         String.valueOf(wiki.id()), wiki.title()))
                 .toList();
@@ -1096,23 +1098,14 @@ public class DocumentManagementService {
         return DocumentListResponse.from(mapped);
     }
 
-    // 리뷰: 아래 createPageable/parseSort는 MemberService와 로직이 유사하다.
-    //       도메인마다 허용 정렬 필드가 달라 섣부른 공통화는 피하고, 백로그의 페이지네이션 공통 모듈(#43)에서 통합한다.
     private Pageable createPageable(Integer page, Integer size, String sort) {
-        int safePage = page == null ? 1 : page;
-        int safeSize = size == null ? 20 : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > 100) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sort));
+        return PageRequests.of(page, size, parseSort(sort), ErrorCode.INVALID_REQUEST);
     }
 
+    /** 한꺼번에 올린 자료는 시각이 같을 수 있다. 번호까지 보아야 쪽을 넘길 때 빠지거나 두 번 나오지 않는다. */
     private Sort parseSort(String sort) {
         if (sort == null || sort.isBlank()) {
-            return Sort.by(Sort.Direction.DESC, "createdAt");
+            return Sort.by(Sort.Direction.DESC, "createdAt", "id");
         }
         String[] values = sort.split(",", -1);
         String property = values[0].trim();
@@ -1127,7 +1120,7 @@ public class DocumentManagementService {
                 throw new BusinessException(ErrorCode.INVALID_REQUEST, "정렬 방향은 asc 또는 desc만 사용할 수 있습니다.");
             }
         }
-        return Sort.by(direction, property);
+        return Sort.by(direction, property).and(Sort.by(Sort.Direction.DESC, "id"));
     }
 
     private Specification<Document> documentSpecification(

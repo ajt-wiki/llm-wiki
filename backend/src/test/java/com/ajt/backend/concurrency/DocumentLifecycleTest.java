@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import com.ajt.backend.domain.document.api.DocumentMetadataUpdateRequest;
@@ -61,6 +63,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -256,6 +259,98 @@ class DocumentLifecycleTest {
         assertThat(deletedDocuments.findDeleted().items()).isEmpty();
         assertThat(management.getDocument(deleted).status()).isEqualTo("completed");
         assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs()).containsExactlyInAnyOrder(staying, deleted);
+    }
+
+    @Test
+    @DisplayName("차례를 기다리던 삭제를 멈추면 자료가 지우는 중으로 굳지 않고, 다시 시도하면 지워진다")
+    void stoppedDeletionCanBeRetried() {
+        long document = processed("연차규정.md", "연차는 3일 전에 신청");
+        management.delete(document);
+
+        jobCancels.cancel(waitingJobIn("ALL").id());
+
+        assertThat(management.getDocument(document).status()).isEqualTo("failed");
+        assertThat(management.getDocument(document).failureReason()).contains("멈춰");
+        assertThat(evidenceOfLeaveWiki()).as("위키에는 그대로 남아 있다").containsExactly(String.valueOf(document));
+
+        management.retry(document);
+        runAll();
+        assertThat(deletedDocuments.findDeleted().items()).extracting(item -> item.documentId())
+                .containsExactly(String.valueOf(document));
+    }
+
+    @Test
+    @DisplayName("작업자가 막 집은 삭제를 멈춰도, 멈춘 뒤 서버가 꺼져도 자료가 지우는 중으로 굳지 않는다")
+    void stoppedDeletionDoesNotStayDeletingAfterClaim() {
+        long stoppedBeforeStart = processed("연차규정.md", "연차는 3일 전에 신청");
+        management.delete(stoppedBeforeStart);
+        AiJob claimed = queue.claimNext().orElseThrow();
+        jobCancels.cancel(claimed.id());
+        worker.parse(claimed);
+        assertThat(management.getDocument(stoppedBeforeStart).status()).isEqualTo("failed");
+
+        long serverDied = processed("휴가규정.md", "휴가는 팀장 승인");
+        management.delete(serverDied);
+        AiJob abandoned = queue.claimNext().orElseThrow();
+        jobCancels.cancel(abandoned.id());
+        jdbc.update("update ai_job set lease_expires_at = lease_expires_at - interval '1 day' where job_id = ?",
+                abandoned.id());
+        queue.recoverAbandoned();
+        assertThat(management.getDocument(serverDied).status()).isEqualTo("failed");
+    }
+
+    @Test
+    @DisplayName("AI 가 아무것도 빼지 않은 삭제는 몇 번을 다시 시도해도 지운 것으로 끝나지 않는다")
+    void emptyRemovalNeverCountsAsDeleted() {
+        long deleted = processed("연차규정.md", "연차는 3일 전에 신청");
+        long staying = processed("휴가규정.md", "휴가는 팀장 승인");
+        doReturn(new WikiTransformationResponse("바꿀 것이 없습니다", List.of(), List.of(), List.of(), List.of()))
+                .when(aiClient).transformWiki(any());
+
+        management.delete(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.FAILED);
+        assertThat(wikis.findById(leaveWiki.id()).orElseThrow().documentRefs())
+                .as("위키 본문에 남아 있으니 근거 기록도 남는다").containsExactly(deleted, staying);
+
+        management.retry(deleted);
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.FAILED);
+        assertThat(deletedDocuments.findDeleted().items()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 공간으로 옮긴 자료에는 옛 공간의 위키 제목이 보이지 않는다")
+    void movedDocumentDoesNotNameWikisOfOldSpace() {
+        long moved = processed("연차규정.md", "연차는 3일 전에 신청");
+        assertThat(management.getDocument(moved).relatedWikis()).extracting("title").containsExactly("연차 안내");
+
+        management.update(moved, new DocumentMetadataUpdateRequest(categoryOfD1, "D1"));
+
+        assertThat(management.getDocument(moved).relatedWikis()).isEmpty();
+        assertThat(management.findDocuments(1, 50, null, null, null, null, null, null, null, null, null, null, null)
+                .items()).singleElement().satisfies(item -> {
+                    assertThat(item.relatedWikis()).isEmpty();
+                    assertThat(item.wikiCount()).isZero();
+                });
+    }
+
+    @Test
+    @DisplayName("파일을 바꾸는 사이 위키가 바뀌면 새 내용으로 다시 요청해 반영한다")
+    void replacementRetriesWhenWikiChangedMeanwhile() throws Exception {
+        long document = processed("연차규정.md", "연차는 3일 전에 신청");
+        AtomicInteger requests = new AtomicInteger();
+        doAnswer(invocation -> {
+            if (requests.incrementAndGet() == 1) {
+                jdbc.update("update wiki_scope set scope_version = scope_version + 1 where scope_key = 'ALL'");
+            }
+            return new WikiTransformationResponse("반영했습니다", List.of(), List.of(update(
+                    "# 연차 안내\n연차는 5일 전에 신청[^연차규정-2차.md]", String.valueOf(document))), List.of(), List.of());
+        }).when(aiClient).transformWiki(any());
+
+        management.replaceFile(document, file("연차규정-2차.md", "연차는 5일 전에 신청"));
+        assertThat(runAll()).extracting(AiJob::status).containsExactly(AiJobStatus.COMPLETED);
+
+        assertThat(requests).hasValue(2);
+        assertThat(management.getDocument(document).originalFileName()).isEqualTo("연차규정-2차.md");
     }
 
     @Test

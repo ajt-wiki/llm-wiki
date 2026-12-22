@@ -239,3 +239,20 @@ def test_scrub_keeps_a_summary_that_looks_like_check_prose():
 def test_scrub_leaves_a_clean_summary_untouched():
     text = "출장 기간(기본 3일), 일비(1일 8만원), 보고서 제출 의무(5일 이내)"
     assert scrub_internal_tokens(text) == text
+
+
+def test_page_titles_are_not_mistaken_for_check_results():
+    """위키 제목에 「검증」·「오류」가 들어갔다고 무엇을 고쳤는지 말하는 문장을 지우면 안 된다."""
+    text = (
+        "「보안 검증 절차」 페이지에 재인증 주기를 추가했습니다. "
+        "'결제 오류 대응' 페이지의 담당자를 바꿨습니다. lint 검사를 통과했습니다."
+    )
+    assert sanitize_admin_reply(text) == (
+        "「보안 검증 절차」 페이지에 재인증 주기를 추가했습니다. "
+        "'결제 오류 대응' 페이지의 담당자를 바꿨습니다."
+    )
+
+
+def test_a_first_paragraph_naming_a_page_title_is_kept():
+    text = "**배포 전 통과 조건** 페이지를 새로 만들었습니다.\n\n승인 기준은 그대로입니다."
+    assert sanitize_admin_reply(text) == text

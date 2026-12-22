@@ -49,6 +49,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,7 +60,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=create-drop", "ajt.local-data.enabled=false",
-        "spring.datasource.url=jdbc:h2:mem:replacement-publication;MODE=MySQL;DB_CLOSE_DELAY=-1"
+        "spring.datasource.url=jdbc:h2:mem:replacement-publication;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
 })
 class DocumentReplacementPublicationTest {
 
@@ -113,14 +114,16 @@ class DocumentReplacementPublicationTest {
                 "연차 개정", List.of(), List.of(wikiChange), List.of(), List.of());
         when(aiClient.parseSource(any())).thenReturn(new SourceParseResponse(
                 "parse", SourceType.WIKI, source.id().toString(), "# 원본\n5일 전 신청", List.of()));
+        Answer<WikiTransformationResponse> changedMeanwhile = invocation -> {
+            WikiScope updated = scopes.findById("ALL").orElseThrow();
+            updated.incrementScopeVersion();
+            scopes.save(updated);
+            return accepted;
+        };
+        // 위키가 계속 바뀌면 세 번까지 새 내용으로 다시 요청하고 그만둔다.
         when(aiClient.transformWiki(any()))
                 .thenReturn(rejected)
-                .thenAnswer(invocation -> {
-                    WikiScope updated = scopes.findById("ALL").orElseThrow();
-                    updated.incrementScopeVersion();
-                    scopes.save(updated);
-                    return accepted;
-                })
+                .thenAnswer(changedMeanwhile).thenAnswer(changedMeanwhile).thenAnswer(changedMeanwhile)
                 .thenReturn(accepted);
 
         var replacement = management.replaceFile(source.id(), upload("new.md", "5일 전 신청"));
@@ -163,7 +166,7 @@ class DocumentReplacementPublicationTest {
         assertThat(documents.findById(source.id()).orElseThrow().status()).isEqualTo(DocumentStatus.COMPLETED);
 
         ArgumentCaptor<WikiTransformationRequest> requests = ArgumentCaptor.forClass(WikiTransformationRequest.class);
-        verify(aiClient, times(3)).transformWiki(requests.capture());
+        verify(aiClient, times(5)).transformWiki(requests.capture());
         assertThat(requests.getAllValues()).allSatisfy(request -> {
             assertThat(request.removedParsedMarkdown()).contains("3일 전");
             assertThat(request.parsedMarkdown()).contains("5일 전");

@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -180,10 +181,12 @@ public class DocumentParseWorker {
                 return;
             }
 
-            var versioned = callAi(job, () -> wikiTransformationService.requestForReplacement(
-                    job.id(), document.id(), job.scopeKey(), parsedMarkdown, previousMarkdown, replacement.fileName()));
-            var prepared = transactionService.prepareReplacement(job.scopeKey(), versioned);
-            transactionService.publishReplacement(job, document.id(), job.scopeKey(), replacement, versioned, prepared);
+            onCurrentScope(job,
+                    () -> wikiTransformationService.requestForReplacement(job.id(), document.id(), job.scopeKey(),
+                            parsedMarkdown, previousMarkdown, replacement.fileName()),
+                    versioned -> transactionService.publishReplacement(
+                            job, document.id(), job.scopeKey(), replacement, versioned,
+                            transactionService.prepareReplacement(job.scopeKey(), versioned)));
         } catch (AiClientException exception) {
             transactionService.failReplacement(job, document.id(), failureReason(exception), exception.failureStage());
         } catch (IOException | RuntimeException exception) {
@@ -502,10 +505,18 @@ public class DocumentParseWorker {
             Supplier<VersionedTransformation> request,
             Function<VersionedTransformation, AiJob.DocumentParseResult> publish
     ) {
+        onCurrentScope(job, request,
+                transformation -> progress.complete(job, () -> publish.apply(transformation)));
+    }
+
+    /** {@code publish} 는 위키가 그 사이 바뀌었으면 아무것도 남기지 않고 {@link WikiScopeChangedException} 을 던져야 한다. */
+    private void onCurrentScope(
+            AiJob job, Supplier<VersionedTransformation> request, Consumer<VersionedTransformation> publish
+    ) {
         for (int attempt = 1; ; attempt++) {
             VersionedTransformation transformation = callAi(job, request);
             try {
-                progress.complete(job, () -> publish.apply(transformation));
+                publish.accept(transformation);
                 return;
             } catch (WikiScopeChangedException changed) {
                 if (attempt == MAX_PUBLISH_ATTEMPTS) {

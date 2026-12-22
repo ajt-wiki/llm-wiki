@@ -1,5 +1,8 @@
 # AJT 포팅 매뉴얼
 
+> **2026년 8월에 제출한 문서다.** 그 뒤 DB를 MySQL에서 PostgreSQL로, 권한을 부서에서 공간으로 바꿔 지금 코드와 다른 곳이 있다.
+> 지금 배포 절차와 환경변수는 [docs/infra/deployment-runbook.md](../docs/infra/deployment-runbook.md)와 [.env.example](../.env.example)이 기준이다.
+
 **AJT (AUTO Janitor Tool)** — 사내 LLM Wiki 및 일정 관리 시스템
 
 관리자가 업로드한 원본문서를 AI 위키 편집자 에이전트가 사내 위키로 변환하고,

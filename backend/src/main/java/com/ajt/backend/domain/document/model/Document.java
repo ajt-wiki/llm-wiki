@@ -345,6 +345,16 @@ public class Document {
     }
 
     /**
+     * 위키에서 빼기 전에 삭제를 멈췄습니다. 지우는 중이 아니면 아무것도 하지 않는다. 그대로 두면 맡은 작업이 없는데도
+     * 지우는 중으로 남아 다시 시도하거나 지울 수 없다.
+     */
+    public void stopDeleting() {
+        if (status == DocumentStatus.DELETING) {
+            failDeleting("지우기를 멈춰 위키에 내용이 남아 있습니다. 지우려면 「다시 시도」를 눌러 주세요.");
+        }
+    }
+
+    /**
      * 위키에서 뺀 자료를 「지운 자료」로 옮깁니다. 위키에 반영되지 않은 자료로 돌아가므로, 되살리면 AI 가 다시 읽는다.
      *
      * @param memberId 지운 사람

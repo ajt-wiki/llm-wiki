@@ -18,6 +18,8 @@ export const passwordSchema = z
   .regex(/[A-Z]/, '대문자를 포함해야 합니다.')
   .regex(/[0-9]/, '숫자를 포함해야 합니다.')
   .regex(/[^A-Za-z0-9]/, '특수문자를 포함해야 합니다.')
+  // 서버의 암호화(BCrypt)는 72바이트까지만 받는다. 한글은 한 글자가 3바이트다.
+  .refine((password) => new TextEncoder().encode(password).length <= 72, '비밀번호가 너무 깁니다. 한글은 영문보다 길게 계산되니 줄여 주세요.')
 
 // 이름 정책: 30자 이하, 한글·영문만(특수문자·이모지 불가). 공백은 단어 사이 한 칸만(영문 이름 대응).
 export const nameSchema = z

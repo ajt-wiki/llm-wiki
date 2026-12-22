@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useAuth } from '@/hooks/useAuth'
 import { AiJobQueueContext } from './AiJobQueueContext'
 import {
   persistScheduleQueueDocuments,
@@ -23,6 +24,8 @@ import {
  * JSON 직렬화가 안 되지만 IndexedDB 는 structured clone 을 쓰므로 그대로 담긴다.
  */
 export default function AiJobQueueProvider({ children }) {
+  const { user } = useAuth()
+  const ownerId = user?.userId
   const [queueDocuments, setQueueDocuments] = useState([])
   const [queueMetadata, setQueueMetadata] = useState({})
   // 추출 중인 일정 파일. 셸에 두어 문서 관리를 떠나도 유지된다 — 일정 관리 화면이 이 값을 읽어
@@ -33,7 +36,7 @@ export default function AiJobQueueProvider({ children }) {
   // 담아둔 항목을 복원한다. 복원 중에 사용자가 새로 올린 항목을 덮지 않도록 뒤에 이어 붙인다.
   useEffect(() => {
     let cancelled = false
-    readScheduleQueue().then(({ documents, metadata }) => {
+    readScheduleQueue(ownerId).then(({ documents, metadata }) => {
       if (cancelled || documents.length === 0) return
       setQueueDocuments((current) => {
         const existing = new Set(current.map((document) => document.documentId))
@@ -45,22 +48,22 @@ export default function AiJobQueueProvider({ children }) {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [ownerId])
 
   const addDocuments = useCallback((documents) => {
     setQueueDocuments((current) => [...documents, ...current])
-    persistScheduleQueueDocuments(documents)
-  }, [])
+    persistScheduleQueueDocuments(ownerId, documents)
+  }, [ownerId])
 
   const updateMetadata = useCallback((documentId, changes) => {
     setQueueMetadata((current) => {
       const next = { ...current[documentId], ...changes }
       // 서버 문서의 오버레이도 함께 담긴다. 무해하다 — 그 문서가 대기 목록에서 빠질 때
       // removeDocuments 로 정리되고, 남아도 서버 값이 우선한다.
-      persistScheduleQueueMetadata(documentId, next)
+      persistScheduleQueueMetadata(ownerId, documentId, next)
       return { ...current, [documentId]: next }
     })
-  }, [])
+  }, [ownerId])
 
   // 목록에서 빠지는 항목의 blob URL 을 여기서 함께 거둔다. 제거 지점이 둘(개별 삭제·업로드
   // 완료)이라 호출부에 맡기면 한쪽을 빠뜨린다.

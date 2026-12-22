@@ -65,12 +65,21 @@ public class AdminInstructionDocumentService {
         this.documentEraser = documentEraser;
     }
 
+    /**
+     * 지시를 자료로 만들어 위키의 근거에 답니다.
+     *
+     * <p>위키는 공간 행을 잠근 뒤에 읽는다. 위키 행을 통째로 다시 쓰므로, 읽고 쓰는 사이 다른 관리자의 채팅이 반영되면
+     * 고친 본문의 경로와 제목이 옛것으로 되돌아간다. 카테고리를 먼저 잠그는 것은 공간 삭제와 순서(카테고리 → 공간)를
+     * 맞춰 서로 기다리다 멈추지 않게 하기 위해서다.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public long create(long wikiId, long adminMemberId, String instruction) {
-        Wiki wiki = wikiRepository.findById(wikiId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    public long create(long wikiId, String scopeKey, long adminMemberId, String instruction) {
         DocumentCategory category = documentCategoryRepository
-                .findByScopeKeyAndName(wiki.scopeKey(), DocumentCategory.ADMIN_INSTRUCTION)
+                .findByScopeKeyAndName(scopeKey, DocumentCategory.ADMIN_INSTRUCTION)
+                .flatMap(found -> documentCategoryRepository.findByIdForShare(found.id()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        wikiScopeRepository.findCurrentVersionForUpdate(scopeKey);
+        Wiki wiki = wikiRepository.findById(wikiId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
 
         var timestamp = Instant.now().atZone(KST);

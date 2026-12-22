@@ -59,7 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * Mockito 단위 테스트로는 바깥 Wiki가 stale 상태가 되는 실제 JPA 동작을 재현할 수 없습니다.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:admin_instruction_chat_tx;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.url=jdbc:h2:mem:admin_instruction_chat_tx;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.open-in-view=false",
         "ajt.local-data.enabled=false"

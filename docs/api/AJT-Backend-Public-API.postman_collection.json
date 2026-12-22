@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "AJT Backend Public API",
-    "description": "Frontend → Spring Boot 공개 API입니다. 개발 계약 v2.2.0이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.",
+    "description": "Frontend → Spring Boot 공개 API입니다. 개발 계약 v2.2.1이며 P0 Request의 Saved Examples에서 성공·오류 응답을 확인합니다.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -47,7 +47,7 @@
     },
     {
       "key": "contractVersion",
-      "value": "2.2.0",
+      "value": "2.2.1",
       "type": "string"
     },
     {
@@ -425,7 +425,7 @@
               "query": [],
               "variable": []
             },
-            "description": "로그인한 사용자가 현재 비밀번호를 확인한 뒤 본인 비밀번호를 변경합니다.\n마이페이지 비밀번호 변경 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `currentPassword`: 현재 비밀번호\n- `newPassword`: 새 비밀번호(8자 이상 64자 이하)\n\n### 정책\n- 인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.\n- 현재 비밀번호가 일치해야 변경합니다.\n- 새 비밀번호는 회원가입·재설정과 동일한 정책(8자 이상 64자 이하)을 적용하고 현재 비밀번호와 같으면 거부합니다.\n- 관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.\n- 변경에 성공하면 이 요청에 `AJT_ACCESS_TOKEN` 쿠키를 새로 내려 이 브라우저는 로그인 상태를 유지하고, 그 전에 발급한 다른 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- 성공 시 본문 없이 `204 No Content`를 반환합니다.\n\n### Error\n- `400 Bad Request`: 새 비밀번호 형식 오류(`INVALID_REQUEST`), 현재 비밀번호 불일치(`INVALID_CURRENT_PASSWORD`), 또는 새 비밀번호가 현재와 동일(`NEW_PASSWORD_SAME_AS_CURRENT`)\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: CSRF 토큰이 없거나 올바르지 않음",
+            "description": "로그인한 사용자가 현재 비밀번호를 확인한 뒤 본인 비밀번호를 변경합니다.\n마이페이지 비밀번호 변경 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `currentPassword`: 현재 비밀번호\n- `newPassword`: 새 비밀번호. 회원가입과 같은 규칙을 적용합니다\n\n### 정책\n- 인증된 본인 계정에만 적용되며 대상 사용자를 지정하는 입력은 받지 않습니다.\n- 현재 비밀번호가 일치해야 변경합니다.\n- 새 비밀번호가 현재 비밀번호와 같으면 거부합니다.\n- 관리자가 타인 비밀번호를 변경하는 기능이 아니며, 이메일 인증번호 재설정과는 별개 기능입니다.\n- 변경에 성공하면 이 요청에 `AJT_ACCESS_TOKEN` 쿠키를 새로 내려 이 브라우저는 로그인 상태를 유지하고, 그 전에 발급한 다른 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- 성공 시 본문 없이 `204 No Content`를 반환합니다.\n\n### Error\n- `400 Bad Request`: 새 비밀번호 형식 오류(`INVALID_REQUEST`), 현재 비밀번호 불일치(`INVALID_CURRENT_PASSWORD`), 또는 새 비밀번호가 현재와 동일(`NEW_PASSWORD_SAME_AS_CURRENT`)\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `403 Forbidden`: CSRF 토큰이 없거나 올바르지 않음",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"currentPassword\": \"oldPassword123!\",\n  \"newPassword\": \"newPassword123!\"\n}",
@@ -6264,7 +6264,7 @@
                 }
               ]
             },
-            "description": "관리자가 AI 에이전트에게 Wiki 수정 지시를 전송합니다.\nWiki 상세 화면의 관리자 대화 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 수정할 Wiki ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 자연어 수정 요청\n\n### 정책\n- AI는 해당 Wiki, 연결 문서와 같은 공간의 최근 대화 10개를 사용합니다. 다른 Wiki에서 나눈 말에는 그 Wiki 제목을 앞에 붙여 보냅니다.\n- 같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.\n- 백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.\n\n### Response\n- `200 OK`\n- `adminMessage`, `agentMessage`(각각 wikiId·wikiTitle 포함), `updatedWiki`\n\n### Error\n- `400 Bad Request`: 내용이 비어 있음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki\n- `409 Conflict`: 동일 Wiki 수정 작업이 처리 중",
+            "description": "관리자가 AI 에이전트에게 Wiki 수정 지시를 전송합니다.\nWiki 상세 화면의 관리자 대화 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `wikiId`: 수정할 Wiki ID\n\n### Query Params\n없음\n\n### Request Body\n- `content`: 자연어 수정 요청\n\n### 정책\n- AI는 해당 Wiki, 연결 문서와 같은 공간의 최근 대화 10개를 사용합니다. 다른 Wiki에서 나눈 말에는 그 Wiki 제목을 앞에 붙여 보냅니다.\n- 같은 scopeKey에서 문서 변환 중이면 409 Conflict를 반환합니다.\n- 백엔드가 링크와 관계를 검증한 변경 결과는 별도 승인 없이 현재 Wiki에 반영합니다.\n\n### Response\n- `200 OK`\n- `adminMessage`, `agentMessage`(각각 wikiId·wikiTitle 포함), `updatedWiki`\n- 지시에 따라 이 Wiki가 지워지면 `updatedWiki`는 `null`입니다. 다른 Wiki에 합쳐졌으면 두 메시지의 `wikiId`가 합쳐진 Wiki를, 아니면 `null`을 가리킵니다.\n\n### Error\n- `400 Bad Request`: 내용이 비어 있음\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 Wiki\n- `409 Conflict`: 동일 Wiki 수정 작업이 처리 중",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"content\": \"중복된 휴가 규정을 하나로 정리해줘.\"\n}",
@@ -6317,7 +6317,7 @@
               "query": [],
               "variable": []
             },
-            "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI는 index.md와 일정 요약에서 종류별 최대 5개 자료를 먼저 선택합니다.\n- 백엔드는 선택 ID의 권한을 다시 검사한 뒤 선택 본문만 AI에 전달합니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
+            "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI가 권한 내 Wiki 목차를 받아 필요한 Wiki 본문과 일정을 조회 API로 직접 읽습니다.\n- 백엔드는 AI가 돌려준 출처의 열람 권한을 다시 검사해 권한 밖 자료를 뺍니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"conversationId\": null,\n  \"question\": \"연차는 언제까지 신청해야 하나요?\"\n}",
@@ -6356,7 +6356,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI는 index.md와 일정 요약에서 종류별 최대 5개 자료를 먼저 선택합니다.\n- 백엔드는 선택 ID의 권한을 다시 검사한 뒤 선택 본문만 AI에 전달합니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
+                "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI가 권한 내 Wiki 목차를 받아 필요한 Wiki 본문과 일정을 조회 API로 직접 읽습니다.\n- 백엔드는 AI가 돌려준 출처의 열람 권한을 다시 검사해 권한 밖 자료를 뺍니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차는 언제까지 신청해야 하나요?\"\n}",
@@ -6410,7 +6410,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI는 index.md와 일정 요약에서 종류별 최대 5개 자료를 먼저 선택합니다.\n- 백엔드는 선택 ID의 권한을 다시 검사한 뒤 선택 본문만 AI에 전달합니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
+                "description": "접근 가능한 Wiki 또는 일정을 대상으로 AI에게 질문합니다.\nWiki·일정 챗봇 입력 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `conversationId`: 기존 대화의 후속 질문이면 대화 ID. 새 대화면 생략 또는 null\n- `question`: 사용자 질문\n\n### 정책\n- 같은 conversationId의 이전 질문과 답변을 문맥으로 사용하는 멀티턴 방식입니다.\n- 새 질문이면 대화를 생성하고 서버가 conversationId를 발급합니다.\n- 다른 사용자의 conversationId는 사용할 수 없습니다.\n- AI가 질문을 wiki, schedule 또는 mixed로 자동 판단합니다.\n- AI가 권한 내 Wiki 목차를 받아 필요한 Wiki 본문과 일정을 조회 API로 직접 읽습니다.\n- 백엔드는 AI가 돌려준 출처의 열람 권한을 다시 검사해 권한 밖 자료를 뺍니다.\n- Wiki 질문은 Wiki만 사용하고 원본문서는 Wiki 근거로만 표시합니다.\n- mixed 질문은 Wiki와 일정 출처를 함께 사용할 수 있습니다.\n- 답변 출처는 두 개 이상일 수 있습니다.\n- 권한이 없는 자료는 답변과 출처에 포함하지 않습니다.\n\n### Response\n- `conversationId`, `questionId`, `questionType`, `answer`\n- `sources`: Wiki 또는 일정 출처 배열\n- Wiki 출처의 `evidenceDocuments`: 연결 원본문서 목록\n\n### Error\n- `400 Bad Request`: 질문이 비어 있거나 길이 제한 위반\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음\n- `404 Not Found`: 대화가 없거나 현재 사용자의 대화가 아님\n- `503 Service Unavailable`: AI 답변 서버 이용 불가",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"conversationId\": \"chat-123\",\n  \"question\": \"연차는 언제까지 신청해야 하나요?\"\n}",
@@ -6491,7 +6491,7 @@
               ],
               "variable": []
             },
-            "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- `items[].sources`: `type`(`wiki` 또는 `schedule`), `title`, `wikiId` 또는 `scheduleId`. 근거였던 Wiki나 일정이 지워졌으면 ID 없이 `type`과 `title`만 옵니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -6533,7 +6533,7 @@
                   ],
                   "variable": []
                 },
-                "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- `items[].sources`: `type`(`wiki` 또는 `schedule`), `title`, `wikiId` 또는 `scheduleId`. 근거였던 Wiki나 일정이 지워졌으면 ID 없이 `type`과 `title`만 옵니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -6590,7 +6590,7 @@
                   ],
                   "variable": []
                 },
-                "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "로그인한 사용자의 Wiki·일정 질문 이력을 조회합니다.\n챗봇 질문 이력 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `conversationId`: 특정 대화의 질문·답변만 조회\n- `questionType`: `wiki`, `schedule` 또는 `mixed`\n- `page`, `size`: 페이지네이션\n\n### Request Body\n없음\n\n### 정책\n없음\n\n### Response\n- `items`: conversationId, questionId, 질문, 답변, 출처, 생성 시각\n- `items[].sources`: `type`(`wiki` 또는 `schedule`), `title`, `wikiId` 또는 `scheduleId`. 근거였던 Wiki나 일정이 지워졌으면 ID 없이 `type`과 `title`만 옵니다\n- 페이지 정보\n\n### Error\n- `400 Bad Request`: 필터 또는 페이지값 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Unauthorized",
               "code": 401,
@@ -7004,7 +7004,8 @@
                 "exec": [
                   "const j = pm.response.json();",
                   "const d = (j.items || []).find(s => s.status === 'draft');",
-                  "if (d) pm.environment.set('draftScheduleId', String(d.scheduleId || d.id));"
+                  "if (d) pm.environment.set('draftScheduleId', String(d.scheduleId || d.id));",
+                  "if (d) pm.environment.set('draftScheduleUpdatedAt', String(d.updatedAt));"
                 ]
               }
             },
@@ -7485,6 +7486,10 @@
             "method": "POST",
             "header": [
               {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
                 "key": "X-XSRF-TOKEN",
                 "value": "{{csrfToken}}"
               }
@@ -7510,7 +7515,16 @@
                 }
               ]
             },
-            "description": "AI가 추출한 일정 draft 한 건을 승인합니다.\n관리자 일정 검수 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scheduleId`: 승인할 draft 일정 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 한 문서에서 추출한 일정도 일정별로 따로 승인합니다.\n- 승인된 일정만 사용자에게 공개합니다.\n\n### Response\n- 승인되어 `approved` 상태가 된 일정 정보\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 일정\n- `409 Conflict`: draft 상태가 아니거나 이미 승인됨"
+            "description": "AI가 추출한 일정 draft 한 건을 승인합니다.\n관리자 일정 검수 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `scheduleId`: 승인할 draft 일정 ID\n\n### Query Params\n없음\n\n### Request Body\n- `expectedUpdatedAt`(선택): 마지막으로 조회한 일정의 `updatedAt`을 그대로 보냅니다. 본문 없이 보내도 되며, 보내면 그 뒤에 바뀐 일정을 승인하지 않고 409로 거절합니다.\n\n### 정책\n- 한 문서에서 추출한 일정도 일정별로 따로 승인합니다.\n- 승인된 일정만 사용자에게 공개합니다.\n- 확인하는 사이 다른 관리자가 내용을 고쳤으면 승인하지 않습니다. 고친 내용을 다시 확인해야 합니다.\n\n### Response\n- 승인되어 `approved` 상태가 된 일정 정보\n\n### Error\n- `403 Forbidden`: 관리자 권한 없음\n- `404 Not Found`: 존재하지 않는 일정\n- `409 Conflict`: draft 상태가 아니거나 이미 승인됨(`INVALID_SCHEDULE_STATUS`), 또는 마지막으로 조회한 뒤에 바뀐 일정(`SCHEDULE_VERSION_CONFLICT`)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedUpdatedAt\": \"{{draftScheduleUpdatedAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": [],
           "event": [
@@ -7604,7 +7618,7 @@
               ],
               "variable": []
             },
-            "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+            "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
           },
           "response": [
             {
@@ -7631,7 +7645,7 @@
                   ],
                   "variable": []
                 },
-                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "OK",
               "code": 200,
@@ -7673,7 +7687,7 @@
                   ],
                   "variable": []
                 },
-                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `400 Bad Request`: 검색어 형식 오류\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
+                "description": "문의 등록 시 선택할 수 있는 관리자 후보를 조회합니다.\n문의 작성 화면의 담당자 선택 영역에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n없음\n\n### Query Params\n- `keyword`: 관리자 이름 검색어\n\n### Request Body\n없음\n\n### 정책\n- 문의를 받을 수 있는 사람, 곧 최고관리자와 공간을 하나 이상 관리하는 사람을 이름순으로 반환합니다.\n- 누가 무엇을 맡는지 알 수 있게 관리하는 공간을 함께 보여줍니다. 묻는 사람이 볼 수 있는 공간만 적습니다.\n- 최고관리자는 전체 공개 공간을 맨 앞에 둡니다.\n\n### Response\n- `items`: `assigneeId`, `name`, `department`(`departmentId`, `name`), `superAdmin`, `managedSpaces`(`scopeKey`, `name`)\n\n### Error\n- `401 Unauthorized`: 인증 쿠키가 없거나 유효하지 않음"
               },
               "status": "Unauthorized",
               "code": 401,
@@ -8513,7 +8527,7 @@
                 }
               ]
             },
-            "description": "문의 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.\n관리자 문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 답변을 삭제할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 지정된 담당자만 삭제할 수 있습니다.\n\n### Response\n- `204 No Content`: 답변 삭제 완료\n\n### Error\n- `403 Forbidden`: 답변 삭제 권한 없음\n- `404 Not Found`: 문의 또는 답변이 존재하지 않음"
+            "description": "문의 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.\n관리자 문의 상세 화면에서 사용합니다.\n\n### Authorization\n- HttpOnly 인증 쿠키 필요\n\n### Path Params\n- `inquiryId`: 답변을 삭제할 문의 ID\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- 지정된 담당자와 최고관리자만 삭제할 수 있습니다.\n- 담당자가 이제 문의를 맡을 수 없으면(비활성화, 관리자에서 빠짐) 지울 수 없습니다. 다른 담당자에게 먼저 넘깁니다.\n\n### Response\n- `204 No Content`: 답변 삭제 완료\n\n### Error\n- `403 Forbidden`: 답변 삭제 권한 없음\n- `404 Not Found`: 문의 또는 답변이 존재하지 않음\n- `409 Conflict`: 담당자가 문의를 맡을 수 없음(`INQUIRY_ASSIGNEE_NOT_ELIGIBLE`)"
           },
           "response": [],
           "event": [
@@ -8775,7 +8789,7 @@
               "query": [],
               "variable": []
             },
-            "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 인증 JWT가 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
+            "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 로그인 토큰이 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
             "auth": {
               "type": "noauth"
             }
@@ -8800,7 +8814,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 인증 JWT가 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
+                "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 로그인 토큰이 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
                 "auth": {
                   "type": "noauth"
                 }
@@ -8844,7 +8858,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 인증 JWT가 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
+                "description": "상태 변경 요청에 사용할 CSRF 토큰 쿠키를 발급합니다.\n프론트엔드는 로그인 전과 새로고침 후 먼저 호출합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n없음\n\n### 정책\n- `XSRF-TOKEN`은 JavaScript가 읽을 수 있는 쿠키이며 로그인 토큰이 아닙니다.\n- POST, PUT, PATCH, DELETE 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보냅니다.\n\n### Response\n- `Set-Cookie`: `XSRF-TOKEN` 쿠키\n- `message`: 발급 결과\n\n### Error\n- `500 Internal Server Error`: CSRF 토큰 발급 실패",
                 "auth": {
                   "type": "noauth"
                 }
@@ -9038,13 +9052,13 @@
               "query": [],
               "variable": []
             },
-            "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 비밀번호 정책을 만족하는 비밀번호\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
+            "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 8자 이상 64자 이하, 대문자·소문자·숫자·특수문자를 하나 이상 포함. 한글은 한 글자가 3바이트라 UTF-8로 72바이트를 넘으면 받지 않습니다\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"qa_{{$timestamp}}@ajt.com\",\n  \"password\": \"password123!\",\n  \"name\": \"QA가입테스트\",\n  \"departmentId\": \"1\"\n}",
+              "raw": "{\n  \"email\": \"qa_{{$timestamp}}@ajt.com\",\n  \"password\": \"Password123!\",\n  \"name\": \"QA가입테스트\",\n  \"departmentId\": \"1\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9081,13 +9095,13 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 비밀번호 정책을 만족하는 비밀번호\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
+                "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 8자 이상 64자 이하, 대문자·소문자·숫자·특수문자를 하나 이상 포함. 한글은 한 글자가 3바이트라 UTF-8로 72바이트를 넘으면 받지 않습니다\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
                 "auth": {
                   "type": "noauth"
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"email\": \"employee@ajt.com\",\n  \"password\": \"password123!\",\n  \"name\": \"홍길동\",\n  \"departmentId\": \"1\"\n}",
+                  "raw": "{\n  \"email\": \"employee@ajt.com\",\n  \"password\": \"Password123!\",\n  \"name\": \"홍길동\",\n  \"departmentId\": \"1\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -9139,13 +9153,13 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 비밀번호 정책을 만족하는 비밀번호\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
+                "description": "이메일, 비밀번호, 이름과 소속 부서로 가입 승인을 신청합니다.\n회원가입 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 로그인에 사용할 이메일\n- `password`: 8자 이상 64자 이하, 대문자·소문자·숫자·특수문자를 하나 이상 포함. 한글은 한 글자가 3바이트라 UTF-8로 72바이트를 넘으면 받지 않습니다\n- `name`: 사용자 이름\n- `departmentId`: 소속 부서 ID\n\n### 정책\n- 회원가입 이메일 인증은 수행하지 않습니다.\n- 사번은 회원가입 시 입력받지 않고 관리자가 가입을 승인할 때 시스템이 생성합니다.\n- 신규 신청은 역할 `member`, 가입 상태 `pending`, 계정 상태 `inactive`로 저장합니다.\n- `rejected` 상태의 같은 이메일로 재신청하면 기존 행의 입력 정보를 갱신하고 `pending`으로 전환합니다.\n- `pending` 또는 `approved` 상태의 같은 이메일은 중복 신청할 수 없습니다.\n\n### Response\n- `202 Accepted`\n- `userId`: 생성되거나 재사용된 사용자 ID\n- `email`, `name`, `role`, `departmentId`, `signupStatus`, `accountStatus`\n\n### Error\n- `400 Bad Request`: 입력 형식 오류 또는 존재하지 않는 부서\n- `409 Conflict`: 가입 승인 대기 또는 승인 완료된 이메일",
                 "auth": {
                   "type": "noauth"
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"email\": \"employee@ajt.com\",\n  \"password\": \"password123!\",\n  \"name\": \"홍길동\",\n  \"departmentId\": \"1\"\n}",
+                  "raw": "{\n  \"email\": \"employee@ajt.com\",\n  \"password\": \"Password123!\",\n  \"name\": \"홍길동\",\n  \"departmentId\": \"1\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -9212,7 +9226,7 @@
               "query": [],
               "variable": []
             },
-            "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
+            "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- 액세스 토큰(HMAC-SHA256 서명)은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
             "auth": {
               "type": "noauth"
             },
@@ -9255,7 +9269,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
+                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- 액세스 토큰(HMAC-SHA256 서명)은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
                 "auth": {
                   "type": "noauth"
                 },
@@ -9317,7 +9331,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- JWT는 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` JWT HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
+                "description": "등록된 이메일과 비밀번호로 로그인합니다.\n로그인 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 가입된 이메일\n- `password`: 사용자 비밀번호\n\n### 정책\n- 가입 상태가 `approved`이고 계정 상태가 `active`인 사용자만 로그인할 수 있습니다.\n- 초기 범위에서는 refreshToken을 발급하지 않습니다.\n- 액세스 토큰(HMAC-SHA256 서명)은 `AJT_ACCESS_TOKEN` HttpOnly 쿠키로만 발급하며 응답 본문과 JavaScript에 노출하지 않습니다.\n- `role`은 회사 전체에서의 역할(`member` 또는 `super_admin`)이고, 무엇을 보고 고칠 수 있는지는 `spaces`로 정합니다.\n- `spaces[].role`이 `manager`인 공간이 하나라도 있으면 관리자 메뉴를, `role=super_admin`이면 사람·공간 관리 메뉴를 보여 줍니다.\n- 15분 안에 한 접속 주소에서 같은 이메일로 5번, 한 접속 주소에서 50번, 여러 접속 주소를 합쳐 한 이메일로 100번 틀리면 5분 동안 로그인을 막습니다. 막힌 동안은 맞는 비밀번호도 받지 않지만, 한 주소에서 남의 이메일로 5번 틀려도 다른 주소의 본인은 막지 않습니다. 로그인에 성공하면 그 주소에서 그 이메일로 틀린 횟수를 지웁니다.\n\n### Response\n- `Set-Cookie`: `AJT_ACCESS_TOKEN` HttpOnly 쿠키 (`Secure`, `SameSite=Lax`, `Path=/`)\n- `expiresIn`: 토큰 만료까지 남은 초\n- `user`: 로그인 사용자 ID, 이름, 역할, 부서, 계정 상태\n- `user.spaces`: 들어가 있는 공간의 `scopeKey`, `name`과 그 안의 역할 `role`(`manager` 또는 `member`)\n\n### Error\n- `400 Bad Request`: 이메일 또는 비밀번호 형식 오류\n- `401 Unauthorized`: 자격 증명이 틀렸거나 가입 미승인·비활성화 계정\n- `429 Too Many Requests`: 여러 번 틀려 잠시 막힘(`TOO_MANY_LOGIN_ATTEMPTS`). `message`에 몇 분 뒤에 다시 할 수 있는지 담습니다",
                 "auth": {
                   "type": "noauth"
                 },
@@ -9504,7 +9518,7 @@
               "query": [],
               "variable": []
             },
-            "description": "이메일로 받은 인증번호로 새 비밀번호를 설정합니다.\n비밀번호 재설정(새 비밀번호 입력) 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 재설정할 계정 이메일\n- `code`: 이메일로 받은 6자리 인증번호\n- `newPassword`: 새 비밀번호\n\n### 정책\n- 인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.\n- 변경 완료 후 자동 로그인하지 않습니다.\n- 변경 전에 발급한 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- `204 No Content`: 비밀번호 변경 완료\n\n### Error\n- `400 Bad Request`: 새 비밀번호 정책 위반\n- `400 Bad Request`: `INVALID_OR_EXPIRED_RESET_CODE`",
+            "description": "이메일로 받은 인증번호로 새 비밀번호를 설정합니다.\n비밀번호 재설정(새 비밀번호 입력) 화면에서 사용합니다.\n\n### Authorization\n- 불필요\n\n### Path Params\n없음\n\n### Query Params\n없음\n\n### Request Body\n- `email`: 재설정할 계정 이메일\n- `code`: 이메일로 받은 6자리 인증번호\n- `newPassword`: 새 비밀번호. 회원가입과 같은 규칙을 적용합니다\n\n### 정책\n- 인증번호가 유효하면 비밀번호를 변경하고 인증번호는 즉시 폐기됩니다.\n- 변경 완료 후 자동 로그인하지 않습니다.\n- 변경 전에 발급한 인증 쿠키는 모두 `401`이 됩니다.\n\n### Response\n- `204 No Content`: 비밀번호 변경 완료\n\n### Error\n- `400 Bad Request`: 새 비밀번호 정책 위반\n- `400 Bad Request`: `INVALID_OR_EXPIRED_RESET_CODE`",
             "auth": {
               "type": "noauth"
             },

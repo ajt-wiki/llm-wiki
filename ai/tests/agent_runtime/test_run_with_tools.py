@@ -159,3 +159,54 @@ async def test_arun_reports_the_time_limit_as_its_own_failure(tmp_path):
         assert run.error and "1초" in run.error
     finally:
         await LocalVaultFS.close()
+
+
+def test_the_chatbot_only_gets_the_tools_we_hand_it():
+    """라이브러리가 끼워 넣는 파일·하위 에이전트 도구는 챗봇에 보이지 않아야 한다.
+
+    보이면 읽기 전용이라던 챗봇이 `write_file` 을 부르고, `task` 로 띄운 하위 에이전트는 턴
+    상한을 따로 세어 5턴 제한을 비켜 간다. 위키 편집 경로가 먼저 돈 프로세스에서만 우연히
+    빠져 있었다 — 제외 목록이 모델 이름에 붙는 전역 등록이라서다."""
+    from langchain_core.messages import AIMessage
+
+    from agent_runtime.deep_agents import DeepAgentsRuntime
+    from tests.fake_models import ScriptedChatModel
+
+    offered: list[set] = []
+
+    class Recording(ScriptedChatModel):
+        model_name: str = "chatbot-tools-test"
+
+        def _get_ls_params(self, stop=None, **kwargs):
+            return {"ls_provider": "anthropic", "ls_model_name": self.model_name}
+
+        def bind_tools(self, tools, **kwargs):
+            offered.append({getattr(tool, "name", None) or tool.get("name") for tool in tools})
+            return self
+
+    model = Recording(messages=iter([AIMessage(content="답")]))
+    runtime = DeepAgentsRuntime(model="anthropic:chatbot-tools-test", chat_model=model)
+
+    runtime.run_with_tools("지침", "질문", tools=[_tool()], max_turns=3, timeout=25)
+
+    assert offered and all(names == {"echo"} for names in offered)
+
+
+def test_the_counter_keeps_the_last_called_tool_last():
+    """실패 문구의 「마지막 도달 단계」는 가장 많이 부른 도구가 아니라 마지막에 부른 도구다."""
+    from agent_runtime.deep_agents import langchain_tools, last_stage
+
+    counts: dict = {}
+    echo, other = langchain_tools(
+        [_tool(), AgentTool(name="write", description="쓴다", input_schema=_tool().input_schema,
+                            call=lambda text: text)], counts)
+    for text in ("가", "나", "다"):
+        echo.invoke({"text": text})
+    other.invoke({"text": "라"})
+    assert last_stage(counts) == "write"
+
+    echo.invoke({"text": "마"})
+
+    assert last_stage(counts) == "echo"
+    assert counts == {"echo": 4, "write": 1}
+    assert last_stage({}) == "시작 전"

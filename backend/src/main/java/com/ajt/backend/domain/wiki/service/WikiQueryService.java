@@ -1,8 +1,6 @@
 package com.ajt.backend.domain.wiki.service;
 
-import com.ajt.backend.domain.document.model.Document;
 import com.ajt.backend.domain.document.model.WikiScope;
-import com.ajt.backend.domain.document.repository.DocumentRepository;
 import com.ajt.backend.domain.document.repository.WikiScopeRepository;
 import com.ajt.backend.domain.document.service.CurrentMember;
 import com.ajt.backend.domain.document.service.CurrentMemberProvider;
@@ -18,12 +16,10 @@ import com.ajt.backend.domain.wiki.model.Wiki;
 import com.ajt.backend.domain.wiki.model.WikiCategory;
 import com.ajt.backend.domain.wiki.repository.WikiCategoryRepository;
 import com.ajt.backend.domain.wiki.repository.WikiRepository;
-import com.ajt.backend.domain.wiki.storage.WikiFileStorage;
 import com.ajt.backend.global.error.BusinessException;
 import com.ajt.backend.global.error.ErrorCode;
+import com.ajt.backend.global.page.PageRequests;
 import jakarta.persistence.criteria.Predicate;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,7 +32,6 @@ import java.util.stream.Collectors;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -54,29 +49,26 @@ public class WikiQueryService {
     private final CurrentMemberProvider currentMemberProvider;
     private final WikiRepository wikiRepository;
     private final WikiCategoryRepository wikiCategoryRepository;
-    private final WikiFileStorage wikiFileStorage;
     // TODO(팀 협업): WikiScope가 document 도메인에 있어 wiki 도메인이 document 저장소에 의존한다.
     //  (기존 WikiChatMessageService도 동일) WikiScope를 공용/wiki 도메인으로 옮길지 팀과 정리한다.
     private final WikiScopeRepository wikiScopeRepository;
-    private final DocumentRepository documentRepository;
     private final SpaceAccessPolicy spaceAccessPolicy;
+    private final WikiDetailAssembler detailAssembler;
 
     public WikiQueryService(
             CurrentMemberProvider currentMemberProvider,
             WikiRepository wikiRepository,
             WikiCategoryRepository wikiCategoryRepository,
-            WikiFileStorage wikiFileStorage,
             WikiScopeRepository wikiScopeRepository,
-            DocumentRepository documentRepository,
-            SpaceAccessPolicy spaceAccessPolicy
+            SpaceAccessPolicy spaceAccessPolicy,
+            WikiDetailAssembler detailAssembler
     ) {
         this.currentMemberProvider = currentMemberProvider;
         this.wikiRepository = wikiRepository;
         this.wikiCategoryRepository = wikiCategoryRepository;
-        this.wikiFileStorage = wikiFileStorage;
         this.wikiScopeRepository = wikiScopeRepository;
-        this.documentRepository = documentRepository;
         this.spaceAccessPolicy = spaceAccessPolicy;
+        this.detailAssembler = detailAssembler;
     }
 
     // ===== WIKI-01 Wiki 목록·검색 =====
@@ -157,7 +149,7 @@ public class WikiQueryService {
 
     @Transactional(readOnly = true)
     public WikiDetailResponse getWiki(long wikiId) {
-        return toDetail(findAccessibleWiki(wikiId));
+        return detailAssembler.assemble(findAccessibleWiki(wikiId));
     }
 
     // ===== Wiki 파일 다운로드 =====
@@ -171,7 +163,7 @@ public class WikiQueryService {
     @Transactional(readOnly = true)
     public WikiFileDownload downloadFile(long wikiId) {
         Wiki wiki = findAccessibleWiki(wikiId);
-        String content = readWikiContent(wiki);
+        String content = detailAssembler.readWikiContent(wiki);
         Resource resource = new ByteArrayResource(content.getBytes(StandardCharsets.UTF_8));
         String fileName = wiki.title().replace("/", "_") + ".md";
         return new WikiFileDownload(resource, fileName, "text/markdown; charset=UTF-8");
@@ -217,18 +209,8 @@ public class WikiQueryService {
         };
     }
 
-    // TODO(#43): createPageable/parseSort가 member/document 등 여러 도메인에 중복된다.
-    //  페이지네이션·정렬 공통 모듈(#43)에서 통합 예정 — 후속 과제.
     private Pageable createPageable(Integer page, Integer size, String sort) {
-        int safePage = page == null ? 1 : page;
-        int safeSize = size == null ? 20 : size;
-        if (safePage < 1) {
-            throw new BusinessException(ErrorCode.INVALID_WIKI_FILTER, "page는 1 이상이어야 합니다.");
-        }
-        if (safeSize < 1 || safeSize > 100) {
-            throw new BusinessException(ErrorCode.INVALID_WIKI_FILTER, "size는 1 이상 100 이하여야 합니다.");
-        }
-        return PageRequest.of(safePage - 1, safeSize, parseSort(sort));
+        return PageRequests.of(page, size, parseSort(sort), ErrorCode.INVALID_WIKI_FILTER);
     }
 
     private Sort parseSort(String sort) {
@@ -272,106 +254,6 @@ public class WikiQueryService {
         wikiRepository.countByScopeKeys(scopeKeys)
                 .forEach(row -> counts.put(row.getScopeKey(), row.getWikiCount()));
         return counts;
-    }
-
-    // TODO(팀 협업): 아래 Wiki 상세 조립 로직은 WikiChatMessageService.toDetail과 사실상 동일하다.
-    //  공용 컴포넌트(WikiDetailAssembler 등)로 추출해 양쪽이 함께 쓰도록 통합할지 팀과 협의한다.
-    //  무방향 판정이 두 곳에 있다 — 위 TODO 의 추출 대상.
-    private WikiDetailResponse toDetail(Wiki wiki) {
-        return new WikiDetailResponse(
-                String.valueOf(wiki.id()),
-                wiki.title(),
-                readWikiContent(wiki),
-                category(wiki.wikiCategoryId()),
-                wiki.scopeKey(),
-                evidenceDocumentSummaries(wiki.scopeKey(), wiki.documentRefs()),
-                relatedWikis(wiki.scopeKey(), wiki.id(), wiki.wikiRefs()),
-                wiki.updatedAt()
-        );
-    }
-
-    private WikiDetailResponse.Category category(long wikiCategoryId) {
-        return wikiCategoryRepository.findById(wikiCategoryId)
-                .map(category -> new WikiDetailResponse.Category(
-                        String.valueOf(category.id()),
-                        category.name()
-                ))
-                .orElse(null);
-    }
-
-    /**
-     * 위키의 근거 자료입니다. 그 위키의 공간에 있는 자료만 보인다 — 다른 공간으로 옮긴 자료는 옛 공간에서 빼는 일이
-     * 끝나기 전에도 근거로 보이면 안 된다. 옮긴 공간을 볼 수 없는 사람에게 파일을 열어 주게 된다. 지운 자료도 빼고 본다.
-     */
-    private List<WikiDetailResponse.EvidenceDocument> evidenceDocumentSummaries(
-            String scopeKey, List<Long> documentRefs) {
-        if (documentRefs.isEmpty()) {
-            return List.of();
-        }
-        Map<Long, Document> documentsById = new LinkedHashMap<>();
-        documentRepository.findAllById(documentRefs).stream()
-                .filter(document -> scopeKey.equals(document.scopeKey()) && !document.isDeleted())
-                .forEach(document -> documentsById.put(document.id(), document));
-        return documentRefs.stream()
-                .map(documentsById::get)
-                .filter(document -> document != null)
-                .map(document -> WikiDetailResponse.EvidenceDocument.of(
-                        document.id(),
-                        document.originalFileName()
-                ))
-                .toList();
-    }
-
-    /**
-     * 관련 Wiki 는 무방향입니다 (FR-WIKI-010). 내 목록에 있는 것과 <b>나를 가리키는 것</b>을
-     * 합쳐 돌려줍니다.
-     *
-     * <p>저장이 양쪽 JSON 을 함께 바꾸므로(DR-003) 원칙적으로는 내 목록만 읽어도 충분합니다.
-     * 역방향까지 읽는 이유는 두 가지입니다 — 반영 경로가 source 에만 쓰던 기간에 쌓인 반쪽
-     * 관계가 보정 전에도 화면에 맞게 보여야 하고, 이후 어떤 경로로 반쪽이 생겨도 화면은
-     * 옳아야 합니다. {@code InternalWikiQueryService#relations} 가 이미 같은 방식입니다.
-     *
-     * <p>순서는 내 목록의 저장 순서 → 나를 가리키는 쪽 id 순이며, 요청마다 달라지면 안 됩니다.
-     */
-    private List<WikiDetailResponse.RelatedWiki> relatedWikis(
-            String scopeKey, long wikiId, List<Long> wikiRefs) {
-        List<Wiki> inScope = wikiRepository.findAllByScopeKey(scopeKey);
-        Map<Long, Wiki> inScopeById = new LinkedHashMap<>();
-        inScope.forEach(candidate -> inScopeById.put(candidate.id(), candidate));
-
-        // 내 목록은 저장된 순서를 지킨다. 화면 순서가 요청마다 흔들리지 않아야 한다.
-        Map<Long, Wiki> relatedById = new LinkedHashMap<>();
-        for (Long refId : wikiRefs) {
-            Wiki related = inScopeById.get(refId);
-            if (related != null) {
-                relatedById.put(refId, related);
-            }
-        }
-        // 나를 가리키는 쪽은 저장된 순서가 없으므로 id 순으로 고정한다.
-        inScope.stream()
-                .filter(candidate -> candidate.id() != wikiId)
-                .filter(candidate -> candidate.wikiRefs().contains(wikiId))
-                .sorted(Comparator.comparing(Wiki::id))
-                .forEach(candidate -> relatedById.putIfAbsent(candidate.id(), candidate));
-
-        return relatedById.values().stream()
-                .map(related -> new WikiDetailResponse.RelatedWiki(
-                        String.valueOf(related.id()),
-                        related.pageKey(),
-                        related.title()
-                ))
-                .toList();
-    }
-
-    private String readWikiContent(Wiki wiki) {
-        if (wiki.wikiPath() == null || wiki.wikiPath().isBlank()) {
-            return "";
-        }
-        try {
-            return wikiFileStorage.readWikiMarkdown(wiki.wikiPath());
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
     }
 
     private String validateScopeKey(String scopeKey) {

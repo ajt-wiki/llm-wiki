@@ -43,4 +43,16 @@ describe('AI 대화창의 답', () => {
     expect(html).toContain('사내 주요 일정')
     expect(html).not.toContain('근거 원본 문서')
   })
+
+  it('지워진 위키도 위키 출처로 보여 주되 누를 수 없게 둔다', () => {
+    const html = render({
+      id: 'a-3',
+      role: 'assistant',
+      content: '3일 전까지 신청합니다.',
+      sources: [{ type: 'wiki', title: '옛 휴가 규정' }, { type: 'wiki', title: '옛 근태 규정' }],
+    })
+    expect(html.match(/위키 출처/g)).toHaveLength(2)
+    expect(html).not.toContain('일정 출처')
+    expect(html).not.toContain('href="/wiki/')
+  })
 })

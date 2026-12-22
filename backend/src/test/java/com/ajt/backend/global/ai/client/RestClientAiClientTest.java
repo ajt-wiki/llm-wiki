@@ -15,15 +15,19 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.net.ConnectException;
 import java.time.Instant;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -340,6 +344,21 @@ class RestClientAiClientTest {
 
         assertThat(error.failureType()).isEqualTo(AiClientFailureType.TIMEOUT);
         assertThat(error.getCause()).isInstanceOf(ResourceAccessException.class);
+    }
+
+    @Test
+    @DisplayName("연결하다 늦은 것은 요청이 AI 서버에 닿지 않은 것이라 연결 실패로 본다")
+    void mapsConnectTimeoutToConnectionFailed() throws Exception {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(200));
+        // 외부로 나가지 않는 문서용 주소(RFC 5737)라 아무도 답하지 않는다.
+        RestClientAiClient unreachable = new RestClientAiClient(
+                RestClient.builder().baseUrl("http://192.0.2.1:9").requestFactory(factory).build(), new ObjectMapper());
+
+        AiClientException error = catchThrowableOfType(
+                () -> unreachable.parseSource(TestSourceParseRequestFactory.create()), AiClientException.class);
+
+        assertThat(error.failureType()).isEqualTo(AiClientFailureType.CONNECTION_FAILED);
     }
 
     @Test
@@ -858,6 +877,22 @@ class RestClientAiClientTest {
                 47L,
                 "817"
         );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"<html>점검 중</html>", "{\"summary\":", ""})
+    @DisplayName("성공 응답인데 읽을 수 없는 내용이면 잘못된 응답으로 알린다")
+    void unreadableSuccessIsInvalidResponse(String body) {
+        for (MediaType type : List.of(MediaType.APPLICATION_JSON, MediaType.TEXT_HTML)) {
+            server.reset();
+            server.expect(requestTo("http://localhost:8000/internal/v1/schedule-extractions"))
+                    .andRespond(withSuccess(body, type));
+
+            AiClientException error = catchThrowableOfType(
+                    () -> client.extractSchedules(scheduleExtractionRequest()), AiClientException.class);
+
+            assertThat(error.failureType()).isEqualTo(AiClientFailureType.INVALID_RESPONSE);
+        }
     }
 
     private ScheduleExtractionRequest scheduleExtractionRequest() {

@@ -164,6 +164,7 @@ def chunk_text(content: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_
     current_tokens = 0
     current_start = 0
     char_pos = 0
+    breadcrumb = ""
 
     for para in paragraphs:
         para_tokens = _estimate_tokens(para)
@@ -176,20 +177,25 @@ def chunk_text(content: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_
             header_stack.append((level, heading))
 
         if current_tokens + para_tokens > chunk_size and current_blocks:
-            emitted = _emit(chunks, current_blocks, page, current_start, header_stack)
+            emitted = _emit(chunks, current_blocks, page, current_start, breadcrumb)
             if emitted is not None:
                 chunks.append(emitted)
             overlap_blocks, overlap_tokens = _get_overlap(current_blocks, overlap)
             current_blocks = overlap_blocks
             current_tokens = overlap_tokens
             current_start = char_pos - sum(len(b) + 2 for b in overlap_blocks)
+            breadcrumb = ""
 
+        if not breadcrumb:
+            # 청크에 처음 나오는 절이다. 내보낼 때 정하면 이미 다음 절로 넘어간 뒤라, 앞 절의
+            # 내용에 다음 절 이름이 붙는다.
+            breadcrumb = " > ".join(t for _, t in header_stack)
         current_blocks.append(para)
         current_tokens += para_tokens
         char_pos += len(para) + 2
 
     if current_blocks:
-        tail = _emit(chunks, current_blocks, page, current_start, header_stack)
+        tail = _emit(chunks, current_blocks, page, current_start, breadcrumb)
         if tail is not None:
             chunks.append(tail)
 
@@ -197,7 +203,7 @@ def chunk_text(content: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_
 
 
 def _emit(chunks: list, blocks: list[str], page: int | None, start: int,
-          header_stack: list[tuple[int, str]]) -> Chunk | None:
+          breadcrumb: str) -> Chunk | None:
     text = "\n\n".join(blocks)
     if _estimate_tokens(text) < MIN_CHUNK_TOKENS:
         return None
@@ -207,7 +213,7 @@ def _emit(chunks: list, blocks: list[str], page: int | None, start: int,
         page=page,
         start_char=start,
         token_count=_estimate_tokens(text),
-        header_breadcrumb=" > ".join(t for _, t in header_stack),
+        header_breadcrumb=breadcrumb,
     )
 
 
