@@ -1314,7 +1314,7 @@ const publicFolders = [
         ],
         policy: ["들어가 있는 공간의 승인된 문서를 봅니다. 승인 전·반려된 문서는 올린 사람과 공간 관리자의 목록에만 나옵니다. 지운 자료는 나오지 않습니다(`GET /api/v1/deleted-documents`)."],
         response: [
-          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(removalPending·pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)",
+          "`items`: 문서 ID, 파일명, MIME 타입(mimeType), 파일 크기(fileSize), 카테고리(documentCategoryId·documentCategoryName), scopeKey, 공간 이름(spaceName), 상태, 승인 상태(approvalStatus), 반려 이유(rejectionReason), 파일 내용의 SHA-256(contentHash, 자료 승인 화면이 고른 여러 자료를 승인할 때 그대로 보냅니다), 업로드자(uploadedBy.userId·name)와 업로드 시각(uploadedAt), 옛 공간 Wiki에서 빼지 못한 공간(removalPending·pendingRemovalScopeKey·pendingRemovalSpaceName, nullable)",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -1443,7 +1443,7 @@ const publicFolders = [
         summary: "공간 관리자가 구성원이 올린 문서를 승인하고 Wiki 반영을 시작합니다.",
         usage: "승인 대기 화면에서 사용합니다.",
         pathParams: ["`documentId`: 승인할 문서 ID"],
-        requestBody: ["`contentHash`: 문서 상세에서 받은 값. 관리자가 확인한 파일이 무엇인지 나타냅니다"],
+        requestBody: ["`contentHash`: 문서 상세나 목록에서 받은 값. 관리자가 확인한 파일이 무엇인지 나타냅니다"],
         policy: [
           "그 공간의 관리자만 승인합니다. 전체 공개 공간은 최고관리자가 승인합니다.",
           "확인하는 사이 올린 사람이 파일을 바꿨으면 승인하지 않고 `DOCUMENT_CHANGED`를 돌려줍니다. 새 파일을 다시 확인해야 합니다.",

@@ -38,4 +38,15 @@ describe('왼쪽 목록', () => {
     expect(html).toContain('aria-current="true"')
     expect(html.match(/<button/g)).toHaveLength(2)
   })
+
+  it('줄 앞에 둘 것(leading)을 주면 고르는 단추 밖, 같은 줄 앞에 둔다', () => {
+    const html = render({
+      items: [row('1', '취업규칙.pdf'), row('2', '배포절차.md')],
+      leading: (item) => <input type="checkbox" aria-label={`${item.title} 고르기`} />,
+    })
+    expect(html.match(/type="checkbox"/g)).toHaveLength(2)
+    // 단추 안에 넣으면 누를 때 그 자료가 열려 버리므로 단추보다 앞에 따로 둔다.
+    expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*type="checkbox"/)
+    expect(html.indexOf('취업규칙.pdf 고르기')).toBeLessThan(html.indexOf('<button'))
+  })
 })

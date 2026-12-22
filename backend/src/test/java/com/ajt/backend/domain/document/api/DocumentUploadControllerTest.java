@@ -176,6 +176,7 @@ class DocumentUploadControllerTest {
                                 null,
                                 "approved",
                                 null,
+                                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
                                 1,
                                 List.of(new DocumentDetailResponse.RelatedWikiResponse("101", "휴가 규정")),
                                 2,
@@ -202,6 +203,8 @@ class DocumentUploadControllerTest {
                 .andExpect(jsonPath("$.items[0].documentCategoryName").value("취업규칙"))
                 .andExpect(jsonPath("$.items[0].uploadedBy.name").value("김관리"))
                 .andExpect(jsonPath("$.items[0].status").value("uploaded"))
+                .andExpect(jsonPath("$.items[0].contentHash")
+                        .value("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.totalCount").value(1))
