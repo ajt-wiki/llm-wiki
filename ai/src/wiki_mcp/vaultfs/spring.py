@@ -63,7 +63,7 @@ class SpringVaultFS(LocalVaultFS):
         라이브 층을 채웠다. 그 경로가 사라졌으므로 여기는 색인만 연다 — 조회 API 하이드레이션은
         `FederatedVaultFS.open` 이 한다.
         """
-        return await LocalVaultFS.open(root, scope_key, job_id)
+        return await LocalVaultFS.open(root, scope_key, job_id, disposable=True)
 
     async def _sync_page_references(self, scope_id: str) -> None:
         """라이브 페이지·목차 전부의 참조 그래프를 다시 채운다.

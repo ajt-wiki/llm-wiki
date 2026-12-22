@@ -158,7 +158,7 @@ class FederatedVaultFS(SpringVaultFS):
     async def open(cls, root: Path | str, scope_key: str, job_id: str | None, *,
                    client: WikiQueryClient) -> str:
         """임시 색인을 열고 카탈로그만 채운다. 본문은 당기지 않는다."""
-        scope_id = await LocalVaultFS.open(root, scope_key, job_id)
+        scope_id = await LocalVaultFS.open(root, scope_key, job_id, disposable=True)
         # 같은 프로세스가 같은 스코프를 다시 열면(테스트, 재시도) 앞 요청의 표를
         # 물려받지 않는다 — 주소가 그대로여도 wikiId·본문 적재 여부는 그때 것이다.
         _CATALOGS[scope_key] = _Catalog()

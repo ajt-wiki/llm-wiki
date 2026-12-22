@@ -146,8 +146,13 @@ class LocalVaultFS(VaultFS):
     # ----- lifecycle --------------------------------------------------------
 
     @staticmethod
-    async def open(root: str | Path, scope_key: str, job_id: str | None = None) -> str:
-        """Open the index and ensure the scope row and work dirs. Returns scope id."""
+    async def open(root: str | Path, scope_key: str, job_id: str | None = None, *,
+                   disposable: bool = False) -> str:
+        """Open the index and ensure the scope row and work dirs. Returns scope id.
+
+        `disposable` 은 요청이 끝나면 지우는 색인이다. SQLite 는 전원이 꺼져도 파일이 남도록
+        커밋마다 디스크 기록을 기다리는데, 지울 파일에는 그 대기가 필요 없다.
+        """
         resolved = Path(root).resolve()
         db_path = resolved / ".llmwiki" / "index.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -158,6 +163,8 @@ class LocalVaultFS(VaultFS):
         # 태스크가 같은 이력을 본다 (`tools/search.py` 의 `_SEEN_RESULT_SETS` 주석).
         from wiki_mcp.tools.search import reset_search_memory
         reset_search_memory()
+        if disposable:
+            await db.execute("PRAGMA synchronous=OFF")
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA foreign_keys=ON")
         await db.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
