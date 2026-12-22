@@ -3,6 +3,7 @@ package com.ajt.backend.concurrency;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ajt.backend.domain.member.Role;
+import com.ajt.backend.domain.schedule.api.ScheduleDetailResponse;
 import com.ajt.backend.domain.schedule.api.ScheduleUpdateRequest;
 import com.ajt.backend.domain.schedule.service.ScheduleService;
 import com.ajt.backend.global.auth.AuthenticatedMember;
@@ -35,15 +36,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * AI 가 찾은 일정을 승인·거부하는 일이 다른 관리자의 수정·거부와 겹쳐도 내용과 원본 파일이 어긋나지 않는지 실제 PostgreSQL 로
- * 확인합니다.
+ * 일정 수정끼리 겹치거나, AI 가 찾은 일정을 승인·거부하는 일이 다른 관리자의 수정·거부와 겹쳐도 내용과 원본 파일이 어긋나지
+ * 않는지 실제 PostgreSQL 로 확인합니다.
  *
  * <p>순서를 매번 같게 만들려고 앞선 요청을 커밋 직전에 세워 두고, 뒤 요청이 그 행을 기다리기 시작한 다음 놓아 준다.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = "ajt.local-data.enabled=false")
 @Timeout(120)
-@DisplayName("일정 승인·거부와 동시 요청")
+@DisplayName("일정 수정·승인·거부와 동시 요청")
 class ScheduleReviewConcurrencyTest {
 
     private static final AuthenticatedMember ADMIN =
@@ -90,6 +91,36 @@ class ScheduleReviewConcurrencyTest {
     @AfterEach
     void stop() {
         threads.shutdownNow();
+    }
+
+    @Test
+    @DisplayName("같은 화면을 보고 두 사람이 동시에 고치면 먼저 저장한 수정이 남고, 늦은 쪽은 409 를 받은 뒤 다시 읽어 고칠 수 있다")
+    void secondConcurrentEditIsRejected() throws Exception {
+        long id = draft("워크숍");
+        Instant seenByBoth = schedules.getDetail(ADMIN, id).updatedAt();
+        CountDownLatch release = new CountDownLatch(1);
+
+        Future<Object> first = holdBeforeCommit(
+                () -> schedules.update(ADMIN, id, seenAt(seenByBoth, title("워크숍 (시간 변경)"))), release);
+        Future<Object> second = threads.submit(
+                () -> schedules.update(ADMIN, id, seenAt(seenByBoth, location("3층 회의실"))));
+        awaitWaiting(second);
+        assertThat(second.isDone()).as("늦은 수정이 앞선 수정의 커밋을 기다린다").isFalse();
+        release.countDown();
+
+        assertThat(resultOf(first)).isEqualTo("커밋");
+        assertThat(resultOf(second)).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.errorCode()).isEqualTo(ErrorCode.SCHEDULE_VERSION_CONFLICT));
+        ScheduleDetailResponse current = schedules.getDetail(ADMIN, id);
+        assertThat(current.title()).isEqualTo("워크숍 (시간 변경)");
+        assertThat(current.location()).isNull();
+
+        schedules.update(ADMIN, id, seenAt(current.updatedAt(), location("3층 회의실")));
+
+        assertThat(schedules.getDetail(ADMIN, id)).satisfies(saved -> {
+            assertThat(saved.title()).isEqualTo("워크숍 (시간 변경)");
+            assertThat(saved.location()).isEqualTo("3층 회의실");
+        });
     }
 
     @Test
@@ -205,6 +236,18 @@ class ScheduleReviewConcurrencyTest {
     private static ScheduleUpdateRequest title(String title) {
         ScheduleUpdateRequest request = new ScheduleUpdateRequest();
         request.setTitle(title);
+        return request;
+    }
+
+    private static ScheduleUpdateRequest location(String location) {
+        ScheduleUpdateRequest request = new ScheduleUpdateRequest();
+        request.setLocation(location);
+        return request;
+    }
+
+    /** 화면이 마지막으로 본 갱신 시각을 함께 보냅니다. */
+    private static ScheduleUpdateRequest seenAt(Instant updatedAt, ScheduleUpdateRequest request) {
+        request.setExpectedUpdatedAt(updatedAt);
         return request;
     }
 
