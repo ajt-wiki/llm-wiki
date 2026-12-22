@@ -35,6 +35,7 @@ import {
   createAiJob,
 } from './api'
 import { trackAiJobsFromResponse } from './aiJobNotifications'
+import { approveEach, needsOneByOne } from './bulkApprove'
 
 // AI 작업이 끝나면 그 작업이 바꿔놓은 캐시를 모두 무효화한다.
 //
@@ -229,6 +230,13 @@ export function useCreateAiJob() {
   })
 }
 
+// 승인·반려 뒤에 다시 읽을 것. 승인 대기 목록은 메뉴 숫자·홈 「처리할 일」과 같은 조회라 함께 줄어든다.
+export function invalidateAfterReview(queryClient) {
+  queryClient.invalidateQueries({ queryKey: qk.documents.all })
+  queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
+  queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
+}
+
 // 승인·합치기·반려. 그사이 파일이 바뀌었거나 다른 관리자가 먼저 처리했으면 서버가 거절한다.
 // 어느 쪽이든 화면의 자료가 옛것이라는 뜻이므로 실패해도 다시 읽는다.
 function useReviewMutation(mutationFn) {
@@ -236,11 +244,7 @@ function useReviewMutation(mutationFn) {
   return useMutation({
     mutationFn,
     onSuccess: (response) => trackAiJobsFromResponse(response),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: qk.documents.all })
-      queryClient.invalidateQueries({ queryKey: qk.aiJobs.all })
-      queryClient.invalidateQueries({ queryKey: qk.activityLogs.all })
-    },
+    onSettled: () => invalidateAfterReview(queryClient),
   })
 }
 
@@ -249,6 +253,24 @@ export const useApproveDocument = () =>
 export const useMergeDocumentAsVersion = () => useReviewMutation(mergeDocumentAsVersion)
 export const useRejectDocument = () =>
   useReviewMutation(({ documentId, reason }) => rejectDocument(documentId, reason))
+
+// 고른 여러 자료를 승인한다. 하나씩 승인할 때처럼 비슷한 자료를 먼저 찾아, 이미 있는 자료의 새 버전인지
+// 사람이 정해야 하는 자료는 승인하지 않고 held 로 남긴다.
+export function approveCheckingSimilar(documents, { approve = approveDocument, findSimilar = fetchSimilarDocuments } = {}) {
+  return approveEach(documents, approve, async (document) =>
+    needsOneByOne(await findSimilar(document.documentId, document.scopeKey)),
+  )
+}
+
+// 자료 승인 화면에서 고른 여러 자료를 승인한다. 일부만 실패해도 결과로 돌려주고, 승인한 것은 AI 작업을 지켜본다.
+export function useApproveDocuments() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (documents) => approveCheckingSimilar(documents),
+    onSuccess: (result) => result.responses.forEach(trackAiJobsFromResponse),
+    onSettled: () => invalidateAfterReview(queryClient),
+  })
+}
 
 export function useDeleteDocument() {
   const queryClient = useQueryClient()

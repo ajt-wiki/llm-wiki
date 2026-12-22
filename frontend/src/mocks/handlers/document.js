@@ -158,6 +158,7 @@ function toListItem(doc) {
     status: doc.status,
     approvalStatus: doc.approvalStatus,
     rejectionReason: doc.rejectionReason ?? null,
+    contentHash: contentHashOf(doc),
     failureReason: doc.failureReason,
     wikiCount: doc.documentWikiRefs.length,
     relatedWikis: relatedWikisOf(doc),
@@ -222,7 +223,6 @@ function toDetail(doc) {
   const reviewer = findUserById(doc.reviewerId)
   return {
     ...toListItem(doc),
-    contentHash: contentHashOf(doc),
     reviewedBy: reviewer ? { userId: reviewer.userId, name: reviewer.name } : null,
     reviewedAt: doc.reviewedAt ?? null,
     downloadUrl: `/api/v1/documents/${doc.documentId}/file`,

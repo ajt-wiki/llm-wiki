@@ -4,11 +4,16 @@ import { describe, expect, it, vi } from 'vitest'
 import DocumentReviewPage from './DocumentReviewPage'
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ canManageSpace: () => true }) }))
+vi.mock('@/components/ui', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useToast: () => ({ success: () => {}, error: () => {} }),
+}))
 vi.mock('../components/DocumentReviewPanel', () => ({
   default: ({ documentId }) => <div data-panel={documentId} />,
 }))
 const review = vi.hoisted(() => ({ failed: false, totalCount: 3 }))
 vi.mock('../queries', () => ({
+  useApproveDocuments: () => ({ mutate: () => {}, isPending: false }),
   useDocuments: () => review.failed ? { isLoading: false, isError: true, error: { status: 500 }, refetch: async () => {} } : ({
     isLoading: false,
     data: {
@@ -82,5 +87,14 @@ describe('자료 승인 목록 정렬', () => {
     expect(html).toContain('목록을 불러오지 못했습니다.')
     expect(html).toContain('다시 시도')
     expect(html).not.toContain('승인을 기다리는 자료가 없습니다')
+  })
+
+  it('줄마다 고르기 상자가 있고 모두 선택을 둔다. 고르기 전에는 한꺼번에 승인하는 단추가 없다', () => {
+    const html = render()
+    expect(html).toContain('aria-label="취업규칙.pdf 고르기"')
+    expect(html).toContain('aria-label="배포절차.md 고르기"')
+    expect(html).toContain('aria-label="연차.docx 고르기"')
+    expect(html).toContain('모두 선택')
+    expect(html).not.toContain('선택한')
   })
 })
