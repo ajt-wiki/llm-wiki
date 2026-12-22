@@ -114,8 +114,11 @@ class SpaceJoinRequestConcurrencyTest {
 
             assertThat(errorsOf(results)).as("%d번째", round).isEmpty();
             assertThat(count("space_member where scope_key = '%s' and member_id = 3".formatted(scopeKey))).isEqualTo(1);
-            assertThat(count("activity_log where scope_key = '%s' and action = 'SPACE_MEMBER_ADDED'".formatted(scopeKey)))
+            assertThat(count("activity_log where scope_key = '%s' and action = 'SPACE_JOIN_APPROVED'".formatted(scopeKey)))
                     .isEqualTo(1);
+            // 요청을 승인한 것은 관리자가 바로 넣은 것으로 또 남지 않는다.
+            assertThat(count("activity_log where scope_key = '%s' and action = 'SPACE_MEMBER_ADDED'".formatted(scopeKey)))
+                    .isZero();
             assertThat(count("space_join_request where status = 'APPROVED' and space_join_request_id = " + requestId))
                     .isEqualTo(1);
         }
