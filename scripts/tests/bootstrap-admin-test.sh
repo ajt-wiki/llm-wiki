@@ -129,6 +129,13 @@ test_creates_one_admin_with_random_password() {
     || fail "ALL 기본 문서 카테고리 INSERT가 없음"
   grep -q "VALUES('ALL','일반','전체공개문서기본카테고리')" <<< "$normalized_sql" \
     || fail "ALL 기본 문서 카테고리 값이 잘못됨"
+  # 백엔드가 이름으로 찾는 분류다. 이름은 코드의 상수에서 읽어 둘이 어긋나면 여기서 걸린다.
+  local admin_instruction
+  admin_instruction="$(sed -n 's/.*ADMIN_INSTRUCTION = "\(.*\)";/\1/p' \
+    "${REPO_ROOT}/backend/src/main/java/com/ajt/backend/domain/document/model/DocumentCategory.java")"
+  [[ -n "$admin_instruction" ]] || fail "관리자 지시 분류 이름을 코드에서 읽지 못함"
+  grep -q "('ALL', '${admin_instruction}'," "$FAKE_DOCKER_LOG" \
+    || fail "ALL 공간에 「${admin_instruction}」 분류가 없음 — 전체 공개 위키를 AI 로 고칠 수 없다"
   assert_equals "1" "$(grep -c '^BEGIN;' "$FAKE_DOCKER_LOG")" "트랜잭션 시작 횟수"
   assert_equals "1" "$(grep -c '^COMMIT;' "$FAKE_DOCKER_LOG")" "트랜잭션 커밋 횟수"
   if grep -Eiq '(^|[[:space:];])(DELETE|TRUNCATE|DROP)([[:space:]]|$)' "$FAKE_DOCKER_LOG"; then
@@ -136,9 +143,34 @@ test_creates_one_admin_with_random_password() {
   fi
 }
 
+# README 의 처음 띄우기는 deploy.sh 를 거치지 않아 배포 상태 파일이 없다. 태그를 직접 주면 그것으로 충분하다.
+test_uses_given_image_tag_without_deploy_state() {
+  : > "$FAKE_DOCKER_LOG"
+
+  DEPLOY_STATE_DIR="${TEST_ROOT}/no-state" IMAGE_TAG=fedcba987654 \
+    bash "$BOOTSTRAP_SCRIPT" admin@ajt.local >/dev/null \
+    || fail "IMAGE_TAG를 줬는데 배포 상태 파일을 요구함"
+  grep -q "INSERT INTO member" "$FAKE_DOCKER_LOG" || fail "member INSERT가 없음"
+}
+
+test_requires_deploy_state_without_image_tag() {
+  : > "$FAKE_DOCKER_LOG"
+
+  set +e
+  env -u IMAGE_TAG DEPLOY_STATE_DIR="${TEST_ROOT}/no-state" \
+    bash "$BOOTSTRAP_SCRIPT" admin@ajt.local >/dev/null 2>&1
+  local status=$?
+  set -e
+
+  assert_equals "2" "$status" "배포 상태 파일도 태그도 없을 때의 종료 코드"
+  [[ ! -s "$FAKE_DOCKER_LOG" ]] || fail "배포한 이미지를 모르는데 DB를 호출함"
+}
+
 test_rejects_invalid_email_before_database_call
 test_requires_email_before_database_call
 test_existing_admin_does_not_generate_new_password
 test_creates_one_admin_with_random_password
+test_uses_given_image_tag_without_deploy_state
+test_requires_deploy_state_without_image_tag
 
 printf 'PASS: bootstrap-admin.sh behavior\n'

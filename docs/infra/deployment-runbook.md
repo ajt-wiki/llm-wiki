@@ -12,7 +12,7 @@
 - 이미지: `ajt-backend:<12자리 Git SHA>`, `ajt-frontend:<12자리 Git SHA>`, `ajt-ai:<12자리 Git SHA>`, `ajt-postgres:<12자리 Git SHA>`
 - 자동 실행: develop Job은 Poll SCM, master Job은 기존 GitLab push webhook 사용
 - 배포 반영: develop은 Jenkins 테스트·이미지 빌드 성공 후 자동, master는 사람의 승인 후 반영
-- AI: 같은 Compose의 내부 전용 FastAPI 서비스. 호스트 포트는 열지 않고 모든 모델 호출은 SSAFY GMS Anthropic 경로를 사용
+- AI: 같은 Compose의 내부 전용 FastAPI 서비스. 호스트 포트는 열지 않는다. 모델 호출은 `ANTHROPIC_BASE_URL`이 정한 곳으로 간다
 
 `develop`과 `master`에는 직접 push하지 않는다. feature→develop, develop→master MR을 각각 승인 후 Squash merge한다.
 
@@ -113,20 +113,18 @@ INQUIRY_STORAGE_ROOT=/data/ajt/inquiries
 
 ```dotenv
 AJT_ACCESS_TOKEN_SECRET=<openssl rand -base64 48>
-AJT_PASSWORD_RESET_SECRET=<openssl rand -base64 48>
 SPRING_DATASOURCE_PASSWORD=<openssl rand -hex 24>
 POSTGRES_PASSWORD=<SPRING_DATASOURCE_PASSWORD와 동일>
 AI_INTERNAL_API_KEY=<openssl rand -base64 48>
+# 키를 발급한 곳과 주소가 짝이 맞아야 한다. GMS 키면 아래 주소를 쓰고, Anthropic 에서 직접 받은 키면 주소를 비운다.
 ANTHROPIC_API_KEY=<SSAFY GMS에서 발급한 API 키>
-# SSAFY 운영 배포에서는 직접 Anthropic API가 아닌 GMS 게이트웨이를 사용한다.
 ANTHROPIC_BASE_URL=https://gms.ssafy.io/gmsapi/api.anthropic.com
 ```
 
 `AI_BASE_URL`, `AI_RUNTIME`, `SCHEDULE_EXTRACTOR_PROVIDER`와
 `SCHEDULE_EXTRACTOR_MODEL`은 `docker-compose.yml`이 각각 내부 서비스 주소,
 `deepagents`, `anthropic`, Haiku 모델로 고정한다. `ANTHROPIC_BASE_URL`은 compose가
-운영 환경파일 값 그대로 AI 컨테이너에 전달하므로 SSAFY 운영 배포에서는 위 GMS 주소를 반드시
-지정한다. 운영 환경파일에서 Ollama 주소나 프로바이더를 지정하지 않는다.
+운영 환경파일 값 그대로 AI 컨테이너에 전달한다. GMS 키를 쓰면서 주소를 비우면 401로 실패한다. 운영 환경파일에서 Ollama 주소나 프로바이더를 지정하지 않는다.
 
 검사할 때 값 자체를 출력하지 않는다.
 
@@ -482,6 +480,38 @@ sudo -u jenkins cat /var/lib/jenkins/ajt-deploy/develop/current-image-tag
 sudo -u jenkins cat /var/lib/jenkins/ajt-deploy/prod/current-image-tag
 ```
 
+### DB 구조가 바뀐 버전을 배포할 때
+
+빈 볼륨으로 처음 띄우면 `docs/db/erd.sql`이 들어가 할 일이 없다. 이미 데이터가 있으면 `docs/db/changes/`에서 아직 적용하지 않은
+파일을 사람이 적용한 뒤 배포한다. 자동으로 적용하는 도구와 어디까지 적용했는지 적는 표는 없으므로, 적용한 파일 이름을 따로 남긴다.
+
+빠뜨리면 새 백엔드는 뜨지 않고(`spring.jpa.hibernate.ddl-auto: validate`) `deploy.sh`가 직전 버전으로 되돌린다. 다만 이 검사는
+표와 열만 본다. 인덱스·제약·기본값과 자료를 옮기는 변경은 빠뜨려도 드러나지 않는다.
+
+`2026-12-16-*` 다섯 개는 아래 순서로, 그 뒤는 파일 이름 순서로 적용한다. 이름순으로 하면 두 번째 파일에서 실패한다.
+
+```text
+2026-12-16-ai-job-queue.sql
+2026-12-16-document-version.sql
+2026-12-16-space-permission.sql      # 최고관리자 이메일이 필요하다
+2026-12-16-document-approval.sql
+2026-12-16-version-retention.sql
+```
+
+백엔드를 멈추고 백업한 뒤 파일 하나씩 적용한다. 실패하면 그 파일은 되돌려지고 멈추므로, 원인을 고치기 전에 다음 파일로 가지 않는다.
+
+```bash
+cd /home/ubuntu/S15P11B106
+docker stop ajt-prod-backend-1
+
+docker exec ajt-prod-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' \
+  > "$HOME/ajt-prod-$(date +%Y%m%d%H%M).dump"
+
+docker exec -i ajt-prod-postgres-1 sh -c '
+  psql -v ON_ERROR_STOP=1 -v super_admin_email=<최고관리자-이메일> -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+' < docs/db/changes/<적용할-파일>.sql
+```
+
 수동으로 검증된 SHA를 다시 배포할 때:
 
 ```bash
@@ -630,11 +660,11 @@ FROM document_category;
 member_count=1
 department_count=2
 wiki_scope_count=1
-document_category_count=1
+document_category_count=2
 document_count=0
 wiki_count=0
 ai_job_count=0
-departments=전체,최고관리자
+departments=미지정,최고관리자
 role=SUPER_ADMIN
 signup_status=APPROVED
 account_status=ACTIVE
@@ -644,7 +674,7 @@ name=전체 공개
 index_path=wiki/ALL/index.md
 scope_version=0
 category_scope_key=ALL
-category_name=일반
+category_name=일반,관리자 지시
 ```
 
 브라우저 로그인 후 `/api/v1/auth/me` 응답의 `role`이 `super_admin`인지 확인한다.

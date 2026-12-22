@@ -12,7 +12,6 @@ FRONTEND_PORT=8090
 POSTGRES_VOLUME_NAME=ajt-compose-test-postgres
 AJT_FILES_VOLUME_NAME=ajt-compose-test-files
 AJT_ACCESS_TOKEN_SECRET=test-access-secret-long-enough
-AJT_PASSWORD_RESET_SECRET=test-reset-secret-long-enough
 AJT_AUTH_COOKIE_SECURE=true
 SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/ajt
 SPRING_DATASOURCE_USERNAME=ajt
@@ -22,6 +21,7 @@ POSTGRES_USER=ajt
 POSTGRES_PASSWORD=test-db-password
 AI_INTERNAL_API_KEY=test-internal-key
 ANTHROPIC_API_KEY=test-gms-key
+ANTHROPIC_BASE_URL=https://gms.ssafy.io/gmsapi/api.anthropic.com
 DOCUMENT_STORAGE_ROOT=/data/ajt/documents
 SCHEDULE_SOURCE_STORAGE_ROOT=/data/ajt/schedule-sources
 INQUIRY_STORAGE_ROOT=/data/ajt/inquiries
@@ -84,5 +84,22 @@ if DEPLOY_ENV_FILE="$missing_internal_key_env" IMAGE_TAG=123456789abc \
   echo 'ERROR: Compose accepted a deployment without AI_INTERNAL_API_KEY' >&2
   exit 1
 fi
+
+# .env.example 을 복사만 하고 비밀 값을 채우지 않으면 거절해야 한다. 값이 빈 줄 끝에 설명을 달면 Compose 는 그 설명을
+# 값으로 읽어, 저장소에 공개된 글자로 로그인 토큰을 서명한 채 뜬다.
+if grep -nE '^[A-Z0-9_]+=[[:space:]]+#' "$ROOT_DIR/.env.example" "$ROOT_DIR/.env.demo.example"; then
+  echo 'ERROR: put the comment on its own line; Compose reads it as the value' >&2
+  exit 1
+fi
+for key in AJT_ACCESS_TOKEN_SECRET SPRING_DATASOURCE_PASSWORD POSTGRES_PASSWORD AI_INTERNAL_API_KEY ANTHROPIC_API_KEY; do
+  unfilled_env="$TMP_DIR/unfilled-$key.env"
+  grep -v "^$key=" "$ENV_FILE" > "$unfilled_env"
+  grep "^$key=" "$ROOT_DIR/.env.example" >> "$unfilled_env"
+  if env -u "$key" DEPLOY_ENV_FILE="$unfilled_env" IMAGE_TAG=123456789abc \
+    docker compose --env-file "$unfilled_env" --file "$ROOT_DIR/docker-compose.yml" config >/dev/null 2>&1; then
+    echo "ERROR: Compose accepted an unfilled $key" >&2
+    exit 1
+  fi
+done
 
 echo 'compose AI integration test passed'
