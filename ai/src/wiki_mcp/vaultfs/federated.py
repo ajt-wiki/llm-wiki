@@ -53,6 +53,10 @@ class _Catalog:
         # 하이드레이션이 받은 카테고리. 본문 지연 적재가 이걸 다시 넘겨야 한다 —
         # 안 넘기면 프론트매터에 category 가 없는 페이지에서 NULL 로 덮인다.
         self.category_by_address: dict[str, str | None] = {}
+        # 목록 조회가 준 제목. 지시문의 페이지 목록이 읽는다 (`page_catalog`) — 본문을
+        # 당기기 전에도 어떤 페이지가 있는지 보여야 한다. 설명은 아래 `summary_by_address`
+        # 를 같이 쓴다.
+        self.title_by_address: dict[str, str | None] = {}
         # 페이지별 한 줄 요약. 조회 API 가 목록 응답에 이미 실어 주는데
         # (`InternalWikiQueryService.WikiPage.summary`) 예전에는 버렸다. 그러면 `search`
         # 의 목록이 주소와 제목뿐이라, 에이전트가 「출장 식비가 어느 페이지에 있나」를
@@ -86,10 +90,11 @@ class _Catalog:
 
 # **인스턴스가 아니라 프로세스가 상태를 가진다.** `open()` 은 `scope_id` 만 돌려주고
 # (`LocalVaultFS.open`·`SpringVaultFS.open` 과 같은 계약) 호출자는 필요할 때 어댑터를
-# 새로 만든다 — `local.py` 의 `_db`·`_root` 가 모듈 전역인 것과 같은 이유다
-# (프로세스 1개 = 스코프 1개 = 작업 1개). 카탈로그를 인스턴스 속성으로 두면
-# 하이드레이션한 인스턴스가 사라진 뒤 만든 어댑터가 빈 표를 들고 돌아
-# 본문 지연 적재와 라이브 검색 주소 복원이 조용히 죽는다.
+# 새로 만든다. 카탈로그를 인스턴스 속성으로 두면 하이드레이션한 인스턴스가 사라진 뒤
+# 만든 어댑터가 빈 표를 들고 돌아 본문 지연 적재와 라이브 검색 주소 복원이 조용히 죽는다.
+#
+# 키가 스코프인 이유: 서로 다른 스코프의 요청은 동시에 돈다 (`wiki_api/session.py` 의
+# 범위별 잠금). 같은 스코프는 그 잠금이 차례로 세우므로 한 키를 두 요청이 같이 쓰지 않는다.
 _CATALOGS: dict[str, _Catalog] = {}
 
 
@@ -132,6 +137,23 @@ class FederatedVaultFS(SpringVaultFS):
         """
         return len(self._catalog.wiki_id_by_address)
 
+    def page_catalog(self) -> list[dict]:
+        """하이드레이션이 받은 라이브 위키 목록 — 주소·제목·카테고리·설명.
+
+        지시문이 이것을 싣는다 (`agent_runtime.base`). 에이전트가 「원래 페이지가 없다」를
+        검색 없이 알게 하려는 것이다 (점검 2026-12-07 항목 4). 하이드레이션 시점의
+        스냅샷이라 작업 층에 새로 쓴 페이지는 들어가지 않는다 — `page_count` 와 같은 이유다.
+        카테고리별로 묶이게 카테고리·제목 순으로 돌려준다.
+        """
+        catalog = self._catalog
+        entries = [{"address": address,
+                    "title": catalog.title_by_address.get(address),
+                    "category": catalog.category_by_address.get(address),
+                    "description": catalog.summary_by_address.get(address)}
+                   for address in catalog.wiki_id_by_address]
+        return sorted(entries, key=lambda e: (e["category"] or "", e["title"] or "",
+                                              e["address"]))
+
     @classmethod
     async def open(cls, root: Path | str, scope_key: str, job_id: str | None, *,
                    client: WikiQueryClient) -> str:
@@ -145,14 +167,20 @@ class FederatedVaultFS(SpringVaultFS):
         return scope_id
 
     @staticmethod
-    async def close() -> None:
-        """색인을 닫고 카탈로그 레지스트리도 비운다.
+    async def close(scope_key: str | None = None) -> None:
+        """색인을 닫고 카탈로그 레지스트리에서 그 스코프 항목을 뺀다.
 
-        `LocalVaultFS.close` 는 `_db` 만 놓는다. 레지스트리를 남기면 여러 스코프를
-        처리하는 장수 프로세스에서 항목이 무한 누적되고, 닫힌 뒤 `open()` 없이 만든
-        어댑터가 앞 스코프의 표를 들고 돌 수 있다.
+        `LocalVaultFS.close` 는 이 태스크의 연결만 놓는다. 레지스트리를 남기면 여러
+        스코프를 처리하는 장수 프로세스에서 항목이 무한 누적되고, 닫힌 뒤 `open()` 없이
+        만든 어댑터가 앞 요청의 표를 들고 돌 수 있다.
+
+        `scope_key` 를 주면 그 항목만 뺀다 — 다른 스코프의 요청이 아직 돌고 있을 수 있고,
+        그쪽 표를 지우면 본문 지연 적재가 죽는다. `None` 이면 전부 비운다(테스트 정리용).
         """
-        _CATALOGS.clear()
+        if scope_key is None:
+            _CATALOGS.clear()
+        else:
+            _CATALOGS.pop(scope_key, None)
         await LocalVaultFS.close()
 
     async def _hydrate_catalog(self, scope_id: str) -> None:
@@ -176,6 +204,7 @@ class FederatedVaultFS(SpringVaultFS):
             catalog.wiki_id_by_address[address] = wiki_id
             catalog.address_by_wiki_id[wiki_id] = address
             catalog.category_by_address[address] = page.get("categoryName")
+            catalog.title_by_address[address] = page.get("title")
             catalog.summary_by_address[address] = page.get("summary")
             # 본문은 빈 문자열이다. 메타데이터만 있어도 browse·목록·주소 해석이 된다.
             await self._insert_live(

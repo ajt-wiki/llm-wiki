@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 
 from agent_runtime.base import RunResult
 from wiki_api.app import create_app
+from agent_runtime.deep_agents import turn_cap_message
 
 from .test_api_wiki import (API_KEY, BACKEND_URL, LEGACY_PAGE, LIVE_PAGE, REQUEST,
                             SCOPE, SOURCE_MD, make_gateway, request_with)
@@ -192,3 +193,53 @@ def test_backlinks_come_from_the_catalog_not_a_per_page_call(post, call_paths):
     per_page = [path for path in call_paths
                 if path.startswith("/internal/v1/wikis/") and path.endswith("/relations")]
     assert per_page == [], call_paths
+
+
+# --- 편집 에이전트 턴 상한 (S15P11B106 에이전트 신뢰성, W5) -----------------------------------
+
+
+def test_compaction_settings():
+    from agent_runtime.deep_agents import COMPACTION_KEEP, COMPACTION_TRIGGER, MAX_TURNS
+
+    assert MAX_TURNS == 25
+    assert COMPACTION_TRIGGER == ("tokens", 100_000)
+    assert COMPACTION_KEEP == ("tokens", 20_000)
+
+
+async def test_editor_stops_at_25_model_calls(tmp_path):
+    """끝없이 `search` 만 부르는 모델 — 25번째 호출까지만 가고 상한 문장으로 끝난다.
+
+    검색어를 매번 바꾼다. 같은 호출을 되풀이하면 반복 가드(S15P11B106-325)가 6회째에
+    먼저 끊으므로, 턴 상한은 가드가 못 잡는 폭주(매번 조금씩 다른 호출)의 마지막 방어선이다.
+    """
+    from itertools import count
+
+    from langchain_core.messages import AIMessage
+
+    from agent_runtime.deep_agents import DeepAgentsRuntime
+    from wiki_api.errors import FailureStage
+    from wiki_api.session import failure_stage_for_error
+    from wiki_mcp.vaultfs import LocalVaultFS
+    from tests.fake_models import ScriptedChatModel
+
+    calls = []
+
+    def script():
+        for i in count():
+            calls.append(i)
+            yield AIMessage(content="", tool_calls=[
+                {"name": "search", "args": {"query": f"연차 {i}"}, "id": f"c{i}"}])
+
+    runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini",
+                                chat_model=ScriptedChatModel(messages=script()))
+    scope_id = await LocalVaultFS.open(tmp_path, "D1", "job-1")
+    fs = LocalVaultFS("D1", "job-1")
+    try:
+        run = await runtime.arun("지침", fs=fs, scope_id=scope_id, root=tmp_path,
+                                 scope_key="D1", job_id="job-1", timeout=60)
+    finally:
+        await LocalVaultFS.close()
+    assert run.error == turn_cap_message()
+    assert len(calls) == 25
+    assert run.tool_calls.get("search") == 25
+    assert failure_stage_for_error(run.error) == FailureStage.AGENT_ERROR

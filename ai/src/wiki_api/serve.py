@@ -37,7 +37,7 @@ S15P11B106-175 가 요청 본문으로 위키를 받는 push 경로를 지웠다
 `AI_RUNTIME=claude-code`). 로그인 세션으로 과금하고 API 키가 없어도 되지만, 그 상태에서는
 런타임을 쓰지 않는 파싱(`/source-parses`)과 일정 추출(`/schedule-extractions`)만 된다. 위키
 엔드포인트는 위 이유로 거절되고, 챗봇(`/answers`)도 도구를 같은 프로세스에서 돌려야 해서 안 된다
-(`ClaudeCodeRuntime.run_with_tools` 는 `NotImplementedError`).
+(`ClaudeCodeRuntime.answer_model` 는 `NotImplementedError`).
 
   * **`AI_RUNTIME` 환경변수**로 기본값을 바꿀 수 있다. 명령줄이 환경변수를 이긴다 — 측정할
     때 남은 환경변수가 결과를 바꾸면 어느 런타임으로 쟀는지 모르게 된다.
@@ -51,6 +51,7 @@ S15P11B106-175 가 요청 본문으로 위키를 받는 push 경로를 지웠다
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import shutil
 import sys
@@ -58,6 +59,7 @@ import sys
 from pydantic import ValidationError
 
 from agent_runtime import load_runtime
+from agent_runtime.call_deadline import ModelTimeouts
 from schedule_extractor.config import build_provider
 
 from .app import create_app
@@ -198,7 +200,20 @@ def configure_langsmith(settings: ServerSettings) -> None:
     여기서만 예외적으로, 설정이 확정된 뒤 한 번 `os.environ` 에 되심는다 — 그래야
     `.env` 값이 조용히 버려지지 않는다(2026-08-04, `ServerSettings` 에 필드가 없어서
     트레이싱이 항상 꺼져 있었다).
+
+    **에이전트 주소(`LANGSMITH_AGENT_ID`·`LANGSMITH_AGENT_ENVIRONMENT`)는 지운다.** LangChain
+    트레이서는 늘 프로젝트를 명시하고, 주소를 읽는 SDK(>=0.16)는 프로젝트와 주소를 함께 받으면
+    `LangSmithUserError` 를 던진다 — 모든 에이전트 실행이 모델을 부르기 전에 실패한다
+    (2026-12-07 실측: 업로드 6건이 4초 만에 `agent_start`). 트레이스 설정이 작업을 죽이면 안
+    된다. 에이전트 기반 워크스페이스에는 그 환경의 프로젝트 이름(`tracer_session_name`,
+    예: `ajt-development`)을 `LANGSMITH_PROJECT` 로 준다.
     """
+    dropped = [name for name in ("LANGSMITH_AGENT_ID", "LANGSMITH_AGENT_ENVIRONMENT")
+               if os.environ.pop(name, None) is not None]
+    if dropped:
+        logging.getLogger(__name__).warning(
+            "%s 를 무시한다 — LangChain 트레이서와 함께 쓰면 실행이 시작 전에 실패한다. "
+            "에이전트 환경의 프로젝트 이름을 LANGSMITH_PROJECT 로 준다.", ", ".join(dropped))
     # 관측은 명시적으로 활성화하고, 자격과 프로젝트까지 모두 있어야 한다.
     # 불완전한 설정으로 SDK가 외부 기본값을 추측하거나 기동 뒤에 실패하지 않게 한다.
     if not (settings.langsmith_tracing
@@ -241,7 +256,16 @@ def build_app(settings: ServerSettings):
     app.state.runtime = load_runtime(
         settings.runtime, settings.model,
         fast_model=settings.model_fast, quality_model=settings.model_quality,
-        credentials=credentials)
+        credentials=credentials,
+        timeouts=ModelTimeouts(
+            call_seconds=settings.model_call_timeout_seconds,
+            idle_seconds=settings.model_idle_timeout_seconds,
+            streaming=settings.model_streaming),
+        **({"chat_model_kwargs": {"reasoning_effort": settings.chat_reasoning_effort}}
+           if settings.chat_reasoning_effort else {}))
+    app.state.answer_timeout_seconds = settings.answer_timeout_seconds
+    app.state.chat_material_budget_chars = settings.chat_material_budget_chars
+    app.state.chat_trace = settings.chat_trace
     # 일정 추출 어댑터도 프로세스 하나에 하나다. 여기서 만들면 설정 오류(예:
     # provider=anthropic 인데 키 없음)가 첫 요청 500 이 아니라 기동 실패로 나온다.
     app.state.schedule_provider = build_provider(schedule_settings(settings))
@@ -274,6 +298,10 @@ def main() -> None:
     import uvicorn
 
     args = build_parser().parse_args()
+    # 이 앱의 로거(`llmwiki.*`)에 처리기를 단다. 없으면 INFO 가 파이썬 기본 처리기(WARNING 이상)에 막혀
+    # 챗봇 기록(「챗봇 완료」·고른 페이지)이 하나도 나오지 않았다 — 편집기 경로만 `wiki_mcp.local_server`
+    # 임포트가 우연히 `basicConfig` 를 불러 보였다(2026-12-12 발견).
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = settings_from_args_or_die(args)
     if not settings.internal_api_key:
         print("경고: 내부 API 키가 없다 — 모든 요청이 401 이다 "

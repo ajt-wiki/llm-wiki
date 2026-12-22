@@ -1,0 +1,866 @@
+{
+ "F01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F08": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "2",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F09": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "3",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F10": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "3",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F11": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "3",
+     "section_index": 1
+    },
+    {
+     "wikiId": "3",
+     "section_index": 0
+    }
+   ],
+   "note": "3:0 머리말 description의 '반기별 인사 평가 주기'도 반기 1회를 진술해 포함함"
+  }
+ },
+ "F12": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "6",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F13": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "7",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F14": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "1",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "1",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F15": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F16": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F17": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F18": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F19": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    },
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": "4:10 FAQ의 '한도 초과 시 사전 승인 없이는 초과분 미정산'은 숙박비를 명시하지 않지만 출장비 FAQ에서 한도가 있는 항목은 숙박비뿐이라 포함함"
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F20": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 1
+    },
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": "4:10 FAQ는 '영수증 제출 기한: 출장 종료일로부터 5영업일 이내'로 적어 정산 신청 기한과 같은 각주([^3])라 포함함"
+  }
+ },
+ "F21": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F22": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F23": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F24": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F25": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F26": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F27": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F28": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 7
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F29": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 4
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F30": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 5
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F31": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 11
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F32": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F33": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 13
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F34": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F35": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "F36": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "C01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    },
+    {
+     "wikiId": "9",
+     "section_index": 5
+    },
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": "9:5는 변경 이력의 '20일로 상향', 9:6은 FAQ의 '20일 기준 적용'으로 연 20일을 진술해 포함함(연간이라는 말은 9:1에만 명시)"
+  }
+ },
+ "C02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    },
+    {
+     "wikiId": "9",
+     "section_index": 5
+    },
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": "9:0 머리말은 '2024년 4월 1일 시행 개정'만 있고 무엇(연차 20일)이 바뀌었는지 없어 제외"
+  }
+ },
+ "C03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "C04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": "9:6은 '반차 사용 방식은 이번 개정 대상이 아니다'까지만 적고 '종전 v1.0 규정을 따른다'·'신청 절차'는 명시하지 않음. 개정 대상이 아니라는 핵심이 같아 포함함"
+  }
+ },
+ "C05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 4
+    },
+    {
+     "wikiId": "4",
+     "section_index": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ "C06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 4
+    }
+   ],
+   "note": "4:12 변경 이력은 시행일 2024-04-01만 있고 '출발하는 출장부터'라는 적용 조건이 없어 제외"
+  }
+ },
+ "C07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 2
+    },
+    {
+     "wikiId": "4",
+     "section_index": 10
+    },
+    {
+     "wikiId": "4",
+     "section_index": 12
+    }
+   ],
+   "note": "4:12는 변경 이력의 '최초 시행 (교통비 실비 정산)' 항목으로, 이후 변경이 없어 현행 기준으로 보고 포함함"
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "D01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 1
+    },
+    {
+     "wikiId": "5",
+     "section_index": 4
+    }
+   ],
+   "note": "5:4 관련 규정 링크 설명에 '주 2일 한도 재택근무 시범 운영'이 그대로 있어 포함함"
+  }
+ },
+ "D02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 1
+    },
+    {
+     "wikiId": "10",
+     "section_index": 0
+    }
+   ],
+   "note": "10:0은 머리말 description의 '2024년 7월~9월 재택근무 시범 도입'으로 7월 1일부터 3개월과 같은 기간이라 포함함"
+  }
+ },
+ "D03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "D04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 1
+    },
+    {
+     "wikiId": "11",
+     "section_index": 3
+    },
+    {
+     "wikiId": "11",
+     "section_index": 0
+    }
+   ],
+   "note": "11:0은 머리말 description('팀장 및 인사팀 사전 승인 절차')에 두 승인이 모두 적혀 있어 포함함"
+  }
+ },
+ "D05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 1
+    },
+    {
+     "wikiId": "11",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "D06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "11",
+     "section_index": 2
+    },
+    {
+     "wikiId": "11",
+     "section_index": 3
+    }
+   ],
+   "note": "위키는 회의 답변이 아니라 확정 규칙('인사팀은 접수 후 2영업일 이내 회신')으로 적음. 11:3 흐름도에도 '인사팀 사전 승인(2영업일 이내 회신)'이 있어 포함함"
+  }
+ },
+ "D07": {
+  "0": {
+   "locations": [],
+   "note": "위키 어디에도 하반기 전사 회식 제안 내용이 없음"
+  }
+ },
+ "D08": {
+  "0": {
+   "locations": [],
+   "note": "위키 어디에도 연차 상향에 따른 인건비 추가 부담(0.6%) 내용이 없음"
+  }
+ },
+ "M01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 2
+    },
+    {
+     "wikiId": "4",
+     "section_index": 10
+    },
+    {
+     "wikiId": "4",
+     "section_index": 12
+    }
+   ],
+   "note": "4:12는 변경 이력의 '최초 시행 (교통비 실비 정산)' 항목으로, 이후 변경이 없어 현행 기준으로 보고 포함함"
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 4
+    },
+    {
+     "wikiId": "4",
+     "section_index": 12
+    }
+   ],
+   "note": ""
+  },
+  "2": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    },
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": "4:10 FAQ는 '숙박비 지역별 한도 내 실비'로 '1박' 단위는 없으나 같은 내용이라 포함함"
+  }
+ },
+ "M02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 4
+    },
+    {
+     "wikiId": "4",
+     "section_index": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ "M03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 10
+    }
+   ],
+   "note": ""
+  }
+ },
+ "M04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    }
+   ],
+   "note": "9:1이 1년 미만 월 개근 부여와 직전 1년 80% 출근 시 연 20일을 함께 적어 혼자 뒷받침한다고 봄(80% 출근 조건은 사실 문장에 없음). 12:4는 '연간 일수 적용'만 있고 20일이 없어 제외"
+  }
+ },
+ "M05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "12",
+     "section_index": 5
+    }
+   ],
+   "note": ""
+  },
+  "1": {
+   "locations": [
+    {
+     "wikiId": "10",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "M06": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "5",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "M07": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 12
+    }
+   ],
+   "note": ""
+  }
+ },
+ "P03": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "P04": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 1
+    }
+   ],
+   "note": ""
+  }
+ },
+ "P05": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "14",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "S01": {},
+ "S02": {},
+ "S03": {},
+ "S05": {},
+ "X01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 1
+    },
+    {
+     "wikiId": "9",
+     "section_index": 5
+    },
+    {
+     "wikiId": "9",
+     "section_index": 6
+    }
+   ],
+   "note": "9:5는 변경 이력의 '20일로 상향', 9:6은 FAQ의 '20일 기준 적용'으로 연 20일을 진술해 포함함(연간이라는 말은 9:1에만 명시)"
+  }
+ },
+ "X02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "13",
+     "section_index": 2
+    }
+   ],
+   "note": ""
+  }
+ },
+ "FU01": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "9",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ },
+ "FU02": {
+  "0": {
+   "locations": [
+    {
+     "wikiId": "4",
+     "section_index": 3
+    }
+   ],
+   "note": ""
+  }
+ }
+}

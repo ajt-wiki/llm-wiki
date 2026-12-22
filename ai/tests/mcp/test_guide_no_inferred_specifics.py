@@ -25,10 +25,12 @@ from wiki_mcp.tools.guide import GUIDE_TEXT
 def test_금지_절이_추정_구체값을_명시적으로_막는다():
     """「근거 없는 내용」만으로는 부족했다 — 모델은 연도 추정을 「근거 있는 보완」으로
     여긴다. 연도·날짜·수치를 집어 말해야 한다."""
-    assert "## 금지" in GUIDE_TEXT
-    forbidden = GUIDE_TEXT.split("## 금지", 1)[1]
+    # 2026-12-11 지침을 목적·좋은 페이지·일하는 법만 남겨 줄이면서(425fc05) 「## 금지」 절이
+    # 사라졌다. 규칙은 근거(각주) 항목 안에 남아 있으므로 절 이름이 아니라 그 문장을 본다.
+    rule = next((line for line in GUIDE_TEXT.splitlines() if "추정" in line), "")
+    surrounding = GUIDE_TEXT[max(0, GUIDE_TEXT.find(rule) - 200):GUIDE_TEXT.find(rule) + len(rule)]
     for word in ("연도", "수치", "추정"):
-        assert word in forbidden, f"금지 절에 「{word}」 언급이 없다"
+        assert word in surrounding, f"추정 금지 규칙에 「{word}」 언급이 없다"
 
 
 def test_원문_표기를_그대로_쓰라는_예시가_있다():

@@ -363,3 +363,34 @@ def test_explicit_tier_models_still_win():
                                 fast_model="anthropic:claude-haiku-4-5-20251001")
 
     assert runtime._model_for(FAST) == "anthropic:claude-haiku-4-5-20251001"
+
+
+def test_summary_model_has_a_timeout(tmp_path):
+    from agent_runtime.call_deadline import ModelTimeouts  # noqa: F401
+    from deepagents.backends import FilesystemBackend
+
+    rt = DeepAgentsRuntime(model="anthropic:claude-sonnet-4-6",
+                           credentials={"anthropic": ("k", "http://x")})
+    mw = rt._summarization_middleware(
+        FilesystemBackend(root_dir=str(tmp_path), virtual_mode=True))
+    model = mw.model
+    assert model.default_request_timeout == 120
+    assert model.streaming is True
+    assert model.max_retries == 0
+
+
+def test_non_streaming_model_uses_call_timeout():
+    from agent_runtime.call_deadline import ModelTimeouts
+
+    rt = DeepAgentsRuntime(model="anthropic:claude-sonnet-4-6",
+                           credentials={"anthropic": ("k", "http://x")},
+                           timeouts=ModelTimeouts(streaming=False))
+    model = rt._chat_model()
+    assert model.default_request_timeout == 600
+    assert model.streaming is False
+
+
+def test_chat_answer_model_does_not_retry_in_the_sdk():
+    rt = DeepAgentsRuntime(model="anthropic:claude-sonnet-4-6",
+                           credentials={"anthropic": ("k", "http://x")})
+    assert rt._chat_model().max_retries == 0

@@ -1,0 +1,28 @@
+{
+  "case": "upload-03-again",
+  "group": "upload",
+  "label": "after",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 58.2,
+  "turns": 21,
+  "inputTokens": 475929,
+  "outputTokens": 2834,
+  "cacheReadTokens": 271231,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 57.5,
+      "scopeKey": "ALL",
+      "jobId": "9",
+      "documents": [
+        "03-service-rules-amendment.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

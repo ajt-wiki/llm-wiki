@@ -62,13 +62,24 @@ class ReadHandler:
     async def read(self, path: str, pages: str, sections: list[str] | None) -> str:
         if "*" in path or "?" in path:
             return await self._batch(path)
-        return await self._single(normalize_address(path), pages, sections)
+        # 원본을 파일 이름으로 짐작한 경로(`sources/{이름}` 또는 이름만)일 때만 이름으로 다시 찾는다.
+        # 없는 `pages/…` 에 원본을 돌려주면 에이전트가 페이지로 착각한다(검토 지적).
+        raw = path.strip()
+        source_name = (raw.rsplit("/", 1)[-1]
+                       if raw.startswith("sources/") or "/" not in raw else None)
+        return await self._single(normalize_address(path), pages, sections, source_name)
 
-    async def _single(self, address: str, pages: str, sections: list[str] | None) -> str:
+    async def _single(self, address: str, pages: str, sections: list[str] | None,
+                      source_name: str | None = None) -> str:
         doc = await self.fs.get(self.scope_id, address)
         if not doc:
             # A citation names a filename, so a lookup by name has to work too.
             doc = await self.fs.find_source(self.scope_id, address)
+        if not doc and source_name:
+            # 에이전트가 원본 주소를 `sources/{파일 이름}` 으로 짐작한다 — 실제 주소는
+            # `sources/{문서 ID}/parsed/content.md` 다. 짐작한 경로의 파일 이름으로 다시 찾는다
+            # (2026-12-07 최종 측정: 수정 작업마다 이 실패 뒤 목록을 보느라 1~2턴을 썼다).
+            doc = await self.fs.find_source(self.scope_id, source_name)
         if not doc:
             return f"`{address}`를 {self.scope_key} 범위에서 찾을 수 없다."
 
@@ -155,24 +166,23 @@ def register(mcp: FastMCP, get_scope_key, fs_factory) -> None:
             "주소 하나 또는 glob:\n"
             '- `path="sources/101/parsed/content.md"` — 원본문서 (문서명으로도 찾는다)\n'
             '- `path="pages/a3f2c1d4.md"` — 위키 페이지\n'
-            '- `path="index.md"` — 목차\n'
             '- `path="pages/*"` — 위키 페이지 전부\n\n'
             "**glob 읽기를 아끼지 말 것.** 위키 전체를 한 번에 보는 게 목록만 여러 번 보는 것보다 낫다 "
             f"({MAX_BATCH_CHARS:,}자 예산 안에서 자동으로 자른다).\n\n"
-            'PDF는 `pages`로 쪽 범위를 지정한다 (예: `"1-50"`). 각주에 쪽 번호를 적어야 하니 '
-            "어느 쪽에서 읽었는지 기억한다.\n"
             "`sections`로 특정 `##` 절만 뽑을 수 있다.\n"
             "위키 페이지를 읽으면 그 페이지를 참조하는 곳 목록이 끝에 붙는다."
         ),
         structured_output=False,
     )
-    async def read(ctx: Context, scope: str, path: str, pages: str = "",
+    async def read(ctx: Context, scope: str, path: str,
                    sections: list[str] | None = None) -> str:
+        # 쪽 범위(`pages`) 인자는 뺐다 — 쪽 데이터(`document_pages`)를 채우는 코드가 없어 늘
+        # 「데이터가 없다」를 돌려주며 턴만 썼다(2026-12-11 구조 검토).
         fs = fs_factory(get_scope_key(ctx))
         row = await fs.resolve_scope(scope)
         if not row:
             return f"범위 '{scope}'를 찾을 수 없다."
         try:
-            return await ReadHandler(fs, row).read(path, pages, sections)
+            return await ReadHandler(fs, row).read(path, "", sections)
         except VaultError as exc:
             return f"오류: {exc}"

@@ -1,0 +1,25 @@
+{
+  "case": "edit-merge",
+  "group": "edit",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 200,
+  "elapsedSeconds": 97.7,
+  "turns": 8,
+  "inputTokens": 177608,
+  "outputTokens": 6378,
+  "cacheReadTokens": 87670,
+  "steps": [
+    {
+      "kind": "edit",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 200,
+      "elapsedSeconds": 97.0,
+      "scopeKey": "ALL",
+      "wikiId": "11",
+      "wikiTitle": "정보보안 지침"
+    }
+  ]
+}

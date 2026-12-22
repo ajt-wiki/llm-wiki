@@ -1,9 +1,12 @@
-"""문맥 압축 미들웨어 — 실토큰 눈금 카운터와 110K 트리거.
+"""문맥 압축 미들웨어 — 실토큰 눈금 카운터와 100K 트리거.
 
-deepagents 기본 트리거(170K/0.85)는 글자수/4 근사 눈금이라 한국어 실토큰을 4배
-과소평가했다 — 같은 값이 영문에선 컨텍스트의 17%, 한국어에선 발동 불능을 뜻했다.
-그래서 CJK 1자당 +1토큰 할증 카운터(`_count_tokens_cjk`, count_tokens API 대조로 보정)로
-눈금을 실토큰에 맞추고, 트리거는 프로바이더 무관 110K(컨텍스트 200K 의 55%) 하나다. 경위는 spec 의 2026-08-07 절.
+deepagents 기본 트리거(170K/0.85)는 너무 늦게 터진다. 우리 런타임은 트리거를 100K 로 낮추고
+최근 20K 토큰을 남기는 요약 미들웨어를 만든다 (2026-12-07 편집 에이전트 신뢰성 계획).
+
+그 100K 는 실토큰 기준값이다. 라이브러리 기본 카운터(글자수/4 근사)는 한국어 실토큰을 4배
+과소평가하므로 CJK 1자당 +1토큰 할증 카운터(`_count_tokens_cjk`, count_tokens API 대조로
+보정)를 주입해 눈금을 실토큰에 맞춘다. 트리거는 프로바이더와 무관하게 하나다. 경위는 spec 의
+2026-08-07 절.
 
 `spec: docs/superpowers/specs/2026-08-02-gms-context-compaction-design.md`
 """
@@ -31,7 +34,7 @@ def _backend():
     return FilesystemBackend(root_dir=tempfile.mkdtemp(), virtual_mode=True)
 
 
-def test_110K에서_터지고_최근_6메시지를_남긴다():
+def test_압축_미들웨어는_100K에서_터지고_최근_20K토큰을_남긴다():
     from deepagents.middleware.summarization import SummarizationMiddleware
 
     mw = _runtime()._summarization_middleware(_backend())
@@ -40,8 +43,9 @@ def test_110K에서_터지고_최근_6메시지를_남긴다():
     # **서브클래스**(다른 타입)여야 한다.
     assert isinstance(mw, SummarizationMiddleware)
     assert type(mw) is not SummarizationMiddleware
-    assert mw._lc_helper.trigger == ("tokens", 110_000)
-    assert mw._lc_helper.keep == ("messages", 6)
+    # 기본 170K 가 아니라 100K.
+    assert mw._lc_helper.trigger == ("tokens", 100_000)
+    assert mw._lc_helper.keep == ("tokens", 20_000)
 
 
 @pytest.mark.parametrize("base_url", [
@@ -55,8 +59,8 @@ def test_트리거는_프로바이더와_무관하다(base_url):
 
     # 직접 API 170K(근사) 분기는 번복됐다 — 한국어에서 압축이 컨텍스트 초과 죽음보다
     # 먼저 올 수 없는 값이었다. spec 2026-08-07 절 참조.
-    assert mw._lc_helper.trigger == ("tokens", 110_000)
-    assert mw._lc_helper.keep == ("messages", 6)
+    assert mw._lc_helper.trigger == ("tokens", 100_000)
+    assert mw._lc_helper.keep == ("tokens", 20_000)
 
 
 def test_카운터가_미들웨어에_주입된다():

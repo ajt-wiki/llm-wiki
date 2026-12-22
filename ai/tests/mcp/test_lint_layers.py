@@ -23,7 +23,7 @@ import pytest
 
 from wiki_mcp.tools.lint import LintHandler
 from wiki_mcp.tools.references import sync_references
-from wiki_mcp.vaultfs import LocalVaultFS
+from wiki_mcp.vaultfs import INDEX_ADDRESS, LocalVaultFS
 from wiki_mcp.vaultfs.spring import SpringVaultFS
 
 from .hydration import open_with_pages
@@ -203,6 +203,17 @@ async def test_the_agent_sees_the_inbound_link_it_broke_by_removing_a_page(
     assert LINKS_TO_CLEAN_ADDRESS in report, report
 
 
+async def test_the_live_index_link_to_a_removed_page_is_not_reported(vault, scope_row):
+    """목차는 서버가 페이지 목록으로 다시 만든다 (`wiki_api/changes.py`). 라이브 목차가 지운
+    페이지를 가리켜도 에이전트가 고칠 일이 아니고 고칠 수도 없다 — `edit` 이 목차를
+    거절한다. 반영 게이트도 같은 `collect()` 를 읽으므로 여기서 빠지면 게이트도 막지 않는다."""
+    scope_id, fs = vault
+    await _write_page(fs, scope_id)
+    await fs.remove(scope_id, CLEAN_ADDRESS)
+    issues = await LintHandler(fs, scope_row).collect()
+    assert [i for i in issues if i.address == INDEX_ADDRESS] == []
+
+
 async def test_the_agent_does_not_see_links_that_were_already_broken(
         vault, scope_row):
     """처음부터 없는 곳을 가리키던 링크는 이번 작업의 책임이 아니다."""
@@ -322,6 +333,197 @@ async def test_removing_a_page_at_scale_still_names_every_broken_inbound_link(tm
         await LocalVaultFS.close()
 
 
+# ---- 기존 각주는 고칠 대상이 아니다 (F1) ----------------------------------------
+
+async def _edit_foreign_page(fs, scope_id, new_footnote):
+    """라이브 페이지(각주가 `취업규칙.pdf`)를 이번 작업이 고친다 — 기존 각주는 그대로 두고
+    각주 하나를 더한다."""
+    live = FOREIGN_CITATION_LIVE["contentMarkdown"]
+    body, definition = live.rstrip("\n").rsplit("\n\n", 1)
+    edited = (f"{body}\n\n주간 회의는 30분이다[^2].\n\n{definition}\n{new_footnote}\n")
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS, edited, title="취업규칙 요약",
+                   category="근무 정책", tags=["취업규칙", "근로시간"])
+
+
+async def test_legacy_footnotes_of_an_edited_page_are_not_listed_as_errors(
+        vault, scope_row):
+    """이번 작업이 고친 라이브 페이지의 기존 각주는 원문이 지금 없을 뿐 처음엔 검증된 것이다.
+    "반드시 고칠 것"으로 보이면 에이전트가 그것을 이번 문서로 다시 가리켜 출처를 거짓으로
+    만든다 (실측 25/25). 게이트는 같은 규칙으로 통과시킨다 — 보고서도 같아야 한다."""
+    scope_id, fs = vault
+    await _edit_foreign_page(
+        fs, scope_id,
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"')
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" not in report, report
+    assert "기존 각주 1개 — 고치지 않는다" in report, report
+
+
+async def test_a_new_footnote_that_does_not_resolve_is_still_an_error(vault, scope_row):
+    """기존 각주만 빼 준다. 이번 작업이 새로 쓴 각주가 없는 문서를 가리키면 그대로 오류다."""
+    scope_id, fs = vault
+    await _edit_foreign_page(fs, scope_id, "[^2]: 없는문서.pdf, 1장")
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" in report, report
+    assert "`^2`" in report, report
+    assert "`^1`" not in report, report
+
+
+# ---- 기존 각주는 라벨이 아니라 근거 본문으로 가린다 (최종 검토 I3) ----------------------
+
+FOREIGN_BODY = '취업규칙.pdf, 2장 근로시간 — "소정근로시간은 주 40시간이다"'
+
+
+def _foreign_page_with(definitions: str, body: str = "소정근로시간은 주 40시간이다[^3].") -> str:
+    head = FOREIGN_CITATION_LIVE["contentMarkdown"].split("\n\n")[0]
+    return f"{head}\n\n{body}\n\n{definitions}\n"
+
+
+async def test_a_renumbered_old_footnote_is_still_legacy(vault):
+    """`tidy_footnotes` 나 에이전트가 각주 번호를 다시 매기면 라벨이 바뀐다. 근거 본문이 실행
+    전과 같으면 그 각주는 처음 쓰일 때 검증된 것이다 — 라벨로 비교하면 오류로 보이고 에이전트가
+    이번 문서로 다시 가리켜 출처를 거짓으로 만든다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with(f"[^3]: {FOREIGN_BODY}"),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "3")
+
+
+async def test_an_old_footnote_marked_unverified_is_still_legacy(vault):
+    """게이트가 붙인 `UNVERIFIED_MARK` 는 검토 표시이지 근거가 아니다 — 떼고 비교한다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with(f"[^3]: {FOREIGN_BODY} {UNVERIFIED_MARK}"),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "3")
+
+
+async def test_a_footnote_carried_over_from_an_absorbed_page_is_legacy(vault, scope_row):
+    """병합하면 흡수된 페이지의 각주가 남는 페이지로 옮겨 온다. 남는 페이지의 라이브 본문에는
+    그 각주가 없으니, 흡수된 페이지의 라이브 본문까지 봐야 실행 전부터 있던 각주라는 것을 안다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+    from wiki_mcp.tools.write import WriteHandler
+
+    scope_id, fs = vault
+    merged = (
+        "---\ntitle: 커뮤니케이션 가이드\ndescription: 비동기 우선 소통과 근로시간\n"
+        "tags: [커뮤니케이션, 회의]\ncategory: 근무 정책\n---\n\n"
+        "회의는 최후의 수단으로 쓴다. 소정근로시간은 주 40시간이다[^1].\n\n"
+        f"[^1]: {FOREIGN_BODY}\n"
+    )
+    result = await WriteHandler(fs, scope_row).merge(
+        CLEAN_ADDRESS, [FOREIGN_CITATION_ADDRESS], merged)
+    assert "흡수해 제거" in result, result
+    assert await is_legacy_footnote(fs, scope_id, CLEAN_ADDRESS, "1")
+    report = await _for_agent(fs, scope_row)
+    assert "unresolved-citation" not in report, report
+
+
+async def test_a_new_footnote_whose_body_differs_is_not_legacy(vault):
+    """라벨이 실행 전과 같아도 근거 본문이 다르면 이번 작업이 새로 쓴 각주다."""
+    from wiki_mcp.tools.footnotes import is_legacy_footnote
+
+    scope_id, fs = vault
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS,
+                   _foreign_page_with('[^1]: 취업규칙.pdf, 3장 휴게 — "휴게는 1시간이다"',
+                                      body="휴게는 1시간이다[^1]."),
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+    assert not await is_legacy_footnote(fs, scope_id, FOREIGN_CITATION_ADDRESS, "1")
+
+
+# ---- 값이 바뀐 문장에 옛 각주만 남은 것 (2026-12-07 재측정) ----------------------------
+#
+# 「휴가 제도」의 「연간 **20일**의 연차유급휴가를 부여한다[^1]」에서 `[^1]` 이 01 문서의
+# 「연간 15일」 문장을 인용했다. 회의록 업로드가 문장의 값만 바꾸고 옛 각주를 남겼다. 옛 각주는
+# 실행 전부터 있던 근거라 원문 대조를 하지 않으므로(위 I3) 지금까지 아무 검사에도 걸리지 않았다.
+
+
+async def _rewrite_foreign_sentence(fs, scope_id, sentence: str, extra_definitions: str = ""):
+    """라이브 페이지의 `[^1]` 문장을 바꾸고 옛 각주 정의는 그대로 둔다."""
+    head = FOREIGN_CITATION_LIVE["contentMarkdown"].split("\n\n")[0]
+    definitions = f"[^1]: {FOREIGN_BODY}\n{extra_definitions}"
+    await fs.write(scope_id, FOREIGN_CITATION_ADDRESS, f"{head}\n\n{sentence}\n\n{definitions}",
+                   title="취업규칙 요약", category="근무 정책", tags=["취업규칙", "근로시간"])
+
+
+async def test_a_changed_value_under_an_old_footnote_is_a_citation_error(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "소정근로시간은 주 38시간이다[^1].")
+
+    report = await _for_agent(fs, scope_row)
+
+    assert "[stale-citation]" in report, report
+    assert "`^1`" in report and "38" in report, report
+    # 근거 오류 묶음(2회까지 고치고 남으면 서버가 표시)에 든다 — 막지는 않는다.
+    from wiki_mcp.tools.lint import CITATION_HEADING, ERRORS_HEADING
+    assert CITATION_HEADING in report and ERRORS_HEADING not in report, report
+
+
+async def test_the_gate_marks_a_stale_citation_instead_of_blocking(vault, scope_row):
+    from wiki_mcp.tools.lint import MARKABLE_CODES, classify
+
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "소정근로시간은 주 38시간이다[^1].")
+    issues = [i for i in await LintHandler(fs, scope_row).collect()
+              if i.code == "stale-citation"]
+
+    assert [i.footnote for i in issues] == ["1"]
+    assert "stale-citation" in MARKABLE_CODES
+    work = {c["address"] for c in await fs.pending_changes(scope_id)}
+    assert await classify(issues[0], work_addresses=work, fs=fs, scope_id=scope_id) == "server"
+
+
+async def test_rewording_without_changing_a_number_is_not_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(fs, scope_id, "주당 소정근로시간은 40시간으로 정한다[^1].")
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_an_unchanged_sentence_with_its_old_footnote_is_not_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이다[^1].\n\n주간 회의는 30분을 넘기지 않는다[^2].",
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"\n')
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_a_new_footnote_next_to_the_old_one_can_carry_the_new_number(vault, scope_row):
+    """바꾼 문장에 이번 문서를 인용한 새 각주를 함께 달면 숫자가 그쪽 인용문에 있다."""
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이고 주간 회의는 30분을 넘기지 않는다[^1][^2].",
+        '[^2]: document-15, 2장 정례 회의 — "주간 회의는 30분을 넘기지 않는다"\n')
+
+    assert "stale-citation" not in await _for_agent(fs, scope_row)
+
+
+async def test_without_the_new_footnote_the_added_number_is_flagged(vault, scope_row):
+    scope_id, fs = vault
+    await _rewrite_foreign_sentence(
+        fs, scope_id, "소정근로시간은 주 40시간이고 주간 회의는 30분을 넘기지 않는다[^1].")
+
+    report = await _for_agent(fs, scope_row)
+    assert "[stale-citation]" in report and "30" in report, report
+
+
+def test_claim_numbers_ignore_thousands_separators_and_list_markers():
+    from wiki_mcp.tools.lint import claim_numbers
+
+    assert claim_numbers("광역시 1박 한도는 110,000원이다") == {"1", "110000"}
+    assert claim_numbers("1. 연차는 **20일**이다") == {"20"}
+    assert claim_numbers("- 연차는 20일이다") == {"20"}
+    # 링크 주소의 숫자는 주장이 아니다 — 무작위 키(`pages/4e7b2b687c3a.md`)에서 687 을 셌다.
+    assert claim_numbers("세부 조건은 [휴가 제도](pages/4e7b2b687c3a.md)를 참고한다") == set()
+
+
 # ---- 손댄 페이지의 «고칠 수 없는» 오류 (2026-08-05) --------------------------
 #
 # 위의 D5 범위 좁히기는 **건드리지 않은** 페이지만 가린다. 기존 페이지를 고치는 순간 그
@@ -360,11 +562,12 @@ async def test_an_edited_page_keeps_its_old_citation_as_a_note_not_an_error(
 
     report = await _for_agent(fs, scope_row, FOREIGN_CITATION_ADDRESS)
 
-    assert "unresolved-citation-legacy" in report, report
-    assert "반드시 고칠 것 0건" in report, report
-    assert "고칠 수 없다" in report, report
-    # 종료 신호까지 붙어야 에이전트가 멈춘다 — 강등만 하고 이 문장이 없으면 warn 을 쫓는다.
-    assert "이걸로 끝이다" in report, report
+    from wiki_mcp.tools.lint import ERRORS_HEADING
+    assert "[unresolved-citation]" not in report, report
+    assert "기존 각주 1개 — 고치지 않는다" in report, report
+    assert ERRORS_HEADING not in report, report
+    # 종료 신호까지 붙어야 에이전트가 멈춘다 — 강등만 하고 이 문장이 없으면 참고 항목을 쫓는다.
+    assert "lint 통과" in report or "이걸로 끝이다" in report, report
 
 
 async def test_rewriting_a_footnote_definition_is_not_legacy(vault, scope_row):
@@ -380,9 +583,10 @@ async def test_rewriting_a_footnote_definition_is_not_legacy(vault, scope_row):
 
     report = await _for_agent(fs, scope_row, FOREIGN_CITATION_ADDRESS)
 
-    assert "unresolved-citation-legacy" not in report, report
+    from wiki_mcp.tools.lint import CITATION_HEADING
+    assert "기존 각주" not in report, report
     assert "[unresolved-citation]" in report, report
-    assert "반드시 고칠 것 1건" in report, report
+    assert CITATION_HEADING in report, report
 
 
 async def test_a_dev_tool_session_still_reports_unresolved_citations_as_errors(
@@ -396,23 +600,25 @@ async def test_a_dev_tool_session_still_reports_unresolved_citations_as_errors(
 
     report = await _for_agent(read_only, scope_row, FOREIGN_CITATION_ADDRESS)
 
-    assert "unresolved-citation-legacy" not in report, report
+    from wiki_mcp.tools.lint import CITATION_HEADING
+    assert "기존 각주" not in report, report
     assert "[unresolved-citation]" in report, report
-    assert "반드시 고칠 것 1건" in report, report
+    assert CITATION_HEADING in report, report
 
 
-async def test_the_index_frontmatter_is_a_note_once_the_agent_touches_it(
+async def test_the_index_frontmatter_is_not_reported_once_the_agent_touches_it(
         vault, scope_row):
     """목차를 고쳐도 frontmatter 는 생기지 않는다 — Spring 이 주는 본문에 없기 때문이다.
 
-    게이트는 이미 무시한다. 에이전트에게 `error` 로 내면 목차를 반복해 고치며 턴을 쓴다
-    (실측: 두 번 고쳐도 안 없어졌다)."""
+    에이전트에게 `error` 로 내면 목차를 반복해 고치며 턴을 쓴다 (실측: 두 번 고쳐도 안
+    없어졌다). 목차는 서버가 만들므로 frontmatter 는 아예 검사하지 않는다
+    (`LintHandler._lint_page`)."""
     scope_id, fs = vault
     body = INDEX_MD.replace("— 비동기 우선 소통", "— 비동기로 먼저 쓴다")
     await fs.write(scope_id, "index.md", body)
 
     report = await _for_agent(fs, scope_row, "index.md")
 
-    assert "missing-frontmatter" in report, report
-    assert "반드시 고칠 것 0건" in report, report
-    assert "이걸로 끝이다" in report, report
+    from wiki_mcp.tools.lint import ERRORS_HEADING
+    assert "missing-frontmatter" not in report, report
+    assert ERRORS_HEADING not in report, report

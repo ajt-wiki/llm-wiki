@@ -1,0 +1,28 @@
+{
+  "case": "big-20k",
+  "group": "big",
+  "label": "before",
+  "ok": false,
+  "failureStage": "lint_failed",
+  "httpStatus": 202,
+  "elapsedSeconds": 191.6,
+  "turns": 20,
+  "inputTokens": 398047,
+  "outputTokens": 12253,
+  "cacheReadTokens": 202335,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "lint_failed",
+      "httpStatus": 202,
+      "elapsedSeconds": 190.7,
+      "scopeKey": "D3",
+      "jobId": "10",
+      "documents": [
+        "big-20k.md"
+      ],
+      "status": "failed"
+    }
+  ]
+}

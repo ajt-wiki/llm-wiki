@@ -33,6 +33,7 @@ import os
 import re
 import unicodedata
 import uuid
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from wiki_mcp.services.chunker import Chunk, chunk_text, search_query, store_chu
 
 from .base import (
     INDEX_ADDRESS,
+    INDEX_IS_SERVER_OWNED,
     PAGES_PREFIX,
     SOURCES_PREFIX,
     ReadOnlyLayerError,
@@ -54,6 +56,18 @@ logger = logging.getLogger(__name__)
 _SCHEMA_PATH = Path(__file__).parent.parent / "shared" / "schema.sql"
 _SOURCE_EXT_RE = re.compile(r"\.(pdf|docx?|pptx?|xlsx?|csv|html?|md|txt)$", re.IGNORECASE)
 _JSON_COLUMNS = {"tags": list, "metadata": dict}
+
+# 연결과 루트는 **요청(태스크)마다** 따로다. 앞 판본은 모듈 전역이어서 두 요청이 겹치면
+# 뒤에 연 요청이 앞 요청의 연결을 덮고, 먼저 끝난 요청의 `close` 가 남의 연결을 닫았다 —
+# 그래서 세션이 전역 잠금으로 요청을 하나씩만 받았다 (설계 W3). sqlite 연결 하나를 여러
+# 작업이 같이 쓰지 않는다는 규칙을 이 변수가 지킨다.
+#
+# `open` 이 값을 넣은 태스크와, 그 뒤 그 태스크에서 만든 태스크·스레드(`create_task`·
+# `asyncio.to_thread` 는 만들 때의 컨텍스트를 복사한다)가 같은 연결을 본다. 에이전트의
+# 도구 호출이 그 경로다. 반대로 `open` 을 **다른 태스크에서** 부르면(예: 별도
+# `run_until_complete`) 값이 이쪽으로 돌아오지 않는다 — 여는 곳과 쓰는 곳을 한 태스크에 둔다.
+_DB: ContextVar[aiosqlite.Connection | None] = ContextVar("llmwiki_index_db", default=None)
+_ROOT: ContextVar[Path | None] = ContextVar("llmwiki_vault_root", default=None)
 
 
 def _nfc(text: str) -> str:
@@ -68,8 +82,6 @@ def _nfc(text: str) -> str:
     """
     return unicodedata.normalize("NFC", text)
 
-_db: aiosqlite.Connection | None = None
-_root: Path | None = None
 
 INDEX_TEMPLATE = """\
 ---
@@ -136,15 +148,20 @@ class LocalVaultFS(VaultFS):
     @staticmethod
     async def open(root: str | Path, scope_key: str, job_id: str | None = None) -> str:
         """Open the index and ensure the scope row and work dirs. Returns scope id."""
-        global _db, _root
-        _root = Path(root).resolve()
-        db_path = _root / ".llmwiki" / "index.db"
+        resolved = Path(root).resolve()
+        db_path = resolved / ".llmwiki" / "index.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        _db = await aiosqlite.connect(db_path)
-        await _db.execute("PRAGMA journal_mode=WAL")
-        await _db.execute("PRAGMA foreign_keys=ON")
-        await _db.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
-        await _db.commit()
+        db = await aiosqlite.connect(db_path)
+        _ROOT.set(resolved)
+        _DB.set(db)
+        # 이 세션의 검색 결과집합 이력을 연결과 같은 컨텍스트에 새로 둔다 — 그 뒤 만든 툴 호출
+        # 태스크가 같은 이력을 본다 (`tools/search.py` 의 `_SEEN_RESULT_SETS` 주석).
+        from wiki_mcp.tools.search import reset_search_memory
+        reset_search_memory()
+        await db.execute("PRAGMA journal_mode=WAL")
+        await db.execute("PRAGMA foreign_keys=ON")
+        await db.executescript(_SCHEMA_PATH.read_text(encoding="utf-8"))
+        await db.commit()
 
         fs = LocalVaultFS(scope_key, job_id)
         (fs._live_dir() / "pages").mkdir(parents=True, exist_ok=True)
@@ -162,12 +179,13 @@ class LocalVaultFS(VaultFS):
         cannot be used while a job holds the database — and inspecting a run
         while it is still going is exactly when a viewer is useful.
         """
-        global _db, _root
-        _root = Path(root).resolve()
-        db_path = _root / ".llmwiki" / "index.db"
+        resolved = Path(root).resolve()
+        db_path = resolved / ".llmwiki" / "index.db"
         if not db_path.is_file():
             raise VaultError(f"index가 없다: {db_path}")
-        _db = await aiosqlite.connect(f"file:{db_path}?mode=ro", uri=True)
+        db = await aiosqlite.connect(f"file:{db_path}?mode=ro", uri=True)
+        _ROOT.set(resolved)
+        _DB.set(db)
 
         fs = LocalVaultFS(scope_key)
         scope = await fs.resolve_scope(scope_key)
@@ -177,28 +195,32 @@ class LocalVaultFS(VaultFS):
 
     @staticmethod
     async def close() -> None:
-        global _db
-        if _db:
-            await _db.close()
-            _db = None
+        """이 태스크가 연 연결만 닫는다. 다른 요청의 연결은 건드리지 않는다."""
+        db = _DB.get()
+        if db:
+            _DB.set(None)
+            await db.close()
         # 검색 결과집합 이력도 여기서 비운다. 남기면 다음 작업이 앞 작업의 집합을 보고
         # "같은 결과다" 라고 잘못 경고한다 (`tools/search.py` 의 `_seen_result_sets`).
         # 여기 두는 이유: 모든 세션이 지나는 유일한 자리다 — 창구 경로의
-        # `FederatedVaultFS.close` 도 이 메서드를 부른다.
+        # `FederatedVaultFS.close` 도 이 메서드를 부른다. 이력은 연결처럼 이 태스크의
+        # 컨텍스트에 있으므로 다른 요청의 이력은 건드리지 않는다.
         from wiki_mcp.tools.search import reset_search_memory
         reset_search_memory()
 
     @staticmethod
     def _conn() -> aiosqlite.Connection:
-        if _db is None:
+        db = _DB.get()
+        if db is None:
             raise VaultError("index가 열려 있지 않다 — LocalVaultFS.open()을 먼저 부른다")
-        return _db
+        return db
 
     @staticmethod
     def root() -> Path:
-        if _root is None:
+        root = _ROOT.get()
+        if root is None:
             raise VaultError("저장소 루트가 설정되지 않았다")
-        return _root
+        return root
 
     # ----- paths ------------------------------------------------------------
 
@@ -472,7 +494,7 @@ class LocalVaultFS(VaultFS):
         kind = kind_for(address)
         if kind != "page":
             raise ReadOnlyLayerError(
-                "`index.md`와 원본문서는 지울 수 없다. 목차 내용은 `edit`으로 고친다."
+                f"`index.md`와 원본문서는 지울 수 없다. {INDEX_IS_SERVER_OWNED}."
             )
         db = self._conn()
         live = await self._row(scope_id, address, "live")

@@ -1,0 +1,1 @@
+{"case": "edit-during-upload", "group": "edit-during-upload", "label": "final", "ok": true, "failureStage": null, "httpStatus": 200, "elapsedSeconds": 263.3, "turns": 13, "inputTokens": 246343, "outputTokens": 1335, "cacheReadTokens": 145406, "firstCallArrivals": {"D6": "2026-12-07T13:50:54.672+00:00", "D7": "2026-12-07T13:52:07.283+00:00"}, "firstCallSpreadSeconds": 72.6}

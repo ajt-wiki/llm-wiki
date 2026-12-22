@@ -106,7 +106,8 @@ def build_router(app: FastAPI) -> APIRouter:
                 address = await session.load_source(payload.documentId,
                                                     payload.parsedMarkdown,
                                                     payload.replacementFileName or file_name)
-                instruction = ingest_instruction(address, payload.scopeKey)
+                instruction = ingest_instruction(address, payload.scopeKey,
+                                                 **await session.instruction_context())
                 limit = time_limit_seconds(len(payload.parsedMarkdown))
             else:
                 # 사라진 문서의 **옛** 본문을 먼저 얹는다. `stage_source` 가 참조 그래프를
@@ -124,10 +125,16 @@ def build_router(app: FastAPI) -> APIRouter:
                 # 문단이다) 이제 같은 주소의 본문만 새 내용으로 바꿔 얹는다.
                 await _restage_replacement(session, payload, address, affected)
                 instruction = reconcile_instruction(address, payload.scopeKey,
-                                                    payload.changeType, affected)
+                                                    payload.changeType, affected,
+                                                    **await session.instruction_context())
                 limit = time_limit_seconds(len(payload.parsedMarkdown or removed))
 
-            result = await session.run_agent(instruction, limit)
+            # 쓰기 뒤 턴 상한이면 이번 문서를 인용한 페이지가 있어야 마친 실행으로 본다.
+            # 삭제는 그 문서의 인용을 걷어내는 일이라 넘기지 않는다.
+            result = await session.run_agent(
+                instruction, limit,
+                cited_document_id=(None if payload.changeType == "document_removed"
+                                   else payload.documentId))
             session.assert_the_agent_looked_at_the_wiki(result)
             await session.assert_lint_clean()
             response = await _assemble(
@@ -163,14 +170,17 @@ def build_router(app: FastAPI) -> APIRouter:
             result = await session.run_agent(
                 edit_instruction(address, payload.scopeKey, payload.instruction,
                                  [m.model_dump() for m in payload.chatHistory],
-                                 payload.adminInstructionDocumentId),
+                                 payload.adminInstructionDocumentId,
+                                 **await session.instruction_context()),
                 limit)
             session.assert_the_agent_looked_at_the_wiki(result)
             await session.assert_lint_clean()
             base = await _assemble(
                 session, summary=result.text.strip() or "변경이 없습니다.",
                 current_categories=_category_map(session.fs.categories))
-            return EditResponse(agentMessage=result.text.strip(), **base.model_dump())
+            # 빈 문자열은 Spring 이 `INVALID_RESPONSE` 로 거절한다 — 서버 요약으로 대신한다.
+            return EditResponse(agentMessage=result.text.strip() or base.summary,
+                                **base.model_dump())
 
     return router
 

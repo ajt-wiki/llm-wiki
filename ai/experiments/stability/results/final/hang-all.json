@@ -1,0 +1,28 @@
+{
+  "case": "hang-all",
+  "group": "hang",
+  "label": "final",
+  "ok": false,
+  "failureStage": "agent_timeout",
+  "httpStatus": 202,
+  "elapsedSeconds": 122.2,
+  "turns": null,
+  "inputTokens": null,
+  "outputTokens": null,
+  "cacheReadTokens": null,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "agent_timeout",
+      "httpStatus": 202,
+      "elapsedSeconds": 121.3,
+      "scopeKey": "D3",
+      "jobId": "1",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "failed"
+    }
+  ]
+}

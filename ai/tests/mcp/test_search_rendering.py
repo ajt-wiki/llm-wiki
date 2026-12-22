@@ -94,7 +94,11 @@ async def test_push_search_with_no_matches_reports_the_empty_message():
 
     result = await handler.search("없는말", "*", None, 10)
 
-    assert result.startswith("`없는말`에 해당하는 것이 D1-D2 범위에 없다.")
+    # 빈 결과가 다음 행동을 알려 준다 — 문구가 막다른 길이면 에이전트가 낱말만 바꿔
+    # 검색을 되풀이하다 턴을 다 쓴다 (점검 2026-12-07 §0 실패 2).
+    assert result == ("`없는말`에 해당하는 것이 D1-D2 범위에 없다. 검색은 낱말 단위다. "
+                      "한 낱말로 다시 찾는다. 두 번 찾아도 없으면 그 내용은 위키에 없다 — "
+                      "`create` 로 새로 만든다.")
 
 
 # ---- 목록에 한 줄 요약 (2026-08-05) -----------------------------------------
@@ -277,13 +281,32 @@ async def test_the_session_teardown_actually_calls_the_reset(tmp_path):
     리셋 함수가 있어도 아무도 안 부르면 이력이 프로세스 수명 내내 쌓인다. 세션 종료가
     지나는 유일한 자리가 여기다 — 창구 경로의 `FederatedVaultFS.close` 도 이것을 부른다.
     """
-    from wiki_mcp.tools.search import _seen_result_sets, reset_search_memory
+    from wiki_mcp.tools.search import _seen_result_sets
     from wiki_mcp.vaultfs.local import LocalVaultFS
 
-    reset_search_memory()
-    _seen_result_sets["ALL"] = [frozenset({"pages/aaa.md"})]
-
     await LocalVaultFS.open(tmp_path, "ALL", "job-1")
+    _seen_result_sets()["ALL"] = [frozenset({"pages/aaa.md"})]
     await LocalVaultFS.close()
 
-    assert _seen_result_sets == {}
+    assert _seen_result_sets() == {}
+
+
+async def test_closing_another_session_keeps_this_sessions_history():
+    """서로 다른 범위의 요청은 동시에 돈다 (`wiki_api/session.py` 의 범위별 잠금).
+
+    이력이 프로세스 전역이면 먼저 끝난 요청의 `close` 가 아직 도는 요청의 이력을 비운다 —
+    색인 연결(`vaultfs/local.py` 의 `_DB`)과 같은 이유로 세션 컨텍스트에 둔다.
+    """
+    import asyncio
+
+    from wiki_mcp.tools.search import _seen_result_sets, reset_search_memory
+
+    reset_search_memory()
+    _seen_result_sets()["D1"] = [frozenset({"pages/aaa.md"})]
+
+    async def other_session_ends():
+        reset_search_memory()
+
+    await asyncio.create_task(other_session_ends())
+
+    assert _seen_result_sets() == {"D1": [frozenset({"pages/aaa.md"})]}

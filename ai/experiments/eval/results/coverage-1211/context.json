@@ -1,0 +1,84 @@
+{
+  "startedAt": "2026-12-11T14:38:37.535679+09:00",
+  "uploads": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 403.3,
+      "scopeKey": "ALL",
+      "jobId": "1",
+      "documents": [
+        "01-service-rules-v1.md",
+        "02-hr-committee-minutes-2024-03.md",
+        "03-service-rules-amendment.md",
+        "04-business-trip-guide.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 291.0,
+      "scopeKey": "ALL",
+      "jobId": "2",
+      "documents": [
+        "05-expense-faq.md",
+        "06-teamlead-minutes-2024-06.md",
+        "07-onboarding-guide.md",
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 30.2,
+      "scopeKey": "D3",
+      "jobId": "3",
+      "documents": [
+        "dev-oncall.md"
+      ],
+      "status": "completed"
+    }
+  ],
+  "users": {
+    "dev": {
+      "email": "eval-69d458f6@ajt.com",
+      "userId": "2",
+      "departmentId": "3"
+    },
+    "ops": {
+      "email": "eval-5343966a@ajt.com",
+      "userId": "3",
+      "departmentId": "4"
+    }
+  },
+  "schedules": {
+    "audit": {
+      "scheduleId": "1",
+      "date": "2026-12-11",
+      "day": "11"
+    },
+    "training": {
+      "scheduleId": "2",
+      "date": "2026-12-18",
+      "day": "18"
+    },
+    "retro": {
+      "scheduleId": "3",
+      "date": "2026-12-13",
+      "day": "13"
+    }
+  },
+  "scopes": {
+    "ALL": "ALL",
+    "DEPT:평가개발팀": "D3",
+    "DEPT:평가운영팀": "D4"
+  }
+}

@@ -16,35 +16,28 @@ def _tool() -> AgentTool:
                      call=lambda text: f"들었다: {text}")
 
 
-def test_claude_code_refuses_with_a_clear_reason():
+def test_claude_code_refuses_the_chatbot_with_a_clear_reason():
     from agent_runtime.claude_code import ClaudeCodeRuntime
 
     runtime = ClaudeCodeRuntime(model="claude-opus-4-6")
 
     with pytest.raises(NotImplementedError) as raised:
-        runtime.run_with_tools("지침", "질문", tools=[_tool()], max_turns=5, timeout=25)
+        runtime.answer_model(timeout=25)
 
     assert "deepagents" in str(raised.value)
 
 
-def test_turn_limit_is_reported_as_itself_not_as_a_model_failure():
-    """`recursion_limit` 으로만 걸면 GraphRecursionError 가 일반 예외로 잡혀
-    `MODEL_CALL_FAILED` 로 나간다 — `AGENT_TURN_LIMIT_REACHED` 를 계약에 올려놓고 한 번도
-    내지 않게 된다. 가짜 모델로 상한을 넘겨 이름이 구분되는지 고정한다."""
+def test_deepagents_hands_the_chatbot_its_injected_model():
+    """챗봇 워크플로는 런타임에서 모델만 받는다 — 주입한 가짜가 그대로 와야 한다."""
     from langchain_core.messages import AIMessage
 
     from agent_runtime.deep_agents import DeepAgentsRuntime
     from tests.fake_models import ScriptedChatModel
 
-    calling = AIMessage(content="", tool_calls=[
-        {"name": "echo", "args": {"text": "또"}, "id": "1", "type": "tool_call"}])
-    # 끝내지 않고 계속 도구만 부른다.
-    model = ScriptedChatModel(messages=iter([calling] * 20))
+    model = ScriptedChatModel(messages=iter([AIMessage(content="x")]))
     runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model)
 
-    run = runtime.run_with_tools("지침", "질문", tools=[_tool()], max_turns=3, timeout=25)
-
-    assert run.error == "turn_limit"
+    assert runtime.answer_model(timeout=25) is model
 
 
 def test_deepagents_wraps_agent_tools_for_langchain():
@@ -114,7 +107,7 @@ async def test_arun_edits_the_vault_without_spawning_a_server(tmp_path):
     try:
         writing = AIMessage(content="", tool_calls=[{
             "name": "create", "id": "1", "type": "tool_call",
-            "args": {"scope": "D1", "title": "재택근무 규정", "category": "근무",
+            "args": {"title": "재택근무 규정", "category": "근무",
                      "tags": ["근태"], "content": "재택근무는 주 2일까지 가능하다.\n"}}])
         model = ScriptedChatModel(messages=iter([writing, AIMessage(content="끝")]))
         runtime = DeepAgentsRuntime(model="openai:gpt-4o-mini", chat_model=model)
@@ -159,37 +152,6 @@ async def test_arun_reports_the_time_limit_as_its_own_failure(tmp_path):
         assert run.error and "1초" in run.error
     finally:
         await LocalVaultFS.close()
-
-
-def test_the_chatbot_only_gets_the_tools_we_hand_it():
-    """라이브러리가 끼워 넣는 파일·하위 에이전트 도구는 챗봇에 보이지 않아야 한다.
-
-    보이면 읽기 전용이라던 챗봇이 `write_file` 을 부르고, `task` 로 띄운 하위 에이전트는 턴
-    상한을 따로 세어 5턴 제한을 비켜 간다. 위키 편집 경로가 먼저 돈 프로세스에서만 우연히
-    빠져 있었다 — 제외 목록이 모델 이름에 붙는 전역 등록이라서다."""
-    from langchain_core.messages import AIMessage
-
-    from agent_runtime.deep_agents import DeepAgentsRuntime
-    from tests.fake_models import ScriptedChatModel
-
-    offered: list[set] = []
-
-    class Recording(ScriptedChatModel):
-        model_name: str = "chatbot-tools-test"
-
-        def _get_ls_params(self, stop=None, **kwargs):
-            return {"ls_provider": "anthropic", "ls_model_name": self.model_name}
-
-        def bind_tools(self, tools, **kwargs):
-            offered.append({getattr(tool, "name", None) or tool.get("name") for tool in tools})
-            return self
-
-    model = Recording(messages=iter([AIMessage(content="답")]))
-    runtime = DeepAgentsRuntime(model="anthropic:chatbot-tools-test", chat_model=model)
-
-    runtime.run_with_tools("지침", "질문", tools=[_tool()], max_turns=3, timeout=25)
-
-    assert offered and all(names == {"echo"} for names in offered)
 
 
 def test_the_counter_keeps_the_last_called_tool_last():

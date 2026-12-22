@@ -1,0 +1,13 @@
+# 메인 PC Ollama(Tailscale) qwen3.5:9b-32k 로 챗봇을 재는 덮어쓰기. 나머지는 compose.qwen35-4b.yml 과 같다.
+services:
+  ai:
+    environment:
+      AI_RUNTIME: "deepagents"
+      AI_MODEL: "openai:qwen3.5:9b-32k"
+      AI_MODEL_FAST: "openai:qwen3.5:9b-32k"
+      AI_MODEL_QUALITY: "openai:qwen3.5:9b-32k"
+      OPENAI_BASE_URL: "http://100.92.187.127:11434/v1"
+      OPENAI_API_KEY: "ollama"
+      AI_CHAT_REASONING_EFFORT: "none"
+      AI_ANSWER_TIMEOUT_SECONDS: "290"
+      AI_CHAT_MATERIAL_BUDGET_CHARS: "3000"

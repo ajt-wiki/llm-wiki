@@ -113,3 +113,34 @@ async def test_links_between_pages_become_edges(vault):
     edges = await build_edges(fs, scope_id, a, content)
     assert edges == [{"targetAddress": b, "type": "links_to", "footnote": None,
                      "location": None, "quote": None, "page": None}]
+
+
+# 반영 게이트가 남은 근거 오류의 각주 끝에 붙이는 표시(`UNVERIFIED_MARK`)는 근거가 아니다 —
+# 위치·문서명에 섞이면 `evidence` 위치 문자열이 오염되고 다음 lint 가 그 위치를 또 못 찾는다.
+def test_unverified_mark_is_not_part_of_the_location():
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    parsed = parse_citation(f"doc.pdf, 9장 없는 장 {UNVERIFIED_MARK}")
+    assert parsed["name"] == "doc.pdf"
+    assert parsed["location"] == "9장 없는 장"
+
+
+def test_unverified_mark_does_not_hide_the_page():
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    assert parse_citation(f"doc.pdf, p.3 {UNVERIFIED_MARK}")["page"] == 3
+
+
+def test_unverified_mark_is_not_part_of_the_name():
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    parsed = parse_citation(f"없는문서.pdf {UNVERIFIED_MARK}")
+    assert parsed["name"] == "없는문서.pdf"
+    assert parsed["location"] == ""
+
+
+def test_session_uses_the_mark_defined_in_wiki_mcp():
+    from wiki_api.session import UNVERIFIED_MARK as session_mark
+    from wiki_mcp.tools.references import UNVERIFIED_MARK
+
+    assert session_mark is UNVERIFIED_MARK

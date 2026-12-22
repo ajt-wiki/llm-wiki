@@ -202,21 +202,21 @@ class InternalWikiQueryServiceTest {
     }
 
     @Test
-    void searchesOnlyTheRequestedScopeWithWordLikePatterns() {
+    void searchesOnlyTheRequestedScopeByWords() {
         WikiScope scope = mock(WikiScope.class);
         Wiki wiki = mock(Wiki.class);
         WikiSearchChunk chunk = WikiSearchChunk.create(
                 101L, "D1-D2", 0L, "휴가 > 연차", "연차는 15일입니다.", "hash");
         given(scope.scopeVersion()).willReturn(47L);
         given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(scope));
-        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "%연차% %규정%", "연차 규정", 10))
+        given(wikiSearchChunkRepository.searchByScopeKey("D1-D2", "%연차%\n%규정%", "연차 규정", 10))
                 .willReturn(List.of(chunk));
         given(wikiRepository.findById(101L)).willReturn(Optional.of(wiki));
         given(wiki.title()).willReturn("휴가 규정");
 
         InternalWikiQueryService.WikiSearch response = service.search("D1-D2", "연차 규정", 10);
 
-        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "%연차% %규정%", "연차 규정", 10);
+        then(wikiSearchChunkRepository).should().searchByScopeKey("D1-D2", "%연차%\n%규정%", "연차 규정", 10);
         assertThat(response.scopeVersion()).isEqualTo(47L);
         assertThat(response.items()).singleElement().satisfies(item -> {
             assertThat(item.wikiId()).isEqualTo("101");
@@ -224,6 +224,21 @@ class InternalWikiQueryServiceTest {
             assertThat(item.breadcrumb()).isEqualTo("휴가 > 연차");
             assertThat(item.snippet()).isEqualTo("연차는 15일입니다.");
         });
+    }
+
+    /**
+     * 여러 낱말 질의는 구절 일치가 아니라 낱말마다 찾는다. 통째로 한 패턴으로 넘기면
+     * "복무규정 제5조 연차일수" 가 "복무규정" 만 든 청크를 못 찾았다. 패턴 생성 규칙 자체는
+     * {@code WikiSearchChunkPgBigmTest} 가 실제 PostgreSQL 로 검증한다.
+     */
+    @Test
+    void passesMultiWordQueryAsSeparateWordPatterns() {
+        given(wikiScopeRepository.findById("D1-D2")).willReturn(Optional.of(mock(WikiScope.class)));
+
+        service.search("D1-D2", "복무규정 제5조 연차일수", 10);
+
+        then(wikiSearchChunkRepository).should()
+                .searchByScopeKey("D1-D2", "%복무규정%\n%제5조%\n%연차일수%", "복무규정 제5조 연차일수", 10);
     }
 
     @Test
@@ -241,7 +256,7 @@ class InternalWikiQueryServiceTest {
         service.search("ALL", "출장비 정산 안내", 10);
 
         then(wikiSearchChunkRepository).should()
-                .searchByScopeKey("ALL", "%출장비% %정산% %안내%", "출장비 정산 안내", 10);
+                .searchByScopeKey("ALL", "%출장비%\n%정산%\n%안내%", "출장비 정산 안내", 10);
     }
 
     @Test
@@ -256,7 +271,7 @@ class InternalWikiQueryServiceTest {
         service.search("ALL", "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
 
         then(wikiSearchChunkRepository).should()
-                .searchByScopeKey("ALL", "%연차% %이월% %부여% %출장비% %여비% %100% %기준%",
+                .searchByScopeKey("ALL", "%연차%\n%이월%\n%부여%\n%출장비%\n%여비%\n%100%\n%기준%",
                         "연차 -이월 +부여 출장비(여비) 100%_기준 \\", 10);
     }
 

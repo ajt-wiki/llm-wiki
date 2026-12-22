@@ -1,0 +1,28 @@
+{
+  "case": "upload-01",
+  "group": "upload",
+  "label": "final",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 149.3,
+  "turns": 12,
+  "inputTokens": 231703,
+  "outputTokens": 9879,
+  "cacheReadTokens": 74011,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 148.6,
+      "scopeKey": "ALL",
+      "jobId": "3",
+      "documents": [
+        "01-service-rules-v1.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

@@ -14,8 +14,6 @@ job 4 가 만든 페이지에 표가 있었고, 표를 소개하는 문장에 �
 원문 두 문장으로 바르게 고쳤는데도 「인용문이 원문에 없다」로 실패했다.
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from wiki_api.session import WikiSession
@@ -61,10 +59,10 @@ async def test_교체_재조정_게이트가_인용문_두_개짜리_각주를_�
     """job 6 그대로: 바뀐 문서를 인용한 각주라 게이트가 인용문 경고를 막는 쪽으로 올린다."""
     _, scope_id, fs = vault
     address = await _page(fs, scope_id, GOOD_PAGE.replace(ONE_QUOTE, TWO_QUOTES))
-    # 게이트는 세션의 이 네 속성만 쓴다. 세션 전체(런타임·조회 API)를 띄우지 않는다.
-    session = SimpleNamespace(fs=fs, scope_id=scope_id, scope_key=SCOPE,
-                              error_code="WIKI_TRANSFORMATION_FAILED")
+    # 게이트는 저장소와 공간만 쓴다. 세션을 열지 않는다(런타임·조회 API 가 필요 없다).
+    session = WikiSession(scope_key=SCOPE, job_id="job-1")
+    session.fs, session.scope_id = fs, scope_id
 
     fs.replaced_citations = frozenset({(address, "1")})
 
-    await WikiSession.assert_lint_clean(session)
+    await session.assert_lint_clean()

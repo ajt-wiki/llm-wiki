@@ -1,0 +1,28 @@
+{
+  "case": "upload-01",
+  "group": "upload",
+  "label": "before",
+  "ok": false,
+  "failureStage": "lint_failed",
+  "httpStatus": 202,
+  "elapsedSeconds": 188.9,
+  "turns": 22,
+  "inputTokens": 440084,
+  "outputTokens": 11526,
+  "cacheReadTokens": 141349,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": false,
+      "failureStage": "lint_failed",
+      "httpStatus": 202,
+      "elapsedSeconds": 188.3,
+      "scopeKey": "ALL",
+      "jobId": "1",
+      "documents": [
+        "01-service-rules-v1.md"
+      ],
+      "status": "failed"
+    }
+  ]
+}

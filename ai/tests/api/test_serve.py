@@ -124,7 +124,7 @@ def test_the_deepagents_runtime_does_not_need_the_cli(monkeypatch):
     called = {}
 
     def fake_load(name, model, *, effort=None, fast_model=None, quality_model=None,
-                  credentials=None):
+                  credentials=None, timeouts=None):
         called["name"] = name
         return type("R", (), {"name": name, "model": model})()
 
@@ -364,6 +364,29 @@ def test_configure_langsmith_sets_environ_when_tracing_is_on(monkeypatch):
     assert os.environ["LANGSMITH_TRACING"] == "true"
     assert os.environ["LANGSMITH_API_KEY"] == "key-1"
     assert os.environ["LANGSMITH_PROJECT"] == "ajt-wiki-verify"
+
+
+def test_configure_langsmith_drops_agent_addressing(monkeypatch, caplog):
+    """`LANGSMITH_AGENT_ID`·`LANGSMITH_AGENT_ENVIRONMENT` 를 그대로 두면 모든 에이전트 실행이
+    시작 전에 실패한다 — LangChain 트레이서가 늘 프로젝트를 명시하고, SDK(>=0.16)는 프로젝트와
+    에이전트 주소를 함께 받으면 `LangSmithUserError` 를 던진다 (2026-12-07 실측: 업로드 6건이
+    4초 만에 agent_start). 트레이스 설정이 작업을 죽이면 안 되므로 지우고 경고한다."""
+    import logging
+    import os
+
+    from wiki_api.serve import configure_langsmith
+    from wiki_api.settings import ServerSettings
+
+    monkeypatch.setenv("LANGSMITH_AGENT_ID", "ajt")
+    monkeypatch.setenv("LANGSMITH_AGENT_ENVIRONMENT", "development")
+    settings = ServerSettings(internal_api_key="k", backend_base_url="http://backend:8080",
+                              langsmith_tracing=True, langsmith_api_key="key-1",
+                              langsmith_project="ajt-development")
+    with caplog.at_level(logging.WARNING):
+        configure_langsmith(settings)
+    assert "LANGSMITH_AGENT_ID" not in os.environ
+    assert "LANGSMITH_AGENT_ENVIRONMENT" not in os.environ
+    assert "LANGSMITH_PROJECT" in caplog.text
 
 
 # ----- 기동 한 줄에 일정 추출 어댑터를 적는다 -----------------------------------

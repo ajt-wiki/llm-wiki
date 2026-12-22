@@ -20,7 +20,8 @@ DEFAULT_DEEPAGENTS_MODEL = "anthropic:claude-sonnet-4-6"
 def load_runtime(name: str, model: str | None = None, *,
                  effort: str | None = None,
                  fast_model: str | None = None, quality_model: str | None = None,
-                 credentials: dict[str, tuple[str, str]] | None = None) -> Runtime:
+                 credentials: dict[str, tuple[str, str]] | None = None,
+                 timeouts=None, chat_model_kwargs: dict | None = None) -> Runtime:
     """Resolve a runtime by name. DeepAgents is imported lazily because it is an
     optional dependency — installing it must not be required to run the CLI path.
 
@@ -29,6 +30,8 @@ def load_runtime(name: str, model: str | None = None, *,
 
     `deepagents` 에는 대응 개념이 없어 넘기면 거부한다. 조용히 무시하면 `manifest.json` 에
     `effort: "low"` 가 적히는데 실행은 그것과 무관해지고, 그 기록이 거짓이 된다.
+
+    `timeouts` (`ModelTimeouts`) 는 `deepagents` 전용이다. `claude-code` 는 무시한다.
 
     `credentials` 는 **프로바이더 이름 → (api_key, base_url)** 표다. 단일 `(api_key,
     base_url)` 쌍이 아니라 표를 받는 이유는 에이전트 모델과 티어 모델(`fast_model`·
@@ -51,5 +54,6 @@ def load_runtime(name: str, model: str | None = None, *,
 
         return DeepAgentsRuntime(model=model or DEFAULT_DEEPAGENTS_MODEL,
                                  fast_model=fast_model, quality_model=quality_model,
-                                 credentials=credentials or {})
+                                 credentials=credentials or {}, timeouts=timeouts,
+                                 chat_model_kwargs=chat_model_kwargs)
     raise ValueError(f"알 수 없는 런타임: {name}")

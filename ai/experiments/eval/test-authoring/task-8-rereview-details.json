@@ -1,0 +1,24 @@
+{
+ "scope": "Task 8 fix round 1 re-review (3bbe1c9..3add441). Contains test-split content; do not relay to the controlling session.",
+ "item_minors": {
+  "TD07": "resolved — fact now '...점에 동의되었다' (neutral, no parenthetical). Gold 10 '## 도입 배경' bullet '...업무 공백이 크지 않다는 점이 확인되었다' still fully supports it.",
+  "TD09": "resolved as documented — note now states the fact is composed from title + date line + distribution sentence.",
+  "TF12": "resolved — evidence now heading '3. 숙박비 정산' + table header '| 지역 구분 | 1박 한도 |' + row; all three found in source, no dev/test overlap. Gold 4 '## 숙박비 정산' (table with header and 80,000원 row) still fully supports the fact.",
+  "TS02": "resolved — schedule_facts now townhall + blooddrive (no dev-used schedule); note explains audit is acceptable as extra.",
+  "TX03": "resolved — schedule now secbriefing (start); no dev-used schedule."
+ },
+ "new_findings": [
+  {
+   "severity": "Minor",
+   "where": "dataset.json fixtures.schedules: new 'secbriefing' (정보보안 설명회, dayOffset 10)",
+   "problem": "Near-name distractor for dev items S03 ('다음 주에 정보보안 교육 있어? 며칠 몇 시야?') and X02 ('다음 주 보안 교육이 언제인지...'), whose answer is 'training' (연간 정보보안 교육, dayOffset 7). On Mon–Thu runs today+10 also falls in next ISO week, so both security events are 'next week'. Dev answers stay unique by title, but dev difficulty changes and dev runs before/after this commit are not on the same fixture set.",
+   "suggestion": "Rename/retheme the fixture to something not security/education related (e.g. a non-security all-staff event), or move it out of next week (e.g. dayOffset >= 14), or record the fixture change in README as a dev-comparability break."
+  },
+  {
+   "severity": "Info",
+   "where": "new 'blooddrive' (dayOffset 2, sameWeek) and existing townhall",
+   "problem": "On Sunday runs, sameWeek clamps both to today, so dev S01 ('오늘 회사 일정 뭐 있어?') gets extra 'today' events. Pre-existing for townhall; extra events don't make S01 wrong.",
+   "suggestion": "None required."
+  }
+ ]
+}

@@ -55,12 +55,6 @@ def main() -> None:
     from wiki_mcp.tools import register
     from wiki_mcp.vaultfs import LocalVaultFS
 
-    loop = asyncio.new_event_loop()
-    try:
-        loop.run_until_complete(LocalVaultFS.open(root, args.scope, args.job_id))
-    finally:
-        loop.close()
-
     mcp = FastMCP(
         name="LLM Wiki",
         instructions=(
@@ -88,8 +82,15 @@ def main() -> None:
     if args.query_log:
         enable_query_log(args.query_log)
 
-    logger.info("MCP 서버 시작 — root %s, scope %s, job %s", root, args.scope, args.job_id)
-    asyncio.run(mcp.run_stdio_async())
+    # 색인을 서버와 **같은 태스크**에서 연다. 연결은 컨텍스트 변수에 있고(`vaultfs/local.py`)
+    # 도구 호출은 서버 태스크의 컨텍스트를 물려받는다. 앞 판본처럼 별도
+    # `run_until_complete` 로 열면 그 값이 서버 쪽으로 돌아오지 않는다.
+    async def serve() -> None:
+        await LocalVaultFS.open(root, args.scope, args.job_id)
+        logger.info("MCP 서버 시작 — root %s, scope %s, job %s", root, args.scope, args.job_id)
+        await mcp.run_stdio_async()
+
+    asyncio.run(serve())
 
 
 if __name__ == "__main__":

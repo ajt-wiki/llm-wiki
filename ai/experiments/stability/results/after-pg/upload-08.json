@@ -1,0 +1,28 @@
+{
+  "case": "upload-08",
+  "group": "upload",
+  "label": "after-pg",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 130.5,
+  "turns": 19,
+  "inputTokens": 550671,
+  "outputTokens": 8055,
+  "cacheReadTokens": 353895,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 130.0,
+      "scopeKey": "ALL",
+      "jobId": "8",
+      "documents": [
+        "08-infosec-policy.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

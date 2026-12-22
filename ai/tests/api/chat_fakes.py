@@ -1,75 +1,129 @@
-"""챗봇 엔드포인트 테스트용 가짜 — 도구를 실제로 부르는 런타임과 가짜 백엔드.
+"""챗봇 엔드포인트 테스트용 가짜 — 대사를 정한 모델과 가짜 백엔드.
 
-**모델만 가짜다.** 도구 실행·HTTP·장부·응답 조립은 진짜로 돈다 — 출처가 「읽은 기록」에서
-나오므로 도구를 부르지 않는 가짜로는 200 응답조차 재현할 수 없다.
+**모델만 가짜다.** 워크플로 그래프·조회 HTTP·장부·응답 조립은 진짜로 돈다.
 """
 
 from __future__ import annotations
 
+import time
+
 import httpx
+from langchain_core.messages import AIMessage
+from pydantic import Field
 
-from agent_runtime.base import RunResult
+from ..fake_models import ScriptedChatModel
 
 
-class ScriptedAgentRuntime:
-    """대사대로 도구를 부르고 신고를 돌려주는 런타임.
+def plan_call(*, pages=(), schedules=None, search="연차", kind="wiki") -> AIMessage:
+    """plan 단계의 대사. `pages` 는 `(scopeKey, wikiId)` 목록이다."""
+    args = {"questionType": kind, "searchQuery": search,
+            "pages": [{"scopeKey": s, "wikiId": w} for s, w in pages],
+            "schedules": schedules}
+    return _tool_call("AnswerPlan", args)
 
-    `calls` 는 `(도구 이름, 인자 dict)` 목록이다. 순서대로 부른다.
-    `report` 는 모델이 낼 구조화 신고(`AnswerReport` 모양)이거나 `None` 이다.
-    """
 
-    name = "scripted-agent"
+def draft_call(answer="연차는 15일입니다.", *, coverage="full", wikis=(), schedules=(),
+               kind="wiki", search="") -> AIMessage:
+    """answer 단계의 대사."""
+    args = {"answer": answer, "coverage": coverage, "usedWikiIds": list(wikis),
+            "usedScheduleIds": list(schedules), "questionType": kind, "searchQuery": search}
+    return _tool_call("AnswerDraft", args)
 
-    def __init__(self, calls: list[tuple[str, dict]], *, report: dict | None = None,
-                 text: str = "", error: str | None = None,
-                 raises: Exception | None = None):
-        self.calls = calls
-        self.report = report
-        self.text = text
-        self.error = error
-        self.raises = raises
-        self.guides: list[str] = []
-        self.questions: list[str] = []
-        self.tool_names: list[str] = []
 
-    def run_with_tools(self, guide, question, *, tools, max_turns, timeout,
-                       response_format=None) -> RunResult:
-        self.guides.append(guide)
-        self.questions.append(question)
-        self.tool_names = [tool.name for tool in tools]
-        if self.raises:
-            raise self.raises
-        by_name = {tool.name: tool for tool in tools}
-        counted: dict[str, int] = {}
-        for name, kwargs in self.calls:
-            by_name[name].call(**kwargs)
-            counted[name] = counted.get(name, 0) + 1
-        return RunResult(text=self.text, tool_calls=counted,
-                         structured=self.report, error=self.error)
+def _tool_call(name: str, args: dict) -> AIMessage:
+    return AIMessage(content="", tool_calls=[
+        {"name": name, "args": args, "id": f"{name}-1", "type": "tool_call"}])
+
+
+class ScriptedAnswerRuntime:
+    """`answer_model` 로 대사를 정한 가짜 모델을 내주는 런타임."""
+
+    name = "scripted"
+
+    def __init__(self, script: list[AIMessage]):
+        self.model = ScriptedChatModel(messages=iter(script))
+
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
+        return self.model
+
+    @property
+    def calls(self) -> int:
+        return len(self.model.seen)
+
+
+class BrokenChatModel(ScriptedChatModel):
+    """`errors` 를 차례로 던지고, 다 던지면 대사대로 낸다."""
+
+    errors: list = Field(default_factory=list)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if self.errors:
+            self.seen.append(list(messages))
+            raise self.errors.pop(0)
+        return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+class SlowChatModel(ScriptedChatModel):
+    delay: float = 1.0
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        time.sleep(self.delay)
+        return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+class ModelRuntime:
+    """이미 만든 모델 객체를 내주는 런타임."""
+
+    name = "model"
+
+    def __init__(self, model):
+        self.model = model
+
+    def answer_model(self, *, timeout: float, tier: str = "quality"):
+        return self.model
 
 
 def wiki_and_schedule_backend(*, wikis: dict[str, str] | None = None,
                               schedules: dict[str, str] | None = None,
-                              status: int = 200):
-    """`httpx.MockTransport` 핸들러. 제목 표는 `{id: 제목}` 이다."""
-    wikis = wikis or {"101": "휴가 규정"}
-    schedules = schedules or {"31": "8월 휴가 일정"}
+                              search_hits: list[str] | None = None,
+                              status: int = 200, seen: list | None = None,
+                              bodies: dict[str, str] | None = None,
+                              page_keys: dict[str, str] | None = None):
+    """`httpx.MockTransport` 핸들러. 제목 표는 `{id: 제목}` 이다.
+
+    `search_hits` 를 주면 검색이 그 wikiId 만 돌려준다(없으면 위키 전부). `seen` 에 부른
+    경로를 남긴다. 없는 위키를 열면 404 다. 페이지 목록(`/wiki-pages`)의 `wikiPath` 는
+    `wiki/{scopeKey}/pages/{키}.md` 이고 키는 `page_keys[wikiId]`, 없으면 wikiId 다.
+    """
+    wikis = wikis if wikis is not None else {"101": "휴가 규정"}
+    page_keys = page_keys or {}
+    schedules = schedules if schedules is not None else {"31": "8월 휴가 일정"}
+    bodies = bodies or {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if seen is not None:
+            seen.append((path, dict(request.url.params)))
         if status != 200:
             return httpx.Response(status, json={"message": "거절"})
-        path = request.url.path
-        if "/wiki-search" in path:
-            return httpx.Response(200, json={"items": [
-                {"wikiId": wiki_id, "title": title, "snippet": "..."}
+        if path.endswith("/wiki-pages"):
+            scope_key = request.url.params.get("scopeKey")
+            return httpx.Response(200, json={"scopeVersion": 1, "nextCursor": None, "items": [
+                {"wikiId": wiki_id, "title": title,
+                 "wikiPath": f"wiki/{scope_key}/pages/{page_keys.get(wiki_id, wiki_id)}.md"}
                 for wiki_id, title in wikis.items()]})
+        if "/wiki-search" in path:
+            hits = search_hits if search_hits is not None else list(wikis)
+            return httpx.Response(200, json={"items": [
+                {"wikiId": wiki_id, "title": wikis.get(wiki_id, ""), "content": "..."}
+                for wiki_id in hits]})
         if path.endswith("/content"):
             wiki_id = path.split("/wikis/")[1].split("/")[0]
+            if wiki_id not in wikis:
+                return httpx.Response(404, json={"message": "없음"})
             return httpx.Response(200, json={
-                "wikiId": wiki_id, "title": wikis.get(wiki_id, "제목 없음"),
-                "contentMarkdown": "연차는 15일이다."})
-        if "/index" in path:
-            return httpx.Response(200, json={"indexMarkdown": "- 목차"})
+                "wikiId": wiki_id, "title": wikis[wiki_id],
+                "contentMarkdown": bodies.get(wiki_id, "연차는 15일이다.")})
         if "/schedules/" in path:
             schedule_id = path.rsplit("/", 1)[1]
             return httpx.Response(200, json={

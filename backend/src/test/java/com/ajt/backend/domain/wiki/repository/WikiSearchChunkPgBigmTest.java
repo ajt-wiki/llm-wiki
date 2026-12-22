@@ -4,9 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ajt.backend.domain.wiki.model.WikiSearchChunk;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -99,15 +97,9 @@ class WikiSearchChunkPgBigmTest {
                 """);
     }
 
-    /**
-     * 공백으로 나눈 어절마다 {@code %어절%} 을 만들어 공백으로 잇습니다. 이스케이프가 필요 없는
-     * 질의용이고, 운영 경로의 패턴 생성은 {@code InternalWikiQueryService} 에 있습니다.
-     */
+    /** 운영 경로와 같은 패턴 생성({@link WikiSearchChunkRepository#likePatterns})을 거쳐 찾습니다. */
     private List<WikiSearchChunk> search(String scopeKey, String query, int limit) {
-        String patterns = Arrays.stream(query.trim().split("\\s+"))
-                .map(word -> "%" + word + "%")
-                .collect(Collectors.joining(" "));
-        return repository.searchByScopeKey(scopeKey, patterns, query, limit);
+        return repository.searchByScopeKey(scopeKey, WikiSearchChunkRepository.likePatterns(query), query, limit);
     }
 
     @Test
@@ -129,13 +121,37 @@ class WikiSearchChunkPgBigmTest {
     }
 
     @Test
-    @DisplayName("어절이 여럿이면 하나라도 맞는 청크를 낸다 — 붙어 있지 않아도 된다")
-    void matchesAnyWordNotOnlyTheWholePhrase() {
-        // 「연차 영수증」은 본문 어디에도 붙어 있지 않다. 질의 전체를 한 패턴으로 묶던 판본은
-        // 이것을 0건으로 돌려줬다 (S15P11B106-261 에서 MySQL 쪽을 고친 결함과 같은 것).
+    @DisplayName("여러 낱말 질의는 낱말마다 찾는다 — 어느 하나라도 들면 맞는다")
+    void matchesAnyWord() {
+        assertThat(search("ALL", "미사용 연차", 10))
+                .extracting(WikiSearchChunk::chunkIndex)
+                .containsExactlyInAnyOrder(0L, 1L);
+        // 붙어 있지 않은 두 낱말도 각각 찾는다 — 구문 일치였다면 0건이다.
         assertThat(search("ALL", "연차 영수증", 10))
                 .extracting(WikiSearchChunk::chunkIndex)
                 .containsExactlyInAnyOrder(0L, 1L, 2L);
+    }
+
+    @Test
+    @DisplayName("본문에 없는 낱말이 섞여도 있는 낱말로 찾는다")
+    void ignoresWordsThatMatchNothing() {
+        assertThat(search("ALL", "영수증 제5조 존재하지않는말", 10))
+                .extracting(WikiSearchChunk::chunkIndex)
+                .containsExactly(2L);
+    }
+
+    @Test
+    @DisplayName("한 글자 낱말도 찾는다 — 버리면 질의 40건 R@5 가 0.62 에서 0.57 로 떨어졌다")
+    void keepsSingleCharacterWords() {
+        assertThat(search("ALL", "해", 10))
+                .extracting(WikiSearchChunk::chunkIndex)
+                .containsExactly(1L);
+    }
+
+    @Test
+    @DisplayName("빈 질의는 아무것도 돌려주지 않는다")
+    void blankQueryFindsNothing() {
+        assertThat(search("ALL", "   ", 10)).isEmpty();
     }
 
     @Test
@@ -152,15 +168,22 @@ class WikiSearchChunkPgBigmTest {
     }
 
     @Test
-    @DisplayName("LIKE 메타문자가 든 질의가 전체 일치로 새지 않는다")
-    void escapesLikeMetacharacters() {
-        // 이스케이프된 '%' 는 본문의 진짜 '%' 한 글자에만 맞는다.
-        // 이스케이프가 빠지면 전체 일치가 되어 ALL 스코프 세 건이 다 나온다.
-        assertThat(repository.searchByScopeKey("ALL", "%\\%%", "%", 10))
+    @DisplayName("LIKE 메타문자는 낱말 구분자가 되어 전체 일치로 새지 않는다")
+    void likeMetacharactersNeverReachThePattern() {
+        // '%' 만 든 질의는 낱말이 없어 0건이다. 메타문자가 패턴에 들어갔다면 전체 일치였다.
+        assertThat(search("ALL", "%", 10)).isEmpty();
+        assertThat(search("ALL", "_", 10)).isEmpty();
+        // '100%_기준' 은 '100'·'기준' 두 낱말이 되고, 둘 다 청크 2 에만 있다.
+        assertThat(search("ALL", "100%_기준", 10))
                 .extracting(WikiSearchChunk::chunkIndex)
                 .containsExactly(2L);
-        assertThat(repository.searchByScopeKey("ALL", "%100\\%\\_기준%", "100%_기준", 10))
+    }
+
+    @Test
+    @DisplayName("괄호·쉼표 같은 문장부호에서 낱말을 자른다")
+    void splitsOnPunctuation() {
+        assertThat(search("ALL", "(미사용),연차?", 10))
                 .extracting(WikiSearchChunk::chunkIndex)
-                .containsExactly(2L);
+                .containsExactlyInAnyOrder(0L, 1L);
     }
 }

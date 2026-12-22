@@ -1,0 +1,11 @@
+{
+  "agreement": 0.86,
+  "wrong_recall": 0.9787234042553191,
+  "correct_as_wrong": 0.2,
+  "n": 100,
+  "n_wrong": 47,
+  "model": "claude-haiku-5-5",
+  "majority": 1,
+  "passes": false,
+  "judge_failed": 0
+}

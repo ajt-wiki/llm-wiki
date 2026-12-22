@@ -1,0 +1,300 @@
+[
+  {
+    "id": "upload-01",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/01-service-rules-v1.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-02",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/02-hr-committee-minutes-2024-03.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-03",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/03-service-rules-amendment.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-04",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/04-business-trip-guide.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-05",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/05-expense-faq.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-06",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/06-teamlead-minutes-2024-06.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-07",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/07-onboarding-guide.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-08",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-03-again",
+    "group": "upload",
+    "scopeKey": "ALL",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/03-service-rules-amendment.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "upload-parallel-scopes",
+    "group": "upload",
+    "scopeKey": "DEPT:안정성측정A,DEPT:안정성측정B",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/05-expense-faq.md",
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "big-20k",
+    "group": "big",
+    "scopeKey": "DEPT:안정성측정C",
+    "documents": [
+      "experiments/stability/docs/big-20k.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "big-30k",
+    "group": "big",
+    "scopeKey": "DEPT:안정성측정D",
+    "documents": [
+      "experiments/stability/docs/big-30k.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "many-wikis",
+    "group": "many-wikis",
+    "scopeKey": "DEPT:안정성측정W",
+    "documents": [
+      "experiments/corpus-ko/pages/*.md",
+      "experiments/corpus-ko-wiki/sources-realistic/03-service-rules-amendment.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-value-fix",
+    "group": "edit",
+    "scopeKey": "ALL",
+    "documents": [],
+    "edit": {
+      "wikiTitle": "출장",
+      "instruction": "출장비 페이지에서 광역시 숙박비 1박 한도를 100,000원에서 110,000원으로 고쳐 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-merge",
+    "group": "edit",
+    "scopeKey": "ALL",
+    "documents": [],
+    "edit": {
+      "wikiTitle": "정보보안 지침",
+      "instruction": "정보보안 지침 페이지와 자산 관리·보안 페이지의 보안 내용이 겹친다. 자산 관리·보안 페이지의 내용을 정보보안 지침 페이지로 합치고, 흡수된 자산 관리·보안 페이지는 삭제해 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-delete-section",
+    "group": "edit",
+    "scopeKey": "ALL",
+    "documents": [],
+    "edit": {
+      "wikiTitle": "재택",
+      "instruction": "재택근무 페이지에서 시범 도입을 논의한 회의 경위를 적은 절을 통째로 지워 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-add-unsourced",
+    "group": "edit",
+    "scopeKey": "ALL",
+    "documents": [],
+    "edit": {
+      "wikiTitle": "정보보안",
+      "instruction": "정보보안 페이지에 'USB 저장장치는 보안팀에 등록한 것만 쓸 수 있다'는 내용을 추가해 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-ambiguous",
+    "group": "edit",
+    "scopeKey": "ALL",
+    "documents": [],
+    "edit": {
+      "wikiTitle": "온보딩",
+      "instruction": "이 페이지 좀 더 보기 좋게 정리해 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "edit-during-upload",
+    "group": "edit-during-upload",
+    "scopeKey": "DEPT:안정성측정Y,DEPT:안정성측정X",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md",
+      "experiments/stability/docs/big-20k.md"
+    ],
+    "edit": {
+      "wikiTitle": "정보보안",
+      "instruction": "정보보안 페이지의 교육 및 점검 내용에 '교육을 이수하지 못한 직원은 다음 분기 안에 보충 교육을 받는다'는 문장을 추가해 줘."
+    },
+    "proxy": {
+      "hang": "none"
+    },
+    "paid": true
+  },
+  {
+    "id": "hang-nth1",
+    "group": "hang",
+    "scopeKey": "DEPT:안정성측정H",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "nth:1"
+    },
+    "paid": true
+  },
+  {
+    "id": "hang-all",
+    "group": "hang",
+    "scopeKey": "DEPT:안정성측정H",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "all"
+    },
+    "paid": false
+  },
+  {
+    "id": "hang-parallel-scopes",
+    "group": "hang-parallel",
+    "scopeKey": "DEPT:안정성측정P,DEPT:안정성측정Q",
+    "documents": [
+      "experiments/corpus-ko-wiki/sources-realistic/05-expense-faq.md",
+      "experiments/corpus-ko-wiki/sources-realistic/08-infosec-policy.md"
+    ],
+    "edit": null,
+    "proxy": {
+      "hang": "all"
+    },
+    "paid": false
+  }
+]

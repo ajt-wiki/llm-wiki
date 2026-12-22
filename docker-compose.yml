@@ -47,9 +47,17 @@ services:
       # ANTHROPIC_BASE_URL=https://gms.ssafy.io/gmsapi/api.anthropic.com 를 지정한다.
       ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is required}"
-      # 에이전트 실행 관측은 선택 사항이다. 비활성화 상태에서는 외부 전송이 없다.
+      # LangSmith 트레이스(에이전트의 도구 호출·인자·결과·호출별 토큰). 기본은 꺼짐 —
+      # 켜면 원본문서·위키 본문이 LangSmith 로 나가므로 환경 파일에서 명시적으로 켠다.
+      # 코드는 이미 읽는다(`wiki_api/serve.py::configure_langsmith`); 여기서 넘기지 않아
+      # 컨테이너에서는 늘 꺼져 있었다.
+      # 워크스페이스가 에이전트 기반이어도 프로젝트 이름으로 보낸다 — 에이전트 환경마다 프로젝트가
+      # 하나 있다(에이전트 `ajt` 의 development 는 `ajt-development`). 에이전트 주소
+      # (LANGSMITH_AGENT_*)는 넘기지 않는다: LangChain 트레이서가 늘 프로젝트를 명시해 SDK 가
+      # 둘을 함께 받으면 모든 실행이 시작 전에 실패한다(`serve.py::configure_langsmith`).
       LANGSMITH_TRACING: "${LANGSMITH_TRACING:-false}"
       LANGSMITH_API_KEY: "${LANGSMITH_API_KEY:-}"
+      LANGSMITH_ENDPOINT: "${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}"
       LANGSMITH_PROJECT: "${LANGSMITH_PROJECT:-}"
       # 스캔 PDF OCR 은 Google Gemini 비전으로 읽는다 — GMS 게이트웨이의 ~100KB 본문
       # 제한 때문에 실제 스캔 페이지가 anthropic 경로에선 거의 다 실패한다(settings.py).
@@ -92,6 +100,7 @@ services:
       AI_BASE_URL: "http://ai:8000"
       AI_INTERNAL_API_KEY: "${AI_INTERNAL_API_KEY:?AI_INTERNAL_API_KEY is required}"
       AI_CONNECT_TIMEOUT: "${AI_CONNECT_TIMEOUT:-5s}"
+      # 위키 변환·수정은 이 값이 아니라 AiClient.WIKI_TIME_LIMIT(45분)을 쓴다.
       AI_READ_TIMEOUT: "${AI_READ_TIMEOUT:-10m}"
       AI_SCHEDULE_EXTRACTION_READ_TIMEOUT: "${AI_SCHEDULE_EXTRACTION_READ_TIMEOUT:-180s}"
       AI_JOB_WORKERS: "${AI_JOB_WORKERS:-2}"

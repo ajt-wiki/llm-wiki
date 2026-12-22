@@ -1,0 +1,28 @@
+{
+  "case": "big-20k",
+  "group": "big",
+  "label": "after",
+  "ok": true,
+  "failureStage": null,
+  "httpStatus": 202,
+  "elapsedSeconds": 231.0,
+  "turns": 18,
+  "inputTokens": 562709,
+  "outputTokens": 14063,
+  "cacheReadTokens": 213508,
+  "steps": [
+    {
+      "kind": "upload",
+      "ok": true,
+      "failureStage": null,
+      "httpStatus": 202,
+      "elapsedSeconds": 230.3,
+      "scopeKey": "D3",
+      "jobId": "10",
+      "documents": [
+        "big-20k.md"
+      ],
+      "status": "completed"
+    }
+  ]
+}

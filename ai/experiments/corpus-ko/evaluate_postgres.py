@@ -9,8 +9,9 @@ PostgreSQL 전문검색**을 잰다. 같은 코퍼스·같은 질의 40건을 �
 스키마와 질의는 **운영 코드 그대로**다.
 
 - 스키마: `docs/db/erd.sql` 을 그대로 먹인다. 손으로 옮겨 적지 않는다.
-- 질의: `WikiSearchChunkRepository.searchByScopeKey` 와 같은 SQL 이다
-  (`content LIKE :pattern` + `ORDER BY bigm_similarity(content, :query) DESC`).
+- 질의: `WikiSearchChunkRepository.searchByScopeKey` 와 같은 SQL 이다. 2026-12-07 부터
+  구현은 「낱말 OR (구현)」이다 — 낱말별 `LIKE ANY` + `bigm_similarity` 순.
+  그 전 구현은 「LIKE phrase」(`content LIKE :pattern` + `bigm_similarity` 순)였다.
 
 그래서 여기 수치는 "배포되는 경로" 의 수치다.
 
@@ -108,10 +109,27 @@ def q_word_or(query: str):
     return f"({clause})", [f"%{like_escape(t)}%" for t in terms]
 
 
+PRODUCTION_WORD_RE = re.compile(r"[^\W_]+")  # Java `[^\p{L}\p{N}]+` 로 자른 낱말
+PRODUCTION_MAX_WORDS = 16
+
+
+def production_patterns(query: str) -> str:
+    """`WikiSearchChunkRepository.likePatterns` 를 그대로 옮긴 것."""
+    found = list(dict.fromkeys(PRODUCTION_WORD_RE.findall(nfc(query))))[:PRODUCTION_MAX_WORDS]
+    return "\n".join(f"%{w}%" for w in found)
+
+
+def q_word_or_production(query: str):
+    """**구현이 쓰는 방식** (2026-12-07~). 낱말 중 하나라도 맞으면 찾는다. SQL 은
+    `searchByScopeKey` 와 글자 그대로 같다. 「LIKE 어절 OR」과 의미가 같아 같은 값이 나와야 한다."""
+    return "content LIKE ANY (string_to_array(%s, chr(10)))", [production_patterns(query)]
+
+
 STRATEGIES = {
     "LIKE phrase (이관 직후)": q_phrase,
     "LIKE 어절 AND": q_word_and,
-    "LIKE 어절 OR (구현)": q_word_or,
+    "LIKE 어절 OR": q_word_or,
+    "낱말 OR (구현)": q_word_or_production,
 }
 
 
@@ -192,14 +210,15 @@ def search(conn, to_query, query: str, page_of: dict[int, str], k: int = 20) -> 
 
     정답 라벨이 페이지 단위라 청크가 아니라 페이지를 센다.
     """
-    clause, params = to_query(query)
+    clause, params, *rest = to_query(query)
+    order, order_params = rest if rest else ("", [])
     sql = (
         "SELECT wiki_id FROM wiki_search_chunk"
         f" WHERE scope_key = %s AND {clause}"
-        " ORDER BY bigm_similarity(content, %s) DESC, wiki_id ASC, chunk_index ASC"
+        f" ORDER BY {order}bigm_similarity(content, %s) DESC, wiki_id ASC, chunk_index ASC"
         " LIMIT %s")
     with conn.cursor() as cur:
-        cur.execute(sql, [SCOPE_KEY, *params, nfc(query), k * 8])
+        cur.execute(sql, [SCOPE_KEY, *params, *order_params, nfc(query), k * 8])
         rows = cur.fetchall()
     seen: set[str] = set()
     out: list[str] = []

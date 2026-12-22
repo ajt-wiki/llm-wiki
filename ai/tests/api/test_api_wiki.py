@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 
 from wiki_api.app import create_app
 from agent_runtime.base import RunResult
+from agent_runtime.deep_agents import turn_cap_message
 
 API_KEY = "secret-key"
 SCOPE = "D1-D2"
@@ -193,10 +194,14 @@ class FakeRuntime:
                 '"주간 회의는 30분을 넘기지 않는다"\n')
         if self.behaviour == "bad_quote":
             # 2026-08-02: quote 불일치는 error 에서 warn 으로 내렸다 — 위치가 맞으면
-            # 반영을 막지 않는다. 반영을 막는 시나리오가 필요하면 "bad_location" 을 쓴다.
+            # 반영을 막지 않는다. 반영을 막는 시나리오가 필요하면 "missing_title" 을 쓴다
+            # ("bad_location" 은 2026-12-07 부터 각주에 표시를 붙이고 통과한다).
             body = body.replace("30분을 넘기지 않는다\"", "40분을 넘기지 않는다\"")
         if self.behaviour == "bad_location":
             body = body.replace("2장 정례 회의", "9장 없는 장")
+        if self.behaviour == "missing_title":
+            # 구조 오류 — 근거 오류와 달리 표시로 넘기지 않고 반영을 막는다.
+            body = body.replace("title: 커뮤니케이션 가이드\n", "")
         body = body.replace("category: 근무 정책", f"category: {self.category}")
 
         await fs.write(scope_id, PAGE_ADDRESS, body, title="커뮤니케이션 가이드",
@@ -341,12 +346,24 @@ def test_no_changes_is_a_200_with_empty_lists(make_client):
 
 
 def test_lint_error_fails_the_request_and_reports_the_stage(make_client):
-    """각주 위치가 원문에 없으면 반영하지 않는다. 부분 반영은 없다."""
-    response = _post(make_client(FakeRuntime("bad_location")))
+    """구조 오류(title 없음)가 남으면 반영하지 않는다. 부분 반영은 없다."""
+    response = _post(make_client(FakeRuntime("missing_title")))
     assert response.status_code == 500
     body = response.json()
     assert body["code"] == "WIKI_TRANSFORMATION_FAILED"
     assert body["failureStage"] == "lint_failed"
+
+
+def test_a_citation_location_absent_from_the_source_is_marked_and_applied(make_client):
+    """각주 위치가 원문에 없으면 그 각주 정의 줄에 `(원문 확인 필요)` 를 붙이고 반영한다.
+
+    2026-12-07 사용자 결정(되돌릴 수 있음, 설계 §4 C5·§8.1) — 각주를 하나씩 고치다 턴
+    상한에 걸려 업로드 전체가 실패하던 것을 막는다."""
+    response = _post(make_client(FakeRuntime("bad_location")))
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert (f'[^1]: {SOURCE_NAME}, 9장 없는 장 — "주간 회의는 30분을 넘기지 않는다" '
+            "(원문 확인 필요)") in content.splitlines(), content
 
 
 def test_the_instruction_names_the_source_document(make_client):
@@ -354,6 +371,16 @@ def test_the_instruction_names_the_source_document(make_client):
     _post(make_client(runtime))
     assert "sources/15/parsed/content.md" in runtime.instructions[0]
     assert SCOPE in runtime.instructions[0]
+
+
+def test_the_instruction_carries_the_hydrated_catalog_and_footnote_name(make_client):
+    """하이드레이션이 받은 페이지 목록과 각주용 원본문서명이 지시문에 실린다 — 원래
+    페이지가 없다는 것을 검색 없이 알 수 있다 (점검 2026-12-07 항목 4)."""
+    runtime = FakeRuntime()
+    _post(make_client(runtime))
+    text = runtime.instructions[0]
+    assert f"`{PAGE_ADDRESS}` — 커뮤니케이션 가이드 [근무 정책] — 비동기 우선 소통" in text
+    assert f"각주에 쓸 원본문서명: `{SOURCE_NAME}`" in text
 
 
 class BrokenIndexLinkRuntime(FakeRuntime):
@@ -717,9 +744,11 @@ class ConcurrencyProbe(FakeRuntime):
             type(self).active -= 1
 
 
-async def test_two_requests_do_not_share_the_temporary_index():
-    """`vaultfs/local.py` 의 연결이 프로세스 전역이라, 두 요청이 겹치면 뒤 요청의 `open` 이
-    앞 요청의 연결을 덮고 `close` 가 남의 연결을 닫는다 — 임시 색인이 섞인다."""
+async def test_two_requests_in_the_same_scope_run_one_after_another():
+    """같은 범위의 두 요청은 겹치지 않는다. 먼저 끝난 쪽이 Spring 의 `scopeVersion` 을 올리면
+    돌던 쪽이 `scope_changed` 로 실패하기 때문이다 (설계 §8.1). 임시 색인이 섞이지 않는
+    것은 `tests/mcp/test_vault_isolation.py`, 다른 범위의 동시 처리는
+    `tests/api/test_session_concurrency.py` 가 본다."""
     import asyncio
 
     ConcurrencyProbe.active = ConcurrencyProbe.peak = 0
@@ -736,13 +765,13 @@ async def test_two_requests_do_not_share_the_temporary_index():
         ])
 
     assert [r.status_code for r in responses] == [200, 200]
-    assert ConcurrencyProbe.peak == 1, "세션이 겹쳤다 — 임시 색인이 섞인다"
+    assert ConcurrencyProbe.peak == 1, "같은 범위의 세션이 겹쳤다"
 
 
-async def test_a_hydration_failure_releases_the_session_lock(monkeypatch):
+async def test_a_hydration_failure_releases_the_scope_lock_and_slot(monkeypatch):
     """`__aenter__` 가 예외로 빠져나가면 `async with` 본문이 시작되지 않아 `__aexit__` 도
-    안 불린다. 잠금을 놓지 않으면 `acquire()` 에 timeout 이 없으므로 그 뒤 모든 요청이
-    영구히 매달린다 — 서버가 죽지 않고 조용히 멈춘다.
+    안 불린다. 범위 잠금과 칸을 놓지 않으면 `acquire()` 에 timeout 이 없으므로 그 범위의 뒤
+    요청이 영구히 매달리고, 칸이 4번 새면 모든 요청이 멈춘다 — 서버가 죽지 않고 조용히 멈춘다.
 
     실제 후보: 클라이언트가 하이드레이션 중 끊어져 uvicorn 이 태스크를 취소
     (`CancelledError`), 조회 API 응답이 계약과 다른 모양이라 `KeyError`, 임시 디렉터리
@@ -777,7 +806,9 @@ async def test_a_hydration_failure_releases_the_session_lock(monkeypatch):
             timeout=5)
         assert second.status_code == 500
 
-    assert not session_module._SESSION_LOCK.locked(), "세션 잠금이 남았다"
+    assert not session_module._SCOPE_LOCKS[SCOPE].locked(), "범위 잠금이 남았다"
+    assert session_module._SLOTS._value == session_module.MAX_CONCURRENT_WIKI_SESSIONS, \
+        "동시 처리 칸이 샜다"
 
 
 # ----- 조립 실패와 catch-all (I5) --------------------------------------------
@@ -812,8 +843,8 @@ def test_a_live_page_citing_an_unstaged_source_does_not_block(make_client):
 
 def test_work_layer_errors_still_block_when_a_live_page_is_unverifiable(make_client):
     """완화가 work 층까지 새면 게이트가 사라진다 — 라이브에 미검증 페이지가 있어도
-    이번 요청이 쓴 페이지의 인용 오류는 그대로 500 이다."""
-    response = _post(make_client(FakeRuntime("bad_location"),
+    이번 요청이 쓴 페이지의 구조 오류는 그대로 500 이다."""
+    response = _post(make_client(FakeRuntime("missing_title"),
                                  make_gateway([LIVE_PAGE, LEGACY_PAGE])))
     assert response.status_code == 500
     assert response.json()["failureStage"] == "lint_failed"
@@ -865,14 +896,17 @@ class FabricatedCitationRuntime(FakeRuntime):
                          tool_calls={"guide": 1, "read": 1, "edit": 1, "lint": 1})
 
 
-def test_a_fabricated_citation_on_an_agent_written_page_fails_lint(make_client):
-    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 반영하지 않는다 (NFR-AI-002).
-    이 각주 정의는 라이브 본문에 없으므로 「원래 있던 각주」 예외에 걸리지 않는다."""
+def test_a_fabricated_citation_on_an_agent_written_page_is_marked(make_client):
+    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 그대로 내보내지 않는다 (NFR-AI-002).
+    이 각주 정의는 라이브 본문에 없으므로 「원래 있던 각주」 예외에 걸리지 않는다.
+
+    2026-12-07 사용자 결정(되돌릴 수 있음)으로 막는 대신 그 각주에 `(원문 확인 필요)` 를
+    붙여 반영한다 — 읽는 사람이 근거가 확인되지 않았다는 것을 본다."""
     response = _post(make_client(FabricatedCitationRuntime()))
-    assert response.status_code == 500, response.json()
-    body = response.json()
-    assert body["failureStage"] == "lint_failed"
-    assert "unresolved-citation" in body["message"]
+    assert response.status_code == 200, response.json()
+    content = response.json()["wikiChanges"][0]["contentMarkdown"]
+    assert ('[^1]: 없는문서.pdf, 3장 휴가 — "연차는 20일을 부여한다" (원문 확인 필요)'
+            in content.splitlines()), content
 
 
 # ----- 절단으로 게이트가 새지 않는다 (F2) ------------------------------------
@@ -899,7 +933,7 @@ def test_forty_live_only_errors_cannot_hide_a_work_layer_error(make_client):
     받고(절단 없음), 에이전트용 검사가 라이브 전용 페이지의 내용을 아예 보지 않는다. 그래도
     이 테스트는 남긴다 — 어느 쪽 변경으로도 다시 새면 안 되는 성질이다."""
     response = _post(make_client(
-        FakeRuntime("bad_location"),
+        FakeRuntime("missing_title"),
         make_gateway([LIVE_PAGE, *_noisy_live_pages(45)])))
     assert response.status_code == 500, response.json()
     assert response.json()["failureStage"] == "lint_failed"
@@ -1025,14 +1059,16 @@ def test_a_request_without_an_id_still_gets_one(make_client):
     assert response.headers["X-Request-Id"].startswith("ai-")
 
 
-def test_dangling_link_in_index_fails_lint(make_client):
+def test_dangling_link_in_index_is_unlinked_by_the_gate(make_client):
     """index.md 를 이번 요청에서 고쳤고 그 안에 존재하지 않는 페이지로 가는 링크를
-    남겼다면 반영을 막는다 — index.md 를 lint 대상에서 통째로 뺄 수는 없다."""
+    남겼다면 게이트가 고친다 — 맞는 제목이 없으므로 링크를 풀고 반영한다.
+
+    전에는 막았다. 2026-12-07 실제 구성에서 지어낸 키 하나가 업로드 전체를 실패시켜
+    사용자 결정으로 바꿨다 (`wiki_mcp/tools/lint.py` 의 `LIVE_ONLY_BLOCKING_CODES` 주석). index.md 를
+    lint 대상에서 빼는 것은 아니다 — 고친 뒤에도 남은 오류는 여전히 막는다."""
     response = _post(make_client(BrokenIndexLinkRuntime()))
-    assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == "WIKI_TRANSFORMATION_FAILED"
-    assert body["failureStage"] == "lint_failed"
+    assert response.status_code == 200, response.json()
+    assert "deadbeef" not in response.text
 
 
 # ----- 허가값 마스킹 ----------------------------------------------------------
@@ -1069,9 +1105,9 @@ def test_only_dangling_link_blocks_on_a_live_only_page():
     문서를 인용하는 기존 각주와 조회 API 가 준 그대로의 frontmatter 는 **이 요청으로 고칠 수
     없다** — 막으면 그 범위가 영구히 반영 불능이 된다. 이 집합이 늘어나면 그 사고가
     재발한다."""
-    from wiki_api.session import _LIVE_ONLY_BLOCKING_CODES
+    from wiki_mcp.tools.lint import LIVE_ONLY_BLOCKING_CODES
 
-    assert _LIVE_ONLY_BLOCKING_CODES == frozenset({"dangling-link"})
+    assert LIVE_ONLY_BLOCKING_CODES == frozenset({"dangling-link"})
 
 
 # ----- 각주에 쓸 문서명은 조회 API 가 준다 (S15P11B106-245) --------------------
@@ -1157,3 +1193,36 @@ def test_the_push_hydration_path_is_gone():
     assert "pages" not in parameters and "index_markdown" not in parameters
     assert set(inspect.signature(SpringVaultFS.open).parameters) == {
         "root", "scope_key", "job_id"}
+
+
+# ----- 쓰기 뒤 턴 상한 — 이번 원본문서를 인용했어야 마친 실행이다 (최종 검토 R1) ----------
+
+
+class CappedAfterWritesRuntime(FakeRuntime):
+    """쓰기를 마친 뒤 마지막 보고 호출이 턴 상한에 걸린 실행."""
+
+    async def arun(self, instruction, *, fs, scope_id, **kwargs) -> RunResult:
+        run = await super().arun(instruction, fs=fs, scope_id=scope_id, **kwargs)
+        return RunResult(text="", tool_calls=run.tool_calls,
+                         error=turn_cap_message())
+
+
+def test_a_turn_cap_after_writes_that_cite_the_document_reaches_the_gate(make_client):
+    response = _post(make_client(CappedAfterWritesRuntime()))
+    assert response.status_code == 200, response.text
+    summary = response.json()["summary"]
+    assert "커뮤니케이션 가이드" in summary
+    # 상한 도달이 「작업을 마쳤다」는 뜻은 아니다 — 보고 문장이 그렇게 말하지 않는다.
+    assert "작업은 끝났지만" not in summary
+    assert "처리 한도에 도달해" in summary
+
+
+def test_a_turn_cap_after_writes_that_never_cite_the_document_fails(make_client):
+    """쓰기는 했지만 이번 원본문서를 인용한 작업 층 페이지가 없다 — 문서가 위키에 들어가기
+    전에 멈춘 실행이다. 반영하면 그 문서는 어디에도 반영되지 않은 채 「성공」으로 기록된다."""
+    runtime = CappedAfterWritesRuntime(source_name="다른문서.pdf")
+    response = _post(make_client(runtime))
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert body["failureStage"] == "agent_error"
+    assert body["message"].startswith("에이전트 실행에 실패했습니다 — " + turn_cap_message())
