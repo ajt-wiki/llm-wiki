@@ -396,9 +396,9 @@ def verify_mcp_tools(tool_names: set[str], expected: frozenset[str] = EXPECTED_T
 
     **This cannot verify that the built-ins are excluded** — the list it receives
     comes from the MCP client, so it only ever contains MCP tools. Whether a
-    built-in `write_file` is reachable is checked after the fact instead, by
-    `backend_sim`: pages appeared but no write tool was logged means something
-    wrote around the server.
+    built-in `write_file` is reachable has to be read from the
+    result: pages appeared but no write tool was logged means something wrote
+    around the server.
     """
     missing = expected - tool_names
     if missing:

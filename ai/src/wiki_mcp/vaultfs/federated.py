@@ -33,7 +33,7 @@ from .spring import SpringVaultFS, address_from_wiki_path
 # 여기 남기는 이유는 하나다: **어댑터를 툴 밖에서 직접 부르는 호출자에 대한 2차 방어선.**
 # 포트 표면(`base.py`)의 `search_chunks` 는 누구나 임의의 `limit` 으로 부를 수 있다.
 #
-# 20 으로 두는 근거 (`experiments/measure_federated.py`, INDEX.md 「조회 API 어댑터 검색 응답」):
+# 20 으로 두는 근거 (`experiments/INDEX.md` 「조회 API 어댑터 검색 응답」):
 # 위키 100장 + 작업층 초안 12장에서 작업층 검색 응답이 무제한으로 최대 7행 · 25,674자,
 # 초안 40장(12문서 작업의 3배 규모)에서 최대 13행 · 73,116자였다. 행당 3~5천자다.
 # **측정이 보여준 것은 "자를 필요가 없었다"(13행 ≤ 20)이지 "잘라서 막았다"가 아니다.**

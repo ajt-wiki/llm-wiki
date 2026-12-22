@@ -45,7 +45,7 @@ from .base import VaultError
 # 위키에서 정상 `read` **한 번**을 죽였다. `_ensure_body` → `_sync_page_references`
 # (`spring.py:106`, 라이브 전체를 다시 훑는다) → `build_edges` → 링크마다 `fs.get` →
 # 다시 `_ensure_body` 경로 때문에 read 한 번이 링크 연결 성분 전체를 당긴다. 실측
-# (`experiments/measure_federated.py --link-density 1 --phases de`): 사슬 링크 100장에서
+# (`experiments/INDEX.md`): 사슬 링크 100장에서
 # read **1회**가 조회 API 100회·본문 100건이고(누적 104회), 150장에서는 150회다(누적 154회).
 # 즉 소비량이 **위키 장수에 비례**하는데 상한이 고정이면 위키가 커지는 것만으로 정상
 # 작업이 실패한다. 고정 105 로 같은 시나리오를 돌리면 100장에서도 QueryBudgetExceeded 다.

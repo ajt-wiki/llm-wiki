@@ -1,6 +1,5 @@
 """가짜 창구 게이트웨이. 백엔드가 창구를 만들기 전 붙여보기 위한 것이다."""
 
-import sys
 from pathlib import Path
 
 import httpx
@@ -11,12 +10,7 @@ from wiki_mcp.vaultfs.query_client import (QUERY_CALL_BUDGET_BASE,
                                            QUERY_CALLS_PER_PAGE, QueryNotFound,
                                            ScopeChangedError, WikiQueryClient)
 
-# `experiments/` 는 패키지가 아니라 sys.path 에 얹어야 임포트된다. 그래서 이 한 줄만
-# 임포트 사이에 남는다 — 위로 올리면 E402 를 못 없애고, 아래 임포트를 위로 올리면
-# 경로가 없어 실패한다.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "experiments"))
-
-from query_gateway import build_gateway  # noqa: E402
+from .query_gateway import build_gateway
 
 CAPABILITY = "cap-test"
 API_KEY = "key-test"

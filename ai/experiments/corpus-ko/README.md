@@ -95,10 +95,7 @@ Spring 쪽 PostgreSQL `pg_bigm` 실측은 이전 구현(`LIKE` phrase)이 R@5 0.
 `evaluate_postgres.py`(Spring PostgreSQL pg_bigm). 스크래치패드의 옛 하네스
 (`ir_ko.py`·`eval2.py`·`mysql_eval.py`)는 더 쓰지 않는다.
 
-MySQL 시절 Spring 경로 하네스 `evaluate_mysql.py` 는 기록으로 남긴다. 2026-08-05 에 다시 쓰다가
-당시 질의 방식이 어절 둘 이상을 전부 0건으로 만드는 것을 발견했다 (`../INDEX.md` 「Spring
-실경로 — 코퍼스 측정」). `pymysql` 은 `pyproject.toml` 에 넣지 않았다 — AI 서버는 DB 에 붙지
-않으므로 이 오프라인 도구만의 의존이었다.
+MySQL 시절의 값은 `../INDEX.md` 「Spring 실경로 — 코퍼스 측정」에 있다.
 
 **같은 조건 4회 중 3회가 동일하고 1회가 질의 1건만큼 흔들렸다** (MySQL). ±1건은 잡음으로 본다 —
 InnoDB FTS 순위가 캐시 상태에 따라 조금 달라지는 것으로 보였고, 원인은 짚지 않았다.
