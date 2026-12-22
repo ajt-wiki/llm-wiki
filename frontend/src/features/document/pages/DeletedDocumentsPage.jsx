@@ -93,6 +93,7 @@ export default function DeletedDocumentsPage() {
         loading={isLoading}
         error={error}
         onRetry={refetch}
+        stackOnNarrow
         emptyState={<EmptyState title="지운 자료가 없습니다" description="자료를 지우면 30일 동안 여기서 되살릴 수 있습니다." />}
       />
       <ConfirmDialog

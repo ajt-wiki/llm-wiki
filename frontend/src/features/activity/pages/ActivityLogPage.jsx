@@ -25,6 +25,8 @@ const COLUMNS = [
   {
     key: 'action',
     header: '한 일',
+    // 휴대폰에서는 날짜보다 무엇을 했는지가 줄을 알아보기 쉽다.
+    narrowTitle: true,
     render: (log) => (
       <span className="font-semibold text-slate-900">{ACTIVITY_LABELS[log.action] ?? log.action}</span>
     ),
@@ -84,7 +86,8 @@ export default function ActivityLogPage() {
         loading={isLoading}
         error={error}
         onRetry={refetch}
-        tableClassName="min-w-[900px]"
+        tableClassName="sm:min-w-[900px]"
+        stackOnNarrow
         emptyState={<EmptyState title="아직 기록이 없습니다" />}
       />
       <Pagination

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { qk } from '@/shared/api/queryKeys'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import DepartmentManagementPage from './DepartmentManagementPage'
 
 vi.mock('@/components/ui/toast/useToast', () => ({ useToast: () => ({}) }))
@@ -52,5 +53,14 @@ describe('부서 목록을 불러오지 못했을 때', () => {
     expect(html).toContain('목록을 불러오지 못했습니다.')
     expect(html).toContain('다시 시도')
     expect(html).not.toContain('부서가 없습니다')
+  })
+})
+
+describe('휴대폰 폭의 부서 관리', () => {
+  it('옆으로 밀지 않아도 사람 수와 이름 바꾸기·지우기 단추가 보인다', () => {
+    const html = render([{ departmentId: '1', name: '영업부', memberCount: 3 }])
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['영업부', '3명', '>이름 바꾸기<', '>지우기<']) expect(phone).toContain(text)
   })
 })

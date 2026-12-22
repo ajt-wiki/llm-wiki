@@ -177,7 +177,8 @@ export default function DocumentCategoryPage() {
         loading={isLoading}
         error={loadError}
         onRetry={() => Promise.all([categoriesQuery.refetch(), spacesQuery.refetch()])}
-        tableClassName="min-w-[560px]"
+        tableClassName="sm:min-w-[560px]"
+        stackOnNarrow
         emptyState={<EmptyState title="카테고리가 없습니다" />}
       />
 
