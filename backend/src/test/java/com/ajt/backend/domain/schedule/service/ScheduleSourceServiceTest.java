@@ -125,6 +125,25 @@ class ScheduleSourceServiceTest {
     }
 
     @Test
+    @DisplayName("AI 가 일정 제목을 비워 보내도 파일 전체를 버리지 않고 「제목 없는 일정」으로 남겨 확인할 때 고치게 한다")
+    void fillsBlankExtractedTitle() {
+        given(aiClient.extractSchedules(any(ScheduleExtractionRequest.class))).willReturn(
+                new ScheduleExtractionResponse("extracted", List.of(
+                        new ScheduleExtractionResponse.ExtractedSchedule(1, null, "내용", null, null,
+                                "department", List.of(), "2026-08-01T01:00:00Z", "2026-08-01T03:00:00Z"),
+                        new ScheduleExtractionResponse.ExtractedSchedule(2, "  ", null, null, null,
+                                "department", List.of(), "2026-08-02T01:00:00Z", "2026-08-02T03:00:00Z")),
+                        List.of()));
+
+        ScheduleSourceUploadResponse response = service.upload(admin(), xlsx(), "all", null);
+
+        assertThat(response.status()).isEqualTo("extracted");
+        ArgumentCaptor<List<Schedule>> saved = ArgumentCaptor.captor();
+        verify(scheduleRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).extracting(Schedule::title).containsExactly("제목 없는 일정", "제목 없는 일정");
+    }
+
+    @Test
     @DisplayName("파싱과 추출을 계약대로 호출하고 원본·파싱 파일을 남긴다")
     void callsInternalApisWithContractValues() throws IOException {
         givenExtraction(1);

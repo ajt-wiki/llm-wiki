@@ -27,8 +27,9 @@ public record AnswerGenerationResponse(
     /**
      * 답변에 사용한 출처입니다.
      *
-     * <p>{@code title}은 필수다 — {@code answer_source.source_title}이 {@code NOT NULL}이고,
-     * 에이전트가 <b>읽은 기록에 있는 제목을 그대로</b> 보낸다(모델이 다시 쓴 제목이 아니다).
+     * <p>{@code title}은 계약상 필수다 — 에이전트가 <b>읽은 기록에 있는 제목을 그대로</b> 보낸다(모델이
+     * 다시 쓴 제목이 아니다). 그래도 비어 오면 답변을 버리지 않고 저장할 때 실제 Wiki·일정 제목으로 채운다
+     * ({@code answer_source.source_title}이 {@code NOT NULL}이다).
      */
     public record Source(
             String type,

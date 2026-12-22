@@ -43,6 +43,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ScheduleSourceService {
 
     private static final Logger log = LoggerFactory.getLogger(ScheduleSourceService.class);
+    private static final String UNTITLED_SCHEDULE = "제목 없는 일정";
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
     /** 확장자별로 받는 형식. 첫 값이 대표 형식이다(브라우저가 형식을 비워 보내면 이것으로 알린다). */
     private static final Map<String, List<String>> ALLOWED_MIME_TYPES = Map.of(
@@ -181,7 +182,7 @@ public class ScheduleSourceService {
                 // 사람은 확인할 일정에서 고친다.
                 draft = Schedule.draft(
                         loginMember.memberId(),
-                        TextLimit.cut(item.title(), 200),
+                        draftTitle(item.title()),
                         item.content(),
                         TextLimit.cut(item.targetText(), 500),
                         TextLimit.cut(item.location(), 200),
@@ -197,6 +198,14 @@ public class ScheduleSourceService {
             drafts.add(draft);
         }
         return drafts;
+    }
+
+    /** AI 가 제목을 비워 보내면 「제목 없는 일정」으로 남긴다. 사람이 확인할 일정에서 제목을 고친다. */
+    private static String draftTitle(String aiTitle) {
+        if (aiTitle == null || aiTitle.isBlank()) {
+            return UNTITLED_SCHEDULE;
+        }
+        return TextLimit.cut(aiTitle.strip(), 200);
     }
 
     private String storeOriginal(String sourceGroupKey, MultipartFile file) {

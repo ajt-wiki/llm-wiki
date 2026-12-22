@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size;
 public record SignupRequest(
         @NotBlank(message = "이메일은 필수입니다.")
         @Email(message = "이메일 형식이 올바르지 않습니다.")
+        // 형식 검사는 320자까지 통과시키지만 저장 칸(member.email)은 255자다. 넘으면 저장할 때 깨지므로 먼저 막는다.
         @Size(max = 255, message = "이메일은 255자 이하로 입력해주세요.")
         String email,
 

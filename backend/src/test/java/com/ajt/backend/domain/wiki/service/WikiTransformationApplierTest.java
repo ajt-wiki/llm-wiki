@@ -217,6 +217,92 @@ class WikiTransformationApplierTest {
     }
 
     @Test
+    @DisplayName("AI 가 새 Wiki 제목을 비워 보내도 반영 전체를 버리지 않고 본문 첫 제목이나 첫 줄로 채운다")
+    void fillsBlankAiTitleFromContent() {
+        WikiTransformationResponse response = new WikiTransformationResponse(
+                "반영했습니다.",
+                List.of(new CategoryChange("create", null, "category-temp-1", "휴가")),
+                List.of(
+                        new WikiChange("create", null, "wiki-temp-1", "category-temp-1",
+                                "wiki/ALL/pages/leave-policy.md", null, "\n## 연차 안내\n연차는 15일", List.of()),
+                        new WikiChange("create", null, "wiki-temp-2", "category-temp-1",
+                                "wiki/ALL/pages/half-day.md", "  ", "반차는 오전·오후로 나눈다.\n자세한 것은 인사팀", List.of())),
+                List.of(),
+                List.of()
+        );
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
+
+        assertThat(savedWikis).extracting(Wiki::title)
+                .containsExactly("연차 안내", "반차는 오전·오후로 나눈다.");
+    }
+
+    @Test
+    @DisplayName("목차 요약이 비어 오면 지금 요약을 지우지 않는다")
+    void keepsSummaryWhenAiSummaryIsBlank() throws Exception {
+        Wiki existing = existingWiki(101L, 10L, "휴가 규정");
+        existing.changeSummary("연차와 반차 기준");
+        WikiTransformationResponse response = new WikiTransformationResponse(
+                "요약",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(new IndexEntry("101", 1, null, null), new IndexEntry("101", 1, null, " "))
+        );
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
+
+        assertThat(existing.summary()).isEqualTo("연차와 반차 기준");
+    }
+
+    @Test
+    @DisplayName("AI 가 준 카테고리 이름이 길거나 비거나 이미 있어도 반영 전체가 실패하지 않는다")
+    void toleratesOddAiCategoryNames() throws Exception {
+        WikiCategory existing = existingCategory(10L, "휴가");
+        WikiTransformationResponse response = new WikiTransformationResponse(
+                "반영했습니다.",
+                List.of(
+                        new CategoryChange("create", null, "same", "휴가"),
+                        new CategoryChange("create", null, "long", "근태 " + "가".repeat(80)),
+                        new CategoryChange("create", null, "blank", " "),
+                        new CategoryChange("update", "10", null, null)),
+                List.of(
+                        new WikiChange("create", null, "w1", "same", "wiki/ALL/pages/a.md", "가", "# 가", List.of()),
+                        new WikiChange("create", null, "w2", "long", "wiki/ALL/pages/b.md", "나", "# 나", List.of()),
+                        new WikiChange("create", null, "w3", "blank", "wiki/ALL/pages/c.md", "다", "# 다", List.of())),
+                List.of(),
+                List.of()
+        );
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
+
+        assertThat(existing.name()).isEqualTo("휴가");
+        assertThat(savedWikis.get(0).wikiCategoryId()).isEqualTo(10L);
+        assertThat(savedCategories).extracting(WikiCategory::name)
+                .containsExactly("휴가", "근태 " + "가".repeat(46) + "…", "분류 없음");
+    }
+
+    @Test
+    @DisplayName("근거의 문서 번호가 숫자가 아니면 그 근거만 빼고 Wiki 는 반영한다")
+    void skipsEvidenceWithUnreadableDocumentId() {
+        WikiTransformationResponse response = new WikiTransformationResponse(
+                "반영했습니다.",
+                List.of(new CategoryChange("create", null, "category-temp-1", "휴가")),
+                List.of(new WikiChange(
+                        "create", null, "wiki-temp-1", "category-temp-1",
+                        "wiki/ALL/pages/leave-policy.md", "휴가", "# 휴가\n연차는 15일[^1]",
+                        List.of(new Evidence("휴가규정.pdf", "[^1]", "3쪽", "연차는 15일"),
+                                new Evidence("18", "[^2]", "4쪽", "반차")))),
+                List.of(),
+                List.of()
+        );
+
+        applier.apply(SCOPE_KEY, DOCUMENT_ID, response);
+
+        assertThat(savedWikis.get(0).documentRefs()).containsExactly(15L, 18L);
+    }
+
+    @Test
     @DisplayName("근거 문서를 Wiki의 문서 참조에 더한다")
     void mergesEvidenceDocumentRefs() {
         WikiTransformationResponse response = new WikiTransformationResponse(

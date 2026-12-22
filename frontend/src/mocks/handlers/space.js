@@ -112,6 +112,12 @@ function decide(request, status) {
   request.resultSeenAt = null
 }
 
+// 서버처럼 바로 넣은 것과 구별해 남기고, 요청한 사람이 적은 이유를 덧붙인다.
+function recordJoinDecision(action, request, requester) {
+  const reason = request.reason?.trim()
+  recordActivity(action, { scopeKey: request.scopeKey, target: nameOf(requester), detail: reason ? `이유: ${reason}` : null })
+}
+
 const isActive = (user) => user?.signupStatus === 'approved' && user?.accountStatus === 'active'
 
 function toMember({ userId, role, joinedAt }) {
@@ -341,7 +347,7 @@ export const spaceHandlers = [
     return HttpResponse.json({ items })
   }),
 
-  // 승인은 사람 넣기와 같이 넣고 기록한다. 다시 눌러도 결과가 같다.
+  // 승인은 사람 넣기와 같이 넣고 「요청 승인」으로 기록한다. 다시 눌러도 결과가 같다.
   http.post('/api/v1/space-join-requests/:requestId/approve', ({ params }) => {
     const request = joinRequests.find((item) => item.requestId === params.requestId)
     if (!request) return requestNotFound()
@@ -362,8 +368,8 @@ export const spaceHandlers = [
         role: SPACE_ROLES.MEMBER,
         joinedAt: new Date().toISOString(),
       })
-      recordActivity('space_member_added', { scopeKey: request.scopeKey, target: nameOf(requester), detail: '구성원' })
     }
+    recordJoinDecision('space_join_approved', request, requester)
     return HttpResponse.json(toJoinRequest(request))
   }),
 
@@ -373,7 +379,10 @@ export const spaceHandlers = [
     const denied = decisionError(request)
     if (denied) return denied
     if (request.status === 'approved') return alreadyDecided(request)
-    if (request.status === 'pending') decide(request, 'rejected')
+    if (request.status === 'pending') {
+      decide(request, 'rejected')
+      recordJoinDecision('space_join_rejected', request, findUserById(request.userId))
+    }
     return HttpResponse.json(toJoinRequest(request))
   }),
 
