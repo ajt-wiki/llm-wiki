@@ -155,7 +155,7 @@ export default function DocumentReviewPage() {
               <input
                 type="checkbox"
                 aria-label={`${document.originalFileName} 고르기`}
-                className="mt-2.5 ml-1 size-4 shrink-0 cursor-pointer accent-primary-600"
+                className="mt-2.5 ml-3 size-4 shrink-0 cursor-pointer accent-primary-600"
                 checked={checkedIds.has(document.documentId)}
                 disabled={approveMany.isPending}
                 onChange={() => toggleChecked(document.documentId)}
