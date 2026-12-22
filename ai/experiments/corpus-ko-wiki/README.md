@@ -39,56 +39,15 @@ uv run pytest tests/corpus/test_corpus_ko_wiki.py -v
 한글 깨짐 없이 파싱되는지, PDF 두 건이 OCR로 떨어지지 않는지, 손상 파일이 정리된
 에러 코드로 실패하는지를 확인한다.
 
-### 2) 위키 생성 (로컬, API 키 불필요 — claude-code CLI 런타임)
+### 2) 위키 생성
 
-```bash
-cd ai
-uv run python experiments/backend_sim.py \
-  --runtime claude-code --model claude-sonnet-4-6 \
-  --root <임시경로> --report <임시경로>/report.json \
-  experiments/corpus-ko-wiki/sources/01-service-rules-v1.md \
-  experiments/corpus-ko-wiki/sources/02-hr-committee-minutes-2024-03.md \
-  experiments/corpus-ko-wiki/sources/03-service-rules-amendment.md \
-  experiments/corpus-ko-wiki/sources/04-business-trip-guide.md \
-  experiments/corpus-ko-wiki/sources/05-expense-faq.md
-```
+Spring + PostgreSQL + AI를 함께 띄우고, 화면이나 공개 API로 `sources/`의 01~05를 순서대로 올린다.
 
-`<임시경로>`는 매 실행 새 디렉터리를 준다(예: `/tmp/corpus-ko-demo`). 다섯 문서를 순서대로
-반영한 뒤 `<임시경로>/report.json`으로 문서→위키 변경 매핑을, `<임시경로>` 아래 생성된
-위키 전문을 확인한다. 연차 페이지가 20일 한 값으로 수렴하고 출장비 페이지가 교통비·
-식비·숙박비·한도 네 조각을 모두 담았는지가 통과 기준이다.
+- 연차 페이지가 20일 한 값으로 수렴한다.
+- 출장비 페이지가 교통비·식비·숙박비·한도 네 조각을 모두 담는다.
+- 03을 한 번 더 올려도 연차 페이지는 하나다.
 
-### 멱등 시나리오
-
-위 명령 인자 끝에 `03-service-rules-amendment.md`를 한 번 더 추가해 같은 문서를
-두 번 준다:
-
-```bash
-cd ai
-uv run python experiments/backend_sim.py \
-  --runtime claude-code --model claude-sonnet-4-6 \
-  --root <임시경로> --report <임시경로>/report.json \
-  experiments/corpus-ko-wiki/sources/01-service-rules-v1.md \
-  experiments/corpus-ko-wiki/sources/02-hr-committee-minutes-2024-03.md \
-  experiments/corpus-ko-wiki/sources/03-service-rules-amendment.md \
-  experiments/corpus-ko-wiki/sources/04-business-trip-guide.md \
-  experiments/corpus-ko-wiki/sources/05-expense-faq.md \
-  experiments/corpus-ko-wiki/sources/03-service-rules-amendment.md
-```
-
-기대 결과: 연차 페이지가 중복 생성되지 않는다. `03-service-rules-amendment`를 두 번
-반영해도 위키에는 여전히 연차 페이지 1개(현재값 20일)만 존재해야 한다 — 중복 페이지가
-생기면 멱등성이 깨진 것이다.
-
-## 파이프라인 진입점 주의
-
-`experiments/backend_sim.py`는 원문을 `source.read_text(encoding="utf-8")`로 직접
-읽는다. 따라서 검증 명령에는 `experiments/corpus-ko-wiki/sources/*.md`(순수 텍스트
-원본)를 준다. `experiments/corpus-ko-wiki/documents/`에 있는 렌더 결과물
-(01·04·07의 DOCX, 02·06의 PDF)은 `backend_sim.py`가 읽지 않는다 — 이 파일들은
-`document_parser.parse()`를 직접 호출해 형식 파싱 자체를 검증하거나(위 `tests/corpus/
-test_corpus_ko_wiki.py`가 이미 함), 실제 FastAPI 서버(`wiki_api`)에 업로드해
-파싱→위키 반영 전체 경로를 확인하는 데 쓴다.
+`documents/`의 DOCX·PDF는 파싱까지 함께 볼 때 올린다.
 
 ## realistic 세트
 
@@ -104,22 +63,9 @@ uv run python experiments/corpus-ko-wiki/build.py --realistic
 
 산출물은 `documents-realistic/` 에 커밋돼 있어 시연에서 다시 렌더할 필요는 없다.
 
-### realistic 위키 생성 수동 확인 (로컬)
+### realistic 위키 생성 확인
 
-장치가 유지되므로 최소판과 같은 단언을 재사용한다. 최소판 검증 명령의 인자 경로를
-`sources/` 에서 `sources-realistic/` 로 바꿔 실행한다.
-
-```bash
-cd ai
-uv run python experiments/backend_sim.py \
-  --runtime claude-code --model claude-sonnet-4-6 \
-  --root <임시경로> --report <임시경로>/report.json \
-  experiments/corpus-ko-wiki/sources-realistic/01-service-rules-v1.md \
-  experiments/corpus-ko-wiki/sources-realistic/02-hr-committee-minutes-2024-03.md \
-  experiments/corpus-ko-wiki/sources-realistic/03-service-rules-amendment.md \
-  experiments/corpus-ko-wiki/sources-realistic/04-business-trip-guide.md \
-  experiments/corpus-ko-wiki/sources-realistic/05-expense-faq.md
-```
+`sources-realistic/`의 파일로 위 2)와 같이 확인한다.
 
 통과 기준(최소판과 동일): 연차 페이지가 20일 한 값으로 수렴, 출장비 페이지가 교통비·
 식비·숙박비·한도 네 조각을 병합, `03` 재업로드 시 연차 페이지 중복 없음. 추가로 잡음

@@ -4,9 +4,8 @@
 
 **모든 판정은 docker compose 로 띄운 Spring + PostgreSQL + AI + 프론트(nginx)에서 한다.** 요청은
 프론트 컨테이너의 공개 API(`docs/api/AJT-Backend-Public-API.postman_collection.json`)로만
-보낸다 — nginx 의 대기 시간도 측정 대상이다(§8.1). `experiments/backend_sim.py` 와
-`query_gateway.py` 는 쓰지 않는다(사용자 판단: 시뮬레이터는 없는 문제를 만들거나 있는 문제를
-놓친다).
+보낸다 — nginx 의 대기 시간도 측정 대상이다(§8.1). Spring 을 흉내 낸
+서버에서는 없는 문제가 생기거나 있는 문제가 가려진다.
 
 | 파일 | 하는 일 |
 | --- | --- |

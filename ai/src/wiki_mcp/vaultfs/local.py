@@ -706,8 +706,7 @@ class LocalVaultFS(VaultFS):
 # ----- backend-side helpers -------------------------------------------------
 #
 # Everything below is the backend's job (register an upload, commit a verified
-# job). It lives here only because there is no Spring yet; `backend_sim.py` is
-# the only caller and both go away together.
+# job). The server does not call it; tests use it to build a vault.
 
 
 async def bootstrap_scope(scope_key: str) -> str:

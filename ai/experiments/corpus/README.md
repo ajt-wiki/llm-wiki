@@ -61,12 +61,3 @@
 옛 작업 공간 `spikes/wiki-convert-loop/corpus/` 에만 있어서 저장소에서 측정을 재현할 수
 없었다. 내용은 이미 각 실험의 `data/wiki/ALL/sources/{documentId}/parsed/content.md` 에
 그대로 들어 있다 — 파싱 전후가 동일함을 확인하고 가져왔다.
-
-## 사용
-
-```bash
-uv run python experiments/backend_sim.py \
-  --experiment <slug> --purpose "..." --runtime claude-code \
-  --model claude-sonnet-4-6 \
-  experiments/corpus/01-training.md experiments/corpus/02-side-gigs.md
-```

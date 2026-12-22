@@ -14,15 +14,11 @@
 
 # 측정 카탈로그
 
-수치의 정본. `CLAUDE.md`나 `README.md`에 수치를 복사하지 말고 여기를 가리킨다 — 두 곳에 적으면
+수치의 정본. `AGENTS.md`나 `README.md`에 수치를 복사하지 말고 여기를 가리킨다 — 두 곳에 적으면
 한 곳이 낡는다.
 
-```bash
-uv run python experiments.py            # 전체 표
-uv run python experiments.py <slug>     # 하나 자세히
-uv run python compare.py <slug-a> <slug-b>
-uv run python graph_api.py --experiment <slug> --port 8000   # + viewer/
-```
+2026년 8월까지의 측정에 쓴 스크립트(`backend_sim.py`, `measure_federated.py`, `experiments.py`, `compare.py`,
+`corpus-ko/evaluate_mysql.py` 등)는 지웠다. 아래 명령은 당시의 기록이며, 다시 볼 때는 git 이력에서 찾는다.
 
 ## 구조
 
@@ -498,8 +494,7 @@ PostgreSQL 은 DB 를 `--encoding=UTF8` 로 만들고 하네스가 `server_encod
 **질의 방식과 질의셋을 항상 함께 적는다.** 위 정정이 그것을 안 적어서 생겼다.
 
 SQLite 하네스는 `corpus-ko/evaluate_sqlite.py`, **PostgreSQL 하네스는 `corpus-ko/evaluate_postgres.py`**
-다 (2026-09-19). MySQL 시절 하네스 `corpus-ko/evaluate_mysql.py`(2026-08-05 에 다시 씀)는 기록으로
-남긴다. 임베딩 하네스는 아직 없다.
+다 (2026-09-19). 임베딩 하네스는 아직 없다.
 
 ### 랭킹 함수 — 두 경로가 다르다, 그리고 둘 다 우리 것이 아니다 (2026-08-05)
 
