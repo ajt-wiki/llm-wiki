@@ -664,8 +664,9 @@ describe('목 서버의 공간 찾기와 들어가기 요청', () => {
       const { body: members } = await call(SALES_MANAGER, 'GET', '/spaces/S-sales/members')
       expect(members.items.find((member) => member.userId === MEMBER)).toMatchObject({ role: 'member' })
       expect((await call(SALES_MANAGER, 'GET', '/activity-logs?scopeKey=S-sales')).body.items[0]).toMatchObject({
-        action: 'space_member_added',
+        action: 'space_join_approved',
         actorName: '이지은',
+        detail: '이유: 견적서를 봐야 합니다.',
       })
       expect((await notices(SALES_MANAGER)).pendingJoinRequestCount).toBe(before)
       expect((await notices(MEMBER)).joinRequestResultCount).toBe(1)
@@ -707,6 +708,11 @@ describe('목 서버의 공간 찾기와 들어가기 요청', () => {
       decidedByName: '이지은',
     })
     expect(await findSales(MEMBER)).toMatchObject({ myStatus: 'rejected', canRequest: true })
+    expect((await call(SALES_MANAGER, 'GET', '/activity-logs?scopeKey=S-sales')).body.items[0]).toMatchObject({
+      action: 'space_join_rejected',
+      actorName: '이지은',
+      detail: null,
+    })
     expect((await call(MEMBER, 'DELETE', `/space-join-requests/${first.requestId}`)).body.code).toBe('SPACE_JOIN_REQUEST_DECIDED')
 
     const second = (await call(MEMBER, 'POST', '/spaces/S-sales/join-requests', { reason: '다시 부탁드립니다.' })).body

@@ -22,6 +22,8 @@ public class QuestionAnswerTransactionService {
 
     private final AiQuestionRepository questionRepository;
     private final AiAnswerRepository answerRepository;
+    private static final String UNTITLED_SOURCE = "제목 없는 자료";
+
     private final AnswerSourceRepository answerSourceRepository;
 
     public QuestionAnswerTransactionService(
@@ -47,8 +49,8 @@ public class QuestionAnswerTransactionService {
      * 답변과 출처를 저장하고 응답을 만듭니다.
      *
      * <p>수정(S15P11B106-169): {@code questionType}이 AI 응답으로 옮겨왔으므로 인자로 받지 않고
-     * 응답에서 읽는다. 출처 제목도 <b>AI가 준 값을 그대로</b> 저장한다 — 에이전트가 읽은 기록의
-     * 제목이고 계약이 필수로 정한 값이다. <b>열람 권한만</b> 백엔드가 다시 걸러
+     * 응답에서 읽는다. 출처 제목도 <b>AI가 준 값을</b> 저장한다 — 에이전트가 읽은 기록의
+     * 제목이고 계약이 필수로 정한 값이다. 비어 오면 그 Wiki·일정의 지금 제목으로 채운다. <b>열람 권한만</b> 백엔드가 다시 걸러
      * ({@code authorized}) 권한 밖 ID는 저장·응답에서 뺀다.
      *
      * <p>{@code sources}가 비어 있는 것은 정상이다 — 근거를 찾지 못한 답변이며
@@ -64,7 +66,8 @@ public class QuestionAnswerTransactionService {
     ) {
         AiQuestion question = questionRepository.findById(questionId)
                 .orElseThrow(() -> new IllegalStateException("질문을 찾을 수 없습니다: " + questionId));
-        question.recordSuccess(QuestionType.fromApiValue(answer.questionType()));
+        QuestionType questionType = questionTypeOf(answer);
+        question.recordSuccess(questionType);
 
         AiAnswer saved = answerRepository.save(AiAnswer.create(question, answer.answer()));
 
@@ -76,10 +79,11 @@ public class QuestionAnswerTransactionService {
                     // 열람 권한이 없거나 그 사이 삭제된 Wiki다. 저장·응답에서 제외한다.
                     continue;
                 }
-                answerSourceRepository.save(AnswerSource.wiki(saved, wikiId, source.title()));
+                String title = titleOr(source.title(), authorized.wikiTitle(wikiId));
+                answerSourceRepository.save(AnswerSource.wiki(saved, wikiId, title));
                 sources.add(QuestionAskSourceResponse.wiki(
                         String.valueOf(wikiId),
-                        source.title(),
+                        title,
                         evidenceLoader.apply(authorized.wikiDocumentRefs().getOrDefault(wikiId, List.of()))
                 ));
                 continue;
@@ -89,15 +93,16 @@ public class QuestionAnswerTransactionService {
                 if (!authorized.allowsSchedule(scheduleId)) {
                     continue;
                 }
-                answerSourceRepository.save(AnswerSource.schedule(saved, scheduleId, source.title()));
-                sources.add(QuestionAskSourceResponse.schedule(String.valueOf(scheduleId), source.title()));
+                String title = titleOr(source.title(), authorized.scheduleTitle(scheduleId));
+                answerSourceRepository.save(AnswerSource.schedule(saved, scheduleId, title));
+                sources.add(QuestionAskSourceResponse.schedule(String.valueOf(scheduleId), title));
             }
         }
 
         return new QuestionAskResponse(
                 conversationKey,
                 String.valueOf(questionId),
-                answer.questionType(),
+                questionType.apiValue(),
                 answer.answer(),
                 List.copyOf(sources),
                 saved.getCreatedAt()
@@ -115,6 +120,37 @@ public class QuestionAnswerTransactionService {
     @Transactional(readOnly = true)
     public List<AiAnswer> recentAnswers(long memberId, String conversationKey, int limit) {
         return answerRepository.findRecentInConversation(memberId, conversationKey, Limit.of(limit)).reversed();
+    }
+
+    /**
+     * AI가 정한 질문 유형입니다. 모르는 값이 오면 답변을 버리지 않고 출처의 종류로 정한다 — Wiki 와 일정이
+     * 섞였으면 mixed, 일정만이면 schedule, 그 밖에는 wiki.
+     */
+    private static QuestionType questionTypeOf(AnswerGenerationResponse answer) {
+        try {
+            return QuestionType.fromApiValue(answer.questionType());
+        } catch (IllegalArgumentException unknown) {
+            boolean wiki = answer.sources().stream().anyMatch(AnswerGenerationResponse.Source::isWiki);
+            boolean schedule = answer.sources().stream().anyMatch(AnswerGenerationResponse.Source::isSchedule);
+            if (wiki && schedule) {
+                return QuestionType.MIXED;
+            }
+            return schedule ? QuestionType.SCHEDULE : QuestionType.WIKI;
+        }
+    }
+
+    /**
+     * AI가 출처 제목을 비워 보내면 그 Wiki·일정의 지금 제목을 쓴다. {@code source_title}이 NOT NULL이라
+     * 빈 제목 하나로 답변 저장 전체가 깨지던 것을 막는다. 둘 다 없으면 「제목 없는 자료」로 남긴다.
+     */
+    private static String titleOr(String aiTitle, String storedTitle) {
+        if (aiTitle != null && !aiTitle.isBlank()) {
+            return aiTitle.strip();
+        }
+        if (storedTitle != null && !storedTitle.isBlank()) {
+            return storedTitle;
+        }
+        return UNTITLED_SOURCE;
     }
 
     private Long parseId(String value) {

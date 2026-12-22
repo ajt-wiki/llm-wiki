@@ -270,6 +270,7 @@ public class QuestionAskService {
         }
 
         Map<Long, List<Long>> wikiDocumentRefs = new LinkedHashMap<>();
+        Map<Long, String> wikiTitles = new HashMap<>();
         if (!wikiIds.isEmpty()) {
             List<Wiki> readableWikis = wikiRepository.findAllById(wikiIds).stream()
                     .filter(wiki -> access.canRead(wiki.scopeKey()))
@@ -279,6 +280,7 @@ public class QuestionAskService {
             documentRepository.findAllById(readableWikis.stream()
                             .flatMap(wiki -> wiki.documentRefs().stream()).distinct().toList())
                     .forEach(document -> documentsById.put(document.id(), document));
+            readableWikis.forEach(wiki -> wikiTitles.put(wiki.id(), wiki.title()));
             readableWikis.forEach(wiki -> wikiDocumentRefs.put(wiki.id(), wiki.documentRefs().stream()
                     .filter(documentId -> {
                         Document document = documentsById.get(documentId);
@@ -289,15 +291,19 @@ public class QuestionAskService {
         }
 
         Set<Long> readableScheduleIds = new HashSet<>();
+        Map<Long, String> scheduleTitles = new HashMap<>();
         if (!scheduleIds.isEmpty()) {
             // 수정(S15P11B106-171): 공개 공간을 함께 읽는다. 이 메서드는 트랜잭션 밖에서 도므로
             //   findAllById 로 읽으면 detached 엔티티의 lazy 컬렉션을 건드려 500이 난다.
             scheduleRepository.findAllByIdWithSpaces(scheduleIds).stream()
                     .filter(schedule -> scheduleAccessPolicy.isAnswerSource(schedule, memberId, access))
-                    .forEach(schedule -> readableScheduleIds.add(schedule.id()));
+                    .forEach(schedule -> {
+                        readableScheduleIds.add(schedule.id());
+                        scheduleTitles.put(schedule.id(), schedule.title());
+                    });
         }
 
-        return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds);
+        return new AuthorizedSources(wikiDocumentRefs, readableScheduleIds, wikiTitles, scheduleTitles);
     }
 
     private String readIndexQuietly(WikiScope scope) {
@@ -342,13 +348,27 @@ public class QuestionAskService {
     }
 
     /**
-     * 열람 권한을 통과한 출처입니다. 제목은 AI 응답의 값을 쓰므로 담지 않고, <b>인정된 ID와 그
-     * Wiki의 연결 원본문서만</b> 담는다.
+     * 열람 권한을 통과한 출처입니다. <b>인정된 ID와 그 Wiki의 연결 원본문서</b>, 그리고 AI가 제목을
+     * 비워 보냈을 때 대신 쓸 실제 제목을 담는다. 제목은 AI 응답의 값이 먼저다.
      */
     public record AuthorizedSources(
             Map<Long, List<Long>> wikiDocumentRefs,
-            Set<Long> scheduleIds
+            Set<Long> scheduleIds,
+            Map<Long, String> wikiTitles,
+            Map<Long, String> scheduleTitles
     ) {
+        public AuthorizedSources(Map<Long, List<Long>> wikiDocumentRefs, Set<Long> scheduleIds) {
+            this(wikiDocumentRefs, scheduleIds, Map.of(), Map.of());
+        }
+
+        public String wikiTitle(Long wikiId) {
+            return wikiTitles.get(wikiId);
+        }
+
+        public String scheduleTitle(Long scheduleId) {
+            return scheduleTitles.get(scheduleId);
+        }
+
         public boolean allowsWiki(Long wikiId) {
             return wikiId != null && wikiDocumentRefs.containsKey(wikiId);
         }

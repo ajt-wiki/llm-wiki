@@ -12,6 +12,10 @@ public enum ActivityAction {
     SPACE_ENTERED,
     /** 들어가 있지 않은 직원의 「공간 찾기」에서 공간을 숨기거나 다시 보이게 했습니다. */
     SPACE_VISIBILITY_CHANGED,
+    /** 직원이 보낸 들어가기 요청을 승인해 구성원으로 넣었습니다. 관리자가 바로 넣은 것({@link #SPACE_MEMBER_ADDED})과 구별한다. */
+    SPACE_JOIN_APPROVED,
+    /** 직원이 보낸 들어가기 요청을 거절했습니다. */
+    SPACE_JOIN_REJECTED,
     SIGNUP_APPROVED,
     SIGNUP_REJECTED,
     USER_ROLE_CHANGED,

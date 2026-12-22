@@ -179,9 +179,9 @@ class SpaceJoinRequestServiceTest {
     }
 
     @Test
-    @DisplayName("승인하면 구성원으로 넣을 때처럼 들어가고 기록이 남으며, 다시 눌러도 한 번만 들어간다")
+    @DisplayName("승인하면 구성원으로 넣을 때처럼 들어가고 요청을 승인한 것으로 기록이 남으며, 다시 눌러도 한 번만 들어간다")
     void approveAddsMember() {
-        long id = requestId(joinRequests.request(auth(outsider), sales, null));
+        long id = requestId(joinRequests.request(auth(outsider), sales, "영업 자료를 봐야 합니다."));
 
         SpaceJoinRequestResponse approved = joinRequests.approve(auth(manager), id);
         SpaceJoinRequestResponse again = joinRequests.approve(auth(manager), id);
@@ -192,7 +192,7 @@ class SpaceJoinRequestServiceTest {
         var logs = activityLogs.find(auth(manager), 1, 20, sales).items();
         assertThat(logs).filteredOn(log -> log.target().startsWith("박외부"))
                 .extracting("action", "actorName", "detail")
-                .containsExactly(tuple("space_member_added", "김관리", "구성원"));
+                .containsExactly(tuple("space_join_approved", "김관리", "이유: 영업 자료를 봐야 합니다."));
         assertThat(joinRequests.findPending(auth(manager), sales).items()).isEmpty();
         assertError(ErrorCode.SPACE_JOIN_REQUEST_DECIDED, () -> joinRequests.reject(auth(manager), id));
     }
@@ -237,6 +237,10 @@ class SpaceJoinRequestServiceTest {
         SpaceJoinRequestResponse rejected = joinRequests.reject(auth(manager), id);
 
         assertThat(rejected.status()).isEqualTo("rejected");
+        assertThat(activityLogs.find(auth(manager), 1, 20, sales).items())
+                .filteredOn(log -> log.target().startsWith("박외부"))
+                .extracting("action", "actorName", "detail")
+                .containsExactly(tuple("space_join_rejected", "김관리", null));
         assertThat(rejected.decidedByName()).isEqualTo("김관리");
         assertThat(spaceMemberRepository.findByScopeKeyAndMemberId(sales, outsider.getId())).isEmpty();
         assertThat(notices.find(auth(manager)).pendingJoinRequestCount()).isZero();

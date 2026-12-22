@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -18,6 +20,8 @@ import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.ObjectMapper;
 
 public class RestClientAiClient implements AiClient {
+
+    private static final Logger log = LoggerFactory.getLogger(RestClientAiClient.class);
 
     private static final String SOURCE_PARSE_PATH = "/internal/v1/source-parses";
     private static final String SCHEDULE_EXTRACTION_PATH = "/internal/v1/schedule-extractions";
@@ -148,21 +152,26 @@ public class RestClientAiClient implements AiClient {
      *
      * <p>수정(S15P11B106-169): {@code questionType}이 이 응답으로 옮겨왔으므로 여기서 함께 본다.
      * 빈 {@code sources}는 <b>정상이다</b> — 근거를 찾지 못한 답변이다 (FR-QNA-007).
+     *
+     * <p>출처는 답변에 붙는 덧붙임이다. 저장할 곳을 정할 수 없는 출처 한 건 때문에 사용자가 기다린 답변 전체를
+     * 버리지 않고 그 한 건만 뺀다. 제목이 빈 출처는 남긴다 — 저장할 때 실제 Wiki·일정 제목으로 채운다.
      */
     private AnswerGenerationResponse validateResponse(AnswerGenerationResponse response) {
         if (response == null
                 || isBlank(response.answer())
                 || isBlank(response.questionType())
-                || response.sources() == null
-                || response.sources().stream().anyMatch(this::isInvalid)) {
+                || response.sources() == null) {
             throw invalidResponse();
         }
-        return new AnswerGenerationResponse(
-                response.answer(), List.copyOf(response.sources()), response.questionType());
+        List<AnswerGenerationResponse.Source> usable = response.sources().stream()
+                .filter(source -> !isInvalid(source))
+                .toList();
+        warnDropped("답변 출처", response.sources().size(), usable.size());
+        return new AnswerGenerationResponse(response.answer(), usable, response.questionType());
     }
 
     private boolean isInvalid(AnswerGenerationResponse.Source source) {
-        if (source == null || isBlank(source.title())) {
+        if (source == null) {
             return true;
         }
         if (source.isWiki()) {
@@ -207,17 +216,27 @@ public class RestClientAiClient implements AiClient {
         return response;
     }
 
+    /**
+     * 일정 추출 응답 검증입니다. 시각이 잘못된 일정 한 건 때문에 파일 전체를 버리지 않고 그 한 건만 뺀다.
+     * 다만 추출된 일정이 <b>모두</b> 쓸 수 없으면 「일정 없음」으로 속이지 않고 잘못된 응답으로 본다.
+     */
     private ScheduleExtractionResponse validateResponse(ScheduleExtractionResponse response) {
         if (response == null
                 || isBlank(response.status())
                 || response.schedules() == null
-                || response.warnings() == null
-                || response.schedules().stream().anyMatch(this::isInvalid)) {
+                || response.warnings() == null) {
             throw invalidResponse();
         }
+        List<ScheduleExtractionResponse.ExtractedSchedule> usable = response.schedules().stream()
+                .filter(schedule -> !isInvalid(schedule))
+                .toList();
+        if (usable.isEmpty() && !response.schedules().isEmpty()) {
+            throw invalidResponse();
+        }
+        warnDropped("일정", response.schedules().size(), usable.size());
         return new ScheduleExtractionResponse(
                 response.status(),
-                List.copyOf(response.schedules()),
+                usable,
                 List.copyOf(response.warnings())
         );
     }
@@ -225,13 +244,10 @@ public class RestClientAiClient implements AiClient {
     /**
      * 추출된 일정 하나가 일정으로 저장할 수 있는 형태인지 확인합니다.
      * 시각은 파싱 가능한지, 기간이 뒤집히지 않았는지까지 여기서 걸러 서비스로 넘긴다.
+     * 제목·공개 범위·순서는 보지 않는다 — 공개 범위는 업로드 요청 값을 쓰고, 빈 제목은 서비스가 채운다.
      */
     private boolean isInvalid(ScheduleExtractionResponse.ExtractedSchedule schedule) {
         if (schedule == null
-                || schedule.order() == null
-                || isBlank(schedule.title())
-                || isBlank(schedule.visibilityType())
-                || schedule.departmentIds() == null
                 || isBlank(schedule.startAt())
                 || isBlank(schedule.endAt())) {
             return true;
@@ -240,6 +256,13 @@ public class RestClientAiClient implements AiClient {
             return schedule.endAtInstant().isBefore(schedule.startAtInstant());
         } catch (java.time.format.DateTimeParseException exception) {
             return true;
+        }
+    }
+
+    /** 쓸 수 없어 뺀 것이 있으면 남긴다. 화면에는 나가지 않으므로 몇 건을 뺐는지는 여기서만 알 수 있다. */
+    private static void warnDropped(String what, int received, int usable) {
+        if (usable < received) {
+            log.warn("AI 가 보낸 {} {}건 가운데 쓸 수 없는 {}건을 뺐습니다.", what, received, received - usable);
         }
     }
 
@@ -269,7 +292,7 @@ public class RestClientAiClient implements AiClient {
                 List.copyOf(response.categoryChanges()),
                 List.copyOf(response.wikiChanges()),
                 List.copyOf(response.relationChanges()),
-                List.copyOf(response.indexEntries())
+                usableIndexEntries(response.indexEntries())
         );
     }
 
@@ -288,13 +311,13 @@ public class RestClientAiClient implements AiClient {
                 List.copyOf(response.categoryChanges()),
                 List.copyOf(response.wikiChanges()),
                 List.copyOf(response.relationChanges()),
-                List.copyOf(response.indexEntries())
+                usableIndexEntries(response.indexEntries())
         );
     }
 
     /**
      * Wiki 변환·수정 응답이 공유하는 변경 목록 검증입니다.
-     * 목록 자체가 없거나, 각 변경에 action이 없거나, 목차 항목의 필수 값이 비면 잘못된 응답으로 본다.
+     * 목록 자체가 없거나 각 변경에 action이 없으면 잘못된 응답으로 본다. 목차 항목은 {@link #usableIndexEntries}가 거른다.
      */
     private boolean hasInvalidChanges(
             List<WikiTransformationResponse.CategoryChange> categoryChanges,
@@ -308,12 +331,18 @@ public class RestClientAiClient implements AiClient {
                 || indexEntries == null
                 || categoryChanges.stream().anyMatch(change -> change == null || isBlank(change.action()))
                 || wikiChanges.stream().anyMatch(change -> change == null || isBlank(change.action()))
-                || relationChanges.stream().anyMatch(change -> change == null || isBlank(change.action()))
-                || indexEntries.stream().anyMatch(entry -> entry == null
-                        || isBlank(entry.wikiRef())
-                        || entry.order() == null
-                        || isBlank(entry.title())
-                        || isBlank(entry.summary()));
+                || relationChanges.stream().anyMatch(change -> change == null || isBlank(change.action()));
+    }
+
+    /**
+     * 목차 항목은 요약의 제안일 뿐이다(목차 파일은 DB 로 다시 그린다). 순서·제목·요약이 빈 항목 때문에 변환 결과
+     * 전체를 버리지 않고, 가리키는 Wiki 가 없어 쓸 수 없는 항목만 뺀다.
+     */
+    private List<WikiTransformationResponse.IndexEntry> usableIndexEntries(
+            List<WikiTransformationResponse.IndexEntry> indexEntries) {
+        return indexEntries.stream()
+                .filter(entry -> entry != null && !isBlank(entry.wikiRef()))
+                .toList();
     }
 
     private AiClientException transportFailure(RestClientException exception) {

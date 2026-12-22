@@ -111,6 +111,46 @@ class QuestionAskSourceAuthorizationIntegrationTest {
         assertThat(response.sources()).isEmpty();
     }
 
+    @Test
+    @DisplayName("AI가 출처 제목을 비워 보내도 답변을 잃지 않고 일정의 실제 제목으로 채운다")
+    void blankSourceTitleFallsBackToTheScheduleTitle() {
+        Member asker = member("blank-title-171@ajt.com", "E1713");
+        String space = space("개발3", asker);
+        Schedule sprint = spaceSchedule("스프린트 회의", space, asker.getId());
+        Schedule retro = spaceSchedule("회고", space, asker.getId());
+        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
+                "스프린트 회의는 8월 3일, 회고는 그 다음 날입니다.",
+                List.of(
+                        new AnswerGenerationResponse.Source("schedule", null, String.valueOf(sprint.id()), null),
+                        new AnswerGenerationResponse.Source("schedule", null, String.valueOf(retro.id()), "  ")),
+                "schedule"));
+
+        QuestionAskResponse response = questionAskService.ask(
+                employee(asker), new QuestionAskRequest(null, "이번 주 회의 언제예요?"));
+
+        assertThat(response.answer()).isEqualTo("스프린트 회의는 8월 3일, 회고는 그 다음 날입니다.");
+        assertThat(response.sources()).extracting(QuestionAskSourceResponse::title)
+                .containsExactly("스프린트 회의", "회고");
+    }
+
+    @Test
+    @DisplayName("AI가 모르는 질문 유형을 보내도 답변을 잃지 않고 출처로 유형을 정한다")
+    void unknownQuestionTypeFallsBackToTheSources() {
+        Member asker = member("odd-type-171@ajt.com", "E1714");
+        Schedule sprint = spaceSchedule("스프린트 회의", space("개발4", asker), asker.getId());
+        given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
+                "스프린트 회의는 8월 3일입니다.",
+                List.of(new AnswerGenerationResponse.Source(
+                        "schedule", null, String.valueOf(sprint.id()), "스프린트 회의")),
+                "general"));
+
+        QuestionAskResponse response = questionAskService.ask(
+                employee(asker), new QuestionAskRequest(null, "스프린트 회의 언제예요?"));
+
+        assertThat(response.answer()).isEqualTo("스프린트 회의는 8월 3일입니다.");
+        assertThat(response.questionType()).isEqualTo("schedule");
+    }
+
     private void givenAnswerFrom(Schedule schedule) {
         given(aiClient.generateAnswer(any())).willReturn(new AnswerGenerationResponse(
                 "스프린트 회의는 8월 3일입니다.",

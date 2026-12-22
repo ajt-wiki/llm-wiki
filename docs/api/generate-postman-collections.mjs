@@ -252,7 +252,7 @@ const publicFolders = [
         usage: "회원가입 화면에서 사용합니다.",
         auth: "불필요",
         requestBody: [
-          "`email`: 로그인에 사용할 이메일",
+          "`email`: 로그인에 사용할 이메일(255자 이하)",
           "`password`: 8자 이상 64자 이하, 대문자·소문자·숫자·특수문자를 하나 이상 포함. 한글은 한 글자가 3바이트라 UTF-8로 72바이트를 넘으면 받지 않습니다",
           "`name`: 사용자 이름",
           "`departmentId`: 소속 부서 ID",
@@ -1115,6 +1115,7 @@ const publicFolders = [
           "공간 관리자는 관리하는 공간의 기록을 봅니다.",
           "최고관리자는 모든 공간의 권한 변경 기록을 보되, 자료 이름이 나오는 기록은 자기가 관리하는 공간의 것만 봅니다.",
           "기록은 바꾼 일과 같은 트랜잭션에서 저장하므로 일만 되고 기록이 빠지지 않습니다.",
+          "직원의 들어가기 요청을 승인·거절하면 `space_join_approved`·`space_join_rejected`로 남고 `detail`에 요청 이유가 붙습니다. 관리자가 바로 넣은 것은 `space_member_added`입니다.",
         ],
         response: [
           "`items`: `activityId`, `action`, 한 사람 `actorName`, `scopeKey`, `spaceName`, 대상 `target`, 덧붙인 내용 `detail`, `createdAt`. 이름은 그때의 이름입니다",

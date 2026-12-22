@@ -55,6 +55,9 @@ public class WikiTransformationApplier {
     /** {@code wiki.title}·{@code wiki.summary} 칸의 길이입니다. */
     private static final int TITLE_MAX_LENGTH = 200;
     private static final int SUMMARY_MAX_LENGTH = 500;
+    private static final int CATEGORY_NAME_MAX_LENGTH = 50;
+    private static final String UNCATEGORIZED_NAME = "분류 없음";
+    private static final String UNTITLED_WIKI = "제목 없는 Wiki";
 
     private static final Logger log = LoggerFactory.getLogger(WikiTransformationApplier.class);
 
@@ -474,14 +477,17 @@ public class WikiTransformationApplier {
         for (CategoryChange change : nullSafe(changes)) {
             switch (action(change.action())) {
                 case ACTION_CREATE -> {
-                    WikiCategory created = wikiCategoryRepository.saveAndFlush(
-                            WikiCategory.create(scopeKey, change.name(), null)
-                    );
+                    long createdId = createOrReuseCategory(scopeKey, change.name());
                     if (change.tempCategoryId() != null && !change.tempCategoryId().isBlank()) {
-                        categoryIdsByRef.put(change.tempCategoryId(), created.id());
+                        categoryIdsByRef.put(change.tempCategoryId(), createdId);
                     }
                 }
-                case ACTION_UPDATE -> findCategory(scopeKey, change.categoryId()).changeName(change.name());
+                case ACTION_UPDATE -> {
+                    // 이름이 비어 오면 지금 이름을 둔다. 길면 칸에 맞춘다 — 이름 하나로 공간 전체 반영이 깨지지 않게.
+                    if (isPresent(change.name())) {
+                        findCategory(scopeKey, change.categoryId()).changeName(categoryName(change.name()));
+                    }
+                }
                 case ACTION_DELETE -> deleteCategory(scopeKey, change.categoryId());
                 default -> throw new IllegalArgumentException(
                         "지원하지 않는 카테고리 변경 동작입니다: " + change.action()
@@ -489,6 +495,25 @@ public class WikiTransformationApplier {
             }
         }
         return categoryIdsByRef;
+    }
+
+    /**
+     * AI 가 만들자는 카테고리를 만든다. 이름이 비면 「분류 없음」, 길면 칸(50자)에 맞추고, 같은 이름이 이미 있으면
+     * 새로 만들지 않고 그 카테고리를 쓴다 — 같은 공간에 같은 이름은 둘 수 없어 저장이 깨지기 때문이다.
+     */
+    private long createOrReuseCategory(String scopeKey, String aiName) {
+        String name = isPresent(aiName) ? categoryName(aiName) : UNCATEGORIZED_NAME;
+        Optional<WikiCategory> sameName = wikiCategoryRepository.findAllByScopeKeyOrderByNameAsc(scopeKey).stream()
+                .filter(category -> category.name().equals(name))
+                .findFirst();
+        if (sameName.isPresent()) {
+            return sameName.get().id();
+        }
+        return wikiCategoryRepository.saveAndFlush(WikiCategory.create(scopeKey, name, null)).id();
+    }
+
+    private static String categoryName(String aiName) {
+        return aiText(aiName, CATEGORY_NAME_MAX_LENGTH);
     }
 
     private void deleteCategory(String scopeKey, String categoryId) {
@@ -516,7 +541,7 @@ public class WikiTransformationApplier {
             switch (action(change.action())) {
                 case ACTION_CREATE -> {
                     long categoryId = resolveCategoryId(scopeKey, change.wikiCategoryRef(), categoryIdsByRef);
-                    Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, aiTitle(change.title())));
+                    Wiki created = wikiRepository.saveAndFlush(Wiki.create(scopeKey, categoryId, createTitle(change)));
                     created.assignStoragePath(requireCreateWikiPath(change));
                     created.addDocumentRefs(evidenceDocumentIds(publication == null ? originDocumentId : null, change.evidence()));
                     String contentMarkdown = requireContent(change);
@@ -653,6 +678,32 @@ public class WikiTransformationApplier {
         return aiText(title, TITLE_MAX_LENGTH);
     }
 
+    /**
+     * 새 Wiki 의 제목입니다. AI 가 제목을 비워 보내면 본문의 첫 제목(# …), 없으면 본문 첫 줄을 쓴다.
+     * 제목 하나 때문에 문서 변환 전체를 버리지 않으려는 것이고, 사람은 Wiki 화면에서 제목을 고칠 수 있다.
+     */
+    private static String createTitle(WikiChange change) {
+        if (isPresent(change.title())) {
+            return aiTitle(change.title());
+        }
+        String content = change.contentMarkdown() == null ? "" : change.contentMarkdown();
+        String firstLine = null;
+        for (String line : content.split("\\R")) {
+            String text = line.strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            String heading = text.replaceFirst("^#{1,6}\\s+", "");
+            if (!heading.equals(text) && !heading.isBlank()) {
+                return aiTitle(heading);
+            }
+            if (firstLine == null) {
+                firstLine = text;
+            }
+        }
+        return firstLine == null ? UNTITLED_WIKI : aiTitle(firstLine);
+    }
+
     private static String aiText(String text, int maxLength) {
         return text == null ? null : TextLimit.cut(text.strip(), maxLength);
     }
@@ -675,7 +726,10 @@ public class WikiTransformationApplier {
             if (wiki == null) {
                 continue;
             }
-            wiki.changeSummary(aiText(indexEntry.summary(), SUMMARY_MAX_LENGTH));
+            // 요약이 비어 오면 지금 요약을 둔다. 지우라는 뜻이 아니라 AI 가 빠뜨린 것이다.
+            if (isPresent(indexEntry.summary())) {
+                wiki.changeSummary(aiText(indexEntry.summary(), SUMMARY_MAX_LENGTH));
+            }
         }
     }
 
@@ -763,11 +817,17 @@ public class WikiTransformationApplier {
         if (originDocumentId != null) {
             documentIds.add(originDocumentId);
         }
+        // 근거는 Wiki 에 덧붙는 참조다. 문서 번호를 읽을 수 없는 근거(파일 이름을 적었거나 비었음) 한 건은 빼고
+        // 나머지와 Wiki 는 반영한다 — 그 한 건 때문에 문서 변환 전체를 버리지 않는다.
         for (Evidence item : nullSafe(evidence)) {
-            Optional.ofNullable(item.documentId())
-                    .filter(value -> !value.isBlank())
-                    .map(value -> parseId(value, "근거 문서 ID"))
-                    .ifPresent(documentIds::add);
+            if (item == null || !isPresent(item.documentId())) {
+                continue;
+            }
+            try {
+                documentIds.add(Long.parseLong(item.documentId().trim()));
+            } catch (NumberFormatException unreadable) {
+                log.warn("근거 문서 번호를 읽을 수 없어 뺍니다: {}", item.documentId());
+            }
         }
         return List.copyOf(documentIds);
     }
