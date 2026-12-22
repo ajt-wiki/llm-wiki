@@ -102,7 +102,8 @@ export default function SignupRequestsPage() {
         loading={query.isLoading}
         error={query.error}
         onRetry={query.refetch}
-        tableClassName="min-w-[680px]"
+        tableClassName="sm:min-w-[680px]"
+        stackOnNarrow
         emptyState={<EmptyState title="가입 신청이 없습니다" />}
       />
       <Pagination page={page} totalPages={query.data?.totalPages ?? 1} onChange={setPage} className="py-4" />

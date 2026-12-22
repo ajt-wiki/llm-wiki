@@ -20,6 +20,8 @@ import LoadError from './LoadError'
 // stackOnNarrow: 좁은 화면(sm 미만)에서 머리글이 있는 둘째 열부터는 숨기고 첫 칸 아래에 「머리글 값」으로 쌓는다.
 // 옆으로 밀어야 보이던 상태가 한눈에 보인다. 머리글이 없는 열(단추)은 그대로 오른쪽에 남겨 늘 보이게 한다.
 // 이때 표의 최소 너비는 sm 이상에서만 주어야 한다(tableClassName="sm:min-w-[…]").
+// 첫 열이 날짜처럼 줄을 알아보기 어려운 값이면 줄 제목으로 남길 열에 narrowTitle: true 를 준다.
+// 묶음 칸(group)은 좁은 화면에서 묶음의 첫 줄 아래에만 한 번 쌓는다.
 // 줄 전체를 눌러 열게 하려면 render 안의 링크나 단추에 data-row-link 를 단다(FileCell 은 이미 달려 있다).
 export default function DataTable({
   columns,
@@ -45,6 +47,10 @@ export default function DataTable({
   // 빈 표에는 최소 너비를 주지 않는다. 좁은 화면에서 안내 글이 화면 밖으로 밀린다.
   const fixedLayout = columns.some((col) => col.width)
   const groupSizes = groupBy ? groupSizesOf(rows, groupBy) : null
+  // 좁은 화면에서 남기는 줄 제목 열. 나머지 머리글 있는 열은 그 아래에 쌓는다.
+  const titleIndex = Math.max(0, columns.findIndex((col) => col.narrowTitle))
+  const stacks = (col, columnIndex) => columnIndex !== titleIndex && Boolean(col.header)
+  const stacked = columns.filter(stacks)
 
   return (
     <div className={cn('overflow-hidden rounded-xl border border-slate-200 bg-white', className)}>
@@ -121,7 +127,12 @@ export default function DataTable({
                           key={col.key}
                           rowSpan={groupSizes[i]}
                           onClick={shared ? (event) => event.stopPropagation() : undefined}
-                          className={cn('px-4 py-3', shared && 'cursor-default bg-white', col.className)}
+                          className={cn(
+                            'px-4 py-3',
+                            shared && 'cursor-default bg-white',
+                            col.className,
+                            stackOnNarrow && stacks(col, columnIndex) && 'max-sm:hidden',
+                          )}
                         >
                           {col.render(row, groupSizes[i])}
                         </td>
@@ -148,13 +159,15 @@ export default function DataTable({
                         clamp && 'truncate',
                         col.className,
                         stackOnNarrow && stacks(col, columnIndex) && 'max-sm:hidden',
-                        stackOnNarrow && columnIndex === 0 && 'max-sm:max-w-none max-sm:min-w-0',
+                        stackOnNarrow && columnIndex === titleIndex && 'max-sm:max-w-none max-sm:min-w-0',
+                        stackOnNarrow && columnIndex === titleIndex && 'max-sm:whitespace-normal',
                       )}
                     >
-                      {columnIndex === 0 && stackOnNarrow ? (
+                      {columnIndex === titleIndex && stackOnNarrow ? (
                         <>
-                          {content}
-                          <NarrowDetails columns={columns.filter(stacks)} row={row} />
+                          {/* 넓은 화면에서는 다른 열과 똑같이 그린다. */}
+                          {columnIndex === 0 || clamp ? content : <div className="flex w-full items-center">{content}</div>}
+                          <NarrowDetails columns={stacked} row={row} groupSize={groupSizes?.[i]} />
                         </>
                       ) : columnIndex === 0 || clamp ? (
                         content
@@ -176,13 +189,15 @@ export default function DataTable({
   )
 }
 
-// 좁은 화면에서 첫 칸 아래로 쌓는 열: 첫 열이 아니고 머리글이 있는 열.
-const stacks = (col, columnIndex) => columnIndex > 0 && Boolean(col.header)
-
-// 좁은 화면에서 첫 칸 아래에 쌓는 열. 빈 값은 건너뛴다.
-function NarrowDetails({ columns, row }) {
+// 좁은 화면에서 줄 제목 칸 아래에 쌓는 열. 빈 값은 건너뛴다.
+// 묶음 칸은 묶음의 첫 줄(groupSize > 0)에만 쌓는다.
+function NarrowDetails({ columns, row, groupSize }) {
   const items = columns
-    .map((col) => ({ col, content: col.render ? col.render(row) : row[col.key] }))
+    .filter((col) => !col.group || groupSize == null || groupSize > 0)
+    .map((col) => ({
+      col,
+      content: col.render ? (col.group && groupSize ? col.render(row, groupSize) : col.render(row)) : row[col.key],
+    }))
     .filter(({ content }) => content != null && content !== false && content !== '')
   if (items.length === 0) return null
   return (

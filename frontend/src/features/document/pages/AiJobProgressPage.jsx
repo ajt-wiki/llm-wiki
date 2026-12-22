@@ -107,7 +107,7 @@ export default function AiJobProgressPage() {
         <ProgressBar percent={percent} label="읽은 자료" className="mt-3" />
       </div>
 
-      <DataTable columns={columns} rows={documentResults} rowKey="documentId" tableClassName="min-w-[520px]" />
+      <DataTable columns={columns} rows={documentResults} rowKey="documentId" tableClassName="sm:min-w-[520px]" stackOnNarrow />
 
       <AiJobDocumentSummaryModal
         open={Boolean(selectedResult)}

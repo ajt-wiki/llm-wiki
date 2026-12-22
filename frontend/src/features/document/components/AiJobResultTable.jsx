@@ -64,7 +64,8 @@ export default function AiJobResultTable({ rows, docById, loading, emptyState, e
       emptyState={emptyState}
       error={error}
       onRetry={onRetry}
-      tableClassName="min-w-[720px]"
+      tableClassName="sm:min-w-[720px]"
+      stackOnNarrow
     />
   )
 }

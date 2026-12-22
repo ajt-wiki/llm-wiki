@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { scrollsOnPhone, visibleOnPhone } from '@/components/ui/narrowTable.testUtil'
 import { SCHEDULE_VISIBILITY } from '@/shared/constants/enums'
 import ScheduleDraftTable from './ScheduleDraftTable'
 
@@ -35,5 +36,12 @@ describe('ScheduleDraftTable', () => {
   it('어느 파일에서 찾았는지 알면 함께 적는다', () => {
     expect(render()).not.toContain('undefined')
     expect(render({ raw: { sourceDocument: { originalFileName: '연말_행사.csv' } } })).toContain('연말_행사.csv')
+  })
+
+  it('휴대폰에서는 옆으로 밀지 않아도 언제·누구에게와 확인 단추가 보인다', () => {
+    const html = render()
+    expect(scrollsOnPhone(html)).toBe(false)
+    const phone = visibleOnPhone(html)
+    for (const text of ['소방 점검', '12월 18일 14:00~15:00', '인사 규정', '확인하기']) expect(phone).toContain(text)
   })
 })

@@ -69,7 +69,8 @@ export default function DocumentTable({ documents, loading, emptyState, error, o
       emptyState={emptyState}
       error={error}
       onRetry={onRetry}
-      tableClassName="min-w-[760px]"
+      tableClassName="sm:min-w-[760px]"
+      stackOnNarrow
     />
   )
 }

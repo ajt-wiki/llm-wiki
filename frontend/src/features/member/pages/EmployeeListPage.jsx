@@ -98,7 +98,8 @@ export default function EmployeeListPage() {
         loading={query.isLoading}
         error={query.error}
         onRetry={query.refetch}
-        tableClassName="min-w-[720px]"
+        tableClassName="sm:min-w-[720px]"
+        stackOnNarrow
         emptyState={<EmptyState title="조건에 맞는 직원이 없습니다" />}
       />
       <Pagination page={page} totalPages={query.data?.totalPages ?? 1} onChange={(next) => change({ page: next })} className="py-4" />

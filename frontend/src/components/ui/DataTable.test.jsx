@@ -206,3 +206,49 @@ describe('DataTable 좁은 화면', () => {
     expect(html).not.toContain('sm:hidden')
   })
 })
+
+describe('DataTable 좁은 화면의 줄 제목', () => {
+  // 첫 열이 날짜처럼 줄을 알아보기 어려운 값이면 narrowTitle 을 준 열을 줄 제목으로 남긴다.
+  const columns = [
+    { key: 'day', header: '언제' },
+    { key: 'action', header: '한 일', narrowTitle: true, className: 'truncate' },
+    { key: 'who', header: '누가' },
+  ]
+  const html = renderToStaticMarkup(
+    <DataTable columns={columns} rows={[{ day: '4일', action: '자료 승인', who: '김민수' }]} rowKey="day" stackOnNarrow />,
+  )
+  const cells = html.match(/<td[^>]*>.*?<\/td>/g)
+
+  it('narrowTitle 열은 숨기지 않고 그 아래에 나머지 열을 쌓는다', () => {
+    expect(cells[1]).not.toContain('max-sm:hidden')
+    expect(cells[1]).toMatch(/sm:hidden.*언제.*4일.*누가.*김민수/)
+    // 첫 열은 다른 열처럼 좁은 화면에서 숨긴다.
+    expect(cells[0]).toContain('max-sm:hidden')
+    expect(html.match(/<th[^>]*max-sm:hidden/g)).toHaveLength(2)
+  })
+
+  it('줄 제목 칸은 좁은 화면에서 줄을 바꿔 화면 밖으로 밀지 않는다', () => {
+    expect(cells[1]).toMatch(/class="[^"]*max-sm:whitespace-normal/)
+  })
+})
+
+describe('DataTable 좁은 화면의 묶음', () => {
+  const columns = [
+    { key: 'day', header: '올린 날', group: true, render: (row, count) => `${row.day} ${count}개` },
+    { key: 'name', header: '파일', narrowTitle: true },
+    { key: 'state', header: '상태' },
+  ]
+  const rows = [
+    { id: 1, day: '4일', name: '가', state: '승인 대기' },
+    { id: 2, day: '4일', name: '나', state: '반려됨' },
+  ]
+  const html = renderToStaticMarkup(<DataTable columns={columns} rows={rows} groupBy={(row) => row.day} stackOnNarrow />)
+
+  it('묶음 칸은 묶음의 첫 줄 아래에만 한 번 쌓고, 상태는 줄마다 쌓는다', () => {
+    // 넓은 화면의 묶음 칸 한 번, 좁은 화면의 첫 줄 아래 한 번.
+    expect(html.match(/4일 2개/g)).toHaveLength(2)
+    expect(html.match(/승인 대기/g)).toHaveLength(2)
+    expect(html.match(/반려됨/g)).toHaveLength(2)
+    expect(html).toMatch(/<td[^>]*rowSpan="2"[^>]*max-sm:hidden/)
+  })
+})

@@ -98,7 +98,7 @@ export default function AiJobQueuePage() {
           AI 작업 시작
         </Button>
       </div>
-      <DataTable columns={columns} rows={results} rowKey="documentId" tableClassName="min-w-[520px]" />
+      <DataTable columns={columns} rows={results} rowKey="documentId" tableClassName="sm:min-w-[520px]" stackOnNarrow />
 
       <AiJobStartDialog
         open={startOpen}
