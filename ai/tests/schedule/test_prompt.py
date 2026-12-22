@@ -54,3 +54,11 @@ def test_prompt_reference_year_follows_kst_not_utc():
     prompt = build_prompt("문서", now=datetime(2026, 12, 31, 15, 30, tzinfo=timezone.utc))
     assert "2027" in prompt
     assert "2026" not in prompt
+
+
+def test_prompt_leaves_a_missing_year_to_the_code():
+    """모델이 올해를 채워 넣으면 12월에 올린 문서의 「1월 5일」이 11개월 전이 된다. 연도 없이
+    받아야 `normalize` 가 다음 해로 넘길 수 있다."""
+    prompt = build_prompt("- 1월 5일 시무식", now=NOW)
+    assert "`MM-DDTHH:MM`" in prompt
+    assert "연도가 없으면 2026" not in prompt

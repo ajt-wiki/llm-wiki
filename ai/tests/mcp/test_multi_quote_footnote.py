@@ -65,5 +65,6 @@ async def test_교체_재조정_게이트가_인용문_두_개짜리_각주를_�
     session = SimpleNamespace(fs=fs, scope_id=scope_id, scope_key=SCOPE,
                               error_code="WIKI_TRANSFORMATION_FAILED")
 
-    await WikiSession.assert_lint_clean(
-        session, [{"address": address, "footnote": "1"}])
+    fs.replaced_citations = frozenset({(address, "1")})
+
+    await WikiSession.assert_lint_clean(session)

@@ -9,11 +9,17 @@ from document_parser.errors import DocumentParseFailure
 from document_parser.pdf_parser import needs_ocr
 
 
+# 글자는 없고 그림만 있는 페이지. 스캔한 페이지가 이렇다.
+SCANNED = "<스캔>"
+
+
 def _write_pdf(path: Path, *texts: str) -> None:
     document = pymupdf.open()
     for text in texts:
         page = document.new_page()
-        if text:
+        if text == SCANNED:
+            page.draw_rect(pymupdf.Rect(72, 72, 300, 200), fill=(0, 0, 0))
+        elif text:
             page.insert_text((72, 72), text)
     document.save(path)
     document.close()
@@ -23,7 +29,7 @@ def test_scanned_page_uses_the_injected_vision_ocr_engine(tmp_path: Path):
     """OCR 이 필요한 페이지는 주입된 비전 엔진으로 읽는다 — 로컬 Tesseract 를 타지 않는다
     (S15P11B106-180). 엔진에는 페이지 PNG 가 넘어가고, 그 반환 텍스트가 결과가 된다."""
     path = tmp_path / "scan.pdf"
-    _write_pdf(path, "")  # 텍스트 없는 페이지 → needs_ocr
+    _write_pdf(path, SCANNED)
 
     class FakeEngine:
         def __init__(self) -> None:
@@ -47,7 +53,7 @@ def test_scanned_page_uses_the_injected_vision_ocr_engine(tmp_path: Path):
 def test_injected_vision_ocr_failure_is_a_structured_error(tmp_path: Path):
     """엔진이 DocumentParseFailure 를 올리면 Tesseract 실패와 같은 경로로 흡수한다."""
     path = tmp_path / "scan.pdf"
-    _write_pdf(path, "")
+    _write_pdf(path, SCANNED)
 
     class FailingEngine:
         def ocr_image(self, png_bytes: bytes) -> str:
@@ -121,11 +127,37 @@ def test_pdf_extension_is_case_insensitive_and_accepts_ocr_language(tmp_path: Pa
     assert result.pages[0].method == "native"
 
 
-def test_pdf_with_a_blank_page_preserves_native_pages_when_ocr_is_unavailable(
+def test_blank_pages_are_skipped_without_ocr(tmp_path: Path):
+    """장 사이의 빈 쪽 하나가 문서 전체를 실패시키지 않는다. 쪽 번호는 그대로다."""
+    path = tmp_path / "with-blank.pdf"
+    _write_pdf(path, "Minimum paid leave is 25 days.", "", "Overtime needs prior approval.")
+
+    class NeverCalled:
+        def ocr_image(self, png_bytes: bytes) -> str:
+            raise AssertionError("빈 쪽은 비전 OCR 에 보내지 않는다")
+
+    result = parse(path, ParseOptions(ocr_engine=NeverCalled()))
+
+    assert result.error is None
+    assert [page.page for page in result.pages] == [1, 3]
+    assert "Overtime" in result.text
+
+
+def test_fully_blank_pdf_has_no_text_to_read(tmp_path: Path):
+    path = tmp_path / "blank.pdf"
+    _write_pdf(path, "", "")
+
+    result = parse(path)
+
+    assert result.error is not None
+    assert result.error.code == "native_extraction_empty"
+
+
+def test_pdf_with_a_scanned_page_preserves_native_pages_when_ocr_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     path = tmp_path / "mixed.pdf"
-    _write_pdf(path, "Minimum paid leave is 25 days.", "")
+    _write_pdf(path, "Minimum paid leave is 25 days.", SCANNED)
     monkeypatch.setattr(
         pdf_parser,
         "ocr_page",
@@ -151,11 +183,11 @@ def test_pdf_with_a_blank_page_preserves_native_pages_when_ocr_is_unavailable(
     assert result.warnings == ("ocr_unavailable",)
 
 
-def test_fully_blank_pdf_returns_ocr_unavailable_when_tesseract_is_missing(
+def test_fully_scanned_pdf_returns_ocr_unavailable_when_tesseract_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    path = tmp_path / "blank.pdf"
-    _write_pdf(path, "")
+    path = tmp_path / "scan.pdf"
+    _write_pdf(path, SCANNED)
     monkeypatch.setattr(
         pdf_parser,
         "ocr_page",

@@ -217,3 +217,16 @@ def test_the_same_warning_is_not_repeated():
 
     year_warnings = [w for w in warnings if "연도가 없어" in w]
     assert len(year_warnings) == 1, warnings
+
+
+def test_a_leap_day_without_a_year_is_read():
+    schedules, _ = normalize(_raw(startLocal="02-29T09:00", endLocal="02-29T10:00"),
+                             now=datetime(2028, 1, 10, tzinfo=timezone.utc))
+    assert schedules[0].start_at == datetime(2028, 2, 29, 0, 0, tzinfo=timezone.utc)
+
+
+def test_a_leap_day_that_rolls_past_a_common_year_does_not_crash():
+    """2028년 8월에 본 2월 29일을 다음 해로 넘기면 없는 날짜다. 올해로 둔다."""
+    schedules, _ = normalize(_raw(startLocal="02-29T09:00", endLocal="02-29T10:00"),
+                             now=datetime(2028, 8, 10, tzinfo=timezone.utc))
+    assert schedules[0].start_at == datetime(2028, 2, 29, 0, 0, tzinfo=timezone.utc)

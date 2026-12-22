@@ -128,3 +128,28 @@ def test_the_two_probes_have_different_thresholds():
     text = "# 8월 행사 안내\n- 12일 워크숍 09:00\n"
     assert has_date_pattern(text) is False
     assert has_any_date_evidence(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "일시: '26. 8. 12. 14:00",
+    "26.8.12 하계 워크숍",
+    "8.12 ~ 8.14 하계 워크숍",
+    "워크숍 8. 12. 까지 신청",
+    "| 8.12 | 워크숍 |",
+    "20260812 정기 점검",
+    "Workshop on Aug 12",
+    "12 August, all hands",
+])
+def test_lenient_probe_accepts_common_short_dates(text):
+    """공문·엑셀에서 흔한 표기다. 근거가 없다고 보면 모델이 맞게 뽑은 일정을 버린다."""
+    assert has_any_date_evidence(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "1.1 목적\n1.2 적용 범위",
+    "배율은 1.5배, 버전은 3.12 입니다.",
+    "주문번호 20269912, 마케팅 담당",
+    "Mayor 12 people",
+])
+def test_lenient_probe_does_not_read_numbering_as_dates(text):
+    assert has_any_date_evidence(text) is False

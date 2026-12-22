@@ -122,14 +122,14 @@ def build_router(app: FastAPI) -> APIRouter:
                 # 교체는 삭제와 다르다: 새 내용이 있고 에이전트가 그것을 읽어야 한다.
                 # backlink 는 옛 내용 기준으로 이미 뽑았으므로(고칠 곳은 옛 근거를 인용한
                 # 문단이다) 이제 같은 주소의 본문만 새 내용으로 바꿔 얹는다.
-                await _restage_replacement(session, payload, address)
+                await _restage_replacement(session, payload, address, affected)
                 instruction = reconcile_instruction(address, payload.scopeKey,
                                                     payload.changeType, affected)
                 limit = time_limit_seconds(len(payload.parsedMarkdown or removed))
 
             result = await session.run_agent(instruction, limit)
             session.assert_the_agent_looked_at_the_wiki(result)
-            await session.assert_lint_clean(affected if payload.replacementFileName else ())
+            await session.assert_lint_clean()
             response = await _assemble(
                 session, summary=result.text.strip() or "변경이 없습니다.",
                 current_categories=_category_map(session.fs.categories))
@@ -176,7 +176,7 @@ def build_router(app: FastAPI) -> APIRouter:
 
 
 async def _restage_replacement(session: WikiSession, payload: TransformRequest,
-                               address: str) -> None:
+                               address: str, affected: list[dict]) -> None:
     """교체된 새 내용을 같은 주소에 얹는다.
 
     이것이 없으면 `parsedMarkdown`(새 본문)이 버려져 에이전트가 새 내용을 볼 방법이 아예
@@ -190,3 +190,7 @@ async def _restage_replacement(session: WikiSession, payload: TransformRequest,
     row = await session.fs.get(session.scope_id, address)
     await session.stage_source(payload.documentId, payload.parsedMarkdown,
                                payload.replacementFileName or (row or {}).get("original_file_name"))
+    if payload.replacementFileName:
+        session.fs.replacement_name = payload.replacementFileName
+        session.fs.replaced_citations = frozenset(
+            (item["address"], item["footnote"]) for item in affected)

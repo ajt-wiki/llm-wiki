@@ -36,6 +36,12 @@ class VaultFS(ABC):
     scope_key: str
     job_id: str | None
 
+    # 이번 작업이 교체한 원본문서를 인용하던 각주 `(주소, 라벨)` 과 그 문서의 새 이름.
+    # 이 각주들은 모두 새 내용에 맞아야 반영된다. 에이전트가 보는 `lint` 와 반영 게이트가
+    # 같은 판정을 하도록 둘 다 여기를 본다.
+    replaced_citations: frozenset[tuple[str, str]] = frozenset()
+    replacement_name: str = ""
+
     # ----- scope ------------------------------------------------------------
 
     @abstractmethod

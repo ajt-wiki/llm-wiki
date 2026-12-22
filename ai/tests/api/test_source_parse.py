@@ -228,3 +228,40 @@ def test_a_wrong_api_key_is_rejected():
 
     assert response.status_code == 401
     assert response.json()["code"] == "INVALID_INTERNAL_API_KEY"
+
+
+async def test_a_long_parse_does_not_block_other_requests(monkeypatch):
+    """스캔 PDF 는 쪽마다 비전 OCR 을 불러 몇 분이 걸린다. 그동안 서버가 멈추면 상태 확인이
+    실패하고 챗봇 답변도 기다린다."""
+    import asyncio
+    import threading
+
+    import httpx
+
+    from document_parser import ParseResult
+    from wiki_api.routers import source_parse
+
+    started, release = threading.Event(), threading.Event()
+
+    def slow_parse(*_args):
+        started.set()
+        release.wait(5)
+        return ParseResult(text="다 읽었다")
+
+    monkeypatch.setattr(source_parse, "_parse_bytes", slow_parse)
+    transport = httpx.ASGITransport(app=create_app(api_key=API_KEY))
+    async with httpx.AsyncClient(transport=transport, base_url="http://ai") as client:
+        parsing = asyncio.create_task(client.post(
+            PATH, data=_form(), files={"file": ("취업규칙.md", b"x", "text/markdown")},
+            headers={"X-Internal-API-Key": API_KEY}))
+        while not started.is_set() and not parsing.done():
+            await asyncio.sleep(0.01)
+
+        health = await client.get("/health")
+        still_parsing = not parsing.done()
+        release.set()
+        parsed = await parsing
+
+    assert health.status_code == 200
+    assert still_parsing, "파싱이 끝날 때까지 다른 요청이 기다렸다"
+    assert parsed.json()["parsedMarkdown"] == "다 읽었다"
