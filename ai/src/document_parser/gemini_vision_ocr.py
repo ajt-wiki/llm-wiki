@@ -1,7 +1,7 @@
 """스캔 PDF 페이지를 Google Gemini 비전 모델로 읽는 OCR 엔진.
 
 GMS 게이트웨이는 Anthropic·OpenAI만 프록시하고 Google은 포함하지 않는다
-(`ai/CLAUDE.md` 참고 — `.env.example`의 GMS 설명) — 그래서 이 어댑터는 GMS를 거치지
+(`.env.example`의 GMS 설명 참고) — 그래서 이 어댑터는 GMS를 거치지
 않고 Google Generative Language API에 직접 붙는다. 무료 티어가 있는 Flash 계열 모델을
 쓴다.
 
