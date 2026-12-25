@@ -161,7 +161,7 @@ public class MemberService {
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
-        // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(FR-USR-007:
+        // 수정(S15P11B106-71): 가드 1 — 가입 승인(APPROVED)된 사용자만 이 API로 수정할 수 있다(구판 FR-USR-007:
         //   "관리자는 승인된 사용자 계정을 조회·수정"). PENDING/REJECTED 계정을 여기서 ACTIVE·ADMIN으로 바꾸면
         //   가입 승인 절차를 우회한 무효 데이터가 되므로, 승인·거부 전용 API로만 상태를 바꾸도록 409로 막는다.
         if (member.getSignupStatus() != SignupStatus.APPROVED) {

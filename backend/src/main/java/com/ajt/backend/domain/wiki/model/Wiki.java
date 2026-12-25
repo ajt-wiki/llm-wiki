@@ -145,7 +145,7 @@ public class Wiki {
     }
 
     /**
-     * 이 범위에서 빠진 원본문서를 참조 목록에서 지웁니다. (DR-014 하드 삭제, FR-DOC-008 범위 변경)
+     * 이 범위에서 빠진 원본문서를 참조 목록에서 지웁니다. (FR-DOC-003)
      */
     public void removeDocumentRef(long documentId) {
         this.documentRefs = documentRefs.stream()

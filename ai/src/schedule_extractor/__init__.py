@@ -25,7 +25,7 @@ __all__ = ["ExtractedSchedule", "Extraction", "JsonCompletionProvider",
 class ExtractedSchedule:
     order: int
     title: str
-    content: str | None      # 없으면 warning. FR-SCH-001 이 추출을 요구한다
+    content: str | None      # 없으면 warning. 구판 FR-SCH-001 이 추출을 요구한다
     target_text: str | None  # 같음
     location: str | None     # 요구 대상 아니다. 없어도 조용히 넘어간다
     start_at: datetime       # tz-aware UTC
@@ -63,7 +63,7 @@ async def extract_schedules(markdown: str, *, now: datetime,
     # 문서에 날짜로 읽힐 근거가 하나도 없으면 어떤 일정도 성립할 수 없다 — 나온
     # 것은 모델이 만들어낸 것이다. 실측에서 qwen2.5:7b-instruct 가 날짜 없는
     # 안내문에 {연도}-01-01 짜리 일정을 발명했다. 프롬프트가 금지해도 어긴다.
-    # NFR-AI-002 는 근거 없는 생성을 금지한다.
+    # NFR-AI-001은 근거 없는 생성을 금지한다.
     #
     # `has_date_pattern` 이 아니라 `has_any_date_evidence` 를 쓴다 — 그 함수는
     # 모델의 0건을 검증하는 엄격한 검사라서, 여기(모델이 이미 일정을 낸 경우)에

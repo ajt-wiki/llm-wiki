@@ -15,7 +15,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 
 /**
- * 답변 출처입니다. Wiki 또는 일정 중 하나를 가리키며, 종류와 표시용 제목을 함께 보관합니다(FR-QNA-006).
+ * 답변 출처입니다. Wiki 또는 일정 중 하나를 가리키며, 종류와 표시용 제목을 함께 보관합니다(FR-QNA-003).
  * wiki/schedule 원본 행이 삭제되면 FK는 SET NULL 되지만 source_type과 source_title은 남아 이력 표시가 유지됩니다.
  * 그래서 종류는 번호가 비었는지로 판단하지 않는다.
  */

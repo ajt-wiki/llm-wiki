@@ -291,7 +291,7 @@ class ScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("목록: 일정을 고칠 수 있는 사람에게만 어느 파일에서 찾았는지 함께 준다(FR-SCH-009)")
+    @DisplayName("목록: 일정을 고칠 수 있는 사람에게만 어느 파일에서 찾았는지 함께 준다(FR-SCH-006)")
     void listShowsSourceDocumentOnlyToManagers() {
         Member manager = member("mgr@ajt.com");
         Member reader = member("reader@ajt.com");

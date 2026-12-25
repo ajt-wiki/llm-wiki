@@ -6,7 +6,7 @@ OCR is a separate spike. Page-range reading stays, because a parsed PDF lands in
 `document_pages` and a citation needs the page number.
 
 A source read shows its original filename, because the path no longer carries it
-(DR-016) and a footnote has to name it.
+(legacy DR-016) and a footnote has to name it.
 """
 
 from __future__ import annotations

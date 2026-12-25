@@ -7,14 +7,14 @@ and uvicorn are already installed and this needs no new dependency.
 Two things differ from upstream, both because our graph carries more:
 
   * Upstream inferred a node's kind from its path (`concepts/`, `entities/`).
-    Category is a real field here (DR-019 keeps it out of the path), so it is
+    Category is a real field here (legacy DR-019 keeps it out of the path), so it is
     returned as-is and the viewer colours by it.
   * Upstream had one edge per (source, target, type). Ours is per footnote and
     carries `location` and `quote`, so the viewer can show the cited sentence
     itself — which is how a reader checks a claim without opening the source.
 
 Only the live layer is exposed. A work layer is unverified by definition
-(DR-007), and showing it would draw pages that may never be committed.
+(legacy DR-007), and showing it would draw pages that may never be committed.
 
     uv run python -m wiki_mcp.graph_api --root ./data --scope ALL --port 8000
 """

@@ -126,7 +126,7 @@ class CategoryRefs:
 
     12건 측정에서 카테고리가 5개로 수렴했다. 기존 이름을 매번 `create` 로 내면 Spring 이
     같은 이름을 반복 생성해 그 수렴이 응답 층에서 무너진다. 카테고리는 에이전트가 관리하고
-    관리자는 조회만 하므로(FR-WIKI-014, DR-019) 중복을 걸러낼 사람이 없다.
+    관리자는 조회만 하므로(구판 FR-WIKI-014, 구판 DR-019) 중복을 걸러낼 사람이 없다.
     """
 
     def __init__(self, current: dict[str, str] | None = None):
@@ -202,7 +202,7 @@ async def build_response(fs, scope_id: str, *, summary: str,
             wikiId=None if is_new else ref,
             # 신규에만 실어 보낸다 (I1). 기존 위키의 실제 `wiki_path` 는 Spring 만 알고,
             # 여기 있는 값은 이번 세션의 하이드레이션 주소(`pages/{wikiId}.md`)일 뿐이다 —
-            # 그것을 되돌려주면 Spring 이 DR-016 컬럼을 덮어써 그 위키 파일이 404 가 된다.
+            # 그것을 되돌려주면 Spring 이 구판 DR-016 컬럼을 덮어써 그 위키 파일이 404 가 된다.
             wikiPath=(change.get("wikiPath") if change["type"] == "create" else None),
             title=change.get("title"),
             contentMarkdown=(row or {}).get("content"),

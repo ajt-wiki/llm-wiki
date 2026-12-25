@@ -26,7 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 /**
  * 활동 중인 세션이 끊기지 않는지 확인합니다(S15P11B106-206).
  *
- * <p>FR-USR-005는 <b>활동이 없는</b> 세션을 만료하라고 요구하지만, accessToken이 발급 시점 기준
+ * <p>세션 정책은 <b>활동이 없는</b> 세션을 만료하라고 요구하지만, accessToken이 발급 시점 기준
  * 고정 수명이라 계속 쓰고 있어도 1시간이면 끊겼다. 갱신 수단이 아예 없었다.
  *
  * <p>시각을 움직여야 하므로 {@link Clock}을 고정해 만든다.
@@ -93,7 +93,7 @@ class AccessTokenSlidingRenewalTest {
     @Test
     @DisplayName("만료된 뒤에는 갱신하지 않고 인증을 거부한다")
     void doesNotResurrectAnExpiredSession() throws Exception {
-        // 1시간 넘게 요청이 없었던 세션 — FR-USR-005 가 만료하라고 한 그 경우다.
+        // 1시간 넘게 요청이 없었던 세션 — 세션 정책이 만료하라고 한 그 경우다.
         MockHttpServletResponse response = callFilterAt(atMinutes(61), atMinutes(0));
 
         assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();

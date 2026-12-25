@@ -69,7 +69,7 @@ async def test_open_does_not_hydrate_anything(tmp_path):
 
 
 def test_address_comes_from_wiki_path():
-    """pageKey 는 에이전트가 발급한 값이라 wikiId 에서 유도할 수 없다 (DR-016)."""
+    """pageKey 는 에이전트가 발급한 값이라 wikiId 에서 유도할 수 없다 (구판 DR-016)."""
     assert address_from_wiki_path(f"wiki/{SCOPE}/pages/a3f2c1d4.md", SCOPE) \
         == "pages/a3f2c1d4.md"
     assert address_from_wiki_path(f"wiki/{SCOPE}/index.md", SCOPE) == "index.md"
@@ -208,7 +208,7 @@ async def test_source_is_searchable_after_staging(spring_vault):
 
 
 async def test_writes_still_land_in_the_work_layer(spring_vault):
-    """라이브 층은 에이전트에게 읽기 전용이다 (DR-007)."""
+    """라이브 층은 에이전트에게 읽기 전용이다 (구판 DR-007)."""
     scope_id, fs = spring_vault
     address = await fs.allocate_page(scope_id)
     await fs.write(scope_id, address, "---\ntitle: 새 페이지\n---\n\n본문", title="새 페이지")

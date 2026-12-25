@@ -54,7 +54,7 @@ public class QuestionAnswerTransactionService {
      * ({@code authorized}) 권한 밖 ID는 저장·응답에서 뺀다.
      *
      * <p>{@code sources}가 비어 있는 것은 정상이다 — 근거를 찾지 못한 답변이며
-     * {@code answer_source} 행이 0건이 된다 (FR-QNA-007).
+     * {@code answer_source} 행이 0건이 된다 (FR-QNA-004).
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public QuestionAskResponse saveAnswer(

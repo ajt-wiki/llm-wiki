@@ -1,12 +1,12 @@
 """Pure functions. No DB, no state.
 
-Addresses are relative to `wiki/{scopeKey}/` (`docs/AJT 파일 디렉터리 구조 설계.md`):
+Addresses are relative to `wiki/{scopeKey}/`:
 
     pages/a3f2c1d4.md                    a wiki page
     index.md                             the scope's table of contents
     sources/101/parsed/content.md         a parsed upload
 
-No category and no uploaded filename appears in a path (DR-016, DR-019).
+No category and no uploaded filename appears in a path (legacy DR-016, legacy DR-019).
 """
 
 from fnmatch import fnmatch

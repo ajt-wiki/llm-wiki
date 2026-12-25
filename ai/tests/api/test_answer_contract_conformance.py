@@ -210,7 +210,7 @@ def test_계약이_정한_세_상태만_낸다(chat_client):
 
 
 def test_응답_헤더에_요청_ID_가_돌아온다(chat_client):
-    """`X-Request-Id` 는 본문이 아니라 헤더로만 나간다 (API_컨벤션 6.4)."""
+    """`X-Request-Id` 는 본문이 아니라 헤더로만 나간다 (REST 컨벤션 6.4)."""
     response = chat_client(_example_runtime()).post(
         "/internal/v1/answers", json=_request_body("답변 생성"),
         headers={SPRING_HEADER: API_KEY, "X-Request-Id": "spring-rid-77"})

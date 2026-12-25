@@ -44,7 +44,7 @@ export function useWiki(wikiId) {
   })
 }
 
-// 그 공간의 관리자 전용(FR-AI-004). 화면(WikiPage)이 관리자에게만 이 패널을 그린다.
+// 그 공간의 관리자 전용(FR-WIKI-005). 화면(WikiPage)이 관리자에게만 이 패널을 그린다.
 // 오래 쓴 공간은 대화가 길어 최근 쪽만 받고, 더 오래된 쪽은 누를 때 받는다(chatPages.js).
 export function useWikiChatMessages(wikiId) {
   return useInfiniteQuery({

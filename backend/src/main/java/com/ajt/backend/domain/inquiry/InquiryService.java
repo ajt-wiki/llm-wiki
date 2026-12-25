@@ -345,7 +345,7 @@ public class InquiryService {
      * 지정 담당자와 최고관리자만 삭제할 수 있으며 답변을 하드 삭제하고 문의를 답변 대기 상태로 되돌립니다.
      *
      * <p>담당자가 이제 문의를 맡을 수 없으면(비활성화, 관리자에서 빠짐) 지우지 않는다. 답한 문의만 남은 담당자는 자격을
-     * 뺄 수 있어, 여기서 대기로 되돌리면 답할 사람이 없는 문의가 된다(DR-027).
+     * 뺄 수 있어, 여기서 대기로 되돌리면 답할 사람이 없는 문의가 된다(구판 DR-027).
      */
     @Transactional
     public void deleteAnswer(AuthenticatedMember loginMember, long inquiryId) {

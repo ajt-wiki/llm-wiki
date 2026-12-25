@@ -99,7 +99,7 @@ async def test_rebuild_leaves_no_duplicate_rows(vault):
 
 async def test_rebuild_does_not_wipe_the_work_layer(vault):
     """`rebuild_index`'s own docstring promises work layers are not rebuilt
-    (DR-009: a failed job changes nothing) — this pins that the DELETE doesn't
+    (구판 DR-009: a failed job changes nothing) — this pins that the DELETE doesn't
     wipe them either. Regression: an uncommitted page's file survived on disk
     but its `documents`/`document_references` rows were deleted outright
     because the DELETE wasn't scoped to `layer = 'live'` (2026-08-02 하네스 —
@@ -123,7 +123,7 @@ async def test_rebuild_does_not_wipe_the_work_layer(vault):
 
 
 async def test_rebuild_reports_source_names_it_cannot_recover(vault):
-    """A filename lives only in the DB (DR-016 keeps it out of the path), so a
+    """A filename lives only in the DB (구판 DR-016 keeps it out of the path), so a
     rebuild after the index is deleted outright cannot know it — and citations
     naming it stop resolving. Surfaced rather than hidden."""
     root, scope_id, _ = await _committed_wiki(vault)

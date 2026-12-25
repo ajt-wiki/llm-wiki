@@ -116,7 +116,7 @@ function canManageSchedule(schedule) {
   return false
 }
 
-// 일정 목록·상세 응답 모양. 찾은 파일은 그 일정을 고칠 수 있는 사람에게만 준다(FR-SCH-009).
+// 일정 목록·상세 응답 모양. 찾은 파일은 그 일정을 고칠 수 있는 사람에게만 준다(FR-SCH-006).
 function toScheduleResponse(schedule) {
   const { sourceGroupKey: _group, sourceOriginalFileName, ...item } = schedule
   return {

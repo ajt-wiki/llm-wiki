@@ -30,7 +30,7 @@ public record ScheduleDetailResponse(
             String sourceFileUrl
     ) {
 
-        /** 일정을 찾은 파일입니다. 손으로 넣은 일정이거나 보여 주지 않을 사람이면 null 입니다(FR-SCH-009). */
+        /** 일정을 찾은 파일입니다. 손으로 넣은 일정이거나 보여 주지 않을 사람이면 null 입니다(FR-SCH-006). */
         static SourceDocument of(Schedule schedule, boolean include) {
             if (!include || !schedule.hasSourceDocument()) {
                 return null;
@@ -41,7 +41,7 @@ public record ScheduleDetailResponse(
         }
     }
 
-    /** @param includeSourceDocument 원본 파일명과 주소를 내려줄지. 일정을 관리하는 사람에게만 준다(FR-SCH-009) */
+    /** @param includeSourceDocument 원본 파일명과 주소를 내려줄지. 일정을 관리하는 사람에게만 준다(FR-SCH-006) */
     public static ScheduleDetailResponse from(Schedule schedule, boolean includeSourceDocument) {
         SourceDocument sourceDocument = SourceDocument.of(schedule, includeSourceDocument);
 

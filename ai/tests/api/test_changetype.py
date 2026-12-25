@@ -351,7 +351,7 @@ def test_unknown_change_type_is_400():
 def test_removal_without_the_removed_markdown_is_400():
     """걷어낼 근거가 무엇이었는지 모르면 backlink 도 못 찾고 인용 대조도 못 한다.
 
-    어느 필드가 문제인지 `fieldErrors` 에 적는다 (API_컨벤션 6.2) — Spring 이 그것을
+    어느 필드가 문제인지 `fieldErrors` 에 적는다 (REST 컨벤션 6.2) — Spring 이 그것을
     사람이 읽을 문장으로 바꾼다."""
     body = dict(REQUEST)
     body.pop("removedParsedMarkdown")

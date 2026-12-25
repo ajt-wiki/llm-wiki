@@ -1,4 +1,4 @@
-"""라이브 층을 Spring Wiki 조회 API 에서 당겨오는 VaultFS — FR-WIKI-002 의 목표 형태.
+"""라이브 층을 Spring Wiki 조회 API 에서 당겨오는 VaultFS — legacy FR-WIKI-002 의 목표 형태.
 
 `spring.py`(push)와 나란한 세 번째 구현체다. 포트(`base.py`)와 툴 10개는 이 파일을
 모른다. 바뀌는 것은 라이브 층의 출처뿐이다.
@@ -8,7 +8,7 @@
 검색이 AI 안의 청크 FTS 로 돌기 때문이었는데, 여기서는 검색이 조회 API 로 나가므로 그
 제약이 없다.
 
-**검색은 두 곳에서 온다.** 조회 API 는 반영이 완료된 라이브만 색인한다(DR-029). 작업 중에
+**검색은 두 곳에서 온다.** 조회 API 는 반영이 완료된 라이브만 색인한다(legacy DR-029). 작업 중에
 에이전트가 쓴 페이지는 백엔드가 모르므로 내부 색인에서 찾아 합친다. 섞지 않고
 `origin` 으로 구분해 돌려준다 — 에이전트가 "내가 방금 쓴 것"과 "원래 있던 것"을
 구분하지 못하면 남의 페이지를 자기 초안으로 착각한다 (설계 §7.1).
@@ -184,7 +184,7 @@ class FederatedVaultFS(SpringVaultFS):
         await LocalVaultFS.close()
 
     async def _hydrate_catalog(self, scope_id: str) -> None:
-        # 카테고리 맵. FR-WIKI-014 의 생성·병합·삭제 판단 근거다 (설계 9.6). 목록의
+        # 카테고리 맵. legacy FR-WIKI-014 의 생성·병합·삭제 판단 근거다 (설계 9.6). 목록의
         # categoryName 만으로는 "빈 카테고리" 와 "사용량" 을 알 수 없다.
         self._catalog.categories = await self._client.categories()
         pages = await self._client.list_pages()
@@ -312,7 +312,7 @@ class FederatedVaultFS(SpringVaultFS):
         # 카테고리를 함께 넘긴다. `_insert_live` 는 프론트매터 우선이고
         # (`spring.py:218`) 없으면 인자를 쓰는데, 안 넘기면 UPDATE 가 NULL 로 덮어
         # (`spring.py:234-241`) 하이드레이션이 받아둔 categoryName 이 페이지를 읽는
-        # 순간 사라진다 — browse 의 카테고리 묶음과 FR-WIKI-014 근거가 함께 날아간다.
+        # 순간 사라진다 — browse 의 카테고리 묶음과 legacy FR-WIKI-014 근거가 함께 날아간다.
         await self._insert_live(
             scope_id, address, body.get("contentMarkdown") or "",
             wiki_id=wiki_id, title=body.get("title"),

@@ -7,10 +7,10 @@ Two properties come from that:
   * **Scope isolation is structural.** The process holds one scope's live
     directory, so no tool can reach another scope's pages. That is the local
     stand-in for the permission filter Spring applies, where an invisible page
-    must 404 rather than 403 (FR-ACL-006, NFR-SEC-003).
+    must 404 rather than 403 (FR-ACL-005, NFR-SEC-003).
   * **Writes cannot reach the served files.** Every write lands in
     `work/{jobId}/output` and the backend decides what is committed
-    (DR-007/008, API convention 10.2).
+    (legacy DR-007/008, API convention 10.2).
 
 Usage:
     uv run python -m wiki_mcp.local_server --root ./data --scope ALL --job-id 9001
@@ -29,7 +29,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="LLM Wiki MCP 서버 (로컬 stdio)")
     parser.add_argument("root", nargs="?", default=".", help="저장소 루트 (/data/ajt에 해당)")
     parser.add_argument("--root", dest="root_flag", default=None, help="저장소 루트")
-    parser.add_argument("--scope", default="ALL", help="이 서버가 다루는 scope_key (ALL, D1, D1-D2)")
+    parser.add_argument("--scope", default="ALL", help="이 서버가 다루는 scope_key (ALL 또는 공간 키)")
     parser.add_argument("--job-id", default=None, help="작업 ID. 없으면 읽기 전용 세션이다")
     parser.add_argument(
         "--tool-log", default=None,

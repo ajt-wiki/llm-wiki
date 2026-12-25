@@ -79,7 +79,7 @@ ROWS = [
     (_issue("dangling-link", LIVE, link_target="pages/nowhere.md"), "info"),
     (_issue("missing-frontmatter", LIVE), "info"),
     (_issue("unresolved-citation", LIVE, footnote="1"), "info"),
-    # FR-DOC-012 — 정당한 무변경 재투입이 있다.
+    # 구판 FR-DOC-012 — 정당한 무변경 재투입이 있다.
     (_issue("uncited-source", SOURCE), "info"),
     # 참고와 안내는 막지 않는다.
     (_issue("missing-description", severity="warn"), "info"),

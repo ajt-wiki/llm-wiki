@@ -573,7 +573,7 @@ export const documents = [
   ...libraryDocuments,
 ]
 
-// ai_job.status: waiting, processing, completed, failed, cancelled — 문서와 별도로 관리한다(DR-005).
+// ai_job.status: waiting, processing, completed, failed, cancelled — 문서와 별도로 관리한다(구판 DR-005).
 export const aiJobs = [
   {
     jobId: '1',
@@ -726,7 +726,7 @@ export function findAiJobById(jobId) {
 }
 
 // ── Wiki ─────────────────────────────────────────────────────────
-// AI가 관리하는 카테고리(FR-WIKI-014). 관리자는 조회만 하므로 여기서도 수정 핸들러를 만들지 않는다.
+// AI가 관리하는 카테고리(FR-WIKI-002). 관리자는 조회만 하므로 여기서도 수정 핸들러를 만들지 않는다.
 export const wikiCategories = [
   { wikiCategoryId: '9', scopeKey: 'S-hr', name: '휴가 및 근태', description: 'AI가 분류한 휴가·근태 규정' },
   { wikiCategoryId: '10', scopeKey: 'S-hr', name: '복리후생', description: 'AI가 분류한 복리후생 안내' },
@@ -771,7 +771,7 @@ export const wikis = [
   ...libraryWikis,
 ]
 
-// wikiId → 관리자·에이전트 대화 목록. FR-AI-004: 작업 ID가 아니라 Wiki ID에 연결.
+// wikiId → 관리자·에이전트 대화 목록. 대화는 Wiki ID에 연결해 저장한다.
 export const wikiChatMessages = {
   101: [
     {

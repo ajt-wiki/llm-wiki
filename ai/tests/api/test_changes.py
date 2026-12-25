@@ -4,7 +4,7 @@
 링크하려면 쓰는 쪽이 이름을 발급해야 한다. 계약은 그것을 파일명이 아니라 응답 안 참조로
 표현하므로 매핑이 1:1 이다.
 
-`evidence` 가 붙는 이유는 FR-AI-009 다 — 「각 변경의 근거 문서 위치」를 `summary` 문자열
+`evidence` 가 붙는 이유는 구판 FR-AI-009 다 — 「각 변경의 근거 문서 위치」를 `summary` 문자열
 하나로는 담을 수 없다.
 """
 
@@ -152,7 +152,7 @@ async def test_a_page_the_agent_left_out_of_index_md_still_gets_an_entry(vault, 
 
 
 async def test_nothing_changed_sends_no_index_entries(vault, scope_row):
-    """변경이 없으면 요약 제안도 보내지 않는다 — 무변경 재투입(FR-DOC-012)이 아무 요약도
+    """변경이 없으면 요약 제안도 보내지 않는다 — 무변경 재투입(구판 FR-DOC-012)이 아무 요약도
     건드리지 않는다."""
     _, scope_id, fs = vault
     address = await _write_titled(fs, scope_id, "가 회의", _titled_page("가 회의", "회의"))
@@ -236,7 +236,7 @@ async def test_create_becomes_a_wiki_change_with_a_temp_ref(vault, scope_row):
 
 
 async def test_evidence_carries_location_and_quote(vault, scope_row):
-    """lint 가 원문 대조한 그 값이 그대로 실린다 (FR-AI-009, NFR-AI-002)."""
+    """lint 가 원문 대조한 그 값이 그대로 실린다 (구판 FR-AI-009, NFR-AI-001)."""
     _, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)
     await fs.write(scope_id, address, PAGE, title="회의 운영")
@@ -275,7 +275,7 @@ async def test_relation_changes_never_carry_a_wiki_document_item(vault, scope_ro
 
 
 async def test_an_inline_wiki_link_becomes_an_undirected_wiki_wiki_relation(vault, scope_row):
-    """DR-002·003 의 Wiki-Wiki 쪽. **이 단정이 없어서 조립이 KeyError 로 500 이었다.**
+    """구판 DR-002·003 의 Wiki-Wiki 쪽. **이 단정이 없어서 조립이 KeyError 로 500 이었다.**
 
     `get_forward_references()` 는 대상 문서의 주소를 `address` 컬럼으로 준다
     (`mcp/vaultfs/local.py` 의 SELECT — `get_backlinks`·`search.py`·`references.py` 도 전부
@@ -411,7 +411,7 @@ async def test_a_link_to_a_page_this_job_removes_sends_no_relation_change(vault,
 
 
 async def test_wiki_change_carries_the_wiki_path(vault, scope_row):
-    """C2. Spring 이 DR-016 `wiki_path` 컬럼에 그대로 저장하고, 신규 페이지 사이의 본문
+    """C2. Spring 이 구판 DR-016 `wiki_path` 컬럼에 그대로 저장하고, 신규 페이지 사이의 본문
     링크를 실제 `wikiId` 로 치환할 때 이 값이 열쇠다."""
     _, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)
@@ -423,8 +423,8 @@ async def test_wiki_change_carries_the_wiki_path(vault, scope_row):
 
 
 async def test_known_category_is_referenced_by_its_id_not_recreated(vault, scope_row):
-    """카테고리는 에이전트가 관리하고 관리자는 조회만 한다 (FR-WIKI-014). 그 관리가 성립하려면
-    이미 있는 이름을 다시 만들지 않고 그 `wikiCategoryId` 를 가리켜야 한다 (DR-019)."""
+    """카테고리는 에이전트가 관리하고 관리자는 조회만 한다 (구판 FR-WIKI-014). 그 관리가 성립하려면
+    이미 있는 이름을 다시 만들지 않고 그 `wikiCategoryId` 를 가리켜야 한다 (구판 DR-019)."""
     _, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)
     await fs.write(scope_id, address, PAGE, title="회의 운영", category="근무 정책")
@@ -451,7 +451,7 @@ async def test_unknown_category_is_created_and_referenced_by_temp_id(vault, scop
 
 
 async def test_no_changes_gives_empty_lists(vault, scope_row):
-    """재투입에서 변경 0 은 정상이다 (FR-DOC-012). 오류가 아니다."""
+    """재투입에서 변경 0 은 정상이다 (구판 FR-DOC-012). 오류가 아니다."""
     _, scope_id, fs = vault
     response = await build_response(fs, scope_id, summary="변경이 없습니다.")
     assert response.wikiChanges == []

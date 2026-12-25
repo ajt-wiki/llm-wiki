@@ -18,7 +18,7 @@ import java.time.Instant;
 import lombok.Getter;
 
 /**
- * 사용자 질문 이력 엔티티입니다(FR-QNA-008).
+ * 사용자 질문 이력 엔티티입니다(FR-QNA-005).
  * 대화 키로 멀티턴을 묶고, 질문 유형·성공 여부·실패 사유를 함께 보관합니다.
  * 답변 생성(AI 연동)은 별도 기능이며, 이 도메인은 저장된 이력의 조회를 담당합니다.
  */
@@ -78,7 +78,7 @@ public class AiQuestion {
     }
 
     /**
-     * 질문 이력 저장용 팩토리입니다. 성공/실패 이력을 모두 표현합니다(FR-QNA-008).
+     * 질문 이력 저장용 팩토리입니다. 성공/실패 이력을 모두 표현합니다(FR-QNA-005).
      */
     public static AiQuestion create(
             Member member,
@@ -98,7 +98,7 @@ public class AiQuestion {
         this.failureReason = null;
     }
 
-    /** 답변 생성이 실패했을 때 사유를 남깁니다. 실패 이력도 조회에 노출됩니다(FR-QNA-008). */
+    /** 답변 생성이 실패했을 때 사유를 남깁니다. 실패 이력도 조회에 노출됩니다(FR-QNA-005). */
     public void recordFailure(String failureReason) {
         this.success = false;
         this.failureReason = TextLimit.cut(failureReason, FAILURE_REASON_MAX_LENGTH);

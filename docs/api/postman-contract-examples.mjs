@@ -1046,7 +1046,7 @@ const contracts = {
             // 카테고리를 추정해야 하고, 한 응답이 카테고리를 둘 이상 만들면 실패한다.
             wikiCategoryRef: "category-temp-1",
             // `action`이 `create`일 때만 실린다. 신규 페이지의 파일명은 에이전트가 발급한
-            // 값이라 `wikiId`에서 유도할 수 없다. 백엔드가 `wiki.wiki_path`(DR-016)를 채우고
+            // 값이라 `wikiId`에서 유도할 수 없다. 백엔드가 `wiki.wiki_path`를 채우고
             // 본문에 남은 신규 페이지 링크를 실제 ID로 치환하는 데 필요하다.
             wikiPath: "wiki/D1-D2/pages/a3f2c1d4.md",
             title: "휴가 규정",
@@ -1188,12 +1188,11 @@ const contracts = {
   },
 
   // ---- Wiki 조회 창구 (FastAPI → Spring Boot) --------------------------------
-  // FR-WIKI-002 가 요구하는 "백엔드가 검색·본문·관계 조회 수단을 제공하고 에이전트가
-  // 필요한 Wiki 를 선택해 조회한다"의 창구다. 방향이 나머지와 반대다 — FastAPI 가
+  // 백엔드가 검색·본문·관계 조회 수단을 제공하고 에이전트가 필요한 Wiki를 선택한다. 방향이 나머지와 반대다 — FastAPI 가
   // 호출자이고 Spring Boot 가 응답한다.
   //
   // 대표 오류를 404 로 둔 이유: 허가 범위 밖 조회를 403 이 아니라 404 로 돌려주는 것이
-  // 이 창구의 핵심 규약이다 (NFR-SEC-003 · FR-ACL-006 존재 여부 비노출).
+  // 이 창구의 핵심 규약이다 (NFR-SEC-003 · FR-ACL-005 존재 여부 비노출).
   "GET /internal/v1/wiki-search": {
     success: {
       httpStatus: 200,

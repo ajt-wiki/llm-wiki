@@ -2,7 +2,7 @@
 
 Replaces lucas-llmwiki `mcp/vaultfs/sqlite.py`. Upstream had one writable tree;
 this has two, because nothing may reach the served files until it is verified
-(DR-007/008, NFR-REL-001):
+(legacy DR-007/008, NFR-REL-001):
 
     {root}/wiki/{scopeKey}/          live. read-only to the agent
         sources/{documentId}/parsed/content.md
@@ -22,7 +22,7 @@ can iterate — write, read back, lint, fix — without touching the live tree.
 Scope isolation is structural: one process holds one scope's live directory, so
 no tool can address another scope. That is the local stand-in for the permission
 filter Spring applies, where an invisible page must 404 rather than 403
-(FR-ACL-006, NFR-SEC-003).
+(FR-ACL-005, NFR-SEC-003).
 """
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ class LocalVaultFS(VaultFS):
         return resolved
 
     def relative_path(self, address: str) -> str:
-        """The value the backend stores in `wiki.wiki_path` (DR-016)."""
+        """The value the backend stores in `wiki.wiki_path` (legacy DR-016)."""
         return f"wiki/{self.scope_key}/{address}"
 
     # ----- scope ------------------------------------------------------------
@@ -546,7 +546,7 @@ class LocalVaultFS(VaultFS):
     # ----- handover ---------------------------------------------------------
 
     async def pending_changes(self, scope_id: str) -> list[dict]:
-        """The work layer, expressed as the change set FR-AI-009 asks for."""
+        """The work layer, expressed as the change set legacy FR-AI-009 asks for."""
         db = self._conn()
         cursor = await db.execute(
             f"SELECT {self._COLUMNS}, deleted FROM documents "
@@ -583,7 +583,7 @@ class LocalVaultFS(VaultFS):
     async def _evidence(self, scope_id: str, address: str) -> list[dict]:
         """Which source, at which location, for each footnote.
 
-        This is the per-change 근거 FR-AI-009 requires, and the payload a citation
+        This is the per-change 근거 legacy FR-AI-009 requires, and the payload a citation
         preview needs on the frontend.
         """
         rows = await self.get_forward_references(scope_id, address)
@@ -711,7 +711,7 @@ class LocalVaultFS(VaultFS):
 
 
 async def bootstrap_scope(scope_key: str) -> str:
-    """Ensure the live scope exists with its index page (FR-WIKI-013, DR-015)."""
+    """Ensure the live scope exists with its index page (legacy FR-WIKI-013, legacy DR-015)."""
     fs = LocalVaultFS(scope_key)
     scope_id = await fs._ensure_scope()
     if await fs._row(scope_id, INDEX_ADDRESS, "live"):
@@ -781,7 +781,7 @@ async def register_source(scope_key: str, document_id: str, original_file_name: 
 
 async def commit_job(scope_key: str, job_id: str, scope_id: str,
                      next_wiki_id) -> list[dict]:
-    """Promote a verified work layer into the live tree (DR-008).
+    """Promote a verified work layer into the live tree (legacy DR-008).
 
     `next_wiki_id` stands in for the DB assigning `wiki.wiki_id`. The page file
     keeps its name — that is the whole point of allocating the key up front, and
@@ -820,7 +820,7 @@ async def commit_job(scope_key: str, job_id: str, scope_id: str,
         committed.append({**change, "wikiId": wiki_id, "committed": True})
 
     await db.commit()
-    # DR-010: a successful work space is removed immediately after reflection.
+    # legacy DR-010: a successful work space is removed immediately after reflection.
     work_dir = fs._work_dir()
     if work_dir.exists():
         for child in sorted(work_dir.rglob("*"), reverse=True):
@@ -830,7 +830,7 @@ async def commit_job(scope_key: str, job_id: str, scope_id: str,
 
 
 async def discard_job(scope_key: str, job_id: str, scope_id: str) -> int:
-    """Drop a failed job's work layer. The live tree is untouched (DR-009)."""
+    """Drop a failed job's work layer. The live tree is untouched (legacy DR-009)."""
     db = LocalVaultFS._conn()
     cursor = await db.execute(
         "DELETE FROM documents WHERE scope_id = ? AND layer = 'work'", (scope_id,)
@@ -840,7 +840,7 @@ async def discard_job(scope_key: str, job_id: str, scope_id: str) -> int:
 
 
 def write_job_state(scope_key: str, job_id: str, state: dict) -> None:
-    """`work/{jobId}/state.json` — 작업 유형, 단계, 대상 ID (AJT 8절, DR-005)."""
+    """`work/{jobId}/state.json` — 작업 유형, 단계, 대상 ID (AJT 8절, legacy DR-005)."""
     path = LocalVaultFS.root() / "work" / job_id / "state.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")

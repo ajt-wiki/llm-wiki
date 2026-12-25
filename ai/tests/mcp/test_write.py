@@ -67,7 +67,7 @@ def test_existing_frontmatter_is_left_alone():
 
 async def test_create_allocates_the_address(vault, scope_row):
     """The agent does not choose a path, so it cannot misfile a page and the
-    category cannot leak into one (DR-019)."""
+    category cannot leak into one (구판 DR-019)."""
     _, scope_id, fs = vault
     handler = WriteHandler(fs, scope_row)
     response = await handler.create("연차 휴가", "## 산정\n\n입사일 기준.",
@@ -294,7 +294,7 @@ async def test_merge_never_touches_the_index(vault, scope_row):
 
 
 async def test_merge_folds_pages_and_records_why(vault, scope_row):
-    """FR-AI-009 wants the summary to say 병합, and nothing can infer that from a
+    """구판 FR-AI-009 wants the summary to say 병합, and nothing can infer that from a
     removal — so the agent declares it."""
     _, scope_id, fs = vault
     handler = WriteHandler(fs, scope_row)

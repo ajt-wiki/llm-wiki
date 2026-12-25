@@ -3,7 +3,7 @@
 Sources are not deletable — the backend owns uploads and the store refuses a
 source address outright. `index.md` is built by the server and refuses too.
 
-Removal is hard to undo (FR-WIKI-006 provides no restore, and the only repair
+Removal is hard to undo (legacy FR-WIKI-006 provides no restore, and the only repair
 channel is the review chat), so this asks the agent to check the reference graph
 first and points it at `edit` for anything merely out of date.
 """

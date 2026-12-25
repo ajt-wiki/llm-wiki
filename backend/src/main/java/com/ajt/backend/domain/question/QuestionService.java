@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 질문 이력 조회 서비스입니다(FR-QNA-008).
+ * 질문 이력 조회 서비스입니다(FR-QNA-005).
  * 로그인 사용자 본인의 질문·답변·출처만 반환하며, 답변 생성(AI 연동)은 이 도메인의 책임이 아닙니다.
  */
 @Service

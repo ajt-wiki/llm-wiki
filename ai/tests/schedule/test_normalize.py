@@ -155,7 +155,7 @@ def test_an_entirely_empty_item_still_becomes_one_draft():
 
 
 def test_missing_content_and_target_are_warnings_not_drops():
-    """FR-SCH-001 이 내용·대상 추출을 요구한다. 버리는 것이 더 어긋난다 (설계 §3.3)."""
+    """구판 FR-SCH-001 이 내용·대상 추출을 요구한다. 버리는 것이 더 어긋난다 (설계 §3.3)."""
     schedules, warnings = normalize(_raw(content="", targetText=""), now=NOW)
     assert len(schedules) == 1
     assert schedules[0].content is None
@@ -165,7 +165,7 @@ def test_missing_content_and_target_are_warnings_not_drops():
 
 
 def test_missing_location_is_silent():
-    """장소는 FR-SCH-001 의 요구 대상이 아니다."""
+    """장소는 구판 FR-SCH-001 의 요구 대상이 아니다."""
     _, warnings = normalize(_raw(location=""), now=NOW)
     assert not any("장소" in warning for warning in warnings)
 

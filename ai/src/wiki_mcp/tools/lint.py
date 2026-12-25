@@ -14,7 +14,7 @@ Added here, each from a measured failure:
   * `footnote-in-frontmatter` — a model copied its opening sentence, marker and
     all, into `description`, which then renders as a literal `[^1]`.
   * `citation-location-not-found` / `citation-quote-not-found` — **the check
-    FR-WIKI-001 and NFR-AI-002 actually need.** Upstream verified only that the
+    FR-WIKI-001 and NFR-AI-001 actually need.** Upstream verified only that the
     cited file existed. Verifying the location, and the verbatim quote against
     the source text, is what turns "a footnote is present" into "the claim is
     supported". It was the first item on the earlier spike's unverified list.
@@ -28,7 +28,7 @@ guarded against an index drifting from content. Here content is the only writer.
 **여기서는 라이브 층이 에이전트에게 읽기 전용이다** (`vaultfs/base.py`). 그리고 지시가
 "마지막에 `lint` 를 부르고 `error` 를 전부 고친다" 다.
 
-`FR-WIKI-002` v2.9 에서 문맥 5개 상한이 없어져 위키가 전량 실려 오면, 남이 만든
+`legacy FR-WIKI-002` v2.9 에서 문맥 5개 상한이 없어져 위키가 전량 실려 오면, 남이 만든
 frontmatter·각주가 error 로 쏟아지고 에이전트가 그것을 고치려 든다. 고칠 수도 없다 —
 하이드레이션은 위키를 전부 올리지만 원본문서는 **이번 요청의 것만** 올리므로 다른 문서를
 인용하는 기존 각주는 구조적으로 풀리지 않는다. 유일한 「수정」은 남의 각주를 지우는 것이다.
@@ -186,7 +186,7 @@ async def classify(issue: LintIssue, *, work_addresses: Collection[str], fs, sco
     `editing` 이 거짓이면(작업 층이 없는 개발 도구 세션) 기존 각주를 가리지 않는다 — 거기서는
     라이브가 곧 현재라 모든 각주가 「원래 있던 것」이 되어 미해결 인용이 전부 사라진다.
 
-      * `error` 가 아니면 참고다. `uncited-source` 도 참고다 (FR-DOC-012 — 정당한 무변경
+      * `error` 가 아니면 참고다. `uncited-source` 도 참고다 (legacy FR-DOC-012 — 정당한 무변경
         재투입이 있다)
       * 이번에 교체된 원본을 인용하던 각주의 근거 오류(`REPLACED_BLOCKING_CODES`)는 막는다
       * 작업 층 — 실행 전부터 있던 `unresolved-citation` 은 참고, 라벨이 있는 근거 오류
@@ -582,7 +582,7 @@ class LintHandler:
 
         `_lint_citations` 는 **있는 각주가 원문과 맞는지**만 본다. 그래서 사실이 가장 밀집된
         곳(표)에 각주가 0개여도 통과했다 — 실측(하네스 13장)에서 26행·17행짜리 표가 각주 0으로
-        `error 0건` 을 받았다. 근거 기반 생성(NFR-AI-002)이 표에서 비어 있던 것이다.
+        `error 0건` 을 받았다. 근거 기반 생성(NFR-AI-001)이 표에서 비어 있던 것이다.
 
         **`warn` 이다.** `error` 로 하면 에이전트가 표 행마다 각주를 맞추려 돌다 턴 상한에
         걸린다 — 인용문 리터럴 일치를 `error` 로 강제했을 때 실제로 그랬다(2026-08-02 job 21:
@@ -887,7 +887,7 @@ class LintHandler:
 
         A link is safe only because every page in one scope has identical
         visibility. One that left the scope would leak the title of a page the
-        reader cannot see (FR-ACL-006, NFR-SEC-003), and a body link cannot be
+        reader cannot see (FR-ACL-005, NFR-SEC-003), and a body link cannot be
         filtered per viewer. One server serves one scope, so a link resolving to
         nothing here is either broken or cross-scope — both errors.
         """

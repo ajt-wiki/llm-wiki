@@ -11,7 +11,7 @@ when one exists, then defaulted:
 
   * `wiki_id` — assigned by the backend at commit, not written into the page.
   * `source_id` / `original_file_name` — the id is in the source path, but the
-    original filename only lives in the DB (DR-016 keeps it out of the path).
+    original filename only lives in the DB (legacy DR-016 keeps it out of the path).
 
 So a rebuild after the DB is deleted outright recovers the wiki but leaves source
 filenames unknown, and citations naming them stop resolving. That is a real limit,
@@ -37,7 +37,7 @@ async def rebuild_index(root: str | Path, scope_key: str) -> dict:
     """Drop and re-derive every row for one scope from `wiki/{scopeKey}/`.
 
     Returns counts. Work layers are not rebuilt — an in-flight job's output is
-    unverified by definition, and DR-009 says a failed job changes nothing.
+    unverified by definition, and legacy DR-009 says a failed job changes nothing.
     """
     from .local import _rows_to_dicts  # local import: private helper, same module
 

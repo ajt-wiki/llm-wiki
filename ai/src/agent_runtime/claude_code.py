@@ -10,7 +10,7 @@ were found on 2026-07-30 by the per-turn detail this file now records.
 
 1. **No `--bare`.** It refuses to read the logged-in session ("Not logged in ·
    Please run /login"), which pushes billing onto an API key and defeats the
-   point. A temp cwd keeps this repo's CLAUDE.md out of the prompt instead.
+   point. A temp cwd keeps this repo's AGENTS.md out of the prompt instead.
 2. **`--allowedTools` is not a boundary.** `--permission-mode bypassPermissions`
    waves the allowlist through, so a tool the model must not reach has to be one
    the server never registers. Here the server registers everything and the
@@ -78,7 +78,7 @@ from .stream_json import parse_stream
 
 SERVER_MODULE = "wiki_mcp.local_server"
 
-# NFR-PERF-002 caps one document at 10 minutes. An ingest is many tool calls in
+# The original experiment used ten minutes per document. An ingest is many tool calls in
 # one turn, so it gets the whole budget plus room for the lint retry loop.
 CALL_TIMEOUT_SECONDS = 900
 
@@ -160,7 +160,7 @@ class ClaudeCodeRuntime:
                 "--model", self._model_for(tier),
                 "--output-format", "json",
             ]
-            # 임시 cwd 는 이 저장소의 CLAUDE.md 가 프롬프트에 섞이지 않게 한다
+            # 임시 cwd 는 이 저장소의 AGENTS.md 가 프롬프트에 섞이지 않게 한다
             # (모듈 docstring 함정 1 — `--bare` 는 로그인 세션을 못 읽는다).
             proc = subprocess.run(argv, capture_output=True, text=True,
                                   timeout=limit, cwd=tmp, env=os.environ.copy())
@@ -261,7 +261,7 @@ class ClaudeCodeRuntime:
             # 앞 판본은 이 경우를 **성공으로 냈다.** `_payload` 가 JSONDecodeError 에
             # `{}` 를 돌려주고 `is_error` 가 falsy 라서, 아무것도 안 한 실행이 빈 본문의
             # 성공이 됐다. 세션이 그것을 「변경 없음」 200 으로 Spring 에 보내고
-            # `document_results` 에 성공으로 남는다 (NFR-AI-003 상실).
+            # `document_results` 에 성공으로 남는다 (구판 NFR-AI-003 상실).
             return RunResult(
                 text="", tool_calls=tool_calls, elapsed_seconds=elapsed, detail=detail,
                 error=("claude 출력에 result 이벤트가 없다 — 스트림이 잘렸거나 형식이 "

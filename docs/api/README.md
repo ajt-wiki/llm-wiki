@@ -3,7 +3,7 @@
 ## 계약 버전
 
 - 현재 버전: `2.2.1`
-- 기준 요구사항: `docs/requirements/요구사항정의서.md` v2.19
+- 기준 요구사항: [현행 요구사항정의서](../requirements/요구사항정의서.md)
 - 공개 API: 96개
 - Spring Boot → FastAPI 내부 API: 5개
 - FastAPI → Spring Boot Wiki 조회 API: 8개
@@ -57,7 +57,7 @@ P0 Request의 `Examples`에는 성공 응답과 대표 오류 응답이 저장�
 - 페이지 응답: `items`, `page`, `size`, `totalCount`, `totalPages`
 - FastAPI 내부 API 응답: 계약에 정의되지 않은 필드는 소비자가 무시한다. 추가 필드는 하위 호환으로 제공하며, 필수 필드의 삭제·의미 변경은 minor 이상 계약 버전 변경이 필요하다.
 
-Wiki 변환·문맥 선택 오류 응답은 공통 오류 구조에 선택 필드 `failureStage`를 추가할 수 있다. 값은 `context_load`, `agent_timeout`, `agent_error`, `lint_failed`, `assemble`, `scope_changed`이며 Spring Boot는 이를 `ai_job.document_results` JSON의 문서별 실패 단계로 저장한다. `scope_changed`는 변환 중 같은 `scope_key`의 Wiki가 바뀌어(DR-030) 반영하지 않고 종료한 경우다.
+Wiki 변환·문맥 선택 오류 응답은 공통 오류 구조에 선택 필드 `failureStage`를 추가할 수 있다. 값은 `context_load`, `agent_timeout`, `agent_error`, `lint_failed`, `assemble`, `scope_changed`이며 Spring Boot는 이를 `ai_job.document_results` JSON의 문서별 실패 단계로 저장한다. `scope_changed`는 변환 중 같은 `scope_key`의 Wiki가 바뀌어 조회 시점의 버전과 일치하지 않아 반영하지 않고 종료한 경우다.
 
 공통 오류 응답은 다음 구조를 사용한다.
 

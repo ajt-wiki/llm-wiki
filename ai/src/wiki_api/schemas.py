@@ -3,10 +3,10 @@
 계약과 다른 곳을 전부 적는다 — 모두 협의 대상이다:
 
   * `currentWikis` 를 받지 않는다 — 읽기 4개로 되물으니 중복이다
-  * `wikiChanges[].evidence` 를 더한다 — FR-AI-009 의 「각 변경의 근거 문서 위치」를
+  * `wikiChanges[].evidence` 를 더한다 — 구판 FR-AI-009 의 「각 변경의 근거 문서 위치」를
     `summary` 문자열 하나로는 담을 수 없다
   * `relationChanges` 의 스키마를 채운다 — 계약 예시가 빈 배열뿐이다
-  * `wikiChanges[].wikiPath` 를 더한다 — DR-016 저장 컬럼이자, 신규 페이지 사이의 본문
+  * `wikiChanges[].wikiPath` 를 더한다 — 구판 DR-016 저장 컬럼이자, 신규 페이지 사이의 본문
     링크를 Spring 이 실제 `wikiId` 로 치환하려면 `pageKey` ↔ 변경의 대응이 필요하다
   * `TransformRequest.changeType` / `removedParsedMarkdown`
     — **계약 미반영**. `docs/FastAPI명세서.json` 에는 없는 필드다. v1.1.0 적응 설계
@@ -28,14 +28,14 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 
 
 class Strict(BaseModel):
-    """정의되지 않은 필드는 거부한다 (API_컨벤션 4.1)."""
+    """정의되지 않은 필드는 거부한다 (REST 컨벤션 4.1)."""
 
     model_config = ConfigDict(extra="forbid")
 
 
 # ---- 요청 크기 상한 (D7) ----------------------------------------------------
 #
-# **개수로 막지 않는다.** `FR-WIKI-002` 가 v2.9 에서 "선택 개수 상한은 두지 않는다" 를
+# **개수로 막지 않는다.** `구판 FR-WIKI-002` 가 v2.9 에서 "선택 개수 상한은 두지 않는다" 를
 # 명시했으므로 개수 상한은 요구사항 위반이다. 실제 자원 한계인 바이트로 막는다 — 요청
 # 본문은 파싱되어 메모리에 올라가고, 임시 디스크에 파일로 쓰인다.
 #
@@ -44,7 +44,7 @@ class Strict(BaseModel):
 # 않게 되면서 둘 다 잴 것이 없어졌다 — 라이브 위키는 조회 API 가 준다. 남은 것은 이 요청이
 # 실제로 실어 오는 원본문서 파싱 본문뿐이다.
 
-# 원본문서 파싱 본문 하나. `FR-DOC-002` 가 파일당 20MB 를 허용하므로 파싱 결과가 클 수
+# 원본문서 파싱 본문 하나. `FR-DOC-001` 가 파일당 20MB 를 허용하므로 파싱 결과가 클 수
 # 있다. 관측 최대는 31,514B 였다 — 관측 규모를 훨씬 넘는 자리에 둔다.
 MAX_DOCUMENT_MARKDOWN_BYTES = 8 * 1024 * 1024
 
@@ -60,7 +60,7 @@ def _too_large(loc: tuple, what: str, actual: int, limit: int) -> InitErrorDetai
 
     `PydanticCustomError` 로 만드는 것은 `loc` 을 붙이기 위해서다 — 어느 필드(그리고
     배열이면 몇 번째)가 문제인지 `fieldErrors` 에 남아야 Spring 이 사람에게 번역할 수
-    있다 (API_컨벤션 6.2).
+    있다 (REST 컨벤션 6.2).
     """
     return InitErrorDetails(
         type=PydanticCustomError(
@@ -113,7 +113,7 @@ class TransformRequest(Strict):
             S15P11B106-175)
 
         라우터가 아니라 모델에서 막는 이유는 `fieldErrors` 다: 어느 필드가 문제인지 적어 줘야
-        Spring 이 사람에게 번역할 수 있다 (API_컨벤션 6.2).
+        Spring 이 사람에게 번역할 수 있다 (REST 컨벤션 6.2).
 
         `ValidationError.from_exception_data` 를 쓰는 것은 `loc` 을 붙이기 위해서다 —
         `ValueError` 를 던지면 pydantic 이 모델 전체(`body`)를 가리킨다.
@@ -211,7 +211,7 @@ class WikiChange(Strict):
     wikiId: str | None = None
     # `wiki/{scopeKey}/pages/{pageKey}.md`. **`action == "create"` 에만 실린다** (I1).
     # 신규 페이지의 `pageKey` 는 에이전트가 발급한 값이라 `wikiId` 에서 유도할 수 없다 —
-    # 이 필드가 없으면 Spring 이 DR-016 의 `wiki.wiki_path` 를 채울 수도, 본문에 남은 신규
+    # 이 필드가 없으면 Spring 이 구판 DR-016 의 `wiki.wiki_path` 를 채울 수도, 본문에 남은 신규
     # 페이지 링크를 실제 `wikiId` 로 치환할 수도 없다 (설계 §5).
     #
     # 기존 위키에는 보내지 않는다. 이번 세션의 주소는 하이드레이션이 지은 `pages/{wikiId}.md`
@@ -290,7 +290,7 @@ class SourceParseResponse(Strict):
 # 계약 v1.3.1. 응답 필드 이름과 형태를 계약 Saved Example 이 정했다.
 #
 # `parsedMarkdown` 바이트 상한은 계약에 없다. 업로드 파일이 20MB 이하이고
-# (FR-DOC-003) 파싱 결과가 원본보다 커지는 경우는 드물어 그로부터 유도한다.
+# (구판 FR-DOC-003) 파싱 결과가 원본보다 커지는 경우는 드물어 그로부터 유도한다.
 # 계약상 유효한 요청을 막지 않도록 넉넉히 잡는다 — MR 협의 항목이다.
 #
 # **이 상한은 사실상 모델이 먼저 거절한다.** 문서를 청킹하지 않고 프롬프트에 그대로

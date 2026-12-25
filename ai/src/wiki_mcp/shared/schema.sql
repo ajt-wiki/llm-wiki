@@ -1,6 +1,6 @@
 -- Local index. Derived state: deletable and rebuildable from the file tree.
 -- Originally from lucas-llmwiki `shared/sqlite_schema.sql`; the layout now
--- follows `docs/AJT 파일 디렉터리 구조 설계.md` and the store is two-tier.
+-- follows the two-tier layout in `vaultfs/base.py`.
 --
 -- The production store is PostgreSQL per `docs/db/erd.sql`. This exists so the MCP
 -- tools can run before Spring does, and `vaultfs/base.py` is the seam that
@@ -8,11 +8,11 @@
 --
 -- Two things drive the shape:
 --
--- 1. **Paths are stored, not derived** (DR-016). `wiki.wiki_path` is a real
+-- 1. **Paths are stored, not derived** (legacy DR-016). `wiki.wiki_path` is a real
 --    column, so a page's filename does not have to encode its id. Pages are
 --    named `pages/{pageKey}.md` with a key the agent allocates, which is what
 --    lets it write and cross-link pages before any DB row exists.
--- 2. **Nothing reaches the live tree until it is verified** (DR-007/008,
+-- 2. **Nothing reaches the live tree until it is verified** (legacy DR-007/008,
 --    NFR-REL-001). Every agent write lands in `layer='work'`; `layer='live'`
 --    rows are read-only to the agent. Reads overlay work over live.
 --
@@ -30,10 +30,10 @@
 --   documents (kind='index')      ↔  wiki_scope.index_path 의 index.md
 --   documents.source_id           ↔  document.document_id
 --   documents.wiki_id             ↔  wiki.wiki_id (커밋 후에만 채워진다)
---   documents.page_key            ↔  (대응 없음 — wiki.wiki_path 안에 들어간다, DR-016)
+--   documents.page_key            ↔  (대응 없음 — wiki.wiki_path 안에 들어간다, legacy DR-016)
 --   documents.category (텍스트)    ↔  wiki.wiki_category_id (FK) — 이름→ID 해석은 Spring
 --   document_references           ↔  wiki.wiki_refs / wiki.document_refs /
---                                    document.document_wiki_refs (JSON, 무방향, DR-002·003)
+--                                    document.document_wiki_refs (JSON, 무방향, legacy DR-002·003)
 --                                    단 내부는 각주 단위(location·quote 포함)로 더 세밀하다
 --   wiki_scope                    ↔  wiki_scope (scope_key 는 동일 어휘)
 --   document_chunks / chunks_fts  ↔  (대응 없음 — 검색 색인)
@@ -47,7 +47,7 @@ PRAGMA foreign_keys=ON;
 
 CREATE TABLE IF NOT EXISTS wiki_scope (
     id TEXT PRIMARY KEY,
-    -- DR-018: 'ALL', or department ids deduped, sorted ascending, joined: 'D1-D2'.
+    -- 'ALL' or the opaque space key supplied by Spring.
     scope_key TEXT NOT NULL,
     visibility_type TEXT NOT NULL DEFAULT 'ALL' CHECK (visibility_type IN ('ALL', 'DEPARTMENT')),
     -- wiki_scope.index_path, relative to the storage root.
@@ -73,19 +73,19 @@ CREATE TABLE IF NOT EXISTS documents (
     kind TEXT NOT NULL CHECK (kind IN ('page', 'index', 'source')),
 
     -- Pages: the key in the filename. Stable across a rename or a recategorise,
-    -- so a body link never breaks (FR-WIKI-014: 카테고리 변경 시 파일은 이동하지 않는다).
+    -- so a body link never breaks (legacy FR-WIKI-014: 카테고리 변경 시 파일은 이동하지 않는다).
     page_key TEXT,
     -- Assigned by the backend at commit. NULL means never committed.
     wiki_id TEXT,
 
     -- Sources: the backend's document id and the name a citation names it by.
-    -- The path no longer carries the filename (DR-016), so the index must, or
-    -- footnotes cannot resolve (NFR-AI-001: 원본문서 ID와 문서명을 추적).
+    -- The path no longer carries the filename (legacy DR-016), so the index must, or
+    -- footnotes cannot resolve (legacy NFR-AI-001: 원본문서 ID와 문서명을 추적).
     source_id TEXT,
     original_file_name TEXT,
 
     title TEXT,
-    -- DB only, never in the path (DR-019).
+    -- DB only, never in the path (legacy DR-019).
     category TEXT,
     tags TEXT DEFAULT '[]',
     content TEXT,
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     UNIQUE(document_id, chunk_index)
 );
 
--- Derived edges, parsed out of page content on every write. DR-002 forbids a
+-- Derived edges, parsed out of page content on every write. legacy DR-002 forbids a
 -- relation table in the production schema — there the undirected projection
 -- lives in `wiki.wiki_refs` / `wiki.document_refs` JSON. This table is the local
 -- index that produces those values, rebuilt from content, never authoritative.

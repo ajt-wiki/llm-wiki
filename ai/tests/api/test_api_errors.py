@@ -1,9 +1,9 @@
 """오류 구조와 인증.
 
-`API_컨벤션.md` 6.2 가 본문 모양을 고정한다. FastAPI 기본 422 를 400 으로 바꾸는 것이
-361행 규정이고, `requestId` 는 본문이 아니라 `X-Request-Id` 헤더로만 나간다(6.4).
+`docs/conventions/rest-api-convention.md` 6.2 가 본문 모양을 고정한다. FastAPI 기본 422 를 400 으로 바꾸는 것이
+§6.1 규정이고, `requestId` 는 본문이 아니라 `X-Request-Id` 헤더로만 나간다(6.4).
 
-`failureStage` 는 내부 API 에만 있다. FR-AI-001·NFR-AI-003 이 실패 단계 저장을 요구하는데
+`failureStage` 는 내부 API 에만 있다. 구판 FR-AI-001·구판 NFR-AI-003 이 실패 단계 저장을 요구하는데
 계약 오류 본문에 그것을 담을 필드가 없어서 추가한다.
 """
 
@@ -35,7 +35,7 @@ def test_wrong_api_key_is_401(client):
 
 
 def test_validation_error_is_400_not_422(client):
-    """FastAPI 기본은 422 다. 팀 규약은 400 이다 (API_컨벤션 361행)."""
+    """FastAPI 기본은 422 다. 팀 규약은 400 이다 (REST 컨벤션 §6.1)."""
     response = client.post("/internal/v1/wiki-transformations", json={"jobId": "42"},
                            headers={"X-Internal-API-Key": API_KEY})
     assert response.status_code == 400
@@ -88,7 +88,7 @@ def test_internal_error_carries_a_failure_stage():
 
 def test_unexpected_exception_becomes_the_common_error_body():
     """핸들러가 없으면 FastAPI 가 그대로 500 을 던지고 본문이 규약 구조가 아니다 —
-    Spring 은 `code` 로 분기하므로 파싱이 깨진다 (API_컨벤션 6.2)."""
+    Spring 은 `code` 로 분기하므로 파싱이 깨진다 (REST 컨벤션 6.2)."""
     app = FastAPI()
     install_error_handlers(app)
 

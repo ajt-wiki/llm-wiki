@@ -339,7 +339,7 @@ def test_a_page_with_a_wiki_path_is_hydrated_there(make_client):
 
 
 def test_no_changes_is_a_200_with_empty_lists(make_client):
-    """재투입에서 변경 0 은 정상 결과다 (FR-DOC-012). 실패가 아니다."""
+    """재투입에서 변경 0 은 정상 결과다 (구판 FR-DOC-012). 실패가 아니다."""
     response = _post(make_client(FakeRuntime("noop")))
     assert response.status_code == 200
     assert response.json()["wikiChanges"] == []
@@ -439,7 +439,7 @@ def test_runtime_reported_timeout_is_agent_timeout(make_client):
 
 def test_existing_category_is_not_recreated(make_client):
     """12건 측정에서 카테고리가 5개로 수렴했다. 기존 이름을 매번 create 로 내면 Spring 이
-    같은 이름을 반복 생성하고 그 수렴이 무너진다 (FR-WIKI-014, DR-019).
+    같은 이름을 반복 생성하고 그 수렴이 무너진다 (구판 FR-WIKI-014, 구판 DR-019).
 
     이름 → ID 표의 출처가 요청의 `currentCategories` 에서 조회 API 의
     `GET /wiki-spaces/{scopeKey}/categories` 로 바뀌었다 (S15P11B106-175)."""
@@ -897,7 +897,7 @@ class FabricatedCitationRuntime(FakeRuntime):
 
 
 def test_a_fabricated_citation_on_an_agent_written_page_is_marked(make_client):
-    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 그대로 내보내지 않는다 (NFR-AI-002).
+    """F1 필수 테스트. 에이전트가 없는 원본문서를 인용하면 그대로 내보내지 않는다 (NFR-AI-001).
     이 각주 정의는 라이브 본문에 없으므로 「원래 있던 각주」 예외에 걸리지 않는다.
 
     2026-12-07 사용자 결정(되돌릴 수 있음)으로 막는 대신 그 각주에 `(원문 확인 필요)` 를
@@ -1014,7 +1014,7 @@ def test_updating_an_existing_page_does_not_invent_a_wiki_path(make_client):
 
 def test_a_created_page_carries_its_wiki_path(make_client):
     """신규는 반대다 — `pageKey` 는 에이전트가 발급한 값이라 Spring 이 유도할 수 없고,
-    이것이 없으면 새 페이지 사이의 본문 링크를 실제 `wikiId` 로 치환할 수 없다 (DR-016)."""
+    이것이 없으면 새 페이지 사이의 본문 링크를 실제 `wikiId` 로 치환할 수 없다 (구판 DR-016)."""
     class CreatingRuntime(FakeRuntime):
         async def arun(self, instruction, *, fs, scope_id, **_):
             from wiki_mcp.tools.references import sync_references
@@ -1156,7 +1156,7 @@ def test_삭제_재조정은_파싱본_조회가_404_여도_진행된다(make_cl
     """`document_removed` 는 문서가 Spring 에서 이미 사라져 조회가 실패할 수 있다.
 
     파일명은 각주 표시용 편의값이므로, 그것을 못 얻었다고 걷어내기 작업 전체를
-    실패시키면 안 된다 (DR-014 하드 삭제).
+    실패시키면 안 된다 (구판 DR-014 하드 삭제).
     """
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/parsed"):

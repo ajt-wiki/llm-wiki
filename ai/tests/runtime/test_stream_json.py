@@ -288,7 +288,7 @@ def test_a_missing_result_event_is_a_failure_not_an_empty_success(monkeypatch, t
     앞 판본은 이것을 **성공으로** 냈다 — `_payload` 가 JSONDecodeError 에 `{}` 를
     돌려주고 `is_error` 가 falsy 라서 아무것도 안 한 실행이 빈 본문의 성공이 됐다.
     세션은 그것을 「변경 없음」 200 으로 Spring 에 보내고 `document_results` 에 성공으로
-    남는다 (NFR-AI-003 상실). 이 방향으로 다시 새면 안 된다."""
+    남는다 (구판 NFR-AI-003 상실). 이 방향으로 다시 새면 안 된다."""
     # 턴은 정상인데 스트림이 result 앞에서 끊긴 경우 — 제한 시간 밖에서도 생긴다.
     truncated = "\n".join(
         line for line in STREAM.splitlines()

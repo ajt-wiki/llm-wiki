@@ -122,7 +122,7 @@ def test_a_schedule_xlsx_source_is_accepted(tmp_path):
 
 
 def test_a_wiki_csv_source_is_still_rejected():
-    """FR-DOC-002 — 위키 원본은 CSV·XLSX 를 허용하지 않는다. 일정만 열었다."""
+    """FR-DOC-001 — 위키 원본은 CSV·XLSX 를 허용하지 않는다. 일정만 열었다."""
     response = _post(b"a,b\n1,2\n", "문서.csv", sourceType="wiki",
                      originalFileName="문서.csv", mimeType="text/csv")
 

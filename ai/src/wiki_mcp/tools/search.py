@@ -250,7 +250,7 @@ class SearchHandler:
     async def _uncited(self) -> str:
         """Sources no page cites.
 
-        FR-WIKI-009: an uploaded document that landed nowhere is silent data
+        legacy FR-WIKI-009: an uploaded document that landed nowhere is silent data
         loss, and this is what surfaces it. A prompt variant in the earlier spike
         dropped a whole document and nothing noticed.
         """

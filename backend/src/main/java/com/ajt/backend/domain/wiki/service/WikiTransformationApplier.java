@@ -182,7 +182,7 @@ public class WikiTransformationApplier {
     public record PreparedPublication(long scopeVersion, String version, Map<WikiChange, String> paths) {}
 
     /**
-     * 원본문서가 이 범위에서 빠진 결과를 반영합니다. (FR-DOC-008 범위 변경, DR-014 삭제)
+     * 원본문서가 이 범위에서 빠진 결과를 반영합니다. (FR-DOC-003 범위 변경·삭제)
      *
      * <p>문서 참조를 자동으로 더하지 않는다 — 빠지는 문서를 근거로 다시 적으면 안 되기 때문이다.
      * 반영이 끝난 뒤 이 범위에 남은 Wiki의 {@code documentRefs}에서 빠진 문서를 지운다. AI가
@@ -271,7 +271,7 @@ public class WikiTransformationApplier {
                 .filter(wiki -> wiki.documentRefs().contains(documentId))
                 .count() - fullyDependent.size() - staleRefWikis.size();
         // 참조 정리는 DB 만 바꾼다 — 파일 변이 없이 먼저 처리한다. 근거 목록이 바뀌므로
-        // 스냅샷 일관성(DR-030)을 위해 버전은 올린다.
+        // 스냅샷 일관성(구판 DR-030)을 위해 버전은 올린다.
         for (Wiki wiki : staleRefWikis) {
             wiki.removeDocumentRef(documentId);
         }
@@ -656,8 +656,8 @@ public class WikiTransformationApplier {
     }
 
     /**
-     * Wiki-Wiki 관계는 무방향입니다 (FR-WIKI-010). 양쪽 JSON 을 함께 바꿔야 하므로
-     * (DR-003) 호출자가 짝을 기억하지 않도록 여기서 묶습니다.
+     * Wiki-Wiki 관계는 무방향입니다 (구판 FR-WIKI-010). 양쪽 JSON 을 함께 바꿔야 하므로
+     * (구판 DR-003) 호출자가 짝을 기억하지 않도록 여기서 묶습니다.
      *
      * <p>앞 판본은 {@code source.addWikiRef(target)} 만 불렀습니다. 한쪽만 저장되어
      * 반대쪽 상세 화면에서 관계가 보이지 않았고, 두 페이지가 서로 링크한 경우에만
