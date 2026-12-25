@@ -1,0 +1,40 @@
+{
+  "mode": "live",
+  "model": "gpt-6.2-astra",
+  "keys": [
+    "Na1",
+    "Ci1",
+    "Da1",
+    "Ni1",
+    "Ca1",
+    "Di1",
+    "Ca2",
+    "Di2",
+    "Na2",
+    "Ci2",
+    "Da2",
+    "Ni2",
+    "Da3",
+    "Ni3",
+    "Ca3",
+    "Di3",
+    "Na3",
+    "Ci3"
+  ],
+  "head": "ac87ecf0a430a3cfb2080a5464e198e62d504fce",
+  "node": "v24.24.0",
+  "source": "41e46d2f085956c706b854566033b90a779932bb99c8673c706c8aa2abd2222a",
+  "guides": {
+    "N": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "C": "2987edd780b0e8e389373b3b0fdfb4d700984d741e8daaebfb3a8a7b513dc01e",
+    "D": "08b4b64ae3c1aef36c6bf0a1c4e234acd615ce81b3cd18592fac5773659430a1"
+  },
+  "files": {
+    "tasks.json": "f5d5c02d275cca8a7a1f7c506190d1d0b99d3d7b12b6fe005e6faf924212e5ad",
+    "judge.mjs": "751605849a1eca96e96ae9ee3300b9ed118822bc522b865e7b5644cb45b8fe2d",
+    "mutations.json": "67440aaada78f62275866c9a591f889662b5b50f41ecabcc8236f3d986e06fa4",
+    "bench.mjs": "17f9145402797a96a6d6e1e1229c337bfbca0891a1012dd051f39e645845b51a",
+    "run.mjs": "4fe64ae745de70433ceb8d0ddf7f8baef5a0cf69f96730b281c9636f295354a2"
+  },
+  "cli": "codex-cli 0.180.0"
+}

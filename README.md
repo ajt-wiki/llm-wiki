@@ -361,6 +361,7 @@ sequenceDiagram
 
 | 산출물 | 위치 |
 | --- | --- |
+| 코딩 에이전트 지침 평가 | [과제·실행 방법·18회 비교 결과](eval/coding-agent/README.md) |
 | 화면 설계서 (Figma) | [Figma 링크](https://www.figma.com/design/jobL1pKEYkRA9tVpC7e1AR/%EA%B3%B5%ED%86%B5%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8?node-id=545-2) |
 | 요구사항정의서 | [docs/requirements/요구사항정의서.md](docs/requirements/요구사항정의서.md) |
 | ERD (스키마 SSOT) | [docs/db/erd.sql](docs/db/erd.sql) |
