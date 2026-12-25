@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 질문 이력 API입니다.
- * 챗봇 질문 이력 화면에서 로그인 사용자 본인의 질문·답변·출처를 조회합니다(FR-QNA-008).
+ * 챗봇 질문 이력 화면에서 로그인 사용자 본인의 질문·답변·출처를 조회합니다(FR-QNA-005).
  */
 @RestController
 public class QuestionController {

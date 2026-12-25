@@ -311,10 +311,10 @@ def edit_instruction(wiki_address: str, scope_key: str, instruction: str,
                      admin_instruction_document_id: str | None = None, *,
                      catalog: list[dict] | None = None,
                      source_names: list[str] | None = None) -> str:
-    """관리자의 자연어 수정 지시 (FR-AI-005·006).
+    """관리자의 자연어 수정 지시 (FR-WIKI-005).
 
-    FR-AI-006 이 "요청과 무관한 Wiki 는 변경하지 않는다"를 요구하므로 그 문장을 지시에
-    넣는다. 근거 없는 변경 금지(NFR-AI-002)도 여기서 다시 못 박는다 — 채팅은 사람이
+    구판 FR-AI-006 이 "요청과 무관한 Wiki 는 변경하지 않는다"를 요구하므로 그 문장을 지시에
+    넣는다. 근거 없는 변경 금지(NFR-AI-001)도 여기서 다시 못 박는다 — 채팅은 사람이
     시키는 것이라 근거를 건너뛰기 쉽다.
     """
     history = "\n".join(

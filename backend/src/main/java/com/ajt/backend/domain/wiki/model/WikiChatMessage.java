@@ -14,7 +14,7 @@ import java.time.Instant;
 /**
  * 관리자와 Wiki 편집 에이전트가 나눈 대화 1건입니다.
  *
- * <p>FR-AI-004에 따라 작업(ai_job)이 아니라 Wiki에 연결됩니다.
+ * <p>작업(ai_job)이 아니라 Wiki에 연결됩니다.
  * Wiki가 삭제되면 {@code wiki_id}는 NULL이 되지만 대화는 남으므로 삭제 당시 제목을 함께 보관합니다.
  */
 @Entity

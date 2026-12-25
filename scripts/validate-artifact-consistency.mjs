@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { checkInquiryAttachments, checkRequirementReferences } from "./requirement-checks.mjs";
 
 // 저장소 루트에서 실행한다. 경로는 모두 루트 기준이다.
 const read = (path) => readFileSync(path, "utf8");
@@ -108,6 +109,8 @@ expect(
   new Set(requirementIds).size === requirementIds.length,
   "현재 요구사항 표에 중복 ID가 있음",
 );
+
+checkRequirementReferences(requirementIds, expect);
 
 // 공통 오류 응답 구조는 API README 의 예시가 기준이다. 컨벤션과 Saved Example 을 여기에 맞춰 본다.
 let commonErrorFields = [];
@@ -492,6 +495,7 @@ expect(
 );
 
 const inquiryCreate = findRequest(publicRequests, "POST", "/api/v1/inquiries");
+checkInquiryAttachments(requirements, inquiryCreate, path => stripComments(read(path), "//", true), expect);
 expect(
   inquiryCreate?.body?.formdata?.some((item) => item.key === "priority"),
   "문의 등록 API에 priority가 없음",
@@ -714,7 +718,7 @@ for (const { label, values, allowed } of sqlLiterals) {
   expect(invalid.length === 0, `erd.sql ${label} 열거값이 대문자 snake_case가 아님: ${invalid.join(", ")}`);
 }
 
-// 기능이 기대는 컬럼 모양과 없앤 컬럼. 엔티티 검사는 이름만 보므로 타입·NULL 여부는 여기서 본다.
+// 기능이 기대는 컬럼 모양과 없앤 컬럼. 문자열 길이 외의 타입·NULL 여부는 여기서 본다.
 const sqlColumn = (table, column) => sqlTables.get(table)?.columns.get(column);
 for (const [table, column, type, notNull] of [
   ["member", "password_hash", null, true],
@@ -745,7 +749,7 @@ expect(!sqlColumn("schedule", "attachment_refs"), "일정에서 제거한 attach
 
 // ── 엔티티 ↔ erd.sql ─────────────────────────────────────────────────
 // 백엔드 테스트는 엔티티로 스키마를 만들어 돌기 때문에 erd.sql 과 어긋나도 통과한다.
-// 실서버에서만 터지는 그 어긋남을 여기서 잡는다. 엔티티에 적힌 이름만 보고, 적지 않은 이름은 추측하지 않는다.
+// 실서버에서만 터지는 그 어긋남을 여기서 잡는다. VARCHAR 길이는 명시한 물리명 또는 Spring 기본 이름을 쓴다.
 
 const javaRoot = "backend/src/main/java";
 const javaSources = new Map(); // 경로 → 주석을 지운 소스
@@ -821,6 +825,16 @@ const entities = [];
 const entityTableUses = [];
 const entityColumnUses = [];
 const enumFields = [];
+const checkedLengths = new Set();
+
+// @Column은 길이를 생략하면 255다. 같은 클래스의 정수 상수도 해석한다.
+const columnLength = (args, source) => {
+  const token = args.match(/\blength\s*=\s*([^,]+)/)?.[1].trim() ?? "255";
+  const literal = /^[A-Za-z_]\w*$/.test(token)
+    ? source.match(new RegExp(String.raw`\bint\s+${token}\s*=\s*([\d_]+)\s*;`))?.[1]
+    : token;
+  return literal && /^[\d_]+$/.test(literal) ? Number(literal.replaceAll("_", "")) : null;
+};
 
 for (const [path, source] of javaSources) {
   if (!/@Entity\b/.test(source)) continue;
@@ -874,7 +888,19 @@ for (const [path, source] of javaSources) {
       annotation("JoinColumn") && !annotation("OneToMany") && argValue(annotation("JoinColumn").args, "name");
     if (joinColumnName) entityColumnUses.push({ table: tableName, column: joinColumnName, where });
 
+    // Spring의 기본 물리명 규칙으로 단순 camelCase 필드를 대응한다.
+    const physicalName = columnName ?? fieldName.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+    const sqlType = sqlColumn(columnTable, physicalName)?.type;
+    const varchar = sqlType?.match(/^VARCHAR\s*\(\s*(\d+)\s*\)$/);
     const enumerated = annotation("Enumerated");
+    const stringCollection = collection && /<\s*String\s*>$/.test(type);
+    if (varchar && (type === "String" || enumerated || stringCollection)) {
+      const actual = columnLength(annotation("Column")?.args ?? "", source);
+      const key = `${columnTable}.${physicalName}`;
+      expect(actual === Number(varchar[1]),
+        `${key}: ERD ${sqlType}, ${where} @Column length=${actual ?? "해석 실패"}`);
+      checkedLengths.add(key);
+    }
     if (enumerated && /\bSTRING\b/.test(enumerated.args)) {
       // 이름을 적지 않은 컬럼은 필드 이름이 소문자 한 단어일 때만 그대로 쓴다. 어느 명명 전략이든 같은 이름이 된다.
       const column = columnName ?? (/^[a-z][a-z0-9]*$/.test(fieldName) ? fieldName : null);
@@ -900,7 +926,14 @@ for (const { table, column, where } of entityColumnUses) {
 }
 // 테이블 수를 적어 두지 않고, erd.sql 의 테이블을 모두 엔티티가 쓰는지로 목록을 맞춘다.
 const mappedTables = new Set(entityTableUses.map(({ table }) => table));
-for (const table of sqlTables.keys()) {
+for (const [table, definition] of sqlTables) {
+  for (const [name, { type }] of definition.columns) {
+    const key = `${table}.${name}`;
+    // document.description은 ERD에만 남아 있고 Document에는 매핑이 없다.
+    if (type.startsWith("VARCHAR") && key !== "document.description") {
+      expect(checkedLengths.has(key), `${key}: ERD ${type}에 대응하는 JPA 길이 매핑을 확인할 수 없음`);
+    }
+  }
   expect(mappedTables.has(table), `erd.sql의 ${table} 테이블을 쓰는 엔티티가 없음`);
 }
 
@@ -1015,5 +1048,5 @@ if (failures.length) {
 }
 
 console.log(
-  `Artifact consistency validation passed: ${sqlTables.size} tables, ${entities.length} entities, ${enumCheckCount} enum CHECKs, ${publicRequests.length} public APIs, ${internalRequests.length} internal APIs`,
+  `Artifact consistency validation passed: ${sqlTables.size} tables, ${entities.length} entities, ${checkedLengths.size} VARCHAR lengths, ${enumCheckCount} enum CHECKs, ${publicRequests.length} public APIs, ${internalRequests.length} internal APIs`,
 );

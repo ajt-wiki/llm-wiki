@@ -84,7 +84,7 @@ async def test_one_edge_per_footnote(vault):
 
 
 async def test_a_citation_resolves_by_filename_not_path(vault):
-    """Paths no longer carry the filename (DR-016), so this lookup is the only
+    """Paths no longer carry the filename (구판 DR-016), so this lookup is the only
     way a footnote can resolve at all."""
     _, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)

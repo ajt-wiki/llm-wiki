@@ -6,7 +6,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 문의 첨부 이미지 저장소입니다.
- * 파일은 inquiries/{inquiryId}/attachments 아래에 저장합니다. (DR-015)
+ * 파일은 inquiries/{inquiryId}/attachments 아래에 저장합니다. (구판 DR-015)
  */
 public interface InquiryFileStorage {
 

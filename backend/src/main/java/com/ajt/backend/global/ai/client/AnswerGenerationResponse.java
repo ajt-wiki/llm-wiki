@@ -10,7 +10,7 @@ import java.util.List;
  * {@code type}이 어느 쪽인지 알려준다.
  *
  * <p><b>근거를 못 찾은 답변도 정상이다.</b> 에이전트가 찾아봤지만 근거가 없으면 {@code sources}가
- * 빈 배열이고 {@code answer}는 정보가 부족하다는 안내다 (FR-QNA-007). 오류가 아니므로 그대로
+ * 빈 배열이고 {@code answer}는 정보가 부족하다는 안내다 (FR-QNA-004). 오류가 아니므로 그대로
  * 저장하고 사용자에게 보여준다 — {@code answer_source} 행이 0건이 된다. 조회를 <b>아예 시도하지
  * 않은</b> 실행만 {@code NO_WIKI_OR_SCHEDULE_WAS_READ} 실패로 온다.
  */

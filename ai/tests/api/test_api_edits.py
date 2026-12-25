@@ -397,7 +397,7 @@ def test_whitespace_admin_instruction_document_id_is_rejected():
 
 def test_instruction_text_limits_scope_to_the_named_page():
     text = edit_instruction(PAGE_ADDRESS, SCOPE, "줄여줘", [], "817")
-    assert "요청과 무관한" in text        # FR-AI-006 부분 재작성
+    assert "요청과 무관한" in text        # 구판 FR-AI-006 부분 재작성
 
 
 # ---- 턴 상한 직전·보고 공백 (점검 항목 8) ------------------------------------

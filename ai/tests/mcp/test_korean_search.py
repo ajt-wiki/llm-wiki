@@ -219,7 +219,7 @@ async def test_rebuilding_the_index_reproduces_the_same_hits(tmp_path):
     결과가 나와야 한다 — 전처리가 쓰기 경로에만 있고 재생성 경로에 빠지면 재생성한
     저장소에서 한국어 검색이 조용히 죽는다.
 
-    `rebuild_index` 는 작업 층을 다시 만들지 않는다 (DR-009). 그래서 라이브 층에 페이지를
+    `rebuild_index` 는 작업 층을 다시 만들지 않는다 (구판 DR-009). 그래서 라이브 층에 페이지를
     두고 확인한다 — 하이드레이션이 만드는 것이 라이브 층이고, 재생성 대상도 그쪽이다."""
     from wiki_mcp.vaultfs.rebuild import rebuild_index
     from wiki_mcp.vaultfs.spring import SpringVaultFS

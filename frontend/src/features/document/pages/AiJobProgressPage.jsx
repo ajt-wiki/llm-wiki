@@ -18,7 +18,7 @@ import { DOC_STATUS_TONE, DOC_STATUS_LABEL, STAGE_LABEL } from '../status'
 const SETTLED = new Set(['completed', 'failed', 'cancelled'])
 
 // Figma 4-5R — AI 작업 처리 중. useAiJobPolling으로 2초 폴링하며 문서별 진행을 order 순으로 표시한다.
-// 개별 문서 실패는 작업 전체 실패가 아니다(FR-AI-005) — 문서 단위로만 실패를 표시한다.
+// 개별 문서 실패는 작업 전체 실패가 아니다(FR-AI-004) — 문서 단위로만 실패를 표시한다.
 export default function AiJobProgressPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()

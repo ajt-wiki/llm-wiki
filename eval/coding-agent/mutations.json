@@ -1,0 +1,18 @@
+{
+  "a": {
+    "private": "r.kind==='personal'&&r.ownerId!==v.id",
+    "otherAdmin": "v.superAdmin&&r.scope!=='ALL'&&!v.memberScopes.includes(r.scope)&&r.kind==='doc'&&r.status==='APPROVED'",
+    "failed": "r.kind==='wiki'&&r.status==='FAILED'",
+    "rejected": "r.kind==='doc'&&r.status==='REJECTED'&&r.ownerId===v.id",
+    "parsed": "r.kind==='scheduleSource'&&r.status==='PARSED'",
+    "draft": "r.kind==='schedule'&&r.status==='DRAFT'&&r.scope==='ALL'&&v.superAdmin"
+  },
+  "i": {
+    "delete": "v.superAdmin&&v.id!==r.authorId&&v.id!==r.assigneeId&&r.status==='ANSWERED'",
+    "transfer": "v.id===r.authorId&&r.status==='ANSWERED'&&r.assigneeId===v.id",
+    "manager": "v.managedScopes.includes(r.scope)&&v.id!==r.authorId&&v.id!==r.assigneeId&&!v.superAdmin",
+    "max": "f.some(x=>x?.size===20971520)",
+    "fraction": "f.some(x=>x?.size===1.5)",
+    "empty": "f.length===0"
+  }
+}

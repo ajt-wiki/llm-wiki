@@ -11,11 +11,11 @@ ported rather than rewritten:
 Changed here:
   * `create` does not take a path. The store allocates `pages/{pageKey}.md`, so
     the agent cannot misfile a page and the category stays out of the path
-    (DR-019). `category` is required metadata instead.
+    (legacy DR-019). `category` is required metadata instead.
   * Nothing touches the live tree. Writes land in `work/{jobId}/output`
-    (DR-007/008), and the backend decides what is committed (API 10.2).
+    (legacy DR-007/008), and the backend decides what is committed (API 10.2).
   * `merge` is explicit. A merge is an update plus deletions, and no amount of
-    inspection can tell that apart from an unrelated removal — but FR-AI-009
+    inspection can tell that apart from an unrelated removal — but legacy FR-AI-009
     requires the summary to name it, so the agent says so.
 """
 
@@ -420,7 +420,7 @@ class WriteHandler:
         for address in addresses:
             doc = await self.fs.get(self.scope_id, address)
             # Recorded on the tombstone so the work-space diff can report this as
-            # a merge rather than an unrelated removal (FR-AI-009).
+            # a merge rather than an unrelated removal (legacy FR-AI-009).
             await self.fs.write(
                 self.scope_id, address, doc.get("content") or "",
                 metadata={**(doc.get("metadata") or {}), "mergedInto": into},

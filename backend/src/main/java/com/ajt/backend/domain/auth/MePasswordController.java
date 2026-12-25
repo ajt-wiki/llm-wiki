@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FR-USR-013 로그인 상태 비밀번호 변경 API입니다(S15P11B106-98).
+ * FR-USR-003 로그인 상태 비밀번호 변경 API입니다(S15P11B106-98).
  *
  * <p>`/me` 리소스의 자격증명 변경이라 인증 도메인에 두어 관리자 사용자 관리(MemberController)와 섞지 않는다.
  * 대상 사용자 ID를 받지 않고 인증 주체(@AuthenticationPrincipal)의 계정에만 적용하므로 타인 비밀번호 변경이

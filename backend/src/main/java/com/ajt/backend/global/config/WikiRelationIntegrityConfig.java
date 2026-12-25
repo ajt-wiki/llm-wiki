@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 /**
  * 애플리케이션 시작 시 Wiki-Wiki 관계의 대칭성을 한 번 점검·보정합니다.
  *
- * <p>관계를 양쪽 JSON 에 저장하도록 고치기 전(FR-WIKI-010·DR-003)에 쌓인 반쪽 관계를 채웁니다.
+ * <p>관계를 양쪽 JSON 에 저장하도록 고치기 전(구판 FR-WIKI-010·구판 DR-003)에 쌓인 반쪽 관계를 채웁니다.
  * 이미 있는 참조만 대칭으로 만들므로 매 기동 시 실행해도 안전하고(idempotent), 보정이 끝난
  * 뒤에는 대상이 없어 실질적인 no-op 이 됩니다.
  */

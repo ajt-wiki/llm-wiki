@@ -45,7 +45,7 @@ public class InquiryAssigneePolicy {
     }
 
     /**
-     * 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(DR-027).
+     * 자격을 바꾼 뒤에 부릅니다. 더는 맡을 수 없는데 답하지 않은 문의가 남았으면 되돌립니다(구판 DR-027).
      * 막을 때는 누구의 문의가 몇 건 남았는지와, 넘긴 뒤 다시 하면 된다는 것을 함께 알린다.
      */
     @Transactional(propagation = Propagation.MANDATORY)

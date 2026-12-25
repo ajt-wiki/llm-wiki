@@ -6,7 +6,7 @@ export async function fetchWikiSpaces() {
   return data.items ?? []
 }
 
-// GET /api/v1/wiki-categories?scopeKey= — AI가 관리하는 카테고리(FR-WIKI-014). 조회만 가능.
+// GET /api/v1/wiki-categories?scopeKey= — AI가 관리하는 카테고리(FR-WIKI-002). 조회만 가능.
 export async function fetchWikiCategories(scopeKey) {
   const { data } = await apiClient.get('/wiki-categories', { params: { scopeKey } })
   return data.items ?? []

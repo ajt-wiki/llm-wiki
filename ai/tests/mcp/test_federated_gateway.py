@@ -76,7 +76,7 @@ async def test_missing_capability_is_404(gateway):
 
 
 async def test_other_scope_is_404_not_403(gateway):
-    """허가 범위 밖은 존재를 노출하지 않는다 (NFR-SEC-003 · FR-ACL-006)."""
+    """허가 범위 밖은 존재를 노출하지 않는다 (NFR-SEC-003 · FR-ACL-005)."""
     async with _client(gateway) as http:
         response = await http.get("/internal/v1/wiki-pages",
                                   params={"scopeKey": "D9"},

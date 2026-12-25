@@ -1,6 +1,6 @@
 """The two-tier store: the agent writes to a job, the live tree waits.
 
-This is the property DR-007/008 and NFR-REL-001 ask for and the reason the store
+This is the property 구판 DR-007/008 and NFR-REL-001 ask for and the reason the store
 was rewritten. If any of these fail, an unverified page is being served.
 """
 
@@ -200,7 +200,7 @@ async def test_committing_twice_keeps_the_same_wiki_id(vault):
 
 
 async def test_discard_leaves_the_live_tree_untouched(vault):
-    """DR-009: a failed verification changes nothing that is served."""
+    """구판 DR-009: a failed verification changes nothing that is served."""
     root, scope_id, fs = vault
     before = (root / "wiki" / SCOPE / "index.md").read_text(encoding="utf-8")
     address = await fs.allocate_page(scope_id)
@@ -221,7 +221,7 @@ async def test_allocated_addresses_are_unique(vault):
 
 
 async def test_pending_changes_is_the_document_summary(vault):
-    """FR-AI-009: create/update/remove with the sources each change cites."""
+    """구판 FR-AI-009: create/update/remove with the sources each change cites."""
     _, scope_id, fs = vault
     address = await fs.allocate_page(scope_id)
     content = (
@@ -268,7 +268,7 @@ async def test_live_content_ignores_the_work_layer(vault):
 
     「이 각주가 원래 있던 것인가」를 나이로 판정하는 유일한 근거다
     (`wiki_mcp/services/footnotes.py`). 겹쳐 읽으면 에이전트가 방금 쓴 각주까지 「원래 있던
-    것」이 되어 지어낸 인용이 통과한다 (NFR-AI-002).
+    것」이 되어 지어낸 인용이 통과한다 (NFR-AI-001).
 
     `VaultFS` 규약에 있어야 하는 이유: 구현이 `SpringVaultFS` 에만 있던 동안
     `api/session.py` 가 그것을 무조건 불렀고, 즉 게이트가 구체 클래스에 조용히 의존했다.

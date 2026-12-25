@@ -8,7 +8,7 @@
   * `X-Wiki-Capability` — 요청 1개·scopeKey 1개·scopeVersion 1개에 묶인 열람 허가.
     `requestId` 는 로그에 남는 correlation ID 라 인가에 쓰지 않는다 (설계 §7.2).
   * 응답의 `scopeVersion` 이 발급값과 다르면 그 자리에서 `ScopeChangedError` 다.
-    반영 직전 백엔드 확인(DR-030)이 안전장치고 이것은 헛일을 줄이는 장치다.
+    반영 직전 백엔드 확인(legacy DR-030)이 안전장치고 이것은 헛일을 줄이는 장치다.
 
 **본문은 `wikiId` 로 캐시한다.** 요청 하나 안에서 `scopeVersion` 이 고정이므로 같은
 `wikiId` 는 같은 본문이다. 버전이 바뀌면 그 자리에서 중단하니 캐시를 무효화할 일이

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 일정 상세 응답의 원본문서 노출 규칙(FR-SCH-009) 검증.
+ * 일정 상세 응답의 원본문서 노출 규칙(FR-SCH-006) 검증.
  * 사원에게는 원본문서 파일명·다운로드 URL을 노출하지 않고, 관리자에게만 노출한다.
  */
 class ScheduleDetailResponseTest {
@@ -40,7 +40,7 @@ class ScheduleDetailResponseTest {
     }
 
     @Test
-    @DisplayName("사원에게는 원본문서를 노출하지 않는다 (FR-SCH-009)")
+    @DisplayName("사원에게는 원본문서를 노출하지 않는다 (FR-SCH-006)")
     void employeeDoesNotSeeSourceDocument() {
         ScheduleDetailResponse response = ScheduleDetailResponse.from(scheduleWithSource(), false);
 

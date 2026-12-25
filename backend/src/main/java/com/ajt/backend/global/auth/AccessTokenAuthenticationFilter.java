@@ -120,8 +120,8 @@ public class AccessTokenAuthenticationFilter extends OncePerRequestFilter {
         ));
         // 수정(S15P11B106-206): 활동이 있으면 세션을 이어 준다. 남은 수명이 절반 아래면 쿠키를
         //   새로 내린다. 예전에는 발급 시점 기준 고정 수명이라 계속 쓰고 있어도 그 시간이 지나면
-        //   끊겼다 — FR-USR-005는 「활동이 없는」 세션을 만료하라고 요구한다.
-        //   refreshToken을 만들지 않는다(FR-USR-002 금지). 같은 accessToken 쿠키를 다시 내린다.
+        //   끊겼다 — 세션 정책은 「활동이 없는」 세션을 만료하라고 요구한다.
+        //   refreshToken을 만들지 않는다(REST 규칙 §8.1). 같은 accessToken 쿠키를 다시 내린다.
         // 화면이 저절로 다시 묻는 요청은 활동이 아니다. 이것으로 늘려 주면 켜 두기만 한 창이 영영 로그아웃되지
         //   않고, 비밀번호를 바꾼 직후 끝난 옛 요청이 옛 번호의 쿠키를 다시 내려 새 쿠키를 덮을 수도 있다.
         if (!isBackground(request) && accessTokenService.shouldRenew(tokenData)) {

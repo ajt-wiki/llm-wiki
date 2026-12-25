@@ -1,6 +1,6 @@
 """`extract_schedules` 파이프라인 — provider + normalize + 날짜 근거 검사.
 
-날짜 없는 문서에서 나온 일정은 모델이 만들어낸 것이다 (NFR-AI-002). 실측에서
+날짜 없는 문서에서 나온 일정은 모델이 만들어낸 것이다 (NFR-AI-001). 실측에서
 `qwen2.5:7b-instruct` 가 날짜 없는 안내문에 `{연도}-01-01` 짜리 일정을 발명했다 —
 프롬프트가 금지해도 어긴다. 프롬프트를 손대지 않는다는 원칙("모델은 판단하고 코드는
 계산한다")에 따라 이 검사는 코드에 둔다.
@@ -25,7 +25,7 @@ class _Fabricating:
 
 
 async def test_schedules_from_a_document_without_dates_are_discarded():
-    """날짜 없는 문서에서 나온 일정은 모델이 만들어낸 것이다 (NFR-AI-002)."""
+    """날짜 없는 문서에서 나온 일정은 모델이 만들어낸 것이다 (NFR-AI-001)."""
     result = await extract_schedules(
         "# 사내 편의시설 안내\n카페테리아는 본사 2층에 있습니다.\n",
         now=NOW, provider=_Fabricating())

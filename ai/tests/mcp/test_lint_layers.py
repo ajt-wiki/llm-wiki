@@ -180,7 +180,7 @@ async def test_the_agent_still_sees_errors_on_its_own_pages(vault, scope_row):
 
 async def test_the_agent_still_sees_a_fabricated_quote_on_its_own_page(
         vault, scope_row):
-    """FR-WIKI-001·NFR-AI-002 의 핵심 검사다. 이것이 죽으면 지어낸 인용이 통과한다."""
+    """FR-WIKI-001·NFR-AI-001 의 핵심 검사다. 이것이 죽으면 지어낸 인용이 통과한다."""
     scope_id, fs = vault
     await _write_page(fs, scope_id, AGENT_PAGE.replace(
         '"주간 회의는 30분을 넘기지 않는다"', '"주간 회의는 2시간을 넘기지 않는다"'))
@@ -230,7 +230,7 @@ async def test_an_uncited_source_stays_an_error_for_the_agent(vault, scope_row):
     범위를 좁혀도 이 검사는 남아야 한다 — 이번 입력이 반영됐는지 보는 유일한 검사다.
 
     반영 게이트(`api/session.py.assert_lint_clean`)는 이 코드를 버린다. 정당한 무변경 재투입이
-    있기 때문이다 (FR-DOC-012). 그 판단은 서버가 하고 **에이전트에게는 알린다.**"""
+    있기 때문이다 (구판 FR-DOC-012). 그 판단은 서버가 하고 **에이전트에게는 알린다.**"""
     _, fs = vault                       # 페이지를 쓰지 않는다 — 문서가 반영되지 않았다
     report = await _for_agent(fs, scope_row)
     assert "uncited-source" in report, report
@@ -265,7 +265,7 @@ async def test_a_read_only_session_checks_everything(tmp_path):
 def _noisy_pages(count: int) -> list[dict]:
     """frontmatter 도 없고 없는 문서를 인용하는 라이브 페이지 여러 장.
 
-    좁히지 않으면 페이지마다 error 가 여러 건씩 나온다 — `FR-WIKI-002` v2.9 로 5개 상한이
+    좁히지 않으면 페이지마다 error 가 여러 건씩 나온다 — `구판 FR-WIKI-002` v2.9 로 5개 상한이
     없어진 뒤 Spring 이 범위를 전량 실어 보내면 이것이 실제 조건이다."""
     return [{
         "wikiId": f"9{i:03d}",
@@ -573,7 +573,7 @@ async def test_an_edited_page_keeps_its_old_citation_as_a_note_not_an_error(
 async def test_rewriting_a_footnote_definition_is_not_legacy(vault, scope_row):
     """같은 라벨로 정의 줄을 바꿔 쓰면 「원래 있던 각주」가 아니다.
 
-    라벨만 비교하면 지어낸 인용이 이 완화를 타고 통과한다 (NFR-AI-002). 나이 판정은 정의
+    라벨만 비교하면 지어낸 인용이 이 완화를 타고 통과한다 (NFR-AI-001). 나이 판정은 정의
     줄 전체로 한다."""
     scope_id, fs = vault
     body = FOREIGN_CITATION_LIVE["contentMarkdown"].replace(

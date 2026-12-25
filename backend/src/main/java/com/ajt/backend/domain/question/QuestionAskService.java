@@ -115,7 +115,7 @@ public class QuestionAskService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         String conversationKey = resolveConversationKey(member, request.conversationId());
 
-        // 실패해도 이력에 남긴다(FR-QNA-008). 저장 뒤 questionId를 AI 요청에 싣는다.
+        // 실패해도 이력에 남긴다(FR-QNA-005). 저장 뒤 questionId를 AI 요청에 싣는다.
         AiQuestion aiQuestion = answerTransactionService.saveQuestion(member, conversationKey, question);
 
         List<AnswerGenerationRequest.ConversationMessage> history =

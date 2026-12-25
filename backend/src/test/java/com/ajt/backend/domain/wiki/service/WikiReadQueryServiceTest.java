@@ -205,7 +205,7 @@ class WikiReadQueryServiceTest {
     @DisplayName("Wiki 상세는 나를 가리키는 Wiki 도 관련 위키로 함께 보여준다")
     void getWikiIncludesWikisThatPointAtThisOne() {
         // 저장이 반쪽이던 기간에 쌓인 데이터: A 만 B 를 가리킨다.
-        // 관계는 무방향이므로(FR-WIKI-010) B 상세를 열어도 A 가 보여야 한다.
+        // 관계는 무방향이므로(구판 FR-WIKI-010) B 상세를 열어도 A 가 보여야 한다.
         Department dev = departmentRepository.save(new Department("개발부"));
         Member employee = memberRepository.save(employee(dev, "emp@ajt.com", "홍길동", "AJT-2026-0001"));
         wikiScopeRepository.save(WikiScope.all());

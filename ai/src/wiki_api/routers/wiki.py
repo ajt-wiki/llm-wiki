@@ -28,7 +28,7 @@ from ..session import WikiSession, assert_within_ceiling
 
 def _category_map(categories: list[dict]) -> dict[str, str]:
     """이름 → `wikiCategoryId`. 이미 있는 카테고리를 다시 만들지 않게 하는 입력이다
-    (FR-WIKI-014, DR-019 — 카테고리는 에이전트가 관리하고 관리자는 조회만 한다).
+    (구판 FR-WIKI-014, 구판 DR-019 — 카테고리는 에이전트가 관리하고 관리자는 조회만 한다).
 
     입력이 요청 본문에서 조회 API 응답으로 바뀌었다 (S15P11B106-175). 하이드레이션이
     `GET /wiki-spaces/{scopeKey}/categories` 를 이미 부르므로 새로 조회할 것은 없다.
@@ -161,7 +161,7 @@ def build_router(app: FastAPI) -> APIRouter:
         ) as session:
             address = await session.address_for_wiki_id(payload.wikiId)
             # 근거 문서를 조회 API 로 읽어 라이브 층에 올린다. lint 가 각주 인용문을 이
-            # 본문과 문자열 대조한다 (NFR-AI-002) — 없으면 정상 각주가 error 로 뜬다.
+            # 본문과 문자열 대조한다 (NFR-AI-001) — 없으면 정상 각주가 error 로 뜬다.
             evidence_length = await session.stage_evidence_documents(payload.wikiId)
             # 작업량은 페이지 본문 + 근거 문서 길이다. 페이지만 세면 큰 근거 문서를 붙인
             # 수정이 부당하게 짧은 상한을 받는다.

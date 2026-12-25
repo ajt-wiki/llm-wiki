@@ -673,7 +673,7 @@ public class DocumentManagementService {
     }
 
     /**
-     * 옛 범위에서 이 문서를 걷어내는 재처리 작업을 만듭니다. (FR-DOC-008)
+     * 옛 범위에서 이 문서를 걷어내는 재처리 작업을 만듭니다. (FR-DOC-003)
      *
      * <p>옛 파싱 본문이 없으면 계약의 {@code removedParsedMarkdown}을 채울 수 없어 작업을 만들지
      * 않고 {@code null}을 돌려준다. 이 경우 옛 범위 Wiki에 이 문서를 근거로 쓴 서술이 남을 수
@@ -697,7 +697,7 @@ public class DocumentManagementService {
     }
 
     /**
-     * 삭제 요청을 받은 문서를 이 범위 Wiki에서 걷어내는 작업을 만듭니다. (DR-014)
+     * 삭제 요청을 받은 문서를 이 범위 Wiki에서 걷어내는 작업을 만듭니다. (구판 DR-014)
      *
      * <p>수정(S15P11B106-195): <b>이 시점에 문서 행은 아직 살아 있다</b>({@code DELETING}).
      * 워커가 걷어내기에 성공한 뒤에 행과 파일을 지운다. 호출자가 걷어낼 본문이 있는지 이미
@@ -796,7 +796,7 @@ public class DocumentManagementService {
     }
 
     /**
-     * 작업(DOC-05): 원본문서 삭제. (DR-014)
+     * 작업(DOC-05): 원본문서 삭제. (구판 DR-014)
      * 이 문서를 근거로 쓴 Wiki 에서 먼저 걷어내고(202 + jobId), 끝나면 「지운 자료」로 옮긴다. 30일 뒤에 파일째 지운다.
      *
      * <p>걷어내기는 {@code document_removed}로 나가며, 반영 단계에서 남은 Wiki의

@@ -151,7 +151,7 @@ public class RestClientAiClient implements AiClient {
      * {@code answer_source}에 저장할 수 있다.
      *
      * <p>수정(S15P11B106-169): {@code questionType}이 이 응답으로 옮겨왔으므로 여기서 함께 본다.
-     * 빈 {@code sources}는 <b>정상이다</b> — 근거를 찾지 못한 답변이다 (FR-QNA-007).
+     * 빈 {@code sources}는 <b>정상이다</b> — 근거를 찾지 못한 답변이다 (FR-QNA-004).
      *
      * <p>출처는 답변에 붙는 덧붙임이다. 저장할 곳을 정할 수 없는 출처 한 건 때문에 사용자가 기다린 답변 전체를
      * 버리지 않고 그 한 건만 뺀다. 제목이 빈 출처는 남긴다 — 저장할 때 실제 Wiki·일정 제목으로 채운다.

@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 한쪽에만 저장된 Wiki-Wiki 참조를 대칭으로 만듭니다.
  *
- * <p>Wiki 관계는 무방향이고(FR-WIKI-010) 양쪽 JSON 에 저장해야 하는데(DR-003), 반영 경로가
+ * <p>Wiki 관계는 무방향이고(구판 FR-WIKI-010) 양쪽 JSON 에 저장해야 하는데(구판 DR-003), 반영 경로가
  * source 에만 쓰던 기간이 있었습니다. 그 기간에 쌓인 반쪽 관계는 저장을 고쳐도 스스로 낫지
  * 않으므로 한 번 채워야 합니다.
  *

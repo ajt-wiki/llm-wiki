@@ -105,6 +105,9 @@ jobs:
       - run: node docs/api/generate-postman-collections.mjs --check
       - run: node docs/api/validate-postman-collections.mjs
       - run: node scripts/validate-artifact-consistency.mjs
+      - run: node --test scripts/tests/artifact-consistency.test.mjs
+      - name: 코딩 에이전트 평가 도구 검증 (외부 호출 없음)
+        run: node --test eval/coding-agent/bench.test.mjs
 
   scripts:
     name: 배포 스크립트 시험

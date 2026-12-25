@@ -1709,9 +1709,9 @@ const publicFolders = [
       description: docs({
         summary: "파싱·AI 처리에 실패했거나 작업이 취소된 문서를 다시 처리합니다.",
         usage: "관리자 작업 상태 화면과 원본문서 상세 화면에서 사용합니다.",
-        pathParams: ["`documentId`: 재처리할 실패 문서 ID"],
+        pathParams: ["`documentId`: 재처리할 문서 ID"],
         policy: [
-          "failed 또는 cancelled 상태인 문서만 재처리할 수 있습니다.",
+          "문서 자체의 재처리는 failed 또는 cancelled 상태에만 허용합니다.",
           "다른 공간으로 옮긴 뒤 옛 공간 Wiki에서 빼지 못한 문서(`removalPending`)는 상태와 관계없이 그 공간에서 빼는 작업을 다시 만듭니다. 이 일은 그 옛 공간의 관리자(전체 공개는 최고관리자)만 합니다. 문서도 실패했고 문서의 공간도 관리하면 이어서 함께 재처리합니다.",
           "옛 공간을 관리하지 않는 사람은 실패·취소된 문서만 재처리할 수 있고, 그렇지 않으면 `403 FORBIDDEN`입니다.",
           "정상 파싱 파일이 있으면 재사용하고 없으면 원본부터 다시 파싱합니다.",
@@ -1776,7 +1776,7 @@ const publicFolders = [
           "`documentResults[].changeType`: `document_added`, `document_replaced`, `document_removed`. 필드가 없던 과거 작업은 `document_added`",
           "`documentResults[].affectedWikis`: 그 작업 회차에서 실제로 생성·변경·삭제한 Wiki 목록. 각 항목은 `wikiId`, 당시 제목 `title`, 하드 삭제 여부 `deleted`를 담고 영향 Wiki가 없으면 빈 배열",
           "`documentResults[].failureStage`: 실제로 어디서 실패했는지. 실패하지 않았거나 단계를 알 수 없으면 `null`",
-          "`documentResults[].originalFileName`: 그때 그 파일 이름의 스냅샷. 문서를 하드 삭제해도 이력에 남는다(DR-021·DR-024와 같은 방식). 이 필드가 생기기 전 작업은 `null`",
+          "`documentResults[].originalFileName`: 그때 그 파일 이름의 스냅샷. 원본이 영구 삭제된 뒤에도 이력에 남는다. 이 필드가 생기기 전 작업은 `null`",
           "`page`, `size`, `totalCount`, `totalPages`",
         ],
         errors: [
@@ -2542,7 +2542,7 @@ const publicFolders = [
       path: "/api/v1/inquiries/:inquiryId",
       description: docs({
         summary: "문의와 첨부파일 및 답변을 하드 삭제합니다.",
-        usage: "작성자가 답을 받기 전의 문의를 거둘 때 사용합니다.",
+        usage: "작성자 또는 지정 담당자가 답변 유무와 관계없이 문의를 삭제할 때 사용합니다.",
         pathParams: ["`inquiryId`: 삭제할 문의 ID"],
         policy: ["작성자 또는 지정 담당자만 삭제할 수 있습니다."],
         response: ["`204 No Content`: 삭제 완료"],
@@ -2577,7 +2577,7 @@ const publicFolders = [
       headers: [{ key: "Content-Type", value: "application/json" }],
       body: rawJson({ content: "연차는 사내 규정에 따라 사용할 수 있습니다." }),
       description: docs({
-        summary: "지정된 담당자가 문의 답변을 작성하거나 수정합니다.",
+        summary: "지정 담당자 또는 최고관리자가 문의 답변을 작성하거나 수정합니다.",
         usage: "관리자 문의 상세 화면에서 사용합니다.",
         pathParams: ["`inquiryId`: 답변할 문의 ID"],
         requestBody: ["`content`: 답변 내용"],
@@ -2591,7 +2591,7 @@ const publicFolders = [
         response: ["답변 ID, 내용, 관리자 ID와 답변 시각"],
         errors: [
           "`400 Bad Request`: 답변 내용이 비어 있음",
-          "`403 Forbidden`: 지정된 담당자가 아님",
+          "`403 Forbidden`: 지정 담당자도 최고관리자도 아님",
           "`404 Not Found`: 존재하지 않는 문의",
           "`409 Conflict`: 이미 답변이 등록된 문의(동시 등록 충돌, `INQUIRY_ANSWER_ALREADY_EXISTS`)",
         ],
@@ -2727,7 +2727,7 @@ const internalFolders = [
           "`summary`: 문서별 작업 요약",
           "`categoryChanges`, `wikiChanges`, `relationChanges`",
           "`wikiChanges[].wikiCategoryRef`: 그 Wiki가 속할 카테고리. 같은 응답의 `tempCategoryId` 또는 기존 `wikiCategoryId`",
-          "`wikiChanges[].wikiPath`: `action`이 `create`일 때만. 에이전트가 발급한 신규 페이지 경로 (DR-016)",
+          "`wikiChanges[].wikiPath`: `action`이 `create`일 때만. 에이전트가 발급한 신규 페이지 경로",
           "`wikiChanges[].evidence`(선택): 문서 ID, 각주, 위치와 인용 근거. Wiki-원본문서 연결은 오직 이 필드로만 전달됩니다 — Spring Boot는 `evidence`를 `wiki.document_refs`에 반영하고, 여기엔 항상 그 변경이 속한 원본문서 ID가 포함됩니다.",
           "`relationChanges`는 Wiki-Wiki 관계 전용입니다. Wiki-원본문서 연결은 `relationChanges`가 아니라 위 `wikiChanges[].evidence`가 전달합니다.",
           "`relationChanges[].action`: `add` 또는 `remove`",
@@ -2871,7 +2871,7 @@ const internalFolders = [
           "본문과 일정 목록을 전달하지 않습니다. 에이전트가 Wiki 조회 API와 일정 조회 API로 직접 읽습니다.",
           "`sources`는 에이전트가 실제로 읽은 Wiki·일정 **중 답변에 사용한 것**입니다. 에이전트가 사용했다고 신고해도 실제로 읽지 않은 자료는 출처가 되지 않습니다.",
           "`questionType`은 에이전트가 **질문 맥락을 보고 판단**합니다 (FR-QNA-002). 읽은 자료의 종류로 정하지 않습니다.",
-          "근거를 찾아봤지만 없으면 `200`에 빈 `sources`로 정보가 부족함을 안내합니다 (FR-QNA-007). 조회를 아예 시도하지 않은 실행만 `NO_WIKI_OR_SCHEDULE_WAS_READ` 실패입니다.",
+          "근거를 찾아봤지만 없으면 `200`에 빈 `sources`로 정보가 부족함을 안내합니다 (FR-QNA-004). 조회를 아예 시도하지 않은 실행만 `NO_WIKI_OR_SCHEDULE_WAS_READ` 실패입니다.",
           "일정 기간은 에이전트가 질문에 맞춰 정합니다. 백엔드가 미리 고르지 않습니다.",
           "AI는 25초 안에 응답합니다. 백엔드 읽기 타임아웃은 그보다 넉넉해야 합니다.",
           "`wikiCapability`는 로그·오류 응답·telemetry에 남기지 않습니다.",
@@ -2891,7 +2891,7 @@ const internalFolders = [
   ]),
   folder(
     "Wiki 조회 창구",
-    "FastAPI가 Spring Boot에 호출하는 Wiki 조회 창구. 방향이 다른 폴더와 반대다 — FastAPI가 호출자이고 Spring Boot가 응답한다. FR-WIKI-002가 요구하는 \"백엔드가 검색·본문·관계 조회 수단을 제공하고 에이전트가 필요한 Wiki를 선택해 조회한다\"의 창구다.",
+    "FastAPI가 Spring Boot에 호출하는 Wiki 조회 창구. 방향이 다른 폴더와 반대다 — FastAPI가 호출자이고 Spring Boot가 응답한다. Spring이 검색·본문·관계 조회를 제공하고 에이전트가 필요한 Wiki를 선택한다.",
     [
       request({
         name: "Wiki 본문 검색",
@@ -2913,15 +2913,15 @@ const internalFolders = [
             "`limit`: 결과 개수. 기본 `10`, 최대 `50`. 넘으면 400",
           ],
           policy: [
-            "`wiki_search_chunk` 파생 색인을 사용합니다(DR-029).",
-            "반영이 완료된 Wiki만 검색합니다. 작업 공간의 검증 전 내용은 색인하지 않습니다(DR-006).",
+            "`wiki_search_chunk` 파생 색인을 사용합니다.",
+            "반영이 완료된 Wiki만 검색합니다. 작업 공간의 검증 전 내용은 색인하지 않습니다(FR-WIKI-003).",
             "**서버가 항상 낱말 OR로 수행합니다.** 질의를 글자·숫자가 아닌 문자에서 낱말로 나누고, 낱말 중 하나라도 든 청크를 찾습니다(PostgreSQL `pg_bigm` `LIKE`). 질의 모드를 파라미터로 열지 않습니다 — 질의 40건 측정에서 구절 일치와 모든 낱말 AND는 R@5 0.47 · 0건 20/40, 낱말 OR는 R@5 0.62 · 0건 4/40입니다(`ai/experiments/INDEX.md`). 구절 일치는 에이전트의 여러 낱말 질의를 0건으로 만들어 검색 반복으로 턴 한도에 걸리게 했습니다.",
             "정렬은 관련도 내림차순이고 동률은 `wikiId` 오름차순 → `chunkIndex` 오름차순입니다. 동률 순서가 흔들리면 같은 질의가 다른 결과를 냅니다.",
             "페이지네이션은 없습니다. `limit` 안에서 끝냅니다.",
-            "허가 범위 밖은 존재를 노출하지 않도록 404로 거부합니다(NFR-SEC-003 · FR-ACL-006).",
+            "허가 범위 밖은 존재를 노출하지 않도록 404로 거부합니다(NFR-SEC-003 · FR-ACL-005).",
           ],
           response: [
-            "`scopeVersion`: 응답 시점의 범위 버전(DR-030)",
+            "`scopeVersion`: 응답 시점의 범위 버전",
             "`items[].wikiId`, `title`, `breadcrumb`: 위치를 보여주는 헤더 경로",
             "`items[].snippet`: 일치 구간",
             "`items[].chunkIndex`, `contentHash`",
@@ -2955,7 +2955,7 @@ const internalFolders = [
           policy: [
             "본문을 싣지 않습니다. 본문은 단건 조회로 가져갑니다.",
             "`summary`는 `wiki.summary`에서 채웁니다.",
-            "`wikiPath`는 필수입니다. FastAPI가 Wiki ID를 자기 페이지 주소로 되돌릴 때 씁니다(DR-016).",
+            "`wikiPath`는 필수입니다. FastAPI가 Wiki ID를 자기 페이지 주소로 되돌릴 때 씁니다.",
             "정렬은 `wikiId` 오름차순입니다. 안정 정렬이라 커서가 항목을 건너뛰거나 겹치지 않습니다.",
             "`cursor` 문자열의 내부 형식은 Spring Boot가 정합니다. FastAPI는 받은 값을 그대로 되돌려줍니다.",
             "FastAPI는 `nextCursor`가 `null`이 될 때까지 이어 받습니다. 페이지 사이에 `scopeVersion`이 바뀌면 중단합니다.",
@@ -3017,7 +3017,7 @@ const internalFolders = [
           pathParams: ["`wikiId`: 조회할 Wiki ID"],
           queryParams: ["`scopeKey`: 조회 범위"],
           policy: [
-            "`wiki.wiki_refs`·`document_refs` JSON을 사용합니다. 별도 관계 테이블을 만들지 않습니다(DR-002).",
+            "`wiki.wiki_refs`·`document_refs` JSON을 사용합니다. 별도 관계 테이블을 만들지 않습니다.",
             "`backlinks`는 저장되지 않은 역방향이므로 Spring Boot가 계산합니다.",
           ],
           response: [
@@ -3045,7 +3045,7 @@ const internalFolders = [
           auth: "`X-Internal-API-Key`와 `X-Wiki-Capability` 필요",
           pathParams: ["`scopeKey`: 조회 범위"],
           policy: [
-            "`wiki.wiki_refs`·`document_refs` JSON을 사용합니다. 별도 관계 테이블을 만들지 않습니다(DR-002).",
+            "`wiki.wiki_refs`·`document_refs` JSON을 사용합니다. 별도 관계 테이블을 만들지 않습니다.",
             "역방향(`backlinks`)은 싣지 않습니다. 범위 전체 간선이 있으면 소비자가 뒤집어 구합니다.",
             "Wiki가 0장인 범위는 `items`를 빈 배열로 반환합니다.",
           ],
@@ -3085,7 +3085,7 @@ const internalFolders = [
         headers: [wikiCapabilityHeader],
         description: docs({
           summary: "범위의 카테고리 목록과 사용량을 조회합니다.",
-          usage: "에이전트가 카테고리를 생성·병합·삭제할지 판단할 때 호출합니다(FR-WIKI-014).",
+          usage: "에이전트가 카테고리를 생성·병합·삭제할지 판단할 때 호출합니다(FR-WIKI-002).",
           auth: "`X-Internal-API-Key`와 `X-Wiki-Capability` 필요",
           pathParams: ["`scopeKey`: 조회 범위"],
           policy: ["`wikiCount`는 병합 판단에 사용합니다."],
@@ -3107,7 +3107,7 @@ const internalFolders = [
         headers: [wikiCapabilityHeader],
         description: docs({
           summary: "원본문서의 파싱 Markdown을 조회합니다.",
-          usage: "각주의 인용을 원문과 대조할 때 호출합니다(FR-WIKI-001 · NFR-AI-002).",
+          usage: "각주의 인용을 원문과 대조할 때 호출합니다(FR-WIKI-001 · NFR-AI-001).",
           auth: "`X-Internal-API-Key`와 `X-Wiki-Capability` 필요",
           pathParams: ["`documentId`: 조회할 원본문서 ID"],
           queryParams: ["`scopeKey`: 조회 범위"],

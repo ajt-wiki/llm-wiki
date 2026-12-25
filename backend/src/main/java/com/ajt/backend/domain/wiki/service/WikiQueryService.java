@@ -157,7 +157,7 @@ public class WikiQueryService {
     /**
      * Wiki 본문을 Markdown 파일로 내려준다. 위키 상세(getWiki)와 같은 접근 권한 검사를 쓴다.
      * 원본문서 다운로드({@code GET /documents/:documentId/file})와 달리 실제 저장 파일이 아니라
-     * 조회 시점의 본문을 그대로 메모리에서 파일로 감싼다 — Wiki 본문은 하나의 정본 파일(DR-001)이라
+     * 조회 시점의 본문을 그대로 메모리에서 파일로 감싼다 — Wiki 본문은 하나의 정본 파일(구판 DR-001)이라
      * 별도 다운로드 사본을 저장소에 두지 않는다.
      */
     @Transactional(readOnly = true)

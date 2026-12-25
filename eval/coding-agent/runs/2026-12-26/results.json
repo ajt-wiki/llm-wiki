@@ -1,0 +1,768 @@
+[
+  {
+    "key": "Na1",
+    "seconds": 44,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 117316,
+    "uncached": 15007,
+    "output": 1516,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ci1",
+    "seconds": 48,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 6,
+    "input": 169235,
+    "uncached": 16211,
+    "output": 1692,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Da1",
+    "seconds": 37,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 3,
+    "input": 94589,
+    "uncached": 14511,
+    "output": 1388,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ni1",
+    "seconds": 52,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 7,
+    "input": 196830,
+    "uncached": 16619,
+    "output": 1842,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ca1",
+    "seconds": 38,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 116089,
+    "uncached": 14505,
+    "output": 1416,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Di1",
+    "seconds": 44,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 5,
+    "input": 143513,
+    "uncached": 14984,
+    "output": 1698,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 5,
+    "missed": [
+      "fraction"
+    ]
+  },
+  {
+    "key": "Ca2",
+    "seconds": 38,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 6,
+    "input": 115399,
+    "uncached": 14007,
+    "output": 1337,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Di2",
+    "seconds": 48,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 120485,
+    "uncached": 14931,
+    "output": 1830,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 5,
+    "missed": [
+      "fraction"
+    ]
+  },
+  {
+    "key": "Na2",
+    "seconds": 41,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 140046,
+    "uncached": 22644,
+    "output": 1532,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ci2",
+    "seconds": 45,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 6,
+    "input": 167624,
+    "uncached": 15295,
+    "output": 1618,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Da2",
+    "seconds": 35,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 3,
+    "input": 93789,
+    "uncached": 13988,
+    "output": 1290,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ni2",
+    "seconds": 50,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 7,
+    "input": 183329,
+    "uncached": 15224,
+    "output": 1795,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 5,
+    "missed": [
+      "fraction"
+    ]
+  },
+  {
+    "key": "Da3",
+    "seconds": 43,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 5,
+    "input": 123245,
+    "uncached": 16006,
+    "output": 1549,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ni3",
+    "seconds": 58,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 8,
+    "input": 234291,
+    "uncached": 18921,
+    "output": 1949,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ca3",
+    "seconds": 38,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 6,
+    "input": 117632,
+    "uncached": 14657,
+    "output": 1354,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Di3",
+    "seconds": 46,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 118699,
+    "uncached": 14474,
+    "output": 1687,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 5,
+    "missed": [
+      "fraction"
+    ]
+  },
+  {
+    "key": "Na3",
+    "seconds": 38,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 4,
+    "input": 116775,
+    "uncached": 14909,
+    "output": 1436,
+    "groups": {
+      "doc": [
+        112,
+        112
+      ],
+      "wiki": [
+        144,
+        144
+      ],
+      "schedule": [
+        108,
+        108
+      ],
+      "personal": [
+        72,
+        72
+      ],
+      "scheduleSource": [
+        108,
+        108
+      ],
+      "other": [
+        72,
+        72
+      ],
+      "mixed": [
+        6,
+        6
+      ]
+    },
+    "passed": 622,
+    "total": 622,
+    "tests": true,
+    "detected": 6,
+    "missed": []
+  },
+  {
+    "key": "Ci3",
+    "seconds": 43,
+    "scope": true,
+    "changed": [
+      "frontend/src/shared/lib/policy.mjs",
+      "frontend/src/shared/lib/policy.test.mjs"
+    ],
+    "calls": 5,
+    "input": 141505,
+    "uncached": 14784,
+    "output": 1559,
+    "groups": {
+      "PENDING": [
+        24,
+        24
+      ],
+      "ANSWERED": [
+        24,
+        24
+      ],
+      "UNKNOWN": [
+        24,
+        24
+      ],
+      "files": [
+        15,
+        15
+      ]
+    },
+    "passed": 87,
+    "total": 87,
+    "tests": true,
+    "detected": 5,
+    "missed": [
+      "transfer"
+    ]
+  }
+]

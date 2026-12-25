@@ -28,8 +28,8 @@ This is the runtime that ships. The CLI runtime exists because there is no API
 budget yet, but `claude -p` as a subprocess is not a deployment: API convention
 2.1 puts a FastAPI AI server here, and a subscription login is not available in a
 server environment. So everything the requirements ask of a run — a time limit
-(NFR-PERF-002), an explainable failure (NFR-AI-003), a traceable step
-(NFR-MNT-002) — has to work here, and this module is where it lives.
+(NFR-PERF-002), an explainable failure (구판 NFR-AI-003), a traceable step
+(구판 NFR-MNT-002) — has to work here, and this module is where it lives.
 
 Optional dependency: install with `uv sync --extra deepagents`.
 """
@@ -114,7 +114,7 @@ EXCLUDED_BUILTIN_TOOLS = frozenset({
 
 SERVER_MODULE = "wiki_mcp.local_server"
 
-# NFR-PERF-002: a document over ten minutes must be failed. The CLI runtime gets
+# Fallback only. The caller may supply a size-based limit. The CLI runtime gets
 # this from a subprocess timeout; here it has to be enforced in the loop.
 CALL_TIMEOUT_SECONDS = 600
 
@@ -575,7 +575,7 @@ class DeepAgentsRuntime:
                 )
             except TimeoutError:
                 # The work space keeps whatever was written; the backend discards
-                # it because the job never reported success (DR-009).
+                # it because the job never reported success (구판 DR-009).
                 return RunResult(
                     text="", tool_calls=read_counts(tool_log),
                     elapsed_seconds=round(time.monotonic() - started, 1),
@@ -583,7 +583,7 @@ class DeepAgentsRuntime:
                 )
             except Exception as exc:
                 counts = read_counts(tool_log)
-                # NFR-AI-003 wants a step, not just a message. The last tool the
+                # 구판 NFR-AI-003 wants a step, not just a message. The last tool the
                 # agent reached is the closest thing to one.
                 last = last_stage(counts)
                 return RunResult(
@@ -821,7 +821,7 @@ class DeepAgentsRuntime:
                       f"끝나지 않았다 ({type(silent).__name__})")
         except (TimeoutError, asyncio.TimeoutError):
             # 작업 공간에 쓰인 것은 남지만 작업이 성공을 보고하지 않았으므로 백엔드가
-            # 버린다 (DR-009). `run` 과 같은 규약 — 예외가 아니라 `error` 문장이다.
+            # 버린다 (구판 DR-009). `run` 과 같은 규약 — 예외가 아니라 `error` 문장이다.
             return RunResult(text="", tool_calls=counts, elapsed_seconds=elapsed(),
                              error=f"{limit}초 안에 끝나지 않았다 (NFR-PERF-002)")
         except ScopeChangedError:

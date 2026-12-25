@@ -3,7 +3,7 @@ without it.
 
 The citation checks carry the most weight: verifying that a footnote's location
 and quote are really in the cited source is what turns "a footnote is present"
-into "the claim is supported" (FR-WIKI-001, NFR-AI-002). That was the first item
+into "the claim is supported" (FR-WIKI-001, NFR-AI-001). That was the first item
 on the earlier spike's unverified list.
 """
 

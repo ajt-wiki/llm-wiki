@@ -1,13 +1,12 @@
 """The port. Tools know this and nothing else.
 
-Originally lucas-llmwiki `mcp/vaultfs/base.py`, reshaped to
-`docs/AJT 파일 디렉터리 구조 설계.md`:
+Originally lucas-llmwiki `mcp/vaultfs/base.py`, adapted for the project layout:
 
   * Addresses are relative to `wiki/{scopeKey}/` — `pages/{pageKey}.md`,
     `index.md`, `sources/{documentId}/parsed/content.md`. No category and no
-    uploaded filename appears in a path (DR-016, DR-019).
+    uploaded filename appears in a path (legacy DR-016, legacy DR-019).
   * Writes land in the job's work space; the live tree is read-only to the agent
-    (DR-006/007/008, NFR-REL-001). `pending_changes` is the handover — the
+    (legacy DR-006/007/008, NFR-REL-001). `pending_changes` is the handover — the
     backend validates it and decides what is committed (API convention 10.2).
   * `allocate_page` hands out a page key, so a new page can be written and
     cross-linked before any DB row exists.
@@ -129,7 +128,7 @@ class VaultFS(ABC):
 
     @abstractmethod
     async def pending_changes(self, scope_id: str) -> list[dict]:
-        """What this job would change, in the shape FR-AI-009 asks for.
+        """What this job would change, in the shape legacy FR-AI-009 asks for.
 
         `create` / `update` / `remove`, each carrying the address, title,
         category and the sources it cites. The backend assigns `wikiId` and

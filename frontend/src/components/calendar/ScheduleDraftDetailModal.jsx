@@ -31,7 +31,7 @@ function draftValues(draft) {
 
 // 5-1R 일정 상세(초안 검수). 관리자가 AI 추출 초안을 수정·승인하거나 거부한다.
 // 수정 내용이 있으면 승인 전에 PATCH로 먼저 반영한다.
-// 거부는 하드 삭제(FR-SCH-003)라 확인 모달을 거친다.
+// 거부한 초안은 삭제되므로(FR-SCH-002) 확인 모달을 거친다.
 export default function ScheduleDraftDetailModal({ open, onClose, draft }) {
   const toast = useToast()
   const approveMutation = useApproveSchedule()

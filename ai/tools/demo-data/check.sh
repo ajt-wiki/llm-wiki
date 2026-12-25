@@ -302,7 +302,7 @@ INQUIRIES=$(metric "SELECT COUNT(*) FROM inquiry")
 INQUIRIES_OPEN=$(metric "SELECT COUNT(*) FROM inquiry WHERE status = 'PENDING'")
 SIGNUP_PENDING=$(metric "SELECT COUNT(*) FROM member WHERE signup_status = 'PENDING'")
 # 출처 0건 답변은 실패가 아니다 — 찾아봤지만 없어서 「모른다」고 답한 것이 정상이기
-# 때문이다(FR-QNA-007). 권한 밖 위키를 물었을 때도 여기 잡힌다. 다만 갑자기 늘면
+# 때문이다(FR-QNA-004). 권한 밖 위키를 물었을 때도 여기 잡힌다. 다만 갑자기 늘면
 # 도구 호출이 깨진 신호라 눈에 보이게 세어 둔다 (2026-08-09 read_wiki 400 사고).
 NO_SOURCE_ANSWERS=$(metric "SELECT COUNT(*) FROM ai_answer a
   LEFT JOIN answer_source s ON s.ai_answer_id = a.ai_answer_id

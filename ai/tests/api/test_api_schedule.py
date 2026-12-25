@@ -100,7 +100,7 @@ def test_empty_document_returns_no_schedule():
 
 
 def test_fabricated_schedule_in_a_dateless_document_is_no_schedule_not_500():
-    """모델이 날짜 없는 문서에 일정을 발명해도 근거가 없으니 버린다 (NFR-AI-002).
+    """모델이 날짜 없는 문서에 일정을 발명해도 근거가 없으니 버린다 (NFR-AI-001).
 
     raw_count 도 0 으로 내려가야 한다 — 그러지 않으면 _reject_if_the_extraction_collapsed
     가 이것을 "탈락"으로 보고 500 을 내고, 관리자가 영구히 재시도하게 된다.

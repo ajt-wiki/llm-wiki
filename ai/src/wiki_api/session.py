@@ -2,7 +2,7 @@
 
 임시 루트를 열고, **Wiki 조회 API 로** 라이브 층을 채우고, 에이전트를 돌리고, 폐기한다.
 `/data/ajt` 를 만지지 않는다 — 반영은 Spring 이 `work/{jobId}` 에서 수행한다
-(DR-007·008).
+(구판 DR-007·008).
 
 S15P11B106-175 에서 push 경로가 사라졌다. v1.1.0~1.8.0 사이에는 요청이 실어 온
 `selectedWikis`·`currentIndex` 로 라이브 층을 채웠는데, 그 경로는 백엔드가 고른 몇 장만
@@ -73,10 +73,10 @@ def _fold_title(text: str) -> str:
 # 범위 잠금을 칸(`_SLOTS`)보다 **먼저** 잡는다. 바쁜 범위를 기다리는 요청이 칸을 쥐고
 # 있으면 다른 범위가 그만큼 굶는다.
 #
-# FR-AI-003 의 「순차 처리」와는 다른 것이다: 그쪽은 업로드 묶음 안 문서를 1건씩 처리하라는
+# FR-AI-003의 공간별 처리 순서와는 다르다. 같은 공간의 작업을 순서대로 처리하는 것은
 # 도메인 규칙이고 순서를 정하는 것은 Spring 이다.
 #
-# `_SCOPE_LOCKS` 는 지우지 않는다. 범위키는 부서 조합이라 수가 한정되고, 기다리는 요청이
+# `_SCOPE_LOCKS` 는 지우지 않는다. 기다리는 요청이
 # 있는 잠금을 지우면 새로 온 요청이 다른 잠금을 만들어 같은 범위가 동시에 돈다.
 MAX_CONCURRENT_WIKI_SESSIONS = 4
 _SLOTS = asyncio.Semaphore(MAX_CONCURRENT_WIKI_SESSIONS)
@@ -250,13 +250,13 @@ class WikiSession:
             except ScopeChangedError as exc:
                 # 하이드레이션 중 버전이 어긋났다. `context_load` 로 내보내면 Spring 이
                 # 「문맥 적재 실패」로 기록하는데, 실제 원인은 그 사이 위키가 바뀐 것이고
-                # 재시도로 풀린다 — 단계가 다르면 사람이 다른 곳을 본다 (DR-030).
+                # 재시도로 풀린다 — 단계가 다르면 사람이 다른 곳을 본다 (구판 DR-030).
                 raise InternalError(self.error_code, str(exc),
                                     FailureStage.SCOPE_CHANGED) from exc
             except Exception as exc:
                 # 조회 API 가 안 뜨거나 응답이 계약과 다른 모양이거나 임시 색인이 열리지 않은
                 # 경우다. 어느 쪽이든 에이전트 이전 단계다 — Spring 이 `document_results`
-                # 에 「에이전트 오류」로 적지 않게 단계를 붙여 보낸다 (NFR-AI-003).
+                # 에 「에이전트 오류」로 적지 않게 단계를 붙여 보낸다 (구판 NFR-AI-003).
                 raise InternalError(self.error_code,
                                     f"현재 Wiki를 불러올 수 없습니다 — {exc}",
                                     FailureStage.CONTEXT_LOAD) from exc
@@ -334,7 +334,7 @@ class WikiSession:
     def _internal_api_key(self) -> str:
         """조회 API 호출에 붙일 서버 간 인증 키.
 
-        Spring→AI 와 AI→Spring 이 같은 내부 키를 쓴다 (`API_컨벤션` 8.1). 라우터가
+        Spring→AI 와 AI→Spring 이 같은 내부 키를 쓴다 (`REST 컨벤션` 8.1). 라우터가
         `app.state.api_key` 를 넘겨 주므로 `serve.py --internal-api-key`(또는
         `INTERNAL_API_KEY`/`.env`)로만 준 경우에도 비지 않는다 — `ServerSettings` 가
         조립 지점(`serve.py`)에서 이미 그 우선순위를 병합했다. **여기서 `os.environ` 을
@@ -375,8 +375,8 @@ class WikiSession:
         `document-37` 같은 내부 ID 를 가리키고, **그 문자열이 위키 마크다운에 그대로
         저장돼** 표시 계층에서 고칠 수 없다 (S15P11B106-245).
 
-        실패를 삼킨다. 이름은 표시용 편의값이고 `document_removed` 는 문서가 Spring 에서
-        이미 하드 삭제돼(DR-014) 404 가 정상이다 — 그것 때문에 걷어내기 작업 전체를
+        실패를 삼킨다. 이름은 표시용 편의값이다. `document_removed` 처리 시 원본을 이미
+        조회할 수 없다면 404가 올 수 있다. 이 때문에 걷어내기 작업 전체를
         실패시키면 안 된다. 다만 범위 변경과 우리가 이미 단계를 붙인 오류는 그대로 올린다.
         """
         if self._query_client is None:
@@ -403,7 +403,7 @@ class WikiSession:
                            original_file_name: str | None = None) -> str:
         """요청이 준 원본문서를 라이브 층에 올린다.
 
-        `lint` 가 각주 인용문을 이 본문과 문자열 대조한다 (NFR-AI-002). 파일명이 없으면
+        `lint` 가 각주 인용문을 이 본문과 문자열 대조한다 (NFR-AI-001). 파일명이 없으면
         `stage_source` 가 `document-{id}` 를 쓴다 — 각주는 파일명으로 문서를 가리키므로
         그 이름이 곧 에이전트가 각주에 적을 이름이 된다.
         """
@@ -440,7 +440,7 @@ class WikiSession:
 
         그리고 **`RunResult.error` 를 반드시 본다.** 두 런타임 모두 실패를 예외가 아니라
         `error` 문장으로 돌려준다 — 그것을 안 보면 실패한 작업이 200 「변경 없음」으로 나가
-        Spring 이 성공으로 기록한다 (NFR-AI-003).
+        Spring 이 성공으로 기록한다 (구판 NFR-AI-003).
         """
         try:
             if hasattr(self.runtime, "arun"):
@@ -489,7 +489,7 @@ class WikiSession:
                     not _cites_document(changes, cited_document_id):
                 # 쓰기는 했지만 이번 원본문서가 어느 페이지에도 들어가지 않았다. 반영하면 그
                 # 문서는 위키에 없는데 Spring 은 성공으로 기록한다 (`uncited-source` 는 정당한
-                # 무변경 재투입 때문에 게이트가 막지 않는다 — FR-DOC-012).
+                # 무변경 재투입 때문에 게이트가 막지 않는다 — 구판 FR-DOC-012).
                 raise InternalError(self.error_code,
                                     f"에이전트 실행에 실패했습니다 — {error} "
                                     "(이번 원본문서를 인용한 페이지가 없습니다)",
@@ -619,7 +619,7 @@ class WikiSession:
         막는 기준은 검사 보고서와 같은 `classify` 다 (`wiki_mcp/tools/lint.py`). 그것이
         `block` 이라 한 것이 하나라도 있으면 실패하고 아무것도 표시하지 않는다. 없으면
         `server` 인 근거 오류의 각주 정의 줄 끝에 `UNVERIFIED_MARK` 를 붙이고
-        (`_mark_unverified`) 통과시킨다. `info` 는 버린다 — `uncited-source`(FR-DOC-012),
+        (`_mark_unverified`) 통과시킨다. `info` 는 버린다 — `uncited-source`(구판 FR-DOC-012),
         실행 전부터 있던 각주, 라이브 전용 페이지의 이번 작업과 무관한 오류가 여기 든다.
 
         근거 오류를 표시로 바꾼 이유: 에이전트가 각주를 하나씩 고치다(16→8→2→1) 턴 상한에

@@ -125,7 +125,7 @@ public class DocumentParseWorker {
             }
             Document document = documentsById.get(documentId);
             if (plan.changeTypeOf(documentId) == WikiDocumentChangeType.DOCUMENT_REMOVED) {
-                // 걷어내기는 문서 행이 하드 삭제된 뒤에도 실행된다(DR-014).
+                // 걷어내기는 문서 행이 없는 경우에도 실행된다.
                 removeDocument(job, documentId, document, plan.removedParsedMarkdownOf(documentId));
             } else if (document == null) {
                 // 업로드 후 삭제된 문서다. 나머지 문서는 계속 처리하고 이 문서만 실패로 남긴다.
@@ -268,7 +268,7 @@ public class DocumentParseWorker {
 
     /**
      * 문서가 이 범위에서 빠진 것을 Wiki에 반영합니다.
-     * (FR-DOC-008 공개 범위 변경, DR-014 하드 삭제)
+     * (FR-DOC-003 공개 범위 변경·삭제)
      *
      * <p>파싱하지 않는다 — 필요한 것은 문서 ID와 작업에 적힌 옛 파싱 본문뿐이다. 범위 변경에서는
      * 원본이 이미 새 범위로 옮겨졌다.

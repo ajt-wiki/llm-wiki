@@ -10,9 +10,9 @@ From lucas-llmwiki `mcp/tools/references.py`. Two changes, both measured:
     commentary and discarded it; opus writes the verbatim quote there, which is
     the most useful anchor there is — it lets the frontend highlight the exact
     sentence in the source, and lets lint verify the claim against it
-    (FR-WIKI-001, NFR-AI-002).
+    (FR-WIKI-001, NFR-AI-001).
 
-The edges stay directed here (`cites`, `links_to`). DR-002's undirected
+The edges stay directed here (`cites`, `links_to`). legacy DR-002's undirected
 `wiki_refs` / `document_refs` JSON is the projection the backend writes from them.
 """
 

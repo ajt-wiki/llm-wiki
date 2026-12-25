@@ -37,7 +37,7 @@ def _transform(**overrides) -> dict:
 # ---- TransformRequest: 원본문서 본문 ---------------------------------------
 
 def test_transform_request_rejects_an_oversized_parsed_markdown():
-    """원본문서 본문에도 상한이 있다. `FR-DOC-002` 가 파일당 20MB 를 허용하므로
+    """원본문서 본문에도 상한이 있다. `FR-DOC-001` 가 파일당 20MB 를 허용하므로
     파싱 결과가 커질 수 있지만 무제한은 아니다."""
     with pytest.raises(ValidationError) as excinfo:
         TransformRequest(**_transform(
@@ -105,6 +105,6 @@ def test_an_oversized_request_goes_out_as_400_with_the_contract_code(client):
 def test_the_cap_leaves_room_for_the_observed_scale():
     """상한이 관측 규모를 막지 않는지 못 박는다.
 
-    관측 — 원본문서 파싱본 최대 31,514B. `FR-DOC-002` 는 파일당 20MB 를 허용하지만
+    관측 — 원본문서 파싱본 최대 31,514B. `FR-DOC-001` 는 파일당 20MB 를 허용하지만
     파싱 결과는 그보다 훨씬 작다. 아래 하한은 **선택한 목표**이지 측정값이 아니다."""
     assert MAX_DOCUMENT_MARKDOWN_BYTES >= 100 * 31_514

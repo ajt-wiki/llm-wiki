@@ -66,7 +66,7 @@ public enum ErrorCode {
     SIGNUP_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "가입 신청을 찾을 수 없습니다."),
     INVALID_SIGNUP_STATUS(HttpStatus.CONFLICT, "승인 대기 상태의 신청만 처리할 수 있습니다."),
     // 수정(S15P11B106-71): 신규 추가. 가입 승인(APPROVED)되지 않은 계정을 사용자 수정 API로 고치려는 경우의 409
-    //   코드(FR-USR-007: 관리자는 "승인된" 사용자 계정만 수정 가능. PENDING/REJECTED는 승인·거부 전용 API로만 상태 변경).
+    //   코드(구판 FR-USR-007: 관리자는 "승인된" 사용자 계정만 수정 가능. PENDING/REJECTED는 승인·거부 전용 API로만 상태 변경).
     USER_NOT_MODIFIABLE(HttpStatus.CONFLICT, "승인된 사용자만 수정할 수 있습니다."),
     // 수정(S15P11B106-78): 신규 추가. 관리자가 사용자 수정 API로 자기 자신을 사원으로 강등하거나 비활성화하려는
     //   경우의 409 코드. 본인이 관리자 권한을 잃어 관리자 화면에 접근하지 못하는 운영 사고를 막는다.
@@ -102,7 +102,7 @@ public enum ErrorCode {
     INQUIRY_NOT_FOUND(HttpStatus.NOT_FOUND, "문의가 없거나 조회할 수 없습니다."),
     INQUIRY_ASSIGNEE_NOT_ELIGIBLE(HttpStatus.CONFLICT, "선택한 회원은 문의 담당자로 지정할 수 없습니다."),
     // 수정(S15P11B106-71): 신규 추가. 미처리(PENDING) 문의 담당자를 사원 강등·비활성화하려는 경우의 409 코드
-    //   (DR-027: 미처리 문의가 남은 담당자의 비활성화 또는 사원 전환은 충돌로 거부). 문의가 담당자 없이 붕 뜨는 것을 막는다.
+    //   (구판 DR-027: 미처리 문의가 남은 담당자의 비활성화 또는 사원 전환은 충돌로 거부). 문의가 담당자 없이 붕 뜨는 것을 막는다.
     INQUIRY_ASSIGNEE_HAS_PENDING(HttpStatus.CONFLICT, "답하지 않은 문의를 맡은 사람입니다. 문의를 다른 담당자에게 넘긴 뒤 다시 해 주세요."),
     INQUIRY_FORBIDDEN(HttpStatus.FORBIDDEN, "문의에 대한 권한이 없습니다."),
     // 쓴 사람은 답을 받기 전까지만 담당자를 바꾼다. 답을 받은 뒤에는 새로 묻는다.

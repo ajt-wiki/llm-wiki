@@ -90,7 +90,7 @@ export const AI_JOB_STATUS = Object.freeze({
   CANCELLED: 'cancelled',
 })
 
-// 파일 업로드 제약(요구사항 NFR-FILE-001). 확장자는 소문자, 크기는 바이트.
+// 파일 업로드 제약(FR-DOC-001, FR-SCH-001, FR-INQ-001). 확장자는 소문자, 크기는 바이트.
 export const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024 // 파일당 20MB
 
 export const FILE_ACCEPT = Object.freeze({

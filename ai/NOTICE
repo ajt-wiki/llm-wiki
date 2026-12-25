@@ -27,4 +27,6 @@ Substantive modifications made by this project:
     required frontmatter because `wiki.wiki_category_id` is NOT NULL.
   * Cross-page markdown links are permitted only within one scope. A link
     that leaves its scope is a lint error, because a body link cannot be
-    filtered per viewer (FR-ACL-006, NFR-SEC-003).
+    filtered per viewer (FR-ACL-005, NFR-SEC-003).
+  * Updated requirement citations and clarified public and per-space scope
+    descriptions in the tools, local index, and vault documentation.

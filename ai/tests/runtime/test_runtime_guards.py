@@ -21,7 +21,7 @@ from agent_runtime.deep_agents import (
     verify_mcp_tools,
 )
 
-# NFR-PERF-002 — a document over ten minutes must be failed.
+# Check the default timeout when no size-based limit is supplied.
 PERF_LIMIT_SECONDS = 600
 
 

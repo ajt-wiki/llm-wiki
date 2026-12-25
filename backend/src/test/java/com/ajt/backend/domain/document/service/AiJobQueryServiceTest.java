@@ -151,7 +151,7 @@ class AiJobQueryServiceTest {
                 15L, "2024_인사규정_최종.pdf", "인사규정을 Wiki에 반영했습니다.")));
         given(currentMemberProvider.currentMember()).willReturn(new CurrentMember(10L));
         given(aiJobRepository.findById(42L)).willReturn(Optional.of(job));
-        // 문서는 하드 삭제됐다(DR-014) — 조회에서 빠진다.
+        // 문서 삭제가 완료됐다 — 조회에서 빠진다.
         given(documentRepository.findAllById(List.of(15L))).willReturn(List.of());
 
         AiJobResponse response = service.getAiJob(42L);

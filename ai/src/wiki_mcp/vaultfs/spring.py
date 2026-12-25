@@ -11,7 +11,7 @@
 `FederatedVaultFS.open` 이 한다 — 이 클래스는 그 아래 저장 계층으로만 남는다.
 
 임시 루트에 SQLite 와 파일을 만든다. `/data/ajt` 를 만지지 않는다 — 요청이 끝나면 임시
-디렉터리를 버리고, 반영은 Spring 이 `work/{jobId}` 에서 수행한다 (DR-007·008).
+디렉터리를 버리고, 반영은 Spring 이 `work/{jobId}` 에서 수행한다 (legacy DR-007·008).
 
 메타데이터 추출은 `tools/write.py`의 `parse_frontmatter`/`extract_frontmatter_field`/
 `extract_frontmatter_tags`/`extract_metadata`를 그대로 쓴다 — 그쪽 시그니처가 이 파일이
@@ -46,7 +46,7 @@ def address_from_wiki_path(wiki_path: str, scope_key: str) -> str:
     """`wiki/{scopeKey}/pages/a3f2c1d4.md` → `pages/a3f2c1d4.md`.
 
     `pageKey` 는 에이전트가 발급한 값이라 `wikiId` 에서 유도할 수 없다. `wiki.wiki_path`
-    가 저장 컬럼이므로(DR-016) 그 값에서 접두사만 떼면 주소가 복원된다.
+    가 저장 컬럼이므로(legacy DR-016) 그 값에서 접두사만 떼면 주소가 복원된다.
     """
     prefix = f"wiki/{scope_key}/"
     if wiki_path.startswith(prefix):

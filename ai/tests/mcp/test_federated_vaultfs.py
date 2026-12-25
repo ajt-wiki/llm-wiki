@@ -220,7 +220,7 @@ async def test_lazy_body_keeps_category_and_leaves_nothing_stale(federated):
     """본문 지연 적재가 카탈로그의 카테고리를 지우지 않고 거짓 stale 도 남기지 않는다.
 
     본문 프론트매터에 `category:` 가 없어도 목록이 준 categoryName 이 살아 있어야
-    browse 의 묶음과 FR-WIKI-014 판단 근거가 유지된다. 그리고 지연 적재는 컨텍스트를
+    browse 의 묶음과 구판 FR-WIKI-014 판단 근거가 유지된다. 그리고 지연 적재는 컨텍스트를
     처음 채우는 것이므로 실제로 바뀐 페이지가 없다 — stale 이 붙으면 안 된다.
     """
     fs, scope_id, _ = federated
